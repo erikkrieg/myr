@@ -56,3 +56,10 @@ dist-neovim destination:
 
 publish-neovim revision="HEAD":
     python3 -B tools/distribute.py publish-neovim --revision {{quote(revision)}}
+
+# Bounded synthetic measurements; reuse already-built examples.
+measure:
+    python3 -B tools/measure.py
+
+build-measure:
+    cargo build --locked -p myr --all-features --example measure --example layout

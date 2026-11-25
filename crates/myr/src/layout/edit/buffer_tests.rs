@@ -609,3 +609,40 @@ fn active_screen_values_respect_application_customization_policy() {
         "pane table {title:'User default'}"
     );
 }
+
+#[test]
+fn generated_scoped_saves_preserve_siblings_and_unchanged_inheritance() {
+    let app = application();
+    for seed in 0..32 {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("user.myr");
+        let sibling = format!(
+            "\n// untouched 猫 {seed}\npane notes {{title:'Sibling {seed}',border:false}}\nscreen Overview [table notes]\n"
+        );
+        let original = format!("pane table {{title:'Old {seed}'}}{sibling}");
+        fs::write(&path, &original).unwrap();
+        let mut draft = app
+            .prepare_buffer(&path, EditScope::Pane("table".into()), None)
+            .unwrap();
+        let active = fs::read_to_string(draft.path()).unwrap();
+        write(&draft, &myr_language::format("draft.myr", &active).unwrap());
+        assert!(!draft.sync(&app).unwrap());
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        write(&draft, "pane table {border:");
+        assert!(draft.sync(&app).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        write(
+            &draft,
+            &active.replace(&format!("Old {seed}"), &format!("Changed {seed}")),
+        );
+        assert!(draft.sync(&app).unwrap());
+        let saved = fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            saved,
+            format!("pane table {{title:\"Changed {seed}\"}}{sibling}")
+        );
+        write(&draft, "");
+        assert!(draft.sync(&app).unwrap());
+        assert_eq!(fs::read_to_string(&path).unwrap(), sibling);
+    }
+}

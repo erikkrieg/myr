@@ -45,3 +45,6 @@ to your Myr checkout; never commit that machine-specific override.
 [Workspace architecture](docs/architecture.md) ·
 [Language and configuration](crates/myr/docs/layout.md) ·
 [Distributions](docs/distributions.md) · [Neovim setup](docs/neovim.md) · [LSP scope](docs/lsp.md)
+
+[Application catalogs](docs/catalogs.md) · [Draft recovery](docs/config-recovery.md) ·
+[Compatibility and releases](docs/releases.md) · [Measured workloads](docs/measurements.md)

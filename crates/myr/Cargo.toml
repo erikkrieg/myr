@@ -47,3 +47,8 @@ path = "examples/background/main.rs"
 name = "starter"
 path = "examples/starter/main.rs"
 required-features = ["layout-config"]
+
+[[example]]
+name = "measure"
+path = "examples/measure.rs"
+required-features = ["layout-config"]

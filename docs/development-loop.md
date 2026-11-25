@@ -13,3 +13,8 @@ Record build time separately from test time. Full validation remains `just check
 Read bounded source ranges and print concise results or failure tails. Never
 weaken correctness/security checks to improve timing. Stop only processes started
 for this task. Tests use synthetic data, disposable state and unused ports.
+
+`just build-measure` builds only the measurement and layout examples. Reuse them
+with `just measure` for bounded local parse/resolve/render and idle/reload evidence;
+see [workloads and baselines](measurements.md). Measurements do not run during
+ordinary unit tests and are not a replacement for behavior checks.

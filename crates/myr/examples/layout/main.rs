@@ -426,19 +426,17 @@ impl Application for App {
             .as_ref()
             .filter(|r| !r.editor.active())
             .and_then(|r| r.editor.recovery_path());
-        let footer = recovery.map_or_else(
-            || page.focus.context().mode.label().to_owned(),
-            |path| {
-                format!(
-                    "Draft retained in {} · reopen its edit command or :discardConfig",
-                    path.display()
-                )
-            },
-        );
-        frame.render_widget(
-            Paragraph::new(self.theme.line(footer, Role::Muted)),
-            regions[3],
-        );
+        let footer = if recovery.is_some() {
+            myr::ratatui::text::Line::from(vec![
+                self.theme
+                    .span("Draft retained · reopen its edit command or ", Role::Muted),
+                self.theme.span(":discardConfig", Role::Keybind),
+            ])
+        } else {
+            self.theme
+                .line(page.focus.context().mode.label(), Role::Muted)
+        };
+        frame.render_widget(Paragraph::new(footer), regions[3]);
         if self.config_error.is_some() || self.editor_error.is_some() {
             self.error_area = regions[2];
             let inner = Pane::new("Configuration error")

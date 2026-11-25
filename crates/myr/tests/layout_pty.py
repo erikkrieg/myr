@@ -291,6 +291,43 @@ sys.exit(plan.get('exit', 0))
             ui.close()
 
 
+def recovery_workflow(binary, artifacts, width=120, plain=False):
+    import shlex
+    with TemporaryDirectory(prefix="layout-recovery-") as directory:
+        root = Path(directory)
+        path = root / "ui.myr"
+        plan = root / "plan.myr"
+        editor = root / "editor.py"
+        editor.write_text("import os,sys\nfrom pathlib import Path\nPath(sys.argv[-1]).write_text(Path(os.environ['EDITOR_PLAN']).read_text())\n")
+        env = {"TUI_EDITOR_MODE":"suspend", "EDITOR":shlex.join([sys.executable,str(editor)]), "EDITOR_PLAN":str(plan)}
+        args = ("--no-watch","--user-config",str(path))
+        plan.write_text("pane table {")
+        ui = Session(binary,width,args,env_overrides=env)
+        try:
+            ui.wait("Sample 001")
+            ui.send(":editPaneConfig\r")
+            ui.wait("Configuration error")
+            assert not path.exists()
+            ui.quit()
+        finally:
+            ui.close()
+        draft = path.with_suffix(".myr-draft") / "ui.myr"
+        assert "pane table {" in draft.read_text()
+        plan.write_text("pane table {title:'recovered table'}")
+        ui = Session(binary,width,args,env_overrides=env)
+        try:
+            ui.wait("Draft retained")
+            ui.wait(":discardConfig")
+            ui.screenshot(artifacts,"layout-recovery-retained")
+            ui.send(":editPaneConfig\r")
+            ui.wait("recovered table")
+            assert "recovered table" in path.read_text()
+            assert not draft.exists()
+            ui.quit()
+        finally:
+            ui.close()
+
+
 def neovim_editor_workflow(binary, artifacts, width=120, plain=False):
     import json
     import shlex
@@ -450,6 +487,6 @@ sys.exit(7)
 
 
 if __name__ == "__main__":
-    run_suite("layout", cases("help", help_workflow, ((120,False),(80,True))) + cases("rust", workflow, ((120,False),(80,True))) + cases("file", configured_workflow, ((120,False),(80,True))) + cases("layers", layered_workflow, ((120,False),)) + cases("mouse", mouse_workflow, ((120,False),)) + cases("live", live_workflow, ((120,False),(80,True))) + cases("manual", manual_reload_workflow, ((120,False),)) + cases("editor", editor_workflow, ((120,False),(80,True))) + cases("neovim-editor", neovim_editor_workflow, ((120,False),)) + cases("floating-editor", floating_editor_workflow, ((120,False),)),
+    run_suite("layout", cases("help", help_workflow, ((120,False),(80,True))) + cases("rust", workflow, ((120,False),(80,True))) + cases("file", configured_workflow, ((120,False),(80,True))) + cases("layers", layered_workflow, ((120,False),)) + cases("mouse", mouse_workflow, ((120,False),)) + cases("live", live_workflow, ((120,False),(80,True))) + cases("manual", manual_reload_workflow, ((120,False),)) + cases("recovery", recovery_workflow, ((120,False),)) + cases("editor", editor_workflow, ((120,False),(80,True))) + cases("neovim-editor", neovim_editor_workflow, ((120,False),)) + cases("floating-editor", floating_editor_workflow, ((120,False),)),
               "target/debug/examples/layout",
               ["cargo","build","--locked","-p","myr","--all-features","--example","layout"])
