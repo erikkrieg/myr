@@ -19,16 +19,13 @@ pub(super) fn command(
     for (name, text) in [
         (
             "syntax/myr.vim",
-            include_str!("../../../../../syntax/myr.vim"),
+            include_str!("../../../neovim/syntax/myr.vim"),
         ),
         (
             "ftdetect/myr.vim",
-            include_str!("../../../../../ftdetect/myr.vim"),
+            include_str!("../../../neovim/ftdetect/myr.vim"),
         ),
-        (
-            "session.lua",
-            include_str!("../../../../../lua/myr/session.lua"),
-        ),
+        ("session.lua", include_str!("../../../neovim/session.lua")),
     ] {
         let path = runtime.join(name);
         fs::create_dir_all(path.parent().unwrap())?;

@@ -44,6 +44,12 @@ session-only integration. Files live beside the private draft and are cleaned up
 with it. Suspend, Zellij and Rex use the same command. This automatic path enables
 highlighting only; use the plugin setup above to enable LSP features.
 
+## Runtime assets
+
+The root syntax/filetype entries link to assets inside `crates/myr/neovim`.
+Keeping the embedded assets inside the crate lets Cargo and Nix vendor it without
+requiring files outside the package. Both editor integrations use the same files.
+
 ## Checks
 
 `just test-syntax` checks tokens and a real terminal rendering.
