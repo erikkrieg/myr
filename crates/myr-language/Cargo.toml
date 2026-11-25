@@ -10,3 +10,4 @@ myr-layout = { path = "../myr-layout", features = ["serde"] }
 json5 = "1"
 serde = { workspace = true }
 serde_json = "1"
+unicode-width = "0.2"

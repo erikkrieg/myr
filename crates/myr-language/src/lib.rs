@@ -9,3 +9,6 @@ pub mod editing {
 pub mod catalog;
 
 pub mod syntax;
+
+mod format;
+pub use format::format;

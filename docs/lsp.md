@@ -24,3 +24,14 @@ Catalog files are loaded at startup and unknown versions fail clearly.
 Formatting is not advertised or implemented. Existing scoped config buffers are
 pretty-printed by the framework; a general formatter still needs to preserve
 comments and grid semantics. No format-on-save behavior is installed.
+
+## Formatting
+
+`myr-config format FILE` writes formatted source to stdout; `--check` exits
+unsuccessfully when changes are needed and never modifies the file. Invalid input
+returns a diagnostic without output. Standard LSP document formatting returns
+edits only for a valid document; in Neovim use `vim.lsp.buf.format()`.
+Formatting is explicit, not forced on save. The shared formatter uses two spaces,
+expands JSON5 containers, aligns grid columns and preserves comments, literal
+spellings and declaration order. It verifies unchanged tokens and grid rows
+before returning a replacement.

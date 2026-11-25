@@ -11,11 +11,33 @@ fn run() -> Result<(), Box<dyn Error>> {
     let command = args.next().unwrap_or_default();
     if matches!(command.as_str(), "" | "--help") {
         println!(
-            "myr-config check FILE [--catalog CATALOG]\nmyr-config explain FILE --catalog CATALOG --screen SCREEN --pane PANE --setting /path/to/key"
+            "myr-config check FILE [--catalog CATALOG]\nmyr-config format FILE [--check]\nmyr-config explain FILE --catalog CATALOG --screen SCREEN --pane PANE --setting /path/to/key"
         );
         return Ok(());
     }
     let path = args.next().ok_or("Expected a .myr file")?;
+    if command == "format" {
+        let check = match args.next().as_deref() {
+            None => false,
+            Some("--check") => true,
+            Some(_) => {
+                return Err("Expected --check or no option (formatted source to stdout)".into());
+            }
+        };
+        if args.next().is_some() {
+            return Err("Unexpected formatting argument".into());
+        }
+        let document = read(&path)?;
+        let formatted = myr_language::format(&path, &document.text)?;
+        if check {
+            if formatted != document.text {
+                return Err("File needs formatting".into());
+            }
+        } else {
+            print!("{formatted}");
+        }
+        return Ok(());
+    }
     let (mut catalog, mut screen, mut pane, mut setting) = (None, None, None, None);
     while let Some(flag) = args.next() {
         let value = args.next().ok_or("Expected option value")?;

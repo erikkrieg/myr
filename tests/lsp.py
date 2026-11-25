@@ -36,7 +36,7 @@ try:
     send('initialize', dict(processId=None, capabilities={}), 1)
     capabilities = receive()['result']['capabilities']
     assert capabilities['positionEncoding'] == 'utf-16'
-    assert not capabilities.get('documentFormattingProvider')
+    assert capabilities['documentFormattingProvider']
     send('initialized', {})
     send('textDocument/didOpen', dict(textDocument=dict(uri=uri,languageId='myr',version=1,text=valid)))
     assert receive()['params']['diagnostics'] == []
@@ -49,8 +49,13 @@ try:
     assert any(item['label'] == 'café 😀' for item in receive()['result'])
     send('textDocument/hover', at, 5)
     assert receive()['result']['contents']['kind'] == 'plaintext'
+    send('textDocument/formatting', dict(textDocument=dict(uri=uri),options=dict(tabSize=2,insertSpaces=True)), 10)
+    formatted = receive()['result'][0]['newText']
+    assert 'values: [\n' in formatted and '0x2' in formatted
     send('textDocument/didChange', dict(textDocument=dict(uri=uri,version=2),contentChanges=[dict(text="pane 'café 😀' {")]))
     assert receive()['params']['diagnostics'][0]['severity'] == 1
+    send('textDocument/formatting', dict(textDocument=dict(uri=uri),options=dict(tabSize=2,insertSpaces=True)), 11)
+    assert receive()['result'] == []
     send('textDocument/didChange', dict(textDocument=dict(uri=uri,version=3),contentChanges=[dict(text=valid)]))
     assert receive()['params']['diagnostics'] == []
     send('textDocument/didChange', dict(textDocument=dict(uri=uri,version=2),contentChanges=[dict(text='bad')]))

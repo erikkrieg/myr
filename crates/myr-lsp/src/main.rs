@@ -3,7 +3,7 @@ use document::OpenDocument;
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, Response};
 use lsp_types::{
     DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
-    DocumentSymbolParams, TextDocumentPositionParams,
+    DocumentFormattingParams, DocumentSymbolParams, TextDocumentPositionParams,
 };
 use myr_language::catalog::Catalog;
 use serde_json::{Value, json};
@@ -53,7 +53,7 @@ fn serve(connection: &Connection, catalog: Option<Arc<Catalog>>) -> Result<(), B
             "capabilities": {
                 "positionEncoding":"utf-16",
                 "textDocumentSync":{"openClose":true,"change":1},
-                "documentSymbolProvider":true,"definitionProvider":true,"hoverProvider":true,
+                "documentFormattingProvider":true,"documentSymbolProvider":true,"definitionProvider":true,"hoverProvider":true,
                 "completionProvider":{"resolveProvider":false}
             },
             "serverInfo":{"name":"myr-lsp","version":env!("CARGO_PKG_VERSION")}
@@ -87,6 +87,12 @@ fn serve(connection: &Connection, catalog: Option<Arc<Catalog>>) -> Result<(), B
 fn respond(request: Request, documents: &BTreeMap<String, OpenDocument>) -> Response {
     let id = request.id.clone();
     let result: Result<Value, serde_json::Error> = (|| {
+        if request.method == "textDocument/formatting" {
+            let params: DocumentFormattingParams = serde_json::from_value(request.params)?;
+            return Ok(documents
+                .get(params.text_document.uri.as_str())
+                .map_or(json!([]), OpenDocument::formatting));
+        }
         if request.method == "textDocument/documentSymbol" {
             let params: DocumentSymbolParams = serde_json::from_value(request.params)?;
             return Ok(documents
@@ -113,7 +119,8 @@ fn respond(request: Request, documents: &BTreeMap<String, OpenDocument>) -> Resp
     })();
     if !matches!(
         request.method.as_str(),
-        "textDocument/documentSymbol"
+        "textDocument/formatting"
+            | "textDocument/documentSymbol"
             | "textDocument/hover"
             | "textDocument/definition"
             | "textDocument/completion"

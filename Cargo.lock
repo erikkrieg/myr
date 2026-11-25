@@ -466,6 +466,7 @@ dependencies = [
  "myr-layout",
  "serde",
  "serde_json",
+ "unicode-width",
 ]
 
 [[package]]

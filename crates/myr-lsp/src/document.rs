@@ -79,6 +79,14 @@ impl OpenDocument {
             )
             .collect()
     }
+    pub fn formatting(&self) -> Value {
+        match layout::format(&self.parsed.source, &self.text) {
+            Ok(text) if text != self.text => {
+                json!([{"range":Range::new(Position::new(0,0), position(&self.text, self.text.len())),"newText":text}])
+            }
+            _ => json!([]),
+        }
+    }
     pub fn symbols(&self) -> Value {
         let document = &self.parsed;
         json!(self.names().into_iter().map(|(name, source, kind)| {
