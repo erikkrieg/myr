@@ -1,6 +1,7 @@
 use super::*;
 mod buffer;
 mod neovim;
+mod recovery;
 pub use buffer::EditBuffer;
 mod session;
 pub use session::ConfigEditor;
@@ -10,7 +11,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EditScope {
     File,
     Pane(String),

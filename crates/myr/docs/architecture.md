@@ -617,3 +617,8 @@ can name CLI executables outside PATH. App code can instead set request fields.
 Floating editors currently require Unix and UTF-8 arguments; unsupported requests
 use suspend with the original `Command`. CLI launch/control calls have bounded
 waits, but the editor itself has no execution deadline.
+
+Durable configuration draft recovery is opt-in through `ConfigEditor::with_recovery`.
+The host owns the private storage location and notices; the framework owns the
+scoped baseline, save journal, locking and conflict checks. See
+[recovery](../../../docs/config-recovery.md). Recovery never changes domain state.

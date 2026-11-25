@@ -11,19 +11,21 @@ mod splice;
 /// A private scoped draft. Only validated saves are synchronized to the user file.
 #[derive(Debug)]
 pub struct EditBuffer {
-    directory: tempfile::TempDir,
-    destination: PathBuf,
-    scope: EditScope,
-    original: Option<String>,
-    synced: String,
-    repair: bool,
-    seen: String,
-    next_poll: Instant,
-    pending: Option<(String, Instant)>,
+    pub(super) directory: PathBuf,
+    pub(super) _temporary: Option<tempfile::TempDir>,
+    pub(super) recovery: Option<super::recovery::Recovery>,
+    pub(super) destination: PathBuf,
+    pub(super) scope: EditScope,
+    pub(super) original: Option<String>,
+    pub(super) synced: String,
+    pub(super) repair: bool,
+    pub(super) seen: String,
+    pub(super) next_poll: Instant,
+    pub(super) pending: Option<(String, Instant)>,
 }
 impl EditBuffer {
     pub fn path(&self) -> PathBuf {
-        self.directory.path().join("ui.myr")
+        self.directory.join("ui.myr")
     }
     pub fn scope(&self) -> &EditScope {
         &self.scope
@@ -116,6 +118,14 @@ impl EditBuffer {
         let document = parse(&source.name, &candidate)?;
         application.resolve(&document.overrides)?;
         let changed = self.original.as_deref().unwrap_or("") != candidate;
+        self.checkpoint(Some((
+            if changed {
+                Some(candidate.clone())
+            } else {
+                self.original.clone()
+            },
+            text.to_owned(),
+        )))?;
         if changed {
             write_config(&self.destination, self.original.as_deref(), &candidate).map_err(|e| {
                 Error::new(
@@ -127,6 +137,7 @@ impl EditBuffer {
         }
         self.synced = text.to_owned();
         self.repair = false;
+        self.checkpoint(None)?;
         Ok(changed)
     }
 }
@@ -142,13 +153,7 @@ impl ApplicationDefinition {
         let path = path.as_ref();
         let source = Source::rust(path.display().to_string());
         let io_error = |e: std::io::Error| Error::new(&source, e.to_string());
-        let destination = match fs::canonicalize(path) {
-            Ok(path) => path,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                std::path::absolute(path).map_err(io_error)?
-            }
-            Err(e) => return Err(io_error(e)),
-        };
+        let destination = destination(path)?;
         let original = match fs::metadata(&destination) {
             Ok(_) => Some(parser::read_text(&destination)?),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -187,7 +192,9 @@ impl ApplicationDefinition {
                 .map_err(io_error)?;
         }
         let buffer = EditBuffer {
-            directory,
+            directory: directory.path().to_owned(),
+            _temporary: Some(directory),
+            recovery: None,
             destination,
             scope,
             original,
@@ -205,3 +212,30 @@ impl ApplicationDefinition {
 #[cfg(test)]
 #[path = "buffer_tests.rs"]
 mod tests;
+
+pub(super) fn destination(path: &Path) -> Result<PathBuf, Error> {
+    let source = Source::rust(path.display().to_string());
+    let error = |e: std::io::Error| Error::new(&source, e.to_string());
+    let absolute = std::path::absolute(path).map_err(error)?;
+    let mut ancestor = absolute.as_path();
+    loop {
+        match fs::canonicalize(ancestor) {
+            Ok(mut base) => {
+                for component in absolute.strip_prefix(ancestor).unwrap().components() {
+                    match component {
+                        std::path::Component::ParentDir => {
+                            base.pop();
+                        }
+                        std::path::Component::CurDir => (),
+                        component => base.push(component.as_os_str()),
+                    }
+                }
+                return Ok(base);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                ancestor = ancestor.parent().ok_or_else(|| error(e))?;
+            }
+            Err(e) => return Err(error(e)),
+        }
+    }
+}

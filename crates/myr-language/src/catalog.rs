@@ -211,6 +211,22 @@ impl Catalog {
                 source: settings.border.source.clone(),
                 layer: settings.border.layer,
             },
+            ["floating", "width"] => {
+                setting_node(&settings.floating.width, |v| Value::Number(v.to_string()))
+            }
+            ["floating", "height"] => {
+                setting_node(&settings.floating.height, |v| Value::Number(v.to_string()))
+            }
+            ["floating", "position"] => setting_node(&settings.floating.position, |v| {
+                Value::String(
+                    match v {
+                        myr_layout::FloatingPosition::Center => "center",
+                        myr_layout::FloatingPosition::Bottom => "bottom",
+                        myr_layout::FloatingPosition::Fill => "fill",
+                    }
+                    .into(),
+                )
+            }),
             keys => settings.widget.path(keys)?.clone(),
         };
         Ok(Explanation {
@@ -225,5 +241,13 @@ impl Catalog {
                 .and_then(|p| p.settings.iter().find(|s| s.path == path))
                 .map(|s| s.description.clone()),
         })
+    }
+}
+
+fn setting_node<T>(setting: &myr_layout::Setting<T>, value: impl FnOnce(&T) -> Value) -> Options {
+    Options {
+        value: value(&setting.value),
+        source: setting.source.clone(),
+        layer: setting.layer,
     }
 }

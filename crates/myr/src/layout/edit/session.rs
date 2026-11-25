@@ -6,8 +6,23 @@ pub struct ConfigEditor {
     buffer: Option<EditBuffer>,
     command: Option<std::process::Command>,
     active: bool,
+    recovery: Option<PathBuf>,
 }
 impl ConfigEditor {
+    /// Retain drafts across restarts in an application-selected private directory.
+    pub fn with_recovery(directory: impl Into<PathBuf>) -> Self {
+        Self {
+            recovery: Some(directory.into()),
+            ..Self::default()
+        }
+    }
+    /// An existing draft may be reopened with the same scoped command or discarded explicitly.
+    pub fn recovery_path(&self) -> Option<PathBuf> {
+        self.recovery
+            .as_ref()
+            .map(|p| p.join("ui.myr"))
+            .filter(|p| p.exists())
+    }
     pub fn active(&self) -> bool {
         self.active
     }
@@ -29,7 +44,7 @@ impl ConfigEditor {
         crate::editor::command_at(editor, path, 1, 1)
             .map_err(|e| Error::new(&source, e.to_string()))?;
         if let Some(buffer) = &self.buffer
-            && buffer.scope() != &scope
+            && (buffer.scope() != &scope || buffer.destination != buffer::destination(path)?)
         {
             return Err(Error::new(
                 &source,
@@ -40,7 +55,10 @@ impl ConfigEditor {
             ));
         }
         if self.buffer.is_none() {
-            self.buffer = Some(application.prepare_buffer(path, scope, context)?);
+            self.buffer = Some(match &self.recovery {
+                Some(root) => application.prepare_recoverable_buffer(path, scope, context, root)?,
+                None => application.prepare_buffer(path, scope, context)?,
+            });
         }
         self.command = Some(
             self.buffer
@@ -80,6 +98,7 @@ impl ConfigEditor {
                 return Err(error);
             }
         };
+        buffer.clear_recovery()?;
         self.buffer = None;
         let status = result.map_err(|e| Error::new(&source, e.to_string()))?;
         if !status.success() {
@@ -96,6 +115,11 @@ impl ConfigEditor {
                 &Source::rust("configuration editor"),
                 "Close the external editor before discarding its draft",
             ));
+        }
+        if let Some(buffer) = &self.buffer {
+            buffer.clear_recovery()?;
+        } else if let Some(root) = &self.recovery {
+            super::recovery::discard(root)?;
         }
         self.buffer = None;
         self.command = None;

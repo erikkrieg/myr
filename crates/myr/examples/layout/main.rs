@@ -421,11 +421,22 @@ impl Application for App {
                 self.theme,
             );
         }
+        let recovery = self
+            .reload
+            .as_ref()
+            .filter(|r| !r.editor.active())
+            .and_then(|r| r.editor.recovery_path());
+        let footer = recovery.map_or_else(
+            || page.focus.context().mode.label().to_owned(),
+            |path| {
+                format!(
+                    "Draft retained in {} · reopen its edit command or :discardConfig",
+                    path.display()
+                )
+            },
+        );
         frame.render_widget(
-            Paragraph::new(
-                self.theme
-                    .line(page.focus.context().mode.label(), Role::Muted),
-            ),
+            Paragraph::new(self.theme.line(footer, Role::Muted)),
             regions[3],
         );
         if self.config_error.is_some() || self.editor_error.is_some() {

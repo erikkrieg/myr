@@ -14,11 +14,12 @@ impl LiveConfig {
         application: ApplicationDefinition,
         path: std::path::PathBuf,
     ) -> Self {
+        let editor = ConfigEditor::with_recovery(path.with_extension("myr-draft"));
         Self {
             watcher,
             application,
             path,
-            editor: ConfigEditor::default(),
+            editor,
             pending: None,
         }
     }
