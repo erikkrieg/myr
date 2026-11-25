@@ -11,7 +11,8 @@ lazy.nvim and Neovim 0.11 or later:
 
 ```lua
 {
-  "erikkrieg/myr",
+  "erikkrieg/myr.nvim",
+  main = "myr",
   lazy = false,
   opts = {},
 }
@@ -27,7 +28,7 @@ cargo install --locked --path crates/myr-lsp --root ~/.local
 
 Put `~/.local/bin` on PATH. Alternatively set
 `opts = { cmd = { '/absolute/path/to/myr/target/debug/myr-lsp' } }` after `just build`.
-For a native package, symlink the checkout into
+For a native package, symlink `editors/neovim` into
 `~/.local/share/nvim/site/pack/local/start/myr`, then call `vim.lsp.enable('myr')`.
 Without LSP, install/load the plugin without calling setup; syntax works on its own.
 Other editors can launch `myr-lsp --stdio` for language ID `myr` and extension `.myr`.
@@ -46,9 +47,10 @@ highlighting only; use the plugin setup above to enable LSP features.
 
 ## Runtime assets
 
-The root syntax/filetype entries link to assets inside `crates/myr/neovim`.
-Keeping the embedded assets inside the crate lets Cargo and Nix vendor it without
-requiring files outside the package. Both editor integrations use the same files.
+The canonical runtime is `editors/neovim`, also a small `myr-neovim` asset crate.
+Its embedded files stay inside that Cargo package so Git and Nix vendoring work.
+The framework and standalone plugin consume the same syntax/filetype files.
+Distribution excludes the asset crate and tests; see [distributions](distributions.md).
 
 ## Checks
 

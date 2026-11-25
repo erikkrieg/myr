@@ -41,9 +41,9 @@ test-ui-background *args:
     @python3 -B crates/myr/tests/background_pty.py --build "$@"
 
 test-syntax *args:
-    @nvim --headless -u NONE -i NONE -n -l tests/neovim/syntax.lua
-    @python3 -B tests/neovim/terminal.py "$@"
+    @nvim --headless -u NONE -i NONE -n -l editors/neovim/tests/syntax.lua
+    @python3 -B editors/neovim/tests/terminal.py "$@"
 
 test-lsp:
     python3 -B tests/lsp.py target/debug/myr-lsp
-    nvim --headless -u NONE -i NONE -n -l tests/neovim/lsp.lua target/debug/myr-lsp
+    nvim --headless -u NONE -i NONE -n -l editors/neovim/tests/lsp.lua target/debug/myr-lsp

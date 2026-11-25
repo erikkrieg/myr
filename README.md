@@ -7,8 +7,10 @@ editor tooling. Applications consume a pinned Myr Git revision.
   scoped configuration editing, and the standalone playgrounds.
 - `crates/myr-macros`: `Widget` derive support.
 - `crates/myr-period`: application-independent date/period expressions.
+- `crates/myr-layout`: shared declarative model, grid validation and layer resolution.
+- `crates/myr-language`: `.myr` parser, source ranges and source-edit helpers.
 - `crates/myr-lsp`: a standard Language Server Protocol server over stdio.
-- `ftdetect/`, `syntax/`, `lua/`, `lsp/`: a conventional Neovim runtime plugin.
+- `editors/neovim`: the Neovim plugin and optional embedded syntax assets.
 
 Pane layout and configuration belong here. Domain models, widget-specific setting
 contracts, persistence and application queries belong to the host application.
@@ -38,6 +40,6 @@ For coordinated local development, use a temporary Cargo source patch pointing
 to your Myr checkout; never commit that machine-specific override.
 
 [Framework API](crates/myr/README.md) ·
-[Architecture](crates/myr/docs/architecture.md) ·
+[Workspace architecture](docs/architecture.md) ·
 [Language and configuration](crates/myr/docs/layout.md) ·
 [Neovim setup](docs/neovim.md) · [LSP scope](docs/lsp.md)

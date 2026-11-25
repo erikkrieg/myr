@@ -1,15 +1,16 @@
 """A real Neovim session with only the local layout runtime and synthetic data."""
 import argparse
+import os
 from pathlib import Path
 import shutil
 import sys
 import time
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 from test_support.terminal import Session
 
-runtime = ROOT
+runtime = Path(os.environ.get("MYR_NVIM_RUNTIME", ROOT / "editors/neovim"))
 parser = argparse.ArgumentParser()
 parser.add_argument("--artifacts", type=Path)
 args = parser.parse_args()
@@ -19,7 +20,7 @@ ui = Session(binary, 120, [
     "-u", "NONE", "-i", "NONE", "-n",
     "--cmd", "set rtp^=" + str(runtime).replace(" ", "\\ "),
     "--cmd", "filetype on", "--cmd", "syntax enable", "+set number termguicolors",
-    str(runtime / "tests/neovim/example.myr"),
+    str(ROOT / "editors/neovim/tests/example.myr"),
 ])
 try:
     ui.wait("Synthetic layout")

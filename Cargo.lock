@@ -446,6 +446,7 @@ dependencies = [
  "myr-language",
  "myr-layout",
  "myr-macros",
+ "myr-neovim",
  "myr-period",
  "ratatui",
  "serde",
@@ -493,6 +494,10 @@ dependencies = [
  "quote",
  "syn 2.0.119",
 ]
+
+[[package]]
+name = "myr-neovim"
+version = "0.1.0"
 
 [[package]]
 name = "myr-period"

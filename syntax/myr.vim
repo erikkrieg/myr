@@ -1,1 +1,0 @@
-../crates/myr/neovim/syntax/myr.vim

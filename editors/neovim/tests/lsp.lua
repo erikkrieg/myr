@@ -1,4 +1,5 @@
-local root = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h:h')
+local source = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h')
+local root = vim.env.MYR_NVIM_RUNTIME or source
 vim.opt.runtimepath:prepend(root)
 vim.cmd('filetype on')
 vim.cmd('syntax enable')

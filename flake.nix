@@ -14,7 +14,7 @@
           pkgs = import nixpkgs { inherit system; overlays = [ rust-overlay.overlays.default ]; };
           toolchain = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
           craneLib = (crane.mkLib pkgs).overrideToolchain toolchain;
-          src = pkgs.lib.fileset.toSource { root = ./.; fileset = pkgs.lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./.cargo/config.toml ./crates ./test_support ./syntax ./ftdetect ./lua ]; };
+          src = pkgs.lib.fileset.toSource { root = ./.; fileset = pkgs.lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./.cargo/config.toml ./crates ./test_support ./editors ]; };
           args = { inherit src; pname = "myr"; version = "0.1.0"; cargoExtraArgs = "--workspace --all-features --locked --offline"; strictDeps = true; };
           package = craneLib.buildPackage (args // { cargoArtifacts = craneLib.buildDepsOnly args; });
         in { inherit pkgs toolchain package; };

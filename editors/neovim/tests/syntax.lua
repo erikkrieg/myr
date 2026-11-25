@@ -1,4 +1,5 @@
-local root = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h:h')
+local source = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h')
+local root = vim.env.MYR_NVIM_RUNTIME or source
 vim.opt.runtimepath:prepend(root)
 vim.cmd('filetype on')
 vim.cmd('syntax enable')
@@ -19,7 +20,7 @@ local function open(path)
   equal(vim.b.current_syntax, 'myr', path .. ' syntax')
 end
 
-open(root .. '/tests/neovim/example.myr')
+open(source .. '/tests/example.myr')
 token(1, 'Synthetic', 'myrComment')
 token(2, 'pane', 'myrDeclaration')
 token(2, 'declaration context', 'myrNameComment')

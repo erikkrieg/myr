@@ -24,3 +24,9 @@ Layer order and grid replacement semantics are implemented once in `myr-layout`.
 The language and runtime must not maintain separate resolver implementations.
 A failed widget decode prevents publishing the complete runtime configuration.
 See [framework architecture](../crates/myr/docs/architecture.md) for runtime ownership.
+
+`editors/neovim` is the canonical editor runtime. Its tiny `myr-neovim` asset
+crate lets config-enabled applications embed syntax files without paths outside
+the Cargo package. The standalone plugin exports only editor runtime files.
+The LSP executable is installed separately; neither editor installation nor
+server execution needs the terminal framework.

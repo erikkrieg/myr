@@ -16,17 +16,7 @@ pub(super) fn command(
         return Ok(original);
     }
     let runtime = buffer.path().with_file_name("neovim");
-    for (name, text) in [
-        (
-            "syntax/myr.vim",
-            include_str!("../../../neovim/syntax/myr.vim"),
-        ),
-        (
-            "ftdetect/myr.vim",
-            include_str!("../../../neovim/ftdetect/myr.vim"),
-        ),
-        ("session.lua", include_str!("../../../neovim/session.lua")),
-    ] {
+    for (name, text) in myr_neovim::SESSION_FILES {
         let path = runtime.join(name);
         fs::create_dir_all(path.parent().unwrap())?;
         fs::write(path, text)?;
