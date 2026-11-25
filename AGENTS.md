@@ -16,6 +16,9 @@
 
 ## Documentation
 
+- Follow `docs/documentation-style.md`; use `$readme-skills` for README work and
+  `$diataxis-documentation` for guides, reference, and explanations when available.
+
 - Write for a developer learning Myr, starting with a concrete task or example.
 - Use diagrams, real TUI captures, small comparison tables, and GitHub callouts
   where they explain more clearly than prose. Color must also have a text label.
