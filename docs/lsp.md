@@ -7,8 +7,8 @@ stderr. Neovim's built-in client is the first supported integration.
 Implemented: parser diagnostics and warnings on open/change, clearing on close,
 document symbols, keyword and local pane-name completion, grid-reference
 navigation to local pane declarations, and hover descriptions. Full-document
-synchronization is advertised; obsolete document versions are ignored. The server
-uses the same parser as the runtime, including JSON5 and application-defined widget
+synchronization is advertised; obsolete document versions are ignored. The server depends on `myr-language`, with no terminal UI dependency. It
+uses the same parser and shared layout definitions as the runtime, including JSON5 and application-defined widget
 settings. It never writes configuration or invokes application commands.
 
 The initial server is document-scoped. It does not guess a host application's

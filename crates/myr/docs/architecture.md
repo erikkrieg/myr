@@ -482,6 +482,11 @@ range, while later unsaved edits are discarded.
 
 ## Declarative layout configuration
 
+The [workspace architecture](../../../docs/architecture.md) separates the shared
+`myr-layout` contract, `myr-language` source handling and runtime binding. The
+framework facade uses these same model types and resolver; the LSP has no terminal
+dependency.
+
 `layout` is an optional composition over existing panes and focus. Its validated
 Rust model, settings precedence and routing integration are documented in
 [Declarative layouts](layout.md). It describes geometry and presentation policy;

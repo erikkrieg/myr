@@ -51,40 +51,7 @@ impl PaneCatalog {
         self.panes.values().find(|pane| pane.id == id)
     }
 }
-#[derive(Clone, Debug, Default)]
-pub struct ScreenPatch {
-    pub title: Option<Located<String>>,
-    pub panes: BTreeMap<String, PanePatch>,
-}
-#[derive(Clone, Debug)]
-pub struct ScreenSpec {
-    pub name: Located<String>,
-    pub settings: ScreenPatch,
-    pub layout: LayoutSpec,
-    /// Application policy; configuration cannot override it.
-    pub customizable: bool,
-}
-impl ScreenSpec {
-    pub fn new(name: impl Into<String>, layout: LayoutSpec) -> Self {
-        Self {
-            name: name.into().into(),
-            settings: ScreenPatch::default(),
-            layout,
-            customizable: true,
-        }
-    }
-}
-#[derive(Clone, Debug)]
-pub struct ScreenOverride {
-    pub name: Located<String>,
-    pub settings: ScreenPatch,
-    pub layout: Option<LayoutSpec>,
-}
-#[derive(Clone, Debug, Default)]
-pub struct Overrides {
-    pub panes: BTreeMap<String, Located<PanePatch>>,
-    pub screens: Vec<ScreenOverride>,
-}
+pub use myr_layout::{Overrides, ScreenOverride, ScreenPatch, ScreenSpec};
 /// Application declarations over registered widget capabilities and defaults.
 /// Screens here are complete definitions; settings-only inheritance belongs to user overrides.
 #[derive(Clone, Debug)]
@@ -97,29 +64,13 @@ impl ApplicationDefinition {
         catalog: &PaneCatalog,
         declarations: &Overrides,
     ) -> Result<Self, Error> {
+        let model =
+            myr_layout::ApplicationDefinition::from_declarations(&catalog.model()?, declarations)?;
         let mut panes = catalog.clone();
-        for (name, patch) in &declarations.panes {
-            let pane = panes
-                .panes
-                .get_mut(name)
-                .ok_or_else(|| Error::new(&patch.source, format!("Unknown pane {name:?}")))?;
-            pane.defaults.overlay(&patch.value);
+        for pane in panes.panes.values_mut() {
+            pane.defaults = model.panes.get(&pane.name.value).unwrap().defaults.clone();
         }
-        let screens = declarations
-            .screens
-            .iter()
-            .map(|screen| {
-                let layout = screen.layout.clone().ok_or_else(|| {
-                    Error::new(&screen.name.source, "Application screens require a layout")
-                })?;
-                Ok(ScreenSpec {
-                    name: screen.name.clone(),
-                    settings: screen.settings.clone(),
-                    layout,
-                    customizable: true,
-                })
-            })
-            .collect::<Result<Vec<_>, Error>>()?;
+        let screens = model.screens;
         Ok(Self { panes, screens })
     }
     pub fn resolve(&self, user: &Overrides) -> Result<Configuration, Error> {
@@ -165,146 +116,49 @@ impl Configuration {
     }
 }
 
-/// Resolve complete effective screens before publishing a new configuration.
-/// This is the single precedence policy: app pane < app screen < user pane < user screen.
+impl PaneCatalog {
+    pub fn model(&self) -> Result<myr_layout::PaneCatalog, Error> {
+        myr_layout::PaneCatalog::new(
+            self.iter()
+                .map(|pane| myr_layout::PaneSpec {
+                    name: pane.name.clone(),
+                    minimum: myr_layout::Size::new(pane.minimum.width, pane.minimum.height),
+                    widget: pane.widget.defaults.clone(),
+                    defaults: pane.defaults.clone(),
+                })
+                .collect(),
+        )
+    }
+}
+
 pub fn resolve(
     catalog: &PaneCatalog,
     applications: &[ScreenSpec],
     user: &Overrides,
 ) -> Result<Configuration, Error> {
-    for (name, patch) in &user.panes {
-        if catalog.get(name).is_none() {
-            return Err(Error::new(&patch.source, format!("Unknown pane {name:?}")));
-        }
-    }
-    let mut apps = BTreeMap::new();
-    for app in applications {
-        valid_name(&app.name)?;
-        if apps.insert(app.name.value.as_str(), app).is_some() {
-            return Err(Error::new(&app.name.source, "Duplicate application screen"));
-        }
-    }
-    let mut overrides = BTreeMap::new();
-    for screen in &user.screens {
-        valid_name(&screen.name)?;
-        if overrides
-            .insert(screen.name.value.as_str(), screen)
-            .is_some()
-        {
-            return Err(Error::new(&screen.name.source, "Duplicate user screen"));
-        }
-        if apps
-            .get(screen.name.value.as_str())
-            .is_some_and(|s| !s.customizable)
-        {
-            return Err(Error::new(
-                &screen.name.source,
-                "Application does not allow overrides of this screen",
-            ));
-        }
-    }
-    let names: BTreeSet<_> = apps.keys().chain(overrides.keys()).copied().collect();
+    let model = myr_layout::resolve(&catalog.model()?, applications, user)?;
     let mut screens = BTreeMap::new();
-    for name in names {
-        let app = apps.get(name).copied();
-        let over = overrides.get(name).copied();
-        let source = over
-            .map(|s| &s.name.source)
-            .or_else(|| app.map(|s| &s.name.source))
-            .unwrap();
-        let spec = over
-            .and_then(|s| s.layout.as_ref())
-            .or_else(|| app.map(|s| &s.layout))
-            .ok_or_else(|| Error::new(source, "New screens require a layout"))?;
-        let layout = Layout::validate(spec, catalog)?;
-        let mut title = Setting {
-            value: name.to_string(),
-            layer: Layer::Framework,
-            source: source.clone(),
-        };
-        for (settings, layer) in [
-            (app.map(|s| &s.settings), Layer::ApplicationScreen),
-            (over.map(|s| &s.settings), Layer::UserScreen),
-        ] {
-            if let Some(settings) = settings {
-                if let Some(value) = &settings.title {
-                    if value.value.chars().any(char::is_control) {
-                        return Err(Error::new(
-                            &value.source,
-                            "Title contains a control character",
-                        ));
-                    }
-                    title = Setting {
-                        value: value.value.clone(),
-                        source: value.source.clone(),
-                        layer,
-                    };
-                }
-                for pane in settings.panes.keys() {
-                    if catalog.get(pane).is_none() {
-                        return Err(Error::new(
-                            source,
-                            format!("Unknown pane override {pane:?}"),
-                        ));
-                    }
-                }
-            }
-        }
+    for screen in model.screens() {
         let mut panes = BTreeMap::new();
-        // Validate settings for hidden panes too: a later responsive variant may expose them.
-        for pane in catalog.panes.values() {
-            let mut title = Setting::default(pane.name.value.clone());
-            let mut border = Setting::default(true);
-            let mut floating = FloatingSettings::default();
-            let mut values = pane.widget.defaults.clone();
-            values.set_layer(Layer::ApplicationPane);
-            let patches = [
-                (Some(&pane.defaults), Layer::ApplicationPane),
-                (
-                    app.and_then(|a| a.settings.panes.get(&pane.name.value)),
-                    Layer::ApplicationScreen,
-                ),
-                (
-                    user.panes
-                        .get(&pane.name.value)
-                        .filter(|_| app.is_none_or(|a| a.customizable))
-                        .map(|p| &p.value),
-                    Layer::UserPane,
-                ),
-                (
-                    over.and_then(|s| s.settings.panes.get(&pane.name.value)),
-                    Layer::UserScreen,
-                ),
-            ];
-            for (patch, layer) in patches {
-                if let Some(patch) = patch {
-                    title.apply(&patch.title, layer);
-                    border.apply(&patch.border, layer);
-                    floating.apply(&patch.floating, layer)?;
-                    values.overlay(&patch.widget, layer);
-                }
-            }
-            if title.value.chars().any(char::is_control) {
-                return Err(Error::new(
-                    &title.source,
-                    "Pane title contains a control character",
-                ));
-            }
-            let settings = PaneSettings {
-                title,
-                border,
-                floating,
-                widget: pane.widget.resolve(values)?,
-            };
-            panes.insert(pane.id, settings);
+        for pane in catalog.iter() {
+            let values = screen.pane(&pane.name.value).unwrap();
+            panes.insert(
+                pane.id,
+                PaneSettings {
+                    title: values.title.clone(),
+                    border: values.border.clone(),
+                    floating: FloatingSettings(values.floating.clone()),
+                    widget: pane.widget.resolve(values.widget.clone())?,
+                },
+            );
         }
         screens.insert(
-            name.to_string(),
+            screen.name().to_owned(),
             ResolvedScreen {
-                name: name.to_string(),
-                title,
-                layout,
-                layout_source: spec.default.source.clone(),
+                name: screen.name().to_owned(),
+                title: screen.title().clone(),
+                layout: Layout::bind(screen.layout(), catalog),
+                layout_source: screen.layout_source().clone(),
                 panes,
             },
         );

@@ -9,10 +9,12 @@ publish.workspace = true
 default = []
 derive = ["dep:myr-macros"]
 json5 = []
-layout-config = ["dep:json5", "dep:serde"]
+layout-config = ["dep:json5", "dep:serde", "dep:myr-language", "myr-layout/serde"]
 period-picker = ["dep:myr-period"]
 
 [dependencies]
+myr-layout = { path = "../myr-layout" }
+myr-language = { path = "../myr-language", optional = true }
 myr-macros = { path = "../myr-macros", optional = true }
 myr-period = { path = "../myr-period", optional = true }
 # Clamp scrolling using the actual wrapped height, including on narrow panes.

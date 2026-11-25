@@ -1,70 +1,8 @@
-use super::{Error, Located, PaneCatalog};
+use super::PaneCatalog;
 use crate::focus::{Focus, PaneId, Target};
+pub use myr_layout::{Comparison, Condition, Dimension, GridSpec, LayoutSpec};
 use ratatui::layout::{Rect, Size};
-use std::collections::BTreeMap;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Dimension {
-    Cols,
-    Rows,
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Comparison {
-    Less,
-    LessEqual,
-    Greater,
-    GreaterEqual,
-}
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Condition {
-    Compare(Dimension, Comparison, u16),
-    And(Box<Self>, Box<Self>),
-    Or(Box<Self>, Box<Self>),
-}
-impl Condition {
-    pub fn matches(&self, size: Size) -> bool {
-        match self {
-            Self::Compare(dimension, comparison, bound) => {
-                let actual = match dimension {
-                    Dimension::Cols => size.width,
-                    Dimension::Rows => size.height,
-                };
-                match comparison {
-                    Comparison::Less => actual < *bound,
-                    Comparison::LessEqual => actual <= *bound,
-                    Comparison::Greater => actual > *bound,
-                    Comparison::GreaterEqual => actual >= *bound,
-                }
-            }
-            Self::And(a, b) => a.matches(size) && b.matches(size),
-            Self::Or(a, b) => a.matches(size) || b.matches(size),
-        }
-    }
-}
-#[derive(Clone, Debug)]
-pub struct GridSpec(pub Vec<Vec<Located<String>>>);
-impl GridSpec {
-    pub fn rows(rows: &[&[&str]]) -> Self {
-        Self(
-            rows.iter()
-                .map(|row| row.iter().map(|name| name.to_string().into()).collect())
-                .collect(),
-        )
-    }
-}
-#[derive(Clone, Debug)]
-pub struct LayoutSpec {
-    pub default: Located<GridSpec>,
-    pub variants: Vec<(Located<Condition>, Located<GridSpec>)>,
-}
-impl LayoutSpec {
-    pub fn new(grid: GridSpec) -> Self {
-        Self {
-            default: grid.into(),
-            variants: vec![],
-        }
-    }
-}
 #[derive(Clone, Debug)]
 struct Region {
     target: Target,
@@ -106,74 +44,26 @@ impl std::fmt::Display for TooSmall {
 }
 impl std::error::Error for TooSmall {}
 impl Grid {
-    fn validate(spec: &Located<GridSpec>, catalog: &PaneCatalog) -> Result<Self, Error> {
-        let rows = &spec.value.0;
-        let columns = rows.first().map_or(0, Vec::len);
-        if columns == 0 || rows.len() > u16::MAX as usize || columns > u16::MAX as usize {
-            return Err(Error::new(
-                &spec.source,
-                "A layout needs a nonempty, terminal-sized grid",
-            ));
+    fn bind(grid: &myr_layout::Grid, catalog: &PaneCatalog) -> Self {
+        Self {
+            columns: grid.columns(),
+            rows: grid.rows(),
+            regions: grid
+                .regions()
+                .iter()
+                .map(|region| {
+                    let pane = catalog.get(&region.pane).expect("Validated pane catalog");
+                    Region {
+                        target: Target::new(pane.id, pane.kind),
+                        x: region.x,
+                        y: region.y,
+                        width: region.width,
+                        height: region.height,
+                        minimum: pane.minimum,
+                    }
+                })
+                .collect(),
         }
-        if rows.iter().any(|row| row.len() != columns) {
-            return Err(Error::new(
-                &spec.source,
-                "Grid rows must have equal column counts",
-            ));
-        }
-        let mut bounds: BTreeMap<&str, (usize, usize, usize, usize, usize)> = BTreeMap::new();
-        let mut order = vec![];
-        for (y, row) in rows.iter().enumerate() {
-            for (x, cell) in row.iter().enumerate() {
-                if cell.value == "empty" {
-                    continue;
-                }
-                if catalog.get(&cell.value).is_none() {
-                    return Err(Error::new(
-                        &cell.source,
-                        format!("Unknown pane {:?}", cell.value),
-                    ));
-                }
-                let name = cell.value.as_str();
-                if !bounds.contains_key(name) {
-                    order.push(cell);
-                }
-                let b = bounds.entry(name).or_insert((x, y, x, y, 0));
-                b.0 = b.0.min(x);
-                b.1 = b.1.min(y);
-                b.2 = b.2.max(x);
-                b.3 = b.3.max(y);
-                b.4 += 1;
-            }
-        }
-        if order.is_empty() {
-            return Err(Error::new(&spec.source, "A screen needs at least one pane"));
-        }
-        let mut regions = vec![];
-        for cell in order {
-            let (x, y, right, bottom, count) = bounds[cell.value.as_str()];
-            let (width, height) = (right - x + 1, bottom - y + 1);
-            if width * height != count {
-                return Err(Error::new(
-                    &cell.source,
-                    format!("Pane {:?} must occupy one rectangle", cell.value),
-                ));
-            }
-            let pane = catalog.get(&cell.value).unwrap();
-            regions.push(Region {
-                target: Target::new(pane.id, pane.kind),
-                x,
-                y,
-                width,
-                height,
-                minimum: pane.minimum,
-            });
-        }
-        Ok(Self {
-            columns,
-            rows: rows.len(),
-            regions,
-        })
     }
     pub fn targets(&self, area: Rect) -> Result<Vec<Target>, TooSmall> {
         let x = |cell: usize| {
@@ -206,23 +96,23 @@ impl Grid {
     }
 }
 impl Layout {
-    pub(crate) fn validate(spec: &LayoutSpec, catalog: &PaneCatalog) -> Result<Self, Error> {
-        Ok(Self {
-            default: Grid::validate(&spec.default, catalog)?,
-            variants: spec
-                .variants
+    pub(super) fn bind(layout: &myr_layout::Layout, catalog: &PaneCatalog) -> Self {
+        Self {
+            default: Grid::bind(layout.default_grid(), catalog),
+            variants: layout
+                .variants()
                 .iter()
-                .map(|(condition, grid)| {
-                    Ok((condition.value.clone(), Grid::validate(grid, catalog)?))
-                })
-                .collect::<Result<_, Error>>()?,
-        })
+                .map(|(condition, grid)| (condition.clone(), Grid::bind(grid, catalog)))
+                .collect(),
+        }
     }
     /// Conditions use the full terminal size; geometry uses the host's content area.
     pub fn select(&self, terminal: Size) -> &Grid {
         self.variants
             .iter()
-            .find(|(condition, _)| condition.matches(terminal))
+            .find(|(condition, _)| {
+                condition.matches(myr_layout::Size::new(terminal.width, terminal.height))
+            })
             .map_or(&self.default, |(_, grid)| grid)
     }
     pub fn panes(&self) -> Vec<Target> {

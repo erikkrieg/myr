@@ -443,6 +443,8 @@ version = "0.1.0"
 dependencies = [
  "crossterm",
  "json5",
+ "myr-language",
+ "myr-layout",
  "myr-macros",
  "myr-period",
  "ratatui",
@@ -456,12 +458,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "myr-language"
+version = "0.1.0"
+dependencies = [
+ "json5",
+ "myr-layout",
+ "serde",
+]
+
+[[package]]
+name = "myr-layout"
+version = "0.1.0"
+dependencies = [
+ "json5",
+ "serde",
+]
+
+[[package]]
 name = "myr-lsp"
 version = "0.1.0"
 dependencies = [
  "lsp-server",
  "lsp-types",
- "myr",
+ "myr-language",
  "serde",
  "serde_json",
 ]

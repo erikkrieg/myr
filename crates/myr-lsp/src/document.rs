@@ -1,5 +1,5 @@
 use lsp_types::{Diagnostic, DiagnosticSeverity, Position, Range};
-use myr::layout::{self, Document, Source};
+use myr_language::{self as layout, Document, Source};
 use serde_json::{Value, json};
 
 pub struct OpenDocument {

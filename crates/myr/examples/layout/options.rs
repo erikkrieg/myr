@@ -72,7 +72,7 @@ impl Options {
                 .transpose()
                 .map_err(io::Error::other)?;
             self.definition()
-                .and_then(|app| app.resolve(&user.map(|doc| doc.overrides).unwrap_or_default()))
+                .and_then(|app| app.resolve(&user.map(|doc| doc.0.overrides).unwrap_or_default()))
                 .map_err(io::Error::other)
         }
         #[cfg(not(feature = "layout-config"))]
@@ -97,7 +97,7 @@ impl Options {
                 .and_then(|app| app.validate_file(&path))
                 .map_err(io::Error::other)?;
             println!("Valid layout: {}", path.display());
-            for warning in validated.document.warnings {
+            for warning in &validated.document.warnings {
                 eprintln!("{}: warning: {}", warning.source, warning.message);
             }
             Ok(())
