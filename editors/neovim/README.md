@@ -22,7 +22,8 @@ For syntax only, omit `opts`. With native Neovim packages, put this runtime in
 
 The server uses standard stdio LSP, so other editors can launch `myr-lsp --stdio`
 with language ID `myr`. Current services include diagnostics, symbols, completion,
-hover and definition navigation. Formatting is not implemented.
+hover, definition navigation and explicit document formatting with
+`vim.lsp.buf.format()`. Invalid files are left unchanged; format-on-save is not enabled.
 
 This plugin is maintained in [Myr's monorepo](https://github.com/erikkrieg/myr/tree/main/editors/neovim).
 The standalone repository is generated from that source. Changes belong in Myr;
