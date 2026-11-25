@@ -26,7 +26,7 @@ The consumer Nix shell supplies Rust and Git. From the directory where you keep
 your projects, run:
 
 ```sh
-nix develop 'git+ssh://git@github.com/erikkrieg/myr?rev=5423b25273a187a0717c38236673341749156523#app'
+nix develop 'git+ssh://git@github.com/erikkrieg/myr?ref=main#app'
 ```
 
 Nix needs flakes enabled. Keep this shell open for the tutorial; it does not
@@ -57,11 +57,12 @@ Append the dependency to `Cargo.toml`:
 ```toml
 [dependencies.myr]
 git = "ssh://git@github.com/erikkrieg/myr.git"
-rev = "5423b25273a187a0717c38236673341749156523"
+branch = "main"
 ```
 
-The revision keeps this tutorial on a known API. Myr is experimental; review the
-[compatibility notes](../../../docs/releases.md) when updating it.
+This dependency follows `main`; Cargo records the resolved commit in your app's
+`Cargo.lock`. Myr is experimental; review the [compatibility notes](../../../docs/releases.md)
+when updating it.
 
 ## 2. Draw a pane
 

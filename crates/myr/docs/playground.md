@@ -22,10 +22,10 @@ You need Nix with flakes enabled, an interactive terminal, and GitHub SSH access
 to the private `erikkrieg/myr` repository. The first launch builds the demos if they
 are not cached. No manual source checkout is needed.
 
-Set the pinned flake once in your shell, then start the playground:
+Use the flake from `main`, then start the playground:
 
 ```sh
-export MYR_FLAKE='git+ssh://git@github.com/erikkrieg/myr?rev=5423b25273a187a0717c38236673341749156523'
+export MYR_FLAKE='git+ssh://git@github.com/erikkrieg/myr?ref=main'
 nix run "$MYR_FLAKE#demo-playground"
 ```
 

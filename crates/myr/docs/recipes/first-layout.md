@@ -17,12 +17,12 @@
 
 ## Enable configuration
 
-Add `features` to your existing dependency, keeping its Git URL and revision:
+Add `features` to your existing dependency, keeping its Git URL and branch:
 
 ```toml
 [dependencies.myr]
 git = "ssh://git@github.com/erikkrieg/myr.git"
-rev = "5423b25273a187a0717c38236673341749156523"
+branch = "main"
 features = ["layout-config"]
 ```
 

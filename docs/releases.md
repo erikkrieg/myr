@@ -3,8 +3,9 @@
 [Contributing](contributing.md) / Release policy
 
 Myr is private and experimental. `0.1.0` is the current development line, not a
-promise that every commit on main is interchangeable. Pin a reviewed Git revision
-for applications and editor distributions. Breaking Rust API or `.myr` grammar
+promise that every commit on main is interchangeable. The guides follow `main`;
+Cargo records each application's resolved dependency in `Cargo.lock`. Release artifacts
+record their reviewed source revision. Breaking Rust API or `.myr` grammar
 changes require an upgrade note and a minor version bump before the next tagged
 release. Patch releases preserve public behavior and accepted configuration.
 Persisted recovery and catalog formats carry independent versions; unknown

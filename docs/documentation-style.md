@@ -45,6 +45,10 @@ serve framework users without assuming they are developing Myr itself.
 
 ## README presentation
 
+Lead with modal interaction and high configurability as defining features of Myr.
+User-facing Cargo dependencies and Nix setup/demo commands should follow `main`,
+without hardcoded commit hashes. Release provenance belongs in contributor docs.
+
 Use the [Ratatui README](https://github.com/ratatui/ratatui) as the visual
 reference. Study the rendered page, including its hierarchy, spacing, color,
 media, and navigation; matching its section names alone is insufficient.

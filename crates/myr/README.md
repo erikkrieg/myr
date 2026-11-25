@@ -1,15 +1,15 @@
 # Myr framework
 
-**Widgets inside configurable panes. Screens with meaningful navigation.**
+**Modal interaction. Highly configurable panes and screens.**
 
 [Start](docs/getting-started.md) · [Understand](docs/architecture.md) ·
 [Guides](docs/guide.md) · [Playground](docs/playground.md) · [Visual style](docs/ui-styling.md)
 
 ![A screen contains panes; panes frame widgets; the app owns shared data.](../../docs/assets/screen-anatomy.svg)
 
-Myr builds on Ratatui with reusable interaction components, typed routes,
-configuration, and terminal lifecycle management. Your application owns models,
-background work, validation, and persistence.
+Myr builds on Ratatui with Vim-style interaction modes, reusable widgets, typed
+routes, and layouts and settings that users can customize through `.myr` files.
+Your application owns models, background work, validation, and persistence.
 
 ## Start small
 

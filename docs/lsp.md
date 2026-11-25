@@ -23,7 +23,7 @@ Myr's tools are currently private. You need Nix with flakes enabled and GitHub S
 access to `erikkrieg/myr`. Install the standalone server and CLI:
 
 ```sh
-export MYR_FLAKE='git+ssh://git@github.com/erikkrieg/myr?rev=5423b25273a187a0717c38236673341749156523'
+export MYR_FLAKE='git+ssh://git@github.com/erikkrieg/myr?ref=main'
 nix profile add "$MYR_FLAKE#myr-lsp" "$MYR_FLAKE#myr-config"
 myr-lsp --version
 myr-config --version

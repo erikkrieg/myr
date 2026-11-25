@@ -24,10 +24,11 @@
 
 </div>
 
-**Myr** is a Rust framework for terminal apps built from widgets, panes, and screens.
-It builds on [Ratatui](https://github.com/ratatui/ratatui), adding shared interaction,
-navigation, and configurable layouts. Your application owns its data and decides
-what user actions mean.
+**Myr** is a Rust framework for **modal, highly configurable terminal apps**.
+Built on [Ratatui](https://github.com/ratatui/ratatui), it brings Vim-style interaction
+modes to widgets, panes, and screens. Apps can expose layouts and settings through
+`.myr` files, letting users rearrange screens and customize panes and widgets with
+live reload. Your application owns its data and decides what user actions mean.
 
 ## Quickstart
 
@@ -38,7 +39,7 @@ terminal. Myr is currently private: your GitHub SSH identity must have access to
 For a Nix-provided Rust toolchain, enter the consumer shell from any directory:
 
 ```sh
-nix develop 'git+ssh://git@github.com/erikkrieg/myr?rev=5423b25273a187a0717c38236673341749156523#app'
+nix develop 'git+ssh://git@github.com/erikkrieg/myr?ref=main#app'
 ```
 
 This requires Nix with flakes enabled. It provides Rust and Git without a Myr
@@ -52,12 +53,12 @@ cargo new hello-myr
 cd hello-myr
 ```
 
-Add this dependency to `Cargo.toml`. The revision pins the experimental API used here:
+Add Myr from `main` to `Cargo.toml`:
 
 ```toml
 [dependencies.myr]
 git = "ssh://git@github.com/erikkrieg/myr.git"
-rev = "5423b25273a187a0717c38236673341749156523"
+branch = "main"
 ```
 
 Replace `src/main.rs` with this complete application:
@@ -123,6 +124,7 @@ pieces and shows how to change the content, then add file-based layout.
 
 | Building block | Use it to… |
 | --- | --- |
+| [Modal interaction](crates/myr/docs/reference/interaction.md) | Navigate, select, and type through distinct interaction modes |
 | [Widgets and panes](crates/myr/docs/concepts/widgets-and-panes.md) | Place tables, forms, charts, text, and custom Rust widgets on a screen |
 | [Navigation](crates/myr/docs/concepts/navigation.md) | Open record screens, follow parent links, and revisit history |
 | [Background work](crates/myr/docs/concepts/background-work.md) | Keep the UI responsive while your app loads and saves data |
@@ -134,7 +136,7 @@ pieces and shows how to change the content, then add file-based layout.
 
 Use the [guide index](crates/myr/docs/guide.md) to find an interaction, or
 [generate the API reference](crates/myr/docs/guide.md#api-reference) for your dependency.
-Check [compatibility](docs/releases.md) before updating your pinned revision.
+Check [compatibility](docs/releases.md) when updating your dependency.
 
 ## Configure with .myr
 
@@ -158,7 +160,7 @@ are available for editing `.myr` files.
 Try the workbench pictured above without a manual checkout:
 
 ```sh
-nix run 'git+ssh://git@github.com/erikkrieg/myr?rev=5423b25273a187a0717c38236673341749156523#demo-showcase'
+nix run 'git+ssh://git@github.com/erikkrieg/myr?ref=main#demo-showcase'
 ```
 
 The first run builds the demo if it is not cached. Demos use synthetic data and
