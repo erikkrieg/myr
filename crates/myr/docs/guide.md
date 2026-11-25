@@ -1,8 +1,13 @@
 # Myr documentation
 
-**New to Myr?** Start with the picture, then run one small app.
+**Choose a starting point.** You can begin with a working app or with the concepts
+behind it.
 
-[Understand Myr](architecture.md) → [Build your first pane](getting-started.md) → [Explore the playground](playground.md)
+| I want to… | Start with |
+| --- | --- |
+| Make a small change and see it work | [Your first Myr app](getting-started.md) — change a pane title and widget content |
+| Understand the design before coding | [Understand Myr](architecture.md) — widgets, panes, screens, and data ownership |
+| Try the available interactions | [Explore the playground](playground.md) — selection, navigation, forms, and loading |
 
 ## Learn the concepts
 
