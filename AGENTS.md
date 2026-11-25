@@ -13,3 +13,14 @@
 - Review and commit completed changes. Preserve unrelated edits and stop only
   processes started for the task.
 - Keep comments concise and explain non-obvious constraints rather than code behavior.
+
+## Documentation
+
+- Write for a developer learning Myr, starting with a concrete task or example.
+- Use diagrams, real TUI captures, small comparison tables, and GitHub callouts
+  where they explain more clearly than prose. Color must also have a text label.
+- Generate screenshots from runnable synthetic examples with the PTY capture tool;
+  label explanatory illustrations separately. See `docs/assets/README.md`.
+- Keep overview pages short and link to focused concepts, recipes, and reference.
+  Add behavior to its topic rather than appending paragraphs to architecture.
+- Preserve ownership/lifecycle guarantees and verify links and examples when moving docs.

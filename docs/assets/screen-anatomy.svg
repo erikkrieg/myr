@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="620" viewBox="0 0 1080 620" role="img" aria-labelledby="title desc">
+<title id="title">How a Myr screen fits together</title>
+<desc id="desc">A document screen contains a list pane and a preview pane. Each pane frames a widget. The application owns shared documents and services outside the screen. Widgets send intent to the application and receive presentation data.</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6" fill="none" stroke="#95d9bb" stroke-width="1.5"/></marker></defs>
+<rect width="1080" height="620" rx="18" fill="#171622"/>
+<g font-family="Arial, Helvetica, sans-serif">
+<text x="32" y="40" fill="#f3f0fa" font-size="22" font-weight="700">One screen. Two panes. Shared application data.</text>
+<text x="32" y="68" fill="#bdb6cc" font-size="15">An illustrated document browser</text>
+<rect x="32" y="92" width="1016" height="335" rx="10" fill="none" stroke="#83d5ed" stroke-width="2"/>
+<text x="52" y="122" fill="#83d5ed" font-size="17" font-weight="700">1  SCREEN</text>
+<text x="185" y="122" fill="#e9e5f2" font-size="17">Documents</text>
+<text x="706" y="122" fill="#bdb6cc" font-size="15">A destination with retained view state</text>
+<rect x="52" y="147" width="462" height="230" fill="none" stroke="#ef91d3" stroke-width="2"/>
+<rect x="64" y="135" width="213" height="25" fill="#171622"/>
+<text x="74" y="154" fill="#ef91d3" font-size="17" font-weight="700">2  PANE: documents</text>
+<rect x="532" y="147" width="496" height="230" fill="none" stroke="#ef91d3" stroke-width="2"/>
+<rect x="544" y="135" width="182" height="25" fill="#171622"/>
+<text x="554" y="154" fill="#ef91d3" font-size="17" font-weight="700">2  PANE: preview</text>
+<text x="73" y="188" fill="#bdb6cc" font-family="monospace" font-size="16">Name</text>
+<text x="490" y="188" text-anchor="end" fill="#bdb6cc" font-family="monospace" font-size="16">Pages</text>
+<rect x="53" y="211" width="441" height="33" fill="#2b273f"/>
+<g text-anchor="end" fill="#ece6f5" font-family="monospace" font-size="17"><text x="490" y="233" font-weight="700">12</text><text x="490" y="268">3</text><text x="490" y="303">8</text></g>
+<path d="M72 201H493" stroke="#625b73"/>
+
+<rect x="53" y="211" width="5" height="33" fill="#ef91d3"/>
+<g fill="#ece6f5" font-family="monospace" font-size="17"><text x="73" y="233" font-weight="700">Project notes</text><text x="73" y="268">Meeting summary</text><text x="73" y="303">Reading list</text></g>
+<text x="554" y="194" fill="#ece6f5" font-size="20" font-weight="700">Project notes</text>
+<text x="554" y="228" fill="#bdb6cc" font-size="16">A preview of the selected document.</text>
+<path d="M554 253H953M554 275H920M554 297H967" stroke="#625b73" stroke-width="7"/>
+<g fill="#c4b0f2" font-size="16" font-weight="700"><text x="73" y="352">3  WIDGET: Table</text><text x="554" y="352">3  WIDGET: custom Preview</text></g>
+<text x="52" y="404" fill="#bdb6cc" font-size="15">Panes own the frame and placement. Widgets own presentation and input.</text>
+<path d="M339 430V475" fill="none" stroke="#95d9bb" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M737 478V434" fill="none" stroke="#95d9bb" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="177" y="456" fill="#95d9bb" font-size="15">intent: open / save</text>
+<text x="757" y="456" fill="#95d9bb" font-size="15">presentation data</text>
+<rect x="32" y="487" width="1016" height="103" rx="10" fill="#20362f" stroke="#95d9bb"/>
+<text x="52" y="521" fill="#95d9bb" font-size="17" font-weight="700">4  APPLICATION</text>
+<text x="248" y="521" fill="#e4f3ec" font-size="17">Documents · services · validation · persistence</text>
+<text x="52" y="558" fill="#c5d9cf" font-size="16">The same model can serve several widgets, screens, or floating editors.</text>
+</g></svg>
