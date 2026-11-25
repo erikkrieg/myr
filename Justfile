@@ -17,6 +17,7 @@ check:
     just build
     just test-syntax
     just test-lsp
+    python3 -B -m unittest discover -s tools -p 'test_*.py'
     python3 -B -m unittest discover -s test_support
     python3 -B crates/myr/tests/playground_pty.py
     python3 -B crates/myr/tests/background_pty.py
@@ -47,3 +48,10 @@ test-syntax *args:
 test-lsp:
     python3 -B tests/lsp.py target/debug/myr-lsp
     nvim --headless -u NONE -i NONE -n -l editors/neovim/tests/lsp.lua target/debug/myr-lsp
+
+# Export only committed editor runtime files; no Rust build is needed.
+dist-neovim destination:
+    python3 -B tools/distribute.py neovim {{quote(destination)}} --archive
+
+publish-neovim revision="HEAD":
+    python3 -B tools/distribute.py publish-neovim --revision {{quote(revision)}}

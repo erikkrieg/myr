@@ -42,4 +42,4 @@ to your Myr checkout; never commit that machine-specific override.
 [Framework API](crates/myr/README.md) ·
 [Workspace architecture](docs/architecture.md) ·
 [Language and configuration](crates/myr/docs/layout.md) ·
-[Neovim setup](docs/neovim.md) · [LSP scope](docs/lsp.md)
+[Distributions](docs/distributions.md) · [Neovim setup](docs/neovim.md) · [LSP scope](docs/lsp.md)
