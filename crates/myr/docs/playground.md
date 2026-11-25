@@ -2,6 +2,19 @@
 
 [Documentation](guide.md) / Playground
 
+<details>
+<summary>Table of contents</summary>
+
+- [Start with three actions](#start-with-three-actions)
+- [Visit a record and return](#visit-a-record-and-return)
+- [Move focus and change presentation](#move-focus-and-change-presentation)
+- [Select and search](#select-and-search)
+- [Edit a draft](#edit-a-draft)
+- [Watch a load and a save](#watch-a-load-and-a-save)
+- [Try configuration and periods](#try-configuration-and-periods)
+
+</details>
+
 **Try the interactions before implementing them.** These examples use synthetic,
 in-memory data and the same public components as a host application.
 

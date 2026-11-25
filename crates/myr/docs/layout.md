@@ -2,6 +2,20 @@
 
 [Documentation](guide.md) / Configuration
 
+<details>
+<summary>Table of contents</summary>
+
+- [Read your first layout](#read-your-first-layout)
+- [Grids](#grids)
+  - [Adapt to terminal size](#adapt-to-terminal-size)
+- [Settings](#settings)
+- [Override priority](#override-priority)
+  - [Layout inheritance is all-or-nothing](#layout-inheritance-is-all-or-nothing)
+- [Table settings, when the app exposes them](#table-settings-when-the-app-exposes-them)
+- [Errors and limits](#errors-and-limits)
+
+</details>
+
 **Name the panes, arrange them, then customize the settings the app exposes.**
 A `.myr` file combines JSON5 settings with a small grid language.
 

@@ -2,6 +2,23 @@
 
 [Documentation](guide.md) / Reference / Visual style
 
+<details>
+<summary>Table of contents</summary>
+
+- [See the reference UI](#see-the-reference-ui)
+- [Semantic roles](#semantic-roles)
+- [Focus and selection](#focus-and-selection)
+- [Keybind hints](#keybind-hints)
+- [Loading states](#loading-states)
+- [Component layout](#component-layout)
+  - [Tables and lists](#tables-and-lists)
+  - [Forms and input](#forms-and-input)
+  - [Text, help, and diagnostics](#text-help-and-diagnostics)
+- [JSON5 syntax highlighting](#json5-syntax-highlighting)
+- [Review a visual change](#review-a-visual-change)
+
+</details>
+
 **One terminal surface, semantic colors, consistent focus.** Use `Theme` roles so
 an app's components remain readable together and respect the terminal palette.
 

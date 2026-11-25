@@ -2,6 +2,16 @@
 
 [Documentation](../guide.md) / Recipes / External editors
 
+<details>
+<summary>Table of contents</summary>
+
+- [Choose how it opens](#choose-how-it-opens)
+- [Pass arguments safely](#pass-arguments-safely)
+- [Connect the terminal hooks](#connect-the-terminal-hooks)
+- [Separate editing from saving](#separate-editing-from-saving)
+
+</details>
+
 **Use the editor the person already knows.** Myr can open it in the current
 Zellij/Rex host, or temporarily suspend the TUI and return afterward.
 

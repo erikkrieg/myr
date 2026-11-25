@@ -2,6 +2,18 @@
 
 [Documentation](../guide.md) / Reference / Utility panes
 
+<details>
+<summary>Table of contents</summary>
+
+- [Help](#help)
+- [Commands](#commands)
+  - [Complete destinations without listing every screen as a command](#complete-destinations-without-listing-every-screen-as-a-command)
+- [Logs](#logs)
+- [History](#history)
+- [Settings](#settings)
+
+</details>
+
 **These are framework widgets with app-supplied content.** Register them like other
 panes so users can dock them, change their settings, or retain floating defaults.
 

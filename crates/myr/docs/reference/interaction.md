@@ -2,6 +2,18 @@
 
 [Documentation](../guide.md) / Reference / Interaction
 
+<details>
+<summary>Table of contents</summary>
+
+- [Know which mode receives the key](#know-which-mode-receives-the-key)
+- [Place input where it belongs](#place-input-where-it-belongs)
+- [Mouse and scrolling](#mouse-and-scrolling)
+- [Forms](#forms)
+- [Selection and files](#selection-and-files)
+- [Period picker](#period-picker)
+
+</details>
+
 **Use one action path for keys, commands, and clicks.** The host interprets actions;
 Myr supplies mode-aware dispatch, focus, input widgets, and selection.
 

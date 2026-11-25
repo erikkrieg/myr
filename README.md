@@ -8,6 +8,16 @@
 [Configure an app](crates/myr/docs/layout.md) ·
 [Neovim](docs/neovim.md)
 
+<details>
+<summary>Table of contents</summary>
+
+- [See it work](#see-it-work)
+- [What you can build with](#what-you-can-build-with)
+- [Use Myr in an app](#use-myr-in-an-app)
+- [Find your next step](#find-your-next-step)
+
+</details>
+
 ![The running Myr playground: a sortable table, text preview, and chart.](docs/assets/playground.png)
 
 *Real terminal output, captured with synthetic records. [How this image is made](docs/assets/README.md).*

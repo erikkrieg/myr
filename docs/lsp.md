@@ -2,6 +2,16 @@
 
 [Home](../README.md) / Editor tools / LSP
 
+<details>
+<summary>Table of contents</summary>
+
+- [Available features](#available-features)
+- [Add app knowledge](#add-app-knowledge)
+- [Format explicitly](#format-explicitly)
+- [Protocol boundary](#protocol-boundary)
+
+</details>
+
 **Use `.myr` in a regular editor, without running a terminal app.** `myr-lsp`
 implements standard LSP over stdin/stdout. Neovim is the first supported client;
 other editors can launch `myr-lsp --stdio` with language ID `myr`.

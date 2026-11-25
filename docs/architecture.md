@@ -2,6 +2,15 @@
 
 [Home](../README.md) / Development
 
+<details>
+<summary>Table of contents</summary>
+
+- [Where to change something](#where-to-change-something)
+- [The language/runtime handoff](#the-languageruntime-handoff)
+- [Editor distributions](#editor-distributions)
+
+</details>
+
 **One layout model, shared by the runtime and editor tools.** The LSP can understand
 an app's configuration without running its TUI or linking its widgets.
 

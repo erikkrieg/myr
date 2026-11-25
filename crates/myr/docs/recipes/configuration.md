@@ -2,6 +2,19 @@
 
 [Documentation](../guide.md) / Recipes / Configuration
 
+<details>
+<summary>Table of contents</summary>
+
+- [Start with the runnable example](#start-with-the-runnable-example)
+- [Register the available panes](#register-the-available-panes)
+- [Resolve before rendering](#resolve-before-rendering)
+- [Route user-defined screens](#route-user-defined-screens)
+- [Reload without losing a draft](#reload-without-losing-a-draft)
+- [Place utility panes](#place-utility-panes)
+- [Validate without starting the TUI](#validate-without-starting-the-tui)
+
+</details>
+
 **Ship app defaults in the binary; read user overrides from disk.** Both resolve
 to the same layout model, whether their declarations started in Rust or `.myr`.
 

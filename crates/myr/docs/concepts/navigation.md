@@ -2,6 +2,17 @@
 
 [Documentation](../guide.md) / [Concepts](../architecture.md) / Navigation
 
+<details>
+<summary>Table of contents</summary>
+
+- [Give destinations stable identities](#give-destinations-stable-identities)
+- [Parent navigation is not Back](#parent-navigation-is-not-back)
+- [Use one path for new visits](#use-one-path-for-new-visits)
+- [Keep drafts safe in history](#keep-drafts-safe-in-history)
+- [Decide what to retain](#decide-what-to-retain)
+
+</details>
+
 **A route says where to go. A visit remembers what happened there.**
 
 A document details screen is one reusable definition. Document 18 and Document 19

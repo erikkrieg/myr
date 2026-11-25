@@ -2,6 +2,18 @@
 
 [Documentation](guide.md) / Getting started
 
+<details>
+<summary>Table of contents</summary>
+
+- [1. Run it](#1-run-it)
+- [2. Meet the two files](#2-meet-the-two-files)
+- [3. Look inside the widget](#3-look-inside-the-widget)
+- [4. Follow startup to the first frame](#4-follow-startup-to-the-first-frame)
+- [Use it in your own crate](#use-it-in-your-own-crate)
+- [Choose one next step](#choose-one-next-step)
+
+</details>
+
 **Make one widget appear in one pane, then change its title.** This walkthrough
 uses the runnable starter, with no application database or personal configuration.
 

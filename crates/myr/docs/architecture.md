@@ -2,6 +2,19 @@
 
 [Documentation](guide.md) / Concepts
 
+<details>
+<summary>Table of contents</summary>
+
+- [Follow one interaction](#follow-one-interaction)
+- [What owns what?](#what-owns-what)
+- [Navigation and history](#navigation-and-history)
+- [Panes and composition](#panes-and-composition)
+- [Data arrives through the app](#data-arrives-through-the-app)
+- [Where configuration fits](#where-configuration-fits)
+- [Before changing a boundary](#before-changing-a-boundary)
+
+</details>
+
 A Myr app has **screens** to visit, **panes** to arrange, and **widgets** to use.
 The application supplies the data and decides what user actions mean.
 

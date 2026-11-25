@@ -2,6 +2,18 @@
 
 [Documentation](../guide.md) / [Concepts](../architecture.md) / Background work
 
+<details>
+<summary>Table of contents</summary>
+
+- [A read, from click to result](#a-read-from-click-to-result)
+- [Reject results that arrive too late](#reject-results-that-arrive-too-late)
+- [Put activity in the title](#put-activity-in-the-title)
+- [Refresh the right scope](#refresh-the-right-scope)
+- [Save without losing the originating draft](#save-without-losing-the-originating-draft)
+- [Report errors without writing over the terminal](#report-errors-without-writing-over-the-terminal)
+
+</details>
+
 **Keep the UI responsive while the app does the work.** Myr tracks whether a
 result still belongs to the current request; your app runs workers and owns data.
 

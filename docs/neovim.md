@@ -4,6 +4,16 @@ Myr is a regular runtime plugin: `.myr` buffers use filetype `myr`, and syntax
 highlighting follows the editor's colorscheme. Nested JSON5, comments, quoted pane
 names, grids, `empty`, and responsive conditions are highlighted.
 
+<details>
+<summary>Table of contents</summary>
+
+- [Install](#install)
+- [Config editing inside applications](#config-editing-inside-applications)
+- [Runtime assets](#runtime-assets)
+- [Checks](#checks)
+
+</details>
+
 ## Install
 
 The repository is private, so your Git credentials must allow access. With

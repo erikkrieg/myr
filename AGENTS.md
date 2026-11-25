@@ -23,4 +23,6 @@
   label explanatory illustrations separately. See `docs/assets/README.md`.
 - Keep overview pages short and link to focused concepts, recipes, and reference.
   Add behavior to its topic rather than appending paragraphs to architecture.
+- Add a collapsible table of contents near the top of the README and longer guides;
+  keep its links aligned with the page headings.
 - Preserve ownership/lifecycle guarantees and verify links and examples when moving docs.

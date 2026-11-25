@@ -2,6 +2,17 @@
 
 [Documentation](../guide.md) / [Concepts](../architecture.md) / Widgets and panes
 
+<details>
+<summary>Table of contents</summary>
+
+- [Compose the two](#compose-the-two)
+- [The widget contract](#the-widget-contract)
+- [Settings belong to the widget contract](#settings-belong-to-the-widget-contract)
+- [Fixed and floating are placements](#fixed-and-floating-are-placements)
+- [Give panes discoverable focus keys](#give-panes-discoverable-focus-keys)
+
+</details>
+
 **A widget does something. A pane gives it a place on screen.**
 
 A document preview might wrap text, scroll, and emit an Open message. Its pane

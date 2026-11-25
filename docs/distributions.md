@@ -2,6 +2,15 @@
 
 Myr has one source repository and separate installation units:
 
+<details>
+<summary>Table of contents</summary>
+
+- [Server](#server)
+- [Neovim](#neovim)
+- [Checks](#checks)
+
+</details>
+
 | Consumer | Distribution | Contents |
 | --- | --- | --- |
 | Rust application | Pinned `myr` Git dependency | Framework and selected Cargo features |

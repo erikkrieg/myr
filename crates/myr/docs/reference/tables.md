@@ -2,6 +2,17 @@
 
 [Documentation](../guide.md) / Reference / Tables
 
+<details>
+<summary>Table of contents</summary>
+
+- [Declare the columns](#declare-the-columns)
+- [Apply and display the same sort](#apply-and-display-the-same-sort)
+- [Use stable row identities](#use-stable-row-identities)
+- [Lists can share table spacing](#lists-can-share-table-spacing)
+- [Keep totals aligned](#keep-totals-aligned)
+
+</details>
+
 **Format a cell for the reader; sort it by the underlying value.** Myr keeps those
 two declarations together so a currency string or chart bar never becomes an accidental sort key.
 

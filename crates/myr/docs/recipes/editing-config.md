@@ -2,6 +2,17 @@
 
 [Documentation](../guide.md) / Recipes / Scoped configuration editing
 
+<details>
+<summary>Table of contents</summary>
+
+- [Choose the scope](#choose-the-scope)
+- [See what a save writes](#see-what-a-save-writes)
+- [Understand the diff rules](#understand-the-diff-rules)
+- [Try it in the layout example](#try-it-in-the-layout-example)
+- [Integrate it in an app](#integrate-it-in-an-app)
+
+</details>
+
 **Edit what the app is using. Save only what you changed as user overrides.**
 The editor opens a scoped, pretty-printed buffer—not the raw user file and not a
 wall of commented-out defaults.
