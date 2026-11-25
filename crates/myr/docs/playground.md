@@ -25,7 +25,9 @@ just ui-playground
 
 ![Running playground with a table, text preview, and bar chart.](../../../docs/assets/playground.png)
 
-*Real terminal output with 24 synthetic records. The default run uses 500.*
+**Prefer a compact dashboard?** Run `just ui-showcase` for the API workbench: a request
+table, highlighted response, latency chart, settings form, and filterable diagnostics.
+[Browse its Rust and `.myr` source](../examples/showcase).
 
 ## Start with three actions
 

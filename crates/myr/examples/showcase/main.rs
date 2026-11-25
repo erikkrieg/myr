@@ -1,0 +1,593 @@
+use myr::{
+    Widget,
+    button::Button,
+    crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind},
+    focus::{Focus, Kind, Mode, PaneId},
+    form::{Field, Form, FormSession, SelectInput, SelectOption},
+    keys::{Action, Dispatch, Keymap, Keys},
+    layout::{self, Overrides, PaneCatalog, PanePatch, PaneSpec, ResolvedScreen, WidgetSettings},
+    logs::{LogEntry, LogPane},
+    pane::{Footer, Pane},
+    ratatui::{
+        Frame,
+        layout::{Constraint, Layout, Position, Rect, Size},
+        text::Line,
+        widgets::{Paragraph, Sparkline},
+    },
+    scroll::ScrollState,
+    selection::Rows,
+    table::{Column, Table},
+    terminal::{self, Application},
+    text::TextView,
+    theme::{Role, Theme},
+    widget::{Draw, Event as WidgetEvent},
+};
+use std::{error::Error, time::Instant};
+
+const REQUESTS: PaneId = PaneId("requests");
+const RESPONSE: PaneId = PaneId("response");
+const LATENCY: PaneId = PaneId("latency");
+const SETTINGS: PaneId = PaneId("settings");
+const DIAGNOSTICS: PaneId = PaneId("diagnostics");
+const ENVIRONMENT: PaneId = PaneId("environment");
+const TIMEOUT: PaneId = PaneId("timeout");
+const SAVE: PaneId = PaneId("save");
+const PANES: myr::pane_hotkeys::PaneSet<5> = myr::pane_set![
+    (REQUESTS, "requests", 'r'),
+    (RESPONSE, "response body", 'o'),
+    (LATENCY, "latency", 'a'),
+    (SETTINGS, "request settings", 'e'),
+    (DIAGNOSTICS, "diagnostics", 'd'),
+];
+
+#[derive(Clone, Copy)]
+struct Request {
+    method: &'static str,
+    path: &'static str,
+    status: u16,
+    elapsed: u64,
+}
+const REQUEST_DATA: [Request; 8] = [
+    Request {
+        method: "GET",
+        path: "/v1/projects",
+        status: 200,
+        elapsed: 42,
+    },
+    Request {
+        method: "POST",
+        path: "/v1/projects",
+        status: 201,
+        elapsed: 87,
+    },
+    Request {
+        method: "GET",
+        path: "/v1/projects/atlas",
+        status: 200,
+        elapsed: 31,
+    },
+    Request {
+        method: "GET",
+        path: "/v1/events",
+        status: 200,
+        elapsed: 64,
+    },
+    Request {
+        method: "PATCH",
+        path: "/v1/settings",
+        status: 204,
+        elapsed: 53,
+    },
+    Request {
+        method: "GET",
+        path: "/v1/archive",
+        status: 404,
+        elapsed: 18,
+    },
+    Request {
+        method: "POST",
+        path: "/v1/sessions",
+        status: 429,
+        elapsed: 96,
+    },
+    Request {
+        method: "GET",
+        path: "/health",
+        status: 200,
+        elapsed: 12,
+    },
+];
+
+struct App {
+    screen: ResolvedScreen,
+    focus: Focus,
+    keys: Keys,
+    keymap: Keymap,
+    table: Table<usize>,
+    rows: Rows<usize>,
+    response: Vec<Line<'static>>,
+    response_for: Option<usize>,
+    scroll: ScrollState,
+    form: FormSession,
+    logs: LogPane,
+    notice: String,
+    theme: Theme,
+    quit: bool,
+}
+impl App {
+    fn new() -> Result<Self, Box<dyn Error>> {
+        let theme = Theme::new(std::env::var_os("NO_COLOR").is_none());
+        let mut panes = vec![];
+        for (id, kind) in [
+            (REQUESTS, Kind::Rows),
+            (RESPONSE, Kind::Preview),
+            (LATENCY, Kind::Display),
+            (SETTINGS, Kind::Display),
+        ] {
+            panes.push(PaneSpec {
+                name: id.0.to_owned().into(),
+                id,
+                kind,
+                minimum: Size::new(24, 6),
+                widget: WidgetSettings::default(),
+                defaults: PanePatch::default(),
+            });
+        }
+        panes.push(LogPane::spec("diagnostics", DIAGNOSTICS));
+        let catalog = PaneCatalog::new(panes)?;
+        let config = layout::parse("showcase/app.myr", include_str!("app.myr"))?
+            .application(&catalog)?
+            .resolve(&Overrides::default())?;
+        let screen = config
+            .screen("workbench")
+            .ok_or("Missing workbench screen")?
+            .clone();
+        let focus = Focus::new(screen.layout().panes(), REQUESTS)?;
+        let mut bindings = Keymap::standard();
+        bindings.retain(|b| {
+            matches!(
+                b.action,
+                Action::Up
+                    | Action::Down
+                    | Action::First
+                    | Action::Last
+                    | Action::HalfUp
+                    | Action::HalfDown
+                    | Action::FocusNext
+                    | Action::FocusPrevious
+            )
+        });
+        bindings.extend(PANES.bindings());
+        bindings.extend(
+            myr::logs::bindings(DIAGNOSTICS)
+                .into_iter()
+                .filter(|b| b.action == Action::Filter),
+        );
+        let table = Table::new(
+            vec![
+                Column::content("Method", |r: &Request| theme.line(r.method, Role::CodeKey))
+                    .unsortable(),
+                Column::text("Endpoint", |r: &Request| theme.line(r.path, Role::Text)).unsortable(),
+                Column::value("Status", |r: &Request| {
+                    theme.line(
+                        r.status.to_string(),
+                        if r.status < 400 {
+                            Role::Positive
+                        } else {
+                            Role::Negative
+                        },
+                    )
+                })
+                .unsortable(),
+                Column::value("Time", |r: &Request| {
+                    theme.line(format!("{} ms", r.elapsed), Role::Muted)
+                })
+                .unsortable(),
+            ],
+            REQUEST_DATA.iter().copied().enumerate().collect(),
+            None,
+        )?;
+        let form = FormSession::new(
+            Form::new(vec![
+                Field::select(
+                    ENVIRONMENT,
+                    "environment",
+                    SelectInput::new(
+                        vec![
+                            SelectOption::new("sandbox", "Sandbox"),
+                            SelectOption::new("staging", "Staging"),
+                            SelectOption::new("local", "Local"),
+                        ],
+                        "sandbox",
+                    )?,
+                ),
+                Field::new(TIMEOUT, "timeout (ms)", "2500"),
+            ])?
+            .with_submit(Button::new(SAVE, "save", 's')?)?,
+            SAVE,
+            's',
+        )?;
+        let mut logs = LogPane::new(vec![LogEntry {
+            id: "rate-limit".into(),
+            timestamp: "10:42:08".into(),
+            operation: "sessions.create".into(),
+            message: "429 · Rate limit reached".into(),
+            details: vec!["Retry after 30 seconds".into()],
+            ..Default::default()
+        }]);
+        screen
+            .pane(DIAGNOSTICS)
+            .unwrap()
+            .widget
+            .configure(&mut logs)?;
+        let mut app = Self {
+            screen,
+            focus,
+            keys: Keys::default(),
+            keymap: Keymap::new(bindings)?,
+            table,
+            rows: Rows::new((0..REQUEST_DATA.len()).collect())?,
+            response: vec![],
+            response_for: None,
+            scroll: ScrollState::default(),
+            form,
+            logs,
+            notice: "Sandbox profile".into(),
+            theme,
+            quit: false,
+        };
+        app.update_response();
+        Ok(app)
+    }
+    fn update_response(&mut self) {
+        let id = self.rows.current().copied();
+        if self.response_for == id {
+            return;
+        }
+        self.response_for = id;
+        self.scroll = ScrollState::default();
+        if let Some(id) = id {
+            let request = &REQUEST_DATA[id];
+            let source = format!(
+                r#"{{
+  request: {{
+    method: '{}',
+    path: '{}',
+  }},
+  status: {},
+  elapsed_ms: {},
+  cached: false,
+  data: {{
+    project: 'atlas',
+    region: 'eu-west',
+    members: 12,
+    features: [
+      'search',
+      'webhooks',
+      'audit-log',
+    ],
+  }},
+}}"#,
+                request.method, request.path, request.status, request.elapsed
+            );
+            self.response = myr::json5::highlight(&source, self.theme);
+        }
+    }
+    fn save(&mut self) {
+        if self
+            .form
+            .form
+            .value(TIMEOUT)
+            .and_then(|s| s.parse::<u32>().ok())
+            .is_none_or(|n| n == 0)
+        {
+            self.notice = "Enter a positive timeout".into();
+            return;
+        }
+        self.notice = format!(
+            "Saved {} profile",
+            self.form.form.value(ENVIRONMENT).unwrap()
+        );
+        self.form.form.mark_saved();
+    }
+    fn key(&mut self, key: myr::crossterm::event::KeyEvent) {
+        if key.kind != KeyEventKind::Press {
+            return;
+        }
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+            self.quit = true;
+            return;
+        }
+        let current = self.focus.context().pane;
+        let typing = (current == SETTINGS && self.form.mode().is_text())
+            || (current == DIAGNOSTICS && self.logs.mode().is_text());
+        if !typing {
+            match key.code {
+                KeyCode::Char('q') => {
+                    self.quit = true;
+                    return;
+                }
+                KeyCode::Tab | KeyCode::BackTab => {
+                    self.focus.cycle(key.code == KeyCode::BackTab);
+                    return;
+                }
+                _ => (),
+            }
+            if let Dispatch::Action(action, count) =
+                self.keys
+                    .feed(&self.keymap, self.focus.context(), key, Instant::now())
+            {
+                match action {
+                    Action::FocusPane(id) => {
+                        self.focus.focus_visible(id);
+                        return;
+                    }
+                    _ if current == REQUESTS => {
+                        self.table.view(&mut self.rows).event(
+                            WidgetEvent::Action(action, count.unwrap_or(1)),
+                            Instant::now(),
+                        );
+                    }
+                    _ if current == RESPONSE => {
+                        TextView::new(&self.response, &mut self.scroll).event(
+                            WidgetEvent::Action(action, count.unwrap_or(1)),
+                            Instant::now(),
+                        );
+                    }
+                    _ if current == DIAGNOSTICS => {
+                        self.logs.event(
+                            WidgetEvent::Action(action, count.unwrap_or(1)),
+                            Instant::now(),
+                        );
+                        return;
+                    }
+                    _ => (),
+                }
+            }
+        }
+        if current == SETTINGS {
+            if matches!(
+                self.form.key(key, Instant::now()),
+                Some(Action::Save | Action::SaveClose | Action::Custom("submit"))
+            ) {
+                self.save();
+            }
+        } else if current == DIAGNOSTICS {
+            self.logs.event(WidgetEvent::Key(key), Instant::now());
+        }
+        self.update_response();
+    }
+}
+impl Application for App {
+    fn draw(&mut self, frame: &mut Frame) {
+        let theme = self.theme;
+        let [header, content, footer] = Layout::vertical([
+            Constraint::Length(2),
+            Constraint::Min(0),
+            Constraint::Length(1),
+        ])
+        .areas(frame.area());
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                theme.span("Myr", Role::Strong),
+                theme.span(" / API workbench", Role::Muted),
+            ])),
+            header,
+        );
+        self.rows.clear_row_areas();
+        let Ok(targets) =
+            self.screen
+                .layout()
+                .arrange(frame.area().as_size(), content, &mut self.focus)
+        else {
+            frame.render_widget(
+                Paragraph::new("Resize the terminal to show the workbench"),
+                content,
+            );
+            return;
+        };
+        for target in targets {
+            let settings = self.screen.pane(target.id).unwrap();
+            let pane = Pane::from_definition(PANES.get(target.id))
+                .with_title(&settings.title.value)
+                .focused(self.focus.is_focused(target.id));
+            match target.id {
+                REQUESTS => {
+                    pane.controls(theme.line("Recent requests · sandbox", Role::Muted))
+                        .footer(Footer::new(theme.line(
+                            "8 requests   ·   6 successful   ·   2 to review",
+                            Role::Muted,
+                        )))
+                        .with_widget(self.table.view(&mut self.rows))
+                        .draw(frame, target.area, theme);
+                }
+                RESPONSE => {
+                    let request = &REQUEST_DATA[*self.rows.current().unwrap()];
+                    pane.title_right(theme.line(
+                        format!("{} · {} ms", request.status, request.elapsed),
+                        if request.status < 400 {
+                            Role::Positive
+                        } else {
+                            Role::Negative
+                        },
+                    ))
+                    .with_widget(TextView::new(&self.response, &mut self.scroll))
+                    .draw(frame, target.area, theme);
+                }
+                SETTINGS => {
+                    pane.footer(Footer::new(theme.line(&self.notice, Role::Muted)))
+                        .with_widget(&mut self.form)
+                        .draw(frame, target.area, theme);
+                }
+                DIAGNOSTICS => {
+                    if let Some(controls) = self.logs.controls(theme) {
+                        pane.controls(controls).with_widget(&mut self.logs).draw(
+                            frame,
+                            target.area,
+                            theme,
+                        );
+                    }
+                }
+                LATENCY => {
+                    pane.with_widget(Draw(|frame: &mut Frame, view: myr::widget::View| {
+                        draw_latency(frame, view.area, theme)
+                    }))
+                    .draw(frame, target.area, theme);
+                }
+                _ => (),
+            }
+        }
+        let mode = if self.focus.is_focused(SETTINGS) {
+            self.form.mode()
+        } else if self.focus.is_focused(DIAGNOSTICS) {
+            self.logs.mode()
+        } else {
+            Mode::Normal
+        };
+        frame.render_widget(
+            Paragraph::new(theme.line(mode.label(), Role::Muted)),
+            footer,
+        );
+    }
+    fn event(&mut self, event: Event) -> bool {
+        match event {
+            Event::Key(key) => self.key(key),
+            Event::Paste(text) if self.focus.is_focused(SETTINGS) => self.form.paste(&text),
+            Event::Paste(text) if self.focus.is_focused(DIAGNOSTICS) => {
+                self.logs.event(WidgetEvent::Paste(text), Instant::now());
+            }
+            Event::Mouse(mouse) => {
+                let pos = Position::new(mouse.column, mouse.row);
+                if mouse.kind == MouseEventKind::Down(MouseButton::Left)
+                    && let Some(id) = self.focus.target_at(pos)
+                {
+                    self.focus.focus_visible(id);
+                    if id == REQUESTS
+                        && let Some(id) = self.rows.row_at(pos).copied()
+                    {
+                        self.rows.select(&id);
+                    }
+                }
+                if self.focus.target_at(pos) == Some(SETTINGS) {
+                    if matches!(self.form.mouse(mouse), Some(Action::Custom("submit"))) {
+                        self.save();
+                    }
+                } else if self.focus.target_at(pos) == Some(DIAGNOSTICS) {
+                    self.logs.event(WidgetEvent::Mouse(mouse), Instant::now());
+                } else if self.focus.target_at(pos) == Some(RESPONSE) {
+                    TextView::new(&self.response, &mut self.scroll)
+                        .event(WidgetEvent::Mouse(mouse), Instant::now());
+                }
+                self.update_response();
+            }
+            _ => (),
+        }
+        true
+    }
+    fn finished(&self) -> bool {
+        self.quit
+    }
+    fn capture_mouse(&self) -> bool {
+        true
+    }
+}
+fn draw_latency(frame: &mut Frame, area: Rect, theme: Theme) {
+    let [summary, chart, labels, metrics] = Layout::vertical([
+        Constraint::Length(2),
+        Constraint::Length(4),
+        Constraint::Length(2),
+        Constraint::Min(0),
+    ])
+    .areas(area);
+    frame.render_widget(
+        Paragraph::new(Line::from(vec![
+            theme.span("42 ms", Role::Strong),
+            theme.span("  median response", Role::Muted),
+        ])),
+        summary,
+    );
+    let samples = [
+        18, 24, 21, 35, 28, 41, 56, 32, 26, 38, 42, 64, 91, 54, 36, 29, 42, 51, 37, 44, 62, 48, 32,
+        42,
+    ];
+    frame.render_widget(
+        Sparkline::default()
+            .data(samples)
+            .max(100)
+            .style(theme.style(Role::Chart)),
+        chart,
+    );
+    frame.render_widget(
+        Paragraph::new(theme.line("10:30                10:45", Role::Muted)),
+        labels,
+    );
+    frame.render_widget(
+        Paragraph::new(vec![
+            Line::from(vec![
+                theme.span("GET    ", Role::CodeKey),
+                theme.span(myr::chart::fraction_bar(0.8, 12), Role::Chart),
+                theme.span("  128", Role::Text),
+            ]),
+            Line::from(vec![
+                theme.span("POST   ", Role::CodeKey),
+                theme.span(myr::chart::fraction_bar(0.4, 12), Role::Chart),
+                theme.span("   64", Role::Text),
+            ]),
+            Line::from(vec![
+                theme.span("PATCH  ", Role::CodeKey),
+                theme.span(myr::chart::fraction_bar(0.15, 12), Role::Chart),
+                theme.span("   24", Role::Text),
+            ]),
+        ]),
+        metrics,
+    );
+}
+fn main() -> Result<(), Box<dyn Error>> {
+    terminal::run(&mut App::new()?)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use myr::ratatui::{Terminal, backend::TestBackend};
+    #[test]
+    fn configured_widgets_render_and_selection_updates_response() {
+        let mut app = App::new().unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(100, 38)).unwrap();
+        terminal.draw(|f| app.draw(f)).unwrap();
+        let output: String = terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|c| c.symbol())
+            .collect();
+        for label in [
+            "requests",
+            "response body",
+            "latency",
+            "request settings",
+            "diagnostics",
+            "environment",
+            "42 ms",
+        ] {
+            assert!(output.contains(label), "Missing {label}: {output}");
+        }
+        app.event(Event::Key(KeyCode::Char('j').into()));
+        assert_eq!(app.rows.current(), Some(&1));
+        assert!(
+            app.response
+                .iter()
+                .any(|line| line.to_string().contains("201"))
+        );
+        app.event(Event::Key(KeyCode::Char('e').into()));
+        assert!(app.focus.is_focused(SETTINGS));
+        app.form.form.mark_saved();
+        app.save();
+        assert!(app.notice.contains("sandbox"));
+        let mut small = Terminal::new(TestBackend::new(10, 5)).unwrap();
+        small.draw(|f| app.draw(f)).unwrap();
+        assert!(app.focus.target_at(Position::new(1, 3)).is_none());
+    }
+}

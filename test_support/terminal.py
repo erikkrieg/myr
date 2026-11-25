@@ -68,12 +68,12 @@ sys.exit(result.returncode)
 
 
 class Session:
-    def __init__(self, binary, width=120, args=(), env_overrides=None, mouse=True):
+    def __init__(self, binary, width=120, args=(), env_overrides=None, mouse=True, height=34):
         self._started = time.monotonic()
         self._measurement = current_measurement.get()
         self._closed = False
         self.master, self.slave = pty.openpty()
-        self.width, self.height = width, 34
+        self.width, self.height = width, height
         self.mouse = mouse
         self.screen = Screen(width, self.height)
         self.screen.write_process_input = lambda data: os.write(self.master, data.encode())
@@ -141,38 +141,14 @@ class Session:
         os.write(self.master, keys.encode())
         self.settle()
 
-    def screenshot(self, directory, name):
+    def screenshot(self, directory, name, *, scale=1):
         if directory is None:
             return
         self.settle()
-        from PIL import Image, ImageDraw, ImageFont
+        from test_support.capture import render_png
         directory.mkdir(parents=True, exist_ok=True)
         (directory / f"{name}.txt").write_text(self.text())
-        font_path = Path("/System/Library/Fonts/Menlo.ttc")
-        font = ImageFont.truetype(str(font_path), 16) if font_path.exists() else ImageFont.load_default(size=16)
-        symbol_path = Path("/System/Library/Fonts/Apple Symbols.ttf")
-        symbols = ImageFont.truetype(str(symbol_path), 16) if symbol_path.exists() else font
-        image = Image.new("RGB", (self.width*10+20, self.height*22+20), "#171621")
-        draw = ImageDraw.Draw(image)
-        colors = dict(default="#dedce4", black="#171621", brightblack="#555363", white="#dedce4", brightwhite="#eeeeee", red="#ff6f80", green="#6eed98", yellow="#dedb70", blue="#b99afa", magenta="#ee77cc", cyan="#71c8dc")
-        def color(value, default):
-            return colors.get(value, f"#{value}" if len(value) == 6 else default)
-        for y in range(self.height):
-            for x in range(self.width):
-                cell = self.screen.buffer[y][x]
-                fg = color(cell.fg, "#dedce4")
-                bg = "#171621" if cell.bg == "default" else color(cell.bg, "#171621")
-                if cell.dim:
-                    fg = "#" + "".join(f"{int(int(fg[i:i+2],16)*0.66):02x}" for i in (1,3,5))
-                if cell.reverse:
-                    fg, bg = bg, fg
-                box = (10+x*10, 10+y*22, 20+x*10, 32+y*22)
-                draw.rectangle(box, fill=bg)
-                if len(cell.data) == 1 and "\u2800" <= cell.data <= "\u28ff":
-                    draw.text((box[0], box[1]+4), cell.data, font=symbols, fill=fg)
-                else:
-                    draw.text((box[0], box[1]), cell.data, font=font, fill=fg, stroke_width=int(cell.bold))
-        image.save(directory / f"{name}.png")
+        render_png(self.screen, directory / f"{name}.png", scale=scale)
 
     def _signal_group(self, sig):
         try:

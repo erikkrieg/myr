@@ -1,0 +1,16 @@
+pane requests { title: 'requests' }
+pane response { title: 'response body' }
+pane latency { title: 'latency' }
+pane settings { title: 'request settings' }
+pane diagnostics { title: 'diagnostics', filter: {enable: true} }
+
+screen workbench [
+  requests requests response
+  requests requests response
+  latency  settings response
+  latency  settings diagnostics
+] cols < 96 [
+  requests requests
+  response latency
+  settings diagnostics
+]

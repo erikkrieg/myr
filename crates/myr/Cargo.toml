@@ -52,3 +52,8 @@ required-features = ["layout-config"]
 name = "measure"
 path = "examples/measure.rs"
 required-features = ["layout-config"]
+
+[[example]]
+name = "showcase"
+path = "examples/showcase/main.rs"
+required-features = ["layout-config", "json5"]

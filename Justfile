@@ -26,6 +26,9 @@ check:
 ui-layout *args:
     @cargo run --quiet --locked -p myr --all-features --example layout -- "$@"
 
+ui-showcase:
+    @cargo run --quiet --locked -p myr --all-features --example showcase
+
 ui-playground *args:
     @cargo run --quiet --locked -p myr --all-features --example playground -- "$@"
 
