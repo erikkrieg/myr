@@ -42,3 +42,8 @@ path = "examples/playground/main.rs"
 [[example]]
 name = "background"
 path = "examples/background/main.rs"
+
+[[example]]
+name = "starter"
+path = "examples/starter/main.rs"
+required-features = ["layout-config"]

@@ -2,6 +2,28 @@
 //!
 //! Applications own data, routes, validation and persistence. This crate owns
 //! pane focus, input modes, selection, key discovery and terminal rendering.
+//!
+//! Start with a custom [`Widget`] inside a [`pane::Pane`]. Keep its presentation
+//! state in your host and let [`terminal::run`] restore the terminal on exit.
+//!
+//! ```
+//! use myr::{Widget, ratatui::{Frame, widgets::Paragraph}, widget::View};
+//! struct Greeting(String);
+//! impl Widget for Greeting {
+//!     type Settings = ();
+//!     type Message = std::convert::Infallible;
+//!     fn render(&mut self, frame: &mut Frame, view: View) {
+//!         frame.render_widget(Paragraph::new(self.0.as_str()), view.area);
+//!     }
+//!     fn configure(&mut self, _: &()) {}
+//! }
+//! let widget = Greeting("Hello".into());
+//! let pane = myr::pane::Pane::new("greeting").with_widget(widget);
+//! ```
+//!
+//! The `layout-config` feature adds parsed configuration and scoped editing;
+//! `derive` forwards a widget implementation; `json5` adds syntax highlighting;
+//! `period-picker` adds a date-range form. All are optional.
 pub mod activation;
 pub mod button;
 pub mod chart;

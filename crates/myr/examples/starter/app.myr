@@ -1,0 +1,2 @@
+pane greeting { title: "welcome" }
+screen home [greeting]

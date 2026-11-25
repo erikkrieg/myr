@@ -16,6 +16,8 @@ Pane layout and configuration belong here. Domain models, widget-specific settin
 contracts, persistence and application queries belong to the host application.
 `.myr` embeds arbitrary JSON5 settings and declarative grids; it is not JSON5 alone.
 
+Start with the [small app tutorial](crates/myr/docs/getting-started.md).
+
 ## Develop
 
 Enter `nix develop` once, then use `just` to list commands. `just check` runs the
