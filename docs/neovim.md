@@ -58,3 +58,7 @@ Distribution excludes the asset crate and tests; see [distributions](distributio
 `just test-lsp` checks stdio protocol behavior and a real Neovim LSP connection.
 The layout runner's `neovim-editor` workflow covers embedded syntax loading,
 opt-out, settings preservation, sync-back, and temporary-file cleanup.
+
+Run `:checkhealth myr` for runtime/server diagnostics and `:help myr` for setup,
+buffer defaults and troubleshooting. With filetype plugins enabled, untouched
+indentation defaults use two spaces; explicit user options are preserved.

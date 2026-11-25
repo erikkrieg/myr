@@ -48,6 +48,7 @@ test-syntax *args:
 test-lsp:
     python3 -B tests/lsp.py target/debug/myr-lsp
     nvim --headless -u NONE -i NONE -n -l editors/neovim/tests/lsp.lua target/debug/myr-lsp
+    nvim --headless -u NONE -i NONE -n -l editors/neovim/tests/health.lua target/debug/myr-lsp
 
 # Export only committed editor runtime files; no Rust build is needed.
 dist-neovim destination:

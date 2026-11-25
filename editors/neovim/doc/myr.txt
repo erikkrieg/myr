@@ -1,0 +1,60 @@
+*myr.txt*  Myr configuration language support
+
+MYR                                                         *myr* *myr-install*
+
+Myr highlights .myr files, including JSON5 settings and layout grids. Install
+private repository erikkrieg/myr.nvim as a normal Neovim runtime plugin. Your Git
+credentials must have access. The server is a separate installation; the plugin
+never downloads or builds it.
+
+With lazy.nvim: >lua
+  { 'erikkrieg/myr.nvim', main = 'myr', opts = {} }
+<
+Without a plugin manager, put the runtime in pack/local/start/myr. Generate help
+tags with :helptags /path/to/myr/doc if your manager does not do it automatically.
+Syntax-only use needs no setup call and no server.
+
+SERVER                                                        *myr-lsp*
+
+Install myr-lsp from the Myr repository with `nix build .#myr-lsp`, or use
+`cargo install --locked --path crates/myr-lsp --root ~/.local`. Put its bin
+directory on PATH. Neovim 0.11+ uses the standard LSP config: >lua
+  require('myr').setup({ cmd = { '/absolute/path/to/myr-lsp' } })
+<
+Use the normal |vim.lsp| and |vim.diagnostic| commands for symbols, definitions,
+hover, completion and errors. No mappings or format-on-save hooks are installed.
+The server reports its available capabilities. Widget settings belong to the
+application; the plugin does not guess their schema.
+
+BUFFER DEFAULTS                                               *myr-buffer*
+
+With :filetype plugin on, untouched defaults use two-space indentation, expanded
+tabs and // comments. Explicit options from your configuration are preserved.
+Use after/ftplugin/myr.lua for Myr-specific overrides. Changing filetype undoes
+only the defaults this plugin installed.
+
+TROUBLESHOOTING                                                *myr-health*
+
+Run :checkhealth myr. It reports Neovim compatibility, runtime/source identity,
+configured server executable/version and attached clients. Missing-server advice
+includes installation and command-path configuration. After installing a missing
+server, call setup again or restart Neovim. A function-valued cmd is managed by
+your configuration and cannot be probed as an executable.
+
+The health check probes --version with a 1.5-second timeout. Use :LspLog to inspect
+protocol details. The server uses stdout only for LSP messages and logs to stderr.
+
+CONFIG EDITING                                                *myr-config-editor*
+
+Myr applications can load session-only syntax when $EDITOR is nvim, without this
+plugin. Set TUI_EDITOR_HIGHLIGHT=0 to disable that behavior. It does not enable an
+LSP automatically or change personal editor settings. Save valid edits to sync
+them to the application's user config. Invalid drafts remain available in the app.
+
+SOURCE                                                        *myr-source*
+
+This runtime is generated from https://github.com/erikkrieg/myr/tree/main/editors/neovim.
+SOURCE.json in distributed plugins records the reviewed commit. Report issues
+against Myr; do not edit the generated repository directly.
+
+ vim:tw=78:ts=8:ft=help:norl:

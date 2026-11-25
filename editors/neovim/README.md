@@ -27,3 +27,7 @@ hover and definition navigation. Formatting is not implemented.
 This plugin is maintained in [Myr's monorepo](https://github.com/erikkrieg/myr/tree/main/editors/neovim).
 The standalone repository is generated from that source. Changes belong in Myr;
 `SOURCE.json` in an exported distribution records its source revision.
+
+Run `:checkhealth myr` for runtime/server diagnostics and `:help myr` for setup,
+buffer defaults and troubleshooting. With filetype plugins enabled, untouched
+indentation defaults use two spaces; explicit user options are preserved.

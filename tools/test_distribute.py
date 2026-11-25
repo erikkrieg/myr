@@ -3,12 +3,31 @@ import json
 from pathlib import Path
 import tarfile
 import tempfile
+import subprocess
+from unittest.mock import patch
 import unittest
 
 import distribute
 
 
 class DistributionTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        for name in distribute.PLUGIN_FILES:
+            destination = root / "editors/neovim" / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes((distribute.ROOT / "editors/neovim" / name).read_bytes())
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(root), "-c", "user.name=Synthetic test",
+                        "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false",
+                        "-c", "core.hooksPath=/dev/null", "commit", "-qm", "Runtime fixture"], check=True)
+        patcher = patch.object(distribute, "ROOT", root)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_plugin_contains_only_runtime_with_verified_provenance(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "myr.nvim"
@@ -31,7 +50,7 @@ class DistributionTests(unittest.TestCase):
                 archive = distribute.archive(root)
                 outputs.append(archive.read_bytes())
                 with tarfile.open(archive) as tar:
-                    self.assertEqual(len(tar.getmembers()), 6)
+                    self.assertEqual(len(tar.getmembers()), len(distribute.PLUGIN_FILES) + 1)
                     self.assertTrue(all(m.mtime == 0 and m.uid == 0 for m in tar))
             self.assertEqual(*outputs)
 

@@ -13,7 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "https://github.com/erikkrieg/myr"
 PLUGIN_FILES = (
     "README.md", "ftdetect/myr.vim", "syntax/myr.vim",
-    "lua/myr/init.lua", "lsp/myr.lua",
+    "lua/myr/init.lua", "lua/myr/health.lua", "lsp/myr.lua",
+    "doc/myr.txt", "ftplugin/myr.lua",
 )
 
 

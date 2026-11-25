@@ -27,6 +27,7 @@
               fileset = pkgs.lib.fileset.unions [
                 ./editors/neovim/README.md ./editors/neovim/ftdetect
                 ./editors/neovim/syntax ./editors/neovim/lua ./editors/neovim/lsp
+                ./editors/neovim/doc ./editors/neovim/ftplugin
               ];
             };
           };
