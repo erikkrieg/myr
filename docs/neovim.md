@@ -1,74 +1,80 @@
 # Neovim
 
-Myr is a regular runtime plugin: `.myr` buffers use filetype `myr`, and syntax
-highlighting follows the editor's colorscheme. Nested JSON5, comments, quoted pane
-names, grids, `empty`, and responsive conditions are highlighted.
+[Home](../README.md) / Editor tools / Neovim
+
+**Highlight `.myr` files and get diagnostics as you edit.** The plugin is a normal
+Neovim runtime; highlighting follows your colorscheme and includes nested JSON5,
+comments, quoted pane names, grids, `empty`, and responsive conditions.
 
 <details>
 <summary>Table of contents</summary>
 
-- [Install](#install)
+- [Install the server](#install-the-server)
+- [Install the plugin](#install-the-plugin)
+- [Check the connection](#check-the-connection)
 - [Config editing inside applications](#config-editing-inside-applications)
-- [Runtime assets](#runtime-assets)
-- [Checks](#checks)
 
 </details>
 
-## Install
+## Install the server
 
-The repository is private, so your Git credentials must allow access. With
-lazy.nvim and Neovim 0.11 or later:
+Use the [standalone tools installation](lsp.md#install) to put `myr-lsp` on PATH.
+It is separate from the plugin and does not require a Myr source checkout.
+
+## Install the plugin
+
+You need Neovim 0.11 or later and GitHub SSH access to the private
+`erikkrieg/myr.nvim` repository. With lazy.nvim, add:
 
 ```lua
 {
-  "erikkrieg/myr.nvim",
+  url = "ssh://git@github.com/erikkrieg/myr.nvim.git",
   main = "myr",
   lazy = false,
   opts = {},
 }
 ```
 
-`opts` calls `require('myr').setup`, enabling the standard `myr` LSP configuration.
-Build/install the server first from the checkout:
+This fetches only the editor plugin. It does not install the Rust framework source
+or server. `opts` calls `require('myr').setup`, enabling the standard `myr` LSP configuration.
 
-```sh
-nix develop
-cargo install --locked --path crates/myr-lsp --root ~/.local
+If the server is outside PATH, use:
+
+```lua
+opts = { cmd = { '/absolute/path/to/myr-lsp' } },
 ```
 
-Put `~/.local/bin` on PATH. Alternatively set
-`opts = { cmd = { '/absolute/path/to/myr/target/debug/myr-lsp' } }` after `just build`.
-For a native package, symlink `editors/neovim` into
-`~/.local/share/nvim/site/pack/local/start/myr`, then call `vim.lsp.enable('myr')`.
-Without LSP, install/load the plugin without calling setup; syntax works on its own.
-Other editors can launch `myr-lsp --stdio` for language ID `myr` and extension `.myr`.
+For highlighting alone, omit both `main` and `opts`; syntax works without an LSP.
+With another plugin manager, load the same repository and call
+`require('myr').setup()` after it is on `runtimepath`.
+
+## Check the connection
+
+Open a `.myr` file and run `:checkhealth myr`. It checks runtime files, server
+identity, and active LSP state. Type an incomplete declaration to see a diagnostic;
+fix it to clear the error. Format explicitly with:
+
+```vim
+:lua vim.lsp.buf.format()
+```
+
+Use `:help myr` for setup and troubleshooting. With filetype plugins enabled,
+untouched indentation defaults use two spaces; explicit user options are preserved.
+
+Formatting is not forced on save. See [LSP features](lsp.md) for navigation and
+completion, and [app catalogs](catalogs.md) to teach the server your application's
+registered panes and settings.
 
 ## Config editing inside applications
 
-Myr also bundles the syntax files into framework applications. A direct `nvim`
-command in `$EDITOR` (or `VISUAL`) loads them for temporary config buffers without
-installation. Paths and extra editor arguments are supported. User initialization,
-colorscheme and explicit filetype/syntax choices remain intact.
+Myr bundles syntax files into framework applications. A direct `nvim` command in
+`$EDITOR` (or `VISUAL`) loads them for temporary config buffers without installation.
+Paths and extra editor arguments are supported. Your init, colorscheme, and explicit
+filetype/syntax choices remain intact.
 
-Set `TUI_EDITOR_HIGHLIGHT=0` in the application's environment to disable that
-session-only integration. Files live beside the private draft and are cleaned up
-with it. Suspend, Zellij and Rex use the same command. This automatic path enables
-highlighting only; use the plugin setup above to enable LSP features.
+Set `TUI_EDITOR_HIGHLIGHT=0` in the application's environment to disable this
+session-only integration. Suspend, Zellij, and Rex use the same command.
+This automatic path enables highlighting only; install the plugin and server
+above for LSP features.
 
-## Runtime assets
-
-The canonical runtime is `editors/neovim`, also a small `myr-neovim` asset crate.
-Its embedded files stay inside that Cargo package so Git and Nix vendoring work.
-The framework and standalone plugin consume the same syntax/filetype files.
-Distribution excludes the asset crate and tests; see [distributions](distributions.md).
-
-## Checks
-
-`just test-syntax` checks tokens and a real terminal rendering.
-`just test-lsp` checks stdio protocol behavior and a real Neovim LSP connection.
-The layout runner's `neovim-editor` workflow covers embedded syntax loading,
-opt-out, settings preservation, sync-back, and temporary-file cleanup.
-
-Run `:checkhealth myr` for runtime/server diagnostics and `:help myr` for setup,
-buffer defaults and troubleshooting. With filetype plugins enabled, untouched
-indentation defaults use two spaces; explicit user options are preserved.
+**Working on the plugin?** Use the [contributor guide](contributing.md#work-on-language-and-editor-tools).

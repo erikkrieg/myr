@@ -13,12 +13,9 @@ background work, validation, and persistence.
 
 ## Start small
 
-```sh
-# From the repository root, inside nix develop:
-cargo run --locked -p myr --features layout-config --example starter
-```
-
-The [starter walkthrough](docs/getting-started.md) connects the code to what you see.
+Create your own Rust application with the [complete quickstart](../../README.md#quickstart).
+The [first-app tutorial](docs/getting-started.md) covers dependency setup, a complete
+program, and running it. Myr is currently a private Git dependency, with an experimental API.
 Use the [guide index](docs/guide.md) when you need a particular interaction.
 
 ## Optional features
@@ -32,5 +29,5 @@ All features below are off by default.
 | `json5` | JSON5 syntax highlighting inside your TUI |
 | `period-picker` | A date-expression field and preset selector |
 
-For API documentation, run `cargo doc --locked -p myr --all-features --open`.
-For contributor checks, see [testing](../../docs/testing.md).
+From your application, run `cargo doc -p myr --open` for its dependency API.
+To work on Myr itself, see [contributing](../../docs/contributing.md).

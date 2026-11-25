@@ -1,5 +1,7 @@
 # Validation
 
+[Contributing](contributing.md) / Validation
+
 Use the pinned Nix shell. Finish a coherent edit batch before validation, run Cargo
 commands serially, and do not repeat passing checks without a relevant change.
 

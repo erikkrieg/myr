@@ -20,33 +20,46 @@ to the same layout model, whether their declarations started in Rust or `.myr`.
 
 ## Start with the runnable example
 
-Inside the development shell:
+For your own app, first [embed a layout](first-layout.md). To explore live overrides
+without writing the reload integration yet, launch the packaged layout demo.
+This requires Nix with flakes and SSH access to the private repository:
 
 ```sh
-just ui-layout
+export MYR_FLAKE='git+ssh://git@github.com/erikkrieg/myr?rev=5423b25273a187a0717c38236673341749156523'
+nix run "$MYR_FLAKE#demo-layout" -- --user-config "$PWD/ui.myr"
 ```
 
-| File | Lifetime | To see an edit |
+In another editor, create `ui.myr` in that directory:
+
+```text
+pane table { title: 'my records' }
+```
+
+Save while the demo runs. Its table title changes to **my records**. Add an
+unknown pane name to the `Overview` grid: the last good view stays active and the
+demo displays a configuration error. Remove that invalid change and save to recover.
+
+| Configuration | Lifetime | To see an edit |
 | --- | --- | --- |
-| [`app.myr`](../../examples/layout/app.myr) | Embedded with `include_str!` | Rebuild / run again |
-| [`user.myr`](../../examples/layout/user.myr) | Read from disk | Save while the example runs |
+| App's embedded defaults | Part of its binary | Rebuild the app |
+| `ui.myr` | User file read from disk | Save while the app runs |
 
-Try changing a title in `user.myr`. Then introduce an invalid pane name: the last
-good view stays active and the example displays a configuration error. Fix the
-name and save again to recover.
+<details>
+<summary><strong>Other layout-demo launch options</strong></summary>
 
-Useful flags:
+Append these after `--` in the launch command:
 
-```sh
-just ui-layout --no-user-config
-just ui-layout --user-config /tmp/user.myr
-just ui-layout --no-watch
-just ui-layout --rust-defaults
-```
+| Flag | Effect |
+| --- | --- |
+| `--no-user-config` | Use embedded defaults only |
+| `--no-watch` | Reload only through `:reloadConfig` |
+| `--rust-defaults` | Use the Rust composition instead of embedded declarations |
+| `--help` | Show all options and default paths |
 
-`--no-watch` still permits `:reloadConfig`. `--rust-defaults` uses the Rust
-composition instead of the default files; an explicit user file can still override
-it. `--config` is an alias for `--user-config`; `--help` prints actual default paths.
+An explicit user file can also override `--rust-defaults`. Without a path, the demo
+uses `myr-demo.myr` in the current working directory. `--config` aliases `--user-config`.
+
+</details>
 
 ## Register the available panes
 
@@ -102,8 +115,14 @@ one screen definition with a name parameter while keeping the full route as its
 identity. Each visit retains independent view state; configuration owns neither the
 underlying models nor a second navigation history.
 
-Try `just ui-layout --user-config crates/myr/examples/layout/example.myr`, then
-`:goto My overview` to visit a screen added by the user file.
+In the demo, add this to your `ui.myr`, save, then run `:goto My overview`:
+
+```text
+screen 'My overview' [table notes]
+```
+
+The names `table` and `notes` refer to panes registered by that app. Your application's
+catalog determines which panes a user can place.
 
 ## Reload without losing a draft
 
@@ -170,7 +189,7 @@ any other pane. `render_content` avoids a second border when the host draws the 
 ## Validate without starting the TUI
 
 ```sh
-just ui-layout --check --user-config /tmp/user.myr
+nix run "$MYR_FLAKE#demo-layout" -- --check --user-config "$PWD/ui.myr"
 ```
 
 `ApplicationDefinition::validate_file` uses the same catalog, merge rules, and widget

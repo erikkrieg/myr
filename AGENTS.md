@@ -19,7 +19,14 @@
 - Follow `docs/documentation-style.md`; use `$readme-skills` for README work and
   `$diataxis-documentation` for guides, reference, and explanations when available.
 
-- Write for a developer learning Myr, starting with a concrete task or example.
+- Framework-user docs teach building a TUI in the reader's own Rust app. Quickstarts
+  must show dependency setup, complete minimal code/configuration, running it, and
+  expected output without requiring a Myr checkout or workspace `just` commands.
+- Keep local checkout, development-shell, `just`, test, and maintenance workflows in
+  contributor docs. Myr is Nix-first: offer optional demos through verified flake-based
+  `nix run` commands without a manual checkout; demos are separate from getting started.
+- Keep editor tooling brief in the README's `.myr` language section and link to
+  dedicated syntax-highlighting and LSP setup pages for framework users.
 - Use diagrams, real TUI captures, small comparison tables, and GitHub callouts
   where they explain more clearly than prose. Color must also have a text label.
 - Generate screenshots from runnable synthetic examples with the PTY capture tool;

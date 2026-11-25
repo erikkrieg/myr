@@ -1,5 +1,7 @@
 # Compatibility and releases
 
+[Contributing](contributing.md) / Release policy
+
 Myr is private and experimental. `0.1.0` is the current development line, not a
 promise that every commit on main is interchangeable. Pin a reviewed Git revision
 for applications and editor distributions. Breaking Rust API or `.myr` grammar

@@ -1,5 +1,7 @@
 # Documentation images
 
+[Contributing](../contributing.md) / Documentation images
+
 ## Real terminal captures
 
 | Image | Runnable example | Terminal size |

@@ -6,145 +6,172 @@
 <summary>Table of contents</summary>
 
 - [Before you start](#before-you-start)
-- [1. Run the starter](#1-run-the-starter)
-- [2. Rename the pane](#2-rename-the-pane)
-- [3. Change the greeting](#3-change-the-greeting)
-- [4. Run your changes](#4-run-your-changes)
-- [Build on this](#build-on-this)
+- [1. Create your application](#1-create-your-application)
+- [2. Draw a pane](#2-draw-a-pane)
+- [3. Run it](#3-run-it)
+- [4. Change the title and content](#4-change-the-title-and-content)
+- [Add a layout file](#add-a-layout-file)
 
 </details>
 
-**Run one pane, then change its title and content.** You'll edit a `.myr` layout
-and a Rust widget, seeing which part of the UI each controls.
+**Build a terminal app in your own Rust project.** By the end, you will have a
+pane with a title and content, a working quit action, and a place to add your own UI.
 
 ## Before you start
 
-Use a Myr checkout and Nix with flakes enabled. If you need the repository,
-follow the [README quickstart](../../../README.md#quickstart) through `nix develop`.
-Basic Rust knowledge is enough; the starter has no database or personal configuration.
+You need basic Rust knowledge, an interactive terminal, and Rust 1.90 or later.
+Myr is private; your GitHub SSH identity needs access to `erikkrieg/myr`.
 
-Run all commands from the repository root. If you haven't entered its development
-shell yet, run `nix develop` once. Keep that shell open for the exercise.
-
-## 1. Run the starter
+The consumer Nix shell supplies Rust and Git. From the directory where you keep
+your projects, run:
 
 ```sh
-cargo run --locked -p myr --features layout-config --example starter
+nix develop 'git+ssh://git@github.com/erikkrieg/myr?rev=5423b25273a187a0717c38236673341749156523#app'
 ```
 
-You should see **welcome** on the pane border and **Hello from Myr** inside it.
-Press <kbd>q</kbd> or <kbd>Esc</kbd> to return to your shell before editing.
-
-If the terminal says **Resize to at least 20 × 5**, enlarge it. You don't need to
-restart the app.
-
-## 2. Rename the pane
-
-Open [`crates/myr/examples/starter/app.myr`](../examples/starter/app.myr).
-Change only the title, leaving the pane and screen names intact:
-
-```text
-pane greeting { title: "hello" }
-screen home [greeting]
-```
-
-`greeting` identifies the pane; `hello` is its visible label. The `home` screen
-places that pane in its grid.
-
-## 3. Change the greeting
-
-Open [`crates/myr/examples/starter/main.rs`](../examples/starter/main.rs).
-In `App::new`, replace the greeting's text:
-
-```diff
-- greeting: Greeting("Hello from Myr".into()),
-+ greeting: Greeting("My first widget".into()),
-```
-
-The `Greeting` widget owns this text. Its `render` method draws the text into the
-content area provided by its pane.
-
-## 4. Run your changes
-
-Save both files and run the same command again:
-
-```sh
-cargo run --locked -p myr --features layout-config --example starter
-```
-
-| Part of the pane | Before | Now |
-| --- | --- | --- |
-| Border title | welcome | **hello** |
-| Widget content | Hello from Myr | **My first widget** |
-
-The title comes from `app.myr`; the content comes from `Greeting` in Rust.
-Both changed, while the pane identity and screen arrangement stayed the same.
-
-> [!NOTE]
-> The starter embeds `app.myr` with `include_str!`, so these edits require a rebuild.
-> [User overrides](recipes/configuration.md) are separate files read at runtime;
-> the layout example demonstrates applying those edits live.
-
-**Still seeing the old values?** Save both files, quit the running app, and rerun
-`cargo run` from the repository root. Check that you edited the `starter` example.
-
-To reset the exercise, quit and change the title back to `welcome` and the greeting
-back to `Hello from Myr`. Run the command again to see the original pane.
+Nix needs flakes enabled. Keep this shell open for the tutorial; it does not
+require a Myr checkout.
 
 <details>
-<summary><strong>How the starter draws the pane</strong></summary>
+<summary><strong>Already have Rust?</strong></summary>
 
-| Stage | What happens |
-| --- | --- |
-| `App::definition` | Registers the pane identity, minimum size, and settings contract; parses `app.myr` |
-| `App::new` | Resolves the configuration and retains the `Greeting` widget |
-| `App::draw` | Arranges the pane and draws the widget in its content area |
-| `terminal::run` | Runs the event loop and restores the terminal when the app exits |
+Skip Nix and tell Cargo to use Git's configured SSH authentication:
 
-The app's `event` method sets its finished flag for <kbd>q</kbd> or <kbd>Esc</kbd>.
-The widget itself has no input actions:
-
-```rust
-impl Widget for Greeting {
-    type Settings = ();
-    type Message = std::convert::Infallible;
-
-    fn render(&mut self, frame: &mut Frame, view: View) {
-        frame.render_widget(
-            Paragraph::new(view.theme.line(&self.0, Role::Text)),
-            view.area,
-        );
-    }
-
-    fn configure(&mut self, _: &()) {}
-}
+```sh
+export CARGO_NET_GIT_FETCH_WITH_CLI=true
 ```
 
-This excerpt uses the imports from [the complete starter](../examples/starter/main.rs).
-`Settings = ()` means no widget-specific settings; `Message = Infallible` means
-no emitted messages. Pane appearance, such as `title`, is separate.
-
-`view.area` is the rectangle left for content after the pane's border and padding.
-`Role::Text` selects the theme's normal foreground. Keep the widget in app state
-between frames so configuration and redraws preserve any interaction state.
-Drawing should not fetch or save data.
-
-For the wider model, see [Widgets and panes](concepts/widgets-and-panes.md).
+Check `rustc --version` reports 1.90 or later.
 
 </details>
 
-## Build on this
+## 1. Create your application
 
-To use the starter in your own crate, [add Myr to your dependencies](../../../README.md#use-myr-in-an-app),
-copy `main.rs` to `src/main.rs`, and put `app.myr` beside it. The relative
-`include_str!` path expects those two files together.
+```sh
+cargo new hello-myr
+cd hello-myr
+```
+
+Append the dependency to `Cargo.toml`:
+
+```toml
+[dependencies.myr]
+git = "ssh://git@github.com/erikkrieg/myr.git"
+rev = "5423b25273a187a0717c38236673341749156523"
+```
+
+The revision keeps this tutorial on a known API. Myr is experimental; review the
+[compatibility notes](../../../docs/releases.md) when updating it.
+
+## 2. Draw a pane
+
+Replace `src/main.rs` with this complete program:
+
+```rust
+use myr::{
+    crossterm::event::{Event, KeyCode, KeyEventKind},
+    pane::Pane,
+    ratatui::{Frame, widgets::Paragraph},
+    terminal::{self, Application},
+    theme::Theme,
+    widget::{Draw, View},
+};
+
+struct App {
+    quit: bool,
+}
+
+impl Application for App {
+    fn draw(&mut self, frame: &mut Frame) {
+        Pane::new("hello")
+            .focused(true)
+            .with_widget(Draw(|frame: &mut Frame, view: View| {
+                frame.render_widget(Paragraph::new("Hello from Myr"), view.area);
+            }))
+            .draw(frame, frame.area(), Theme::new(true));
+    }
+
+    fn event(&mut self, event: Event) -> bool {
+        if let Event::Key(key) = event
+            && key.kind == KeyEventKind::Press
+            && matches!(key.code, KeyCode::Char('q') | KeyCode::Esc)
+        {
+            self.quit = true;
+        }
+        false
+    }
+
+    fn finished(&self) -> bool {
+        self.quit
+    }
+}
+
+fn main() -> std::io::Result<()> {
+    terminal::run(&mut App { quit: false })
+}
+```
+
+No `.myr` file or extra crate is needed yet. Myr re-exports the Ratatui and
+Crossterm versions used by its API.
+
+| Part | Responsibility |
+| --- | --- |
+| `App` | Retains your application state; here, just whether to quit |
+| `Pane` | Draws the title, border, padding, and focus style |
+| `Draw` | Adapts a drawing closure into a widget |
+| `view.area` | Gives the widget its content rectangle, inside the pane |
+| `Application::event` | Decides what input means in your app |
+| `terminal::run` | Runs the event loop and restores the terminal on exit |
+
+The closure draws a Ratatui paragraph. Later, you can replace it with a retained
+Myr widget that handles its own input and settings.
+
+## 3. Run it
+
+```sh
+cargo run
+```
+
+The first run fetches and builds dependencies. In the TUI, the border says
+**hello** and the content says **Hello from Myr**. Press <kbd>q</kbd> or
+<kbd>Esc</kbd> to exit; your normal shell should return.
+
+> [!TIP]
+> If GitHub refuses the dependency fetch, check that your SSH identity can access
+> the private repository. If you skipped Nix, ensure
+> `CARGO_NET_GIT_FETCH_WITH_CLI=true` is exported in this shell.
+
+## 4. Change the title and content
+
+After quitting, change these two lines in `src/main.rs`:
+
+```diff
+-        Pane::new("hello")
++        Pane::new("my app")
+```
+
+```diff
+-                frame.render_widget(Paragraph::new("Hello from Myr"), view.area);
++                frame.render_widget(Paragraph::new("My first widget"), view.area);
+```
+
+Save, then run `cargo run` again. The border now says **my app**, and the content
+says **My first widget**. The pane controls its frame; the widget controls what
+appears inside it.
+
+## Add a layout file
+
+Keep this project for [adding an embedded `.myr` layout](recipes/first-layout.md).
+That guide moves the pane title and screen arrangement into a file while your
+Rust code continues to supply the widget.
 
 | Add… | Read |
 | --- | --- |
-| A selectable, sortable list of records | [Tables](reference/tables.md) |
+| A selectable, sortable table | [Tables](reference/tables.md) |
 | Another screen and a record details route | [Navigation](concepts/navigation.md) |
-| User-editable layout | [Configuration integration](recipes/configuration.md) |
+| User overrides that reload while running | [Configuration integration](recipes/configuration.md) |
 | A form that saves app data | [Forms](reference/interaction.md#forms) |
 | A slow query without freezing the UI | [Background work](concepts/background-work.md) |
 
-Explore the [playground](playground.md) when you want to try those interactions.
+[Explore the demos](playground.md) for optional hands-on examples. If you want to
+change Myr itself, use the separate [contributor guide](../../../docs/contributing.md).

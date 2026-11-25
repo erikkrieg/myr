@@ -1,6 +1,6 @@
-# Explore the playground
+# Explore the demos
 
-[Documentation](guide.md) / Playground
+[Documentation](guide.md) / Demos
 
 <details>
 <summary>Table of contents</summary>
@@ -18,14 +18,23 @@
 **Try the interactions before implementing them.** These examples use synthetic,
 in-memory data and the same public components as a host application.
 
+You need Nix with flakes enabled, an interactive terminal, and GitHub SSH access
+to the private `erikkrieg/myr` repository. The first launch builds the demos if they
+are not cached. No manual source checkout is needed.
+
+Set the pinned flake once in your shell, then start the playground:
+
 ```sh
-nix develop
-just ui-playground
+export MYR_FLAKE='git+ssh://git@github.com/erikkrieg/myr?rev=5423b25273a187a0717c38236673341749156523'
+nix run "$MYR_FLAKE#demo-playground"
 ```
+
+Press Ctrl-c to quit a demo. These examples are optional exploration;
+[build your own app](getting-started.md) for the library learning path.
 
 ![Running playground with a table, text preview, and bar chart.](../../../docs/assets/playground.png)
 
-**Prefer a compact dashboard?** Run `just ui-showcase` for the API workbench: a request
+**Prefer a compact dashboard?** Run `nix run "$MYR_FLAKE#demo-showcase"` for the API workbench: a request
 table, highlighted response, latency chart, settings form, and filterable diagnostics.
 [Browse its Rust and `.myr` source](../examples/showcase).
 
@@ -91,7 +100,7 @@ the demo's single-record editors reject multiple targets without changing select
 
 ## Edit a draft
 
-Set `EDITOR` before starting, for example `EDITOR=nvim just ui-playground`.
+Set `EDITOR` before starting, for example `EDITOR=nvim nix run "$MYR_FLAKE#demo-playground"`.
 
 | Key on a record | Opens |
 | --- | --- |
@@ -109,7 +118,7 @@ for retry. See [forms](reference/interaction.md#forms) and [editor hosts](recipe
 ## Watch a load and a save
 
 ```sh
-just ui-background
+nix run "$MYR_FLAKE#demo-background"
 ```
 
 1. Open **Birch** to watch a deliberately slow, 10-second load.
@@ -140,15 +149,17 @@ worker scheduling, and revision policy belong to the example host.
 
 | Example | Run | Try |
 | --- | --- | --- |
-| Live layout | `just ui-layout` | `:editScreenConfig`, `:reloadConfig`, `:configErrors` |
-| Period picker | `just ui-playground` | `:period`; presets use the shared select |
-| Large table | `just ui-playground --rows 10000` | Scroll and filter cached rows |
-| Empty table | `just ui-playground --rows 0` | Empty state and controls |
-| Monochrome | `just ui-playground --no-color` | Bold/dim hierarchy and focus fallback |
+| Live layout | `nix run "$MYR_FLAKE#demo-layout"` | `:editScreenConfig`, `:reloadConfig`, `:configErrors` |
+| Period picker | `nix run "$MYR_FLAKE#demo-playground"` | `:period`; presets use the shared select |
+| Large table | `nix run "$MYR_FLAKE#demo-playground" -- --rows 10000` | Scroll and filter cached rows |
+| Empty table | `nix run "$MYR_FLAKE#demo-playground" -- --rows 0` | Empty state and controls |
+| Monochrome | `nix run "$MYR_FLAKE#demo-playground" -- --no-color` | Bold/dim hierarchy and focus fallback |
+
+The layout demo reads `myr-demo.myr` in your working directory; use
+`--user-config /path/to/ui.myr` for another location. App defaults are embedded.
 
 The period demo uses a fixed calendar reference of 2026-09-18. Apply or `:wq` saves
 and closes; `:w` applies while keeping the picker open.
 
-**Developing an interaction?** Choose its focused workflow in the
-[validation guide](../../../docs/testing.md). [Screenshot capture](../../../docs/assets/README.md)
-uses the real TUI; a passing text assertion alone is not visual approval.
+**Changing the examples themselves?** See [contributing](../../../docs/contributing.md)
+for checkout commands and focused checks.

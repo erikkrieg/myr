@@ -46,10 +46,16 @@ uses the nearest ancestor. tmux and ambiguous ancestry use suspend.
 Commands are split into quoted arguments, never evaluated by a shell.
 
 ```sh
-EDITOR='nvim -f' just ui-layout
-EDITOR='code --wait --goto {file}:{line}:{column}' just ui-layout
+export EDITOR='nvim -f'
 ```
 
+Set this before launching your app. For VS Code instead, use:
+
+```sh
+export EDITOR='code --wait --goto {file}:{line}:{column}'
+```
+
+Try either with the [packaged layout demo](editing-config.md#try-it-in-the-layout-example).
 Terminal editors receive `+LINE FILE` by default. `{file}`, `{line}`, and `{column}`
 support another editor's location syntax. A GUI editor must wait until editing ends.
 Paths are arguments, not interpolated editor code.

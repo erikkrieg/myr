@@ -27,7 +27,8 @@ wall of commented-out defaults.
 | `:editScreenPaneConfig` | Focused pane's effective settings on this screen | That pane on this screen |
 | `:discardConfig` | No editor; discard a retained failed draft | Only the unsynchronized draft |
 
-The language has pane and screen declarations; there is no `app {}` block.
+Apps register these commands using the integration below; the layout demo includes
+them. The language has pane and screen declarations; there is no `app {}` block.
 Pane-wide buffers exclude screen-specific layers. Screen-pane buffers include them.
 
 ## See what a save writes
@@ -92,10 +93,10 @@ file itself is invalid, `:editConfig` opens its source for repair in a buffer.
 
 ## Try it in the layout example
 
-Inside the development shell:
+With Neovim on PATH, Nix with flakes enabled, and SSH access to the private repository:
 
 ```sh
-EDITOR='nvim -f' just ui-layout --user-config /tmp/ui.myr
+EDITOR='nvim -f' nix run 'git+ssh://git@github.com/erikkrieg/myr?rev=5423b25273a187a0717c38236673341749156523#demo-layout' -- --user-config "$PWD/ui.myr"
 ```
 
 Run `:editScreenConfig`, change a title, save, and close the editor. Valid changes

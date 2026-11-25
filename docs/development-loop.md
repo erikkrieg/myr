@@ -1,5 +1,7 @@
 # Development loop
 
+[Contributing](contributing.md) / Development loop
+
 Use one pinned `nix develop` shell per task. Keep Cargo targets and dependency
 caches local; do not duplicate target directories. Serialize Cargo and Nix builds,
 with at most two Cargo jobs. Wait for completion before editing build inputs.

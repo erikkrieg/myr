@@ -15,7 +15,7 @@ With lazy.nvim:
 
 The repository is private; Git needs authenticated access. Install `myr-lsp`
 separately and put it on PATH, or set `opts.cmd` to its absolute path. The plugin
-never downloads or compiles a server. See [server installation](https://github.com/erikkrieg/myr/blob/main/docs/distributions.md).
+never downloads or compiles a server. See [server installation](https://github.com/erikkrieg/myr/blob/main/docs/lsp.md#install).
 
 For syntax only, omit `opts`. With native Neovim packages, put this runtime in
 `pack/local/start/myr` and call `vim.lsp.enable('myr')` to enable the server.

@@ -1,5 +1,7 @@
 # Workspace map
 
+[Contributing](contributing.md) / Workspace architecture
+
 [Home](../README.md) / Development
 
 <details>

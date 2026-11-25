@@ -2,9 +2,10 @@
 <summary>Table of Contents</summary>
 
 - [Quickstart](#quickstart)
-- [What you can build with](#what-you-can-build-with)
-- [Use Myr in an app](#use-myr-in-an-app)
-- [Find your next step](#find-your-next-step)
+- [Build with Myr](#build-with-myr)
+- [Configure with .myr](#configure-with-myr)
+- [Explore the demos](#explore-the-demos)
+- [Contribute](#contribute)
 
 </details>
 
@@ -14,93 +15,159 @@
 
 [![Rust 1.90+](https://img.shields.io/badge/Rust-1.90%2B-ce6f49)](Cargo.toml)
 [![API experimental](https://img.shields.io/badge/API-experimental-b79aef)](docs/releases.md)
-[![Neovim 0.11+](https://img.shields.io/badge/Neovim-0.11%2B-73ba82)](docs/neovim.md)
 
-[Documentation](crates/myr/docs/guide.md) ·
-[Architecture](crates/myr/docs/architecture.md) ·
-[Examples](crates/myr/docs/playground.md) ·
+[User guide](crates/myr/docs/guide.md) ·
+[Concepts](crates/myr/docs/architecture.md) ·
 [Configuration](crates/myr/docs/layout.md) ·
-[Neovim](docs/neovim.md) ·
-[Contributing](docs/testing.md)
+[Demos](crates/myr/docs/playground.md) ·
+[Contributing](docs/contributing.md)
 
 </div>
 
-**Myr** helps Rust developers build terminal apps from widgets, panes, and screens.
-Built on [Ratatui](https://github.com/ratatui/ratatui), it provides shared interaction
-and layout components while your app owns its data. Ship a default `.myr` layout;
-let users rearrange panes and edit settings without rebuilding the app.
+**Myr** is a Rust framework for terminal apps built from widgets, panes, and screens.
+It builds on [Ratatui](https://github.com/ratatui/ratatui), adding shared interaction,
+navigation, and configurable layouts. Your application owns its data and decides
+what user actions mean.
 
 ## Quickstart
 
-You need **Git access to this private repository** and **Nix with flakes enabled**.
-The development shell supplies Rust and `just`.
+**Build a TUI in your own application.** You need Rust 1.90+ and an interactive
+terminal. Myr is currently private: your GitHub SSH identity must have access to
+`erikkrieg/myr`.
+
+For a Nix-provided Rust toolchain, enter the consumer shell from any directory:
 
 ```sh
-git clone https://github.com/erikkrieg/myr.git
-cd myr
-nix develop
-just ui-showcase
+nix develop 'git+ssh://git@github.com/erikkrieg/myr?rev=5423b25273a187a0717c38236673341749156523#app'
 ```
 
-Already in a checkout? Start at `nix develop`.
+This requires Nix with flakes enabled. It provides Rust and Git without a Myr
+checkout. If you already have Rust, skip the shell and run
+`export CARGO_NET_GIT_FETCH_WITH_CLI=true` so Cargo uses your configured SSH authentication.
 
-The **API workbench** opens with requests, a highlighted response, a latency chart,
-settings, and diagnostics. Try these three actions:
+Create your application:
 
-| Try | What changes |
-| --- | --- |
-| <kbd>j</kbd> / <kbd>k</kbd> in requests | The selected request and its response |
-| <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> | The focused pane |
-| <kbd>e</kbd>, then <kbd>i</kbd> | Focus request settings and edit the selected field |
+```sh
+cargo new hello-myr
+cd hello-myr
+```
 
-Press <kbd>Esc</kbd> to leave input mode, then <kbd>q</kbd> to quit.
-The workbench uses local fixtures and makes no network requests.
+Add this dependency to `Cargo.toml`. The revision pins the experimental API used here:
 
-> [!TIP]
-> **Build something smaller first:** [Your first Myr app](crates/myr/docs/getting-started.md)
-> walks through changing one pane and its widget.
+```toml
+[dependencies.myr]
+git = "ssh://git@github.com/erikkrieg/myr.git"
+rev = "5423b25273a187a0717c38236673341749156523"
+```
 
-For more interactions, run `just ui-playground` and open <kbd>?</kbd> help.
-For live configuration, run `just ui-layout` and enter `:editScreenConfig`.
+Replace `src/main.rs` with this complete application:
 
-## What you can build with
+```rust
+use myr::{
+    crossterm::event::{Event, KeyCode, KeyEventKind},
+    pane::Pane,
+    ratatui::{Frame, widgets::Paragraph},
+    terminal::{self, Application},
+    theme::Theme,
+    widget::{Draw, View},
+};
+
+struct App {
+    quit: bool,
+}
+
+impl Application for App {
+    fn draw(&mut self, frame: &mut Frame) {
+        Pane::new("hello")
+            .focused(true)
+            .with_widget(Draw(|frame: &mut Frame, view: View| {
+                frame.render_widget(Paragraph::new("Hello from Myr"), view.area);
+            }))
+            .draw(frame, frame.area(), Theme::new(true));
+    }
+
+    fn event(&mut self, event: Event) -> bool {
+        if let Event::Key(key) = event
+            && key.kind == KeyEventKind::Press
+            && matches!(key.code, KeyCode::Char('q') | KeyCode::Esc)
+        {
+            self.quit = true;
+        }
+        false
+    }
+
+    fn finished(&self) -> bool {
+        self.quit
+    }
+}
+
+fn main() -> std::io::Result<()> {
+    terminal::run(&mut App { quit: false })
+}
+```
+
+Run it:
+
+```sh
+cargo run
+```
+
+A pane titled **hello** displays **Hello from Myr**. Press <kbd>q</kbd> or
+<kbd>Esc</kbd> to quit and return to your terminal. This app needs no `.myr` file;
+its pane is defined in Rust.
+
+**Continue:** [Your first Myr app](crates/myr/docs/getting-started.md) explains the
+pieces and shows how to change the content, then add file-based layout.
+
+## Build with Myr
 
 | Building block | Use it to… |
 | --- | --- |
 | [Widgets and panes](crates/myr/docs/concepts/widgets-and-panes.md) | Place tables, forms, charts, text, and custom Rust widgets on a screen |
 | [Navigation](crates/myr/docs/concepts/navigation.md) | Open record screens, follow parent links, and revisit history |
-| [Configuration](crates/myr/docs/layout.md) | Arrange responsive grids and expose app-defined JSON5 settings |
-| [Editor tools](docs/neovim.md) | Highlight, validate, and format `.myr` files, with [LSP support](docs/lsp.md) |
+| [Background work](crates/myr/docs/concepts/background-work.md) | Keep the UI responsive while your app loads and saves data |
 
 > [!IMPORTANT]
-> **Your app owns its data.** Myr handles presentation and interaction; the app
+> **Your app owns its data.** Myr handles presentation and interaction; your app
 > supplies models, queries, validation, and persistence. Multiple panes can share
 > one model.
 
-## Use Myr in an app
+Use the [guide index](crates/myr/docs/guide.md) to find an interaction, or
+[generate the API reference](crates/myr/docs/guide.md#api-reference) for your dependency.
+Check [compatibility](docs/releases.md) before updating your pinned revision.
 
-The API is experimental. Replace `REVIEWED_COMMIT` with a commit you have reviewed,
-then add this to your `Cargo.toml`:
+## Configure with .myr
 
-```toml
-[dependencies.myr]
-git = "https://github.com/erikkrieg/myr"
-rev = "REVIEWED_COMMIT"
-features = ["layout-config"]
+Enable the `layout-config` feature to define panes and screen arrangements in `.myr`:
+
+```text
+pane greeting { title: 'hello' }
+screen home [greeting]
 ```
 
-`layout-config` enables `.myr` files. Add `derive` to use `#[derive(Widget)]` for
-widget wrappers. Cargo needs authenticated Git access; see [compatibility](docs/releases.md)
-when choosing a revision.
+Your app registers the `greeting` pane and supplies its widget. It can embed this
+file as its defaults and load user overrides separately. Start with
+[a complete configured app](crates/myr/docs/recipes/first-layout.md), then explore
+[the language](crates/myr/docs/layout.md) and [live user configuration](crates/myr/docs/recipes/configuration.md).
 
-## Find your next step
+[Neovim highlighting](docs/neovim.md) and a standalone [language server and formatter](docs/lsp.md)
+are available for editing `.myr` files.
 
-| I want to… | Start here |
-| --- | --- |
-| Understand the framework before writing code | [Architecture, visually](crates/myr/docs/architecture.md) |
-| Implement a particular interaction | [Guide index](crates/myr/docs/guide.md) |
-| Understand a setting or override | [Configuration](crates/myr/docs/layout.md) · [catalogs](docs/catalogs.md) |
-| Work on Myr itself | [Workspace map](docs/architecture.md) · [focused checks](docs/testing.md) |
-| Install or distribute editor tools | [Neovim](docs/neovim.md) · [distributions](docs/distributions.md) |
+## Explore the demos
 
-Examples and tests use synthetic data and run independently of consumer applications.
+Try the workbench pictured above without a manual checkout:
+
+```sh
+nix run 'git+ssh://git@github.com/erikkrieg/myr?rev=5423b25273a187a0717c38236673341749156523#demo-showcase'
+```
+
+The first run builds the demo if it is not cached. Demos use synthetic data and
+are optional; [the demo guide](crates/myr/docs/playground.md) covers interactions
+and the other available examples.
+
+## Contribute
+
+Working on Myr itself? The [contributor guide](docs/contributing.md) covers the
+source checkout, development shell, `just` commands, examples, and focused tests.
+See the [workspace map](docs/architecture.md) for package boundaries and
+[distribution maintenance](docs/distributions.md) for releases and editor packaging.

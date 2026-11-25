@@ -1,5 +1,7 @@
 # Bounded local measurements
 
+[Contributing](contributing.md) / Measurements
+
 Enter the pinned shell, run `just build-measure` once, then `just measure`.
 The measurement command never builds implicitly. It uses generated configuration
 and rows, a disposable user file, and one task-owned PTY. It cleans up that PTY

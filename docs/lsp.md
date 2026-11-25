@@ -5,6 +5,7 @@
 <details>
 <summary>Table of contents</summary>
 
+- [Install](#install)
 - [Available features](#available-features)
 - [Add app knowledge](#add-app-knowledge)
 - [Format explicitly](#format-explicitly)
@@ -15,6 +16,27 @@
 **Use `.myr` in a regular editor, without running a terminal app.** `myr-lsp`
 implements standard LSP over stdin/stdout. Neovim is the first supported client;
 other editors can launch `myr-lsp --stdio` with language ID `myr`.
+
+## Install
+
+Myr's tools are currently private. You need Nix with flakes enabled and GitHub SSH
+access to `erikkrieg/myr`. Install the standalone server and CLI:
+
+```sh
+export MYR_FLAKE='git+ssh://git@github.com/erikkrieg/myr?rev=5423b25273a187a0717c38236673341749156523'
+nix profile add "$MYR_FLAKE#myr-lsp" "$MYR_FLAKE#myr-config"
+myr-lsp --version
+myr-config --version
+```
+
+Both version commands should print `0.1.0` and build identity. Ensure your Nix
+profile's `bin` directory is on PATH. The first install may build from source;
+no manual checkout is needed. Installation leaves your editor configuration alone.
+
+For Neovim, [install the small runtime plugin](neovim.md#install-the-plugin).
+Other editors can run `myr-lsp --stdio` with language ID `myr` and extension `.myr`.
+The server and CLI do not depend on the terminal UI framework. No Mason package
+or prebuilt cross-platform release is currently promised.
 
 ## Available features
 

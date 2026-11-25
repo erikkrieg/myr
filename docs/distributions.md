@@ -1,4 +1,9 @@
-# Distributions
+# Distribution maintenance
+
+[Contributing](contributing.md) / Distributions
+
+For installation, see [standalone tools](lsp.md#install) or [Neovim](neovim.md).
+The commands here maintain packages from a Myr source checkout in its development shell.
 
 Myr has one source repository and separate installation units:
 
@@ -19,8 +24,7 @@ Myr has one source repository and separate installation units:
 
 ## Server
 
-Build the standalone server with `nix build .#myr-lsp`, or install from a pinned
-private revision with `nix profile add 'git+ssh://git@github.com/erikkrieg/myr?rev=COMMIT#myr-lsp'`.
+Build the standalone server with `nix build .#myr-lsp`.
 The output contains `bin/myr-lsp`; editors launch it with `--stdio`. Nix defines ARM and Intel macOS/Linux outputs. ARM macOS is verified in this
 quality pass; other outputs require qualification before release.
 

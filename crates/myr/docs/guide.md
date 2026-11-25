@@ -1,11 +1,11 @@
 # Myr documentation
 
-**Choose a starting point.** You can begin with a working app or with the concepts
-behind it.
+**Build your own terminal application.** Start with a complete Rust app, then
+choose the concepts and interactions you need.
 
 | I want to… | Start with |
 | --- | --- |
-| Make a small change and see it work | [Your first Myr app](getting-started.md) — change a pane title and widget content |
+| Build an app using Myr | [Your first Myr app](getting-started.md) — add the dependency, write the app, and run it |
 | Understand the design before coding | [Understand Myr](architecture.md) — widgets, panes, screens, and data ownership |
 | Try the available interactions | [Explore the playground](playground.md) — selection, navigation, forms, and loading |
 
@@ -21,7 +21,7 @@ behind it.
 
 ## Build an interaction
 
-| Task | Guide | Runnable example |
+| Task | Guide | Example source |
 | --- | --- | --- |
 | Render a custom widget | [First app](getting-started.md) | [starter](../examples/starter/main.rs) |
 | Display and sort records | [Tables](reference/tables.md) | [playground](../examples/playground/main.rs) |
@@ -34,6 +34,7 @@ behind it.
 
 | Task | Read |
 | --- | --- |
+| Add an embedded `.myr` file to your app | [First layout](recipes/first-layout.md) |
 | Understand grids, settings, and override priority | [The `.myr` language](layout.md) |
 | Register panes and apply user edits live | [Configuration integration](recipes/configuration.md) |
 | Edit one pane, one screen, or the whole config | [Scoped editing](recipes/editing-config.md) |
@@ -41,16 +42,21 @@ behind it.
 | Provide app-aware completion and validation | [Application catalogs](../../../docs/catalogs.md) |
 | Recover a config draft after a crash | [Durable drafts](../../../docs/config-recovery.md) |
 
-## Reference and development
+## API reference
 
-[Visual style](ui-styling.md) · [Crate map](../../../docs/architecture.md) ·
-[Focused checks](../../../docs/testing.md) · [Releases](../../../docs/releases.md)
-
-Generate the Rust API reference locally from the repository's development shell:
+From your application's directory, generate the API reference for its Myr dependency:
 
 ```sh
-cargo doc --locked -p myr --all-features --open
+cargo doc -p myr --open
 ```
+
+[Visual style](ui-styling.md) · [Compatibility](../../../docs/releases.md)
+
+## Contribute to Myr
+
+Use the [contributor guide](../../../docs/contributing.md) for source setup,
+workspace commands, example development, and tests. The source links above are
+implementation references; [packaged demos](playground.md) can be run without a checkout.
 
 > [!NOTE]
 > Guides explain how the pieces work together. Rustdoc documents individual types
