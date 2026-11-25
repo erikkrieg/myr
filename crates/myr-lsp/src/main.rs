@@ -5,8 +5,9 @@ use lsp_types::{
     DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
     DocumentSymbolParams, TextDocumentPositionParams,
 };
+use myr_language::catalog::Catalog;
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, error::Error};
+use std::{collections::BTreeMap, error::Error, sync::Arc};
 
 fn main() {
     if let Err(error) = run() {
@@ -15,27 +16,36 @@ fn main() {
     }
 }
 fn run() -> Result<(), Box<dyn Error>> {
-    match std::env::args().nth(1).as_deref() {
-        Some("--version") => {
-            println!("myr-lsp {}", env!("CARGO_PKG_VERSION"));
-            return Ok(());
+    let mut args = std::env::args().skip(1);
+    let mut catalog = None;
+    while let Some(argument) = args.next() {
+        match argument.as_str() {
+            "--version" => {
+                println!("myr-lsp {}", env!("CARGO_PKG_VERSION"));
+                return Ok(());
+            }
+            "--help" => {
+                println!(
+                    "myr-lsp [--stdio] [--catalog PATH]\nLanguage Server Protocol over stdin/stdout for .myr files."
+                );
+                return Ok(());
+            }
+            "--stdio" => (),
+            "--catalog" => {
+                catalog = Some(Arc::new(Catalog::read(
+                    args.next().ok_or("--catalog requires a file")?,
+                )?))
+            }
+            _ => return Err(format!("Unknown argument {argument}; use --help").into()),
         }
-        Some("--help") => {
-            println!(
-                "myr-lsp [--stdio]\nLanguage Server Protocol over stdin/stdout for .myr files."
-            );
-            return Ok(());
-        }
-        None | Some("--stdio") => (),
-        Some(argument) => return Err(format!("Unknown argument {argument}; use --help").into()),
     }
     let (connection, threads) = Connection::stdio();
-    let result = serve(&connection);
+    let result = serve(&connection, catalog);
     drop(connection);
     threads.join()?;
     result
 }
-fn serve(connection: &Connection) -> Result<(), Box<dyn Error>> {
+fn serve(connection: &Connection, catalog: Option<Arc<Catalog>>) -> Result<(), Box<dyn Error>> {
     let (id, _) = connection.initialize_start()?;
     connection.initialize_finish(
         id,
@@ -63,7 +73,9 @@ fn serve(connection: &Connection) -> Result<(), Box<dyn Error>> {
                 if notification.method == "exit" {
                     return Err("exit before shutdown".into());
                 }
-                if let Err(error) = notify(connection, notification, &mut documents) {
+                if let Err(error) =
+                    notify(connection, notification, &mut documents, catalog.clone())
+                {
                     eprintln!("myr-lsp: ignored invalid notification: {error}");
                 }
             }
@@ -138,13 +150,14 @@ fn notify(
     connection: &Connection,
     notification: Notification,
     documents: &mut BTreeMap<String, OpenDocument>,
+    catalog: Option<Arc<Catalog>>,
 ) -> Result<(), Box<dyn Error>> {
     match notification.method.as_str() {
         "textDocument/didOpen" => {
             let params: DidOpenTextDocumentParams = serde_json::from_value(notification.params)?;
             let item = params.text_document;
             let uri = item.uri.as_str().to_owned();
-            let document = OpenDocument::new(&uri, item.version, item.text);
+            let document = OpenDocument::new(&uri, item.version, item.text).with_catalog(catalog);
             publish(connection, &uri, Some(&document))?;
             documents.insert(uri, document);
         }
@@ -165,7 +178,8 @@ fn notify(
                 return Err("Client sent ranged changes despite full-sync capability".into());
             }
             if let Some(change) = params.content_changes.into_iter().last() {
-                let document = OpenDocument::new(uri, params.text_document.version, change.text);
+                let document = OpenDocument::new(uri, params.text_document.version, change.text)
+                    .with_catalog(catalog);
                 publish(connection, uri, Some(&document))?;
                 documents.insert(uri.into(), document);
             }

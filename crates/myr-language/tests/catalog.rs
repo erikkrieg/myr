@@ -1,0 +1,101 @@
+use myr_language::{
+    catalog::{Catalog, Kind, Setting},
+    parse,
+};
+use myr_layout::*;
+fn catalog() -> Catalog {
+    let app = ApplicationDefinition {
+        panes: PaneCatalog::new(vec![PaneSpec {
+            name: "records".to_owned().into(),
+            minimum: Size::new(10, 3),
+            widget: Options::object([(
+                "custom",
+                Options::object([("mode", "cards".into()), ("enabled", true.into())]),
+            )]),
+            defaults: PanePatch::default(),
+        }])
+        .unwrap(),
+        screens: vec![ScreenSpec::new(
+            "home",
+            LayoutSpec::new(GridSpec::rows(&[&["records"]])),
+        )],
+    };
+    let mut catalog = Catalog::new("Synthetic", &app);
+    catalog.panes[0].settings = vec![
+        Setting {
+            path: vec!["custom".into(), "mode".into()],
+            description: "Presentation mode".into(),
+            kind: Some(Kind::String),
+            choices: vec!["cards".into(), "list".into()],
+        },
+        Setting {
+            path: vec!["custom".into(), "enabled".into()],
+            description: "Enabled".into(),
+            kind: Some(Kind::Boolean),
+            choices: vec![],
+        },
+    ];
+    catalog
+}
+#[test]
+fn catalog_round_trip_preserves_inheritance_and_arbitrary_json5() {
+    let catalog = catalog();
+    let decoded: Catalog = serde_json::from_str(&catalog.to_json().unwrap()).unwrap();
+    decoded.validate().unwrap();
+    let document = parse(
+        "user.myr",
+        "pane records {custom:{mode:'list'}, extra:{number:Infinity}} screen home {title:'Mine'}",
+    )
+    .unwrap();
+    let config = decoded.resolve(&document).unwrap();
+    assert_eq!(config.screen("home").unwrap().title().value, "Mine");
+    let explanation = decoded
+        .explain(
+            &document,
+            "home",
+            "records",
+            &["custom".into(), "mode".into()],
+        )
+        .unwrap();
+    assert_eq!(explanation.value, "\"list\"");
+    assert_eq!(explanation.layer, Layer::UserPane);
+    assert_eq!(explanation.source.name, "user.myr");
+    assert_eq!(
+        explanation.description.as_deref(),
+        Some("Presentation mode")
+    );
+    let original = parse("user.myr", "").unwrap();
+    assert_eq!(
+        decoded
+            .explain(
+                &original,
+                "home",
+                "records",
+                &["custom".into(), "mode".into()]
+            )
+            .unwrap()
+            .layer,
+        Layer::ApplicationPane
+    );
+}
+#[test]
+fn catalog_rejects_declared_constraints_and_structural_errors() {
+    let catalog = catalog();
+    for input in [
+        "pane records {custom:{mode:'other'}}",
+        "pane records {custom:{enabled:'yes'}}",
+        "pane records {custom:false}",
+        "screen home [unknown]",
+    ] {
+        assert!(
+            catalog.resolve(&parse("user.myr", input).unwrap()).is_err(),
+            "{input}"
+        );
+    }
+    let mut bad = catalog.clone();
+    bad.version += 1;
+    assert!(bad.validate().unwrap_err().message.contains("version"));
+    bad = catalog.clone();
+    bad.panes.push(catalog.panes[0].clone());
+    assert!(bad.validate().is_err());
+}

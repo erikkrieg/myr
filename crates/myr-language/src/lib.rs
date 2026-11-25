@@ -5,3 +5,5 @@ pub use parser::{Document, Warning, parse, read, read_text};
 pub mod editing {
     pub use crate::parser::{insert_option, missing_comma, options_after, remove_option};
 }
+
+pub mod catalog;

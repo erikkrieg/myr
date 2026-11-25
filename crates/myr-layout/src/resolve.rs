@@ -2,6 +2,7 @@ use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct PaneSpec {
     pub name: Located<String>,
     /// Outer pane dimensions, including its border and padding.
@@ -44,11 +45,13 @@ impl PaneCatalog {
     }
 }
 #[derive(Clone, Debug, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ScreenPatch {
     pub title: Option<Located<String>>,
     pub panes: BTreeMap<String, PanePatch>,
 }
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ScreenSpec {
     pub name: Located<String>,
     pub settings: ScreenPatch,
@@ -67,12 +70,14 @@ impl ScreenSpec {
     }
 }
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ScreenOverride {
     pub name: Located<String>,
     pub settings: ScreenPatch,
     pub layout: Option<LayoutSpec>,
 }
 #[derive(Clone, Debug, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Overrides {
     pub panes: BTreeMap<String, Located<PanePatch>>,
     pub screens: Vec<ScreenOverride>,

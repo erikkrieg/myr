@@ -465,6 +465,7 @@ dependencies = [
  "json5",
  "myr-layout",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -482,6 +483,7 @@ dependencies = [
  "lsp-server",
  "lsp-types",
  "myr-language",
+ "myr-layout",
  "serde",
  "serde_json",
 ]

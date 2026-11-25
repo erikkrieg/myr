@@ -73,6 +73,20 @@ impl ApplicationDefinition {
         let screens = model.screens;
         Ok(Self { panes, screens })
     }
+    /// Export data-only defaults for language tools. This never invokes widget decoders or host I/O.
+    #[cfg(feature = "layout-config")]
+    pub fn tooling_catalog(
+        &self,
+        name: impl Into<String>,
+    ) -> Result<myr_language::catalog::Catalog, Error> {
+        Ok(myr_language::catalog::Catalog::new(
+            name,
+            &myr_layout::ApplicationDefinition {
+                panes: self.panes.model()?,
+                screens: self.screens.clone(),
+            },
+        ))
+    }
     pub fn resolve(&self, user: &Overrides) -> Result<Configuration, Error> {
         resolve(&self.panes, &self.screens, user)
     }

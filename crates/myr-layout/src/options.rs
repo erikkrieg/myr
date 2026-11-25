@@ -2,6 +2,7 @@ use super::{Error, Layer, Setting, Source};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Value {
     Null,
     Bool(bool),
@@ -13,6 +14,7 @@ pub enum Value {
 
 /// A JSON5 value with provenance at every object member and array item.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Options {
     pub value: Value,
     pub source: Source,

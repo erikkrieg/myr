@@ -1,0 +1,229 @@
+//! Explicit host metadata for tools. Constraints describe only settings the host opts to expose.
+use crate::{Document, Error, Source};
+use myr_layout::{
+    ApplicationDefinition, Configuration, Layer, Options, PaneCatalog, PaneSpec, ScreenSpec, Value,
+};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeSet, io::Read, path::Path};
+
+pub const VERSION: u32 = 1;
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Catalog {
+    pub version: u32,
+    pub application: String,
+    pub panes: Vec<Pane>,
+    pub screens: Vec<ScreenSpec>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pane {
+    pub definition: PaneSpec,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub settings: Vec<Setting>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Setting {
+    /// Object-member path; names containing dots or slashes are literal strings.
+    pub path: Vec<String>,
+    pub description: String,
+    pub kind: Option<Kind>,
+    /// Optional enumeration for string settings. Other settings are not implicitly closed.
+    #[serde(default)]
+    pub choices: Vec<String>,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Kind {
+    Null,
+    Boolean,
+    Number,
+    String,
+    Array,
+    Object,
+}
+#[derive(Debug, Serialize)]
+pub struct Explanation {
+    pub screen: String,
+    pub pane: String,
+    pub path: Vec<String>,
+    pub value: String,
+    pub layer: Layer,
+    pub source: Source,
+    pub description: Option<String>,
+}
+impl Catalog {
+    pub fn new(name: impl Into<String>, app: &ApplicationDefinition) -> Self {
+        Self {
+            version: VERSION,
+            application: name.into(),
+            screens: app.screens.clone(),
+            panes: app
+                .panes
+                .iter()
+                .map(|p| Pane {
+                    definition: p.clone(),
+                    description: String::new(),
+                    settings: vec![],
+                })
+                .collect(),
+        }
+    }
+    pub fn read(path: impl AsRef<Path>) -> Result<Self, Error> {
+        let path = path.as_ref();
+        let source = Source::rust(path.display().to_string());
+        let mut bytes = Vec::new();
+        std::fs::File::open(path)
+            .and_then(|f| f.take(4 * 1024 * 1024 + 1).read_to_end(&mut bytes))
+            .map_err(|e| Error::new(&source, e.to_string()))?;
+        if bytes.len() > 4 * 1024 * 1024 {
+            return Err(Error::new(&source, "Catalog exceeds 4 MiB"));
+        }
+        let result: Self =
+            serde_json::from_slice(&bytes).map_err(|e| Error::new(&source, e.to_string()))?;
+        result.validate()?;
+        Ok(result)
+    }
+    pub fn to_json(&self) -> Result<String, Error> {
+        self.validate()?;
+        serde_json::to_string_pretty(self)
+            .map(|s| s + "\n")
+            .map_err(|e| self.error(e.to_string()))
+    }
+    fn error(&self, text: impl Into<String>) -> Error {
+        Error::new(&Source::rust(&self.application), text)
+    }
+    pub fn application(&self) -> Result<ApplicationDefinition, Error> {
+        if self.version != VERSION {
+            return Err(self.error(format!(
+                "Unsupported catalog version {}; expected {VERSION}",
+                self.version
+            )));
+        }
+        Ok(ApplicationDefinition {
+            panes: PaneCatalog::new(self.panes.iter().map(|p| p.definition.clone()).collect())?,
+            screens: self.screens.clone(),
+        })
+    }
+    pub fn validate(&self) -> Result<(), Error> {
+        if self.application.trim().is_empty() {
+            return Err(self.error("Catalog application name must not be empty"));
+        }
+        for pane in &self.panes {
+            let mut paths = BTreeSet::new();
+            for setting in &pane.settings {
+                if setting.path.is_empty() || !paths.insert(&setting.path) {
+                    return Err(self.error("Empty or duplicate setting path"));
+                }
+                if !setting.choices.is_empty() && !matches!(setting.kind, Some(Kind::String)) {
+                    return Err(self.error("Setting choices require kind string"));
+                }
+            }
+        }
+        let defaults = self.application()?.resolve(&Default::default())?;
+        self.validate_settings(&defaults)
+    }
+    pub fn resolve(&self, document: &Document) -> Result<Configuration, Error> {
+        let config = self.application()?.resolve(&document.overrides)?;
+        self.validate_settings(&config)?;
+        Ok(config)
+    }
+    fn validate_settings(&self, config: &Configuration) -> Result<(), Error> {
+        for screen in config.screens() {
+            for pane in &self.panes {
+                let settings = &screen.pane(&pane.definition.name.value).unwrap().widget;
+                for setting in &pane.settings {
+                    let path: Vec<_> = setting.path.iter().map(String::as_str).collect();
+                    let mut node = settings;
+                    let mut missing = false;
+                    for key in &path {
+                        let fields = node.fields()?;
+                        if let Some(child) = fields.get(*key) {
+                            node = child;
+                        } else {
+                            missing = true;
+                            break;
+                        }
+                    }
+                    if missing {
+                        continue;
+                    }
+                    if let Some(kind) = setting.kind {
+                        let valid = matches!(
+                            (kind, &node.value),
+                            (Kind::Null, Value::Null)
+                                | (Kind::Boolean, Value::Bool(_))
+                                | (Kind::Number, Value::Number(_))
+                                | (Kind::String, Value::String(_))
+                                | (Kind::Array, Value::Array(_))
+                                | (Kind::Object, Value::Object(_))
+                        );
+                        if !valid {
+                            return Err(node.error(format!(
+                                "Expected {kind:?} for {}",
+                                setting.path.join(".")
+                            )));
+                        }
+                    }
+                    if !setting.choices.is_empty()
+                        && !matches!(&node.value, Value::String(v) if setting.choices.contains(v))
+                    {
+                        return Err(
+                            node.error(format!("Expected one of: {}", setting.choices.join(", ")))
+                        );
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+    pub fn pane(&self, name: &str) -> Option<&Pane> {
+        self.panes.iter().find(|p| p.definition.name.value == name)
+    }
+    pub fn explain(
+        &self,
+        document: &Document,
+        screen: &str,
+        pane: &str,
+        path: &[String],
+    ) -> Result<Explanation, Error> {
+        let config = self.resolve(document)?;
+        let settings = config
+            .screen(screen)
+            .and_then(|s| s.pane(pane))
+            .ok_or_else(|| self.error("Unknown screen or pane"))?;
+        let node = match path
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .as_slice()
+        {
+            ["title"] => Options {
+                value: Value::String(settings.title.value.clone()),
+                source: settings.title.source.clone(),
+                layer: settings.title.layer,
+            },
+            ["border"] => Options {
+                value: Value::Bool(settings.border.value),
+                source: settings.border.source.clone(),
+                layer: settings.border.layer,
+            },
+            keys => settings.widget.path(keys)?.clone(),
+        };
+        Ok(Explanation {
+            screen: screen.into(),
+            pane: pane.into(),
+            path: path.to_vec(),
+            value: node.to_json5(),
+            source: node.source,
+            layer: node.layer,
+            description: self
+                .pane(pane)
+                .and_then(|p| p.settings.iter().find(|s| s.path == path))
+                .map(|s| s.description.clone()),
+        })
+    }
+}

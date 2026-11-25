@@ -13,6 +13,7 @@ pub use settings::*;
 use std::{fmt, ops::Range};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Source {
     pub name: String,
     pub bytes: Range<usize>,
@@ -35,6 +36,7 @@ impl fmt::Display for Source {
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Located<T> {
     pub value: T,
     pub source: Source,

@@ -30,3 +30,8 @@ crate lets config-enabled applications embed syntax files without paths outside
 the Cargo package. The standalone plugin exports only editor runtime files.
 The LSP executable is installed separately; neither editor installation nor
 server execution needs the terminal framework.
+
+Application tooling catalogs are explicit, versioned data snapshots of the shared
+model plus optional setting metadata. They never contain widget callbacks. The
+language CLI and LSP reuse model resolution; application-only validation remains
+with the host. Undescribed JSON5 keys are not implicitly rejected.

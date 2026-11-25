@@ -11,13 +11,11 @@ synchronization is advertised; obsolete document versions are ignored. The serve
 uses the same parser and shared layout definitions as the runtime, including JSON5 and application-defined widget
 settings. It never writes configuration or invokes application commands.
 
-The initial server is document-scoped. It does not guess a host application's
-catalog or treat a reference absent from the current file as an unknown pane: an
-override can legitimately reference an inherited pane. Full merged-layout,
-application policy and widget-schema validation remain with the application's
-loader/check command. Catalog export and layered workspace validation are future
-extensions. Completion is limited to language keywords and declared pane names;
-there is no invented schema for custom widgets.
+The server is document-scoped by default. Supply `--catalog PATH` for explicit
+application defaults, inherited pane completion, merged layout validation and
+optional setting descriptions/constraints. It does not execute application code;
+custom host validators remain authoritative. See [catalog export](catalogs.md).
+Catalog files are loaded at startup and unknown versions fail clearly.
 
 Formatting is not advertised or implemented. Existing scoped config buffers are
 pretty-printed by the framework; a general formatter still needs to preserve

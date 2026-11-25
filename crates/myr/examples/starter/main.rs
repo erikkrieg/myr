@@ -30,7 +30,7 @@ struct App {
     finished: bool,
 }
 impl App {
-    fn new() -> Result<Self, Box<dyn std::error::Error>> {
+    fn definition() -> Result<layout::ApplicationDefinition, Box<dyn std::error::Error>> {
         let catalog = PaneCatalog::new(vec![PaneSpec {
             name: "greeting".to_owned().into(),
             id: GREETING,
@@ -39,9 +39,10 @@ impl App {
             widget: WidgetSettings::default(),
             defaults: PanePatch::default(),
         }])?;
-        let config = layout::parse("app.myr", include_str!("app.myr"))?
-            .application(&catalog)?
-            .resolve(&Overrides::default())?;
+        Ok(layout::parse("app.myr", include_str!("app.myr"))?.application(&catalog)?)
+    }
+    fn new() -> Result<Self, Box<dyn std::error::Error>> {
+        let config = Self::definition()?.resolve(&Overrides::default())?;
         let screen = config.screen("home").ok_or("Missing home screen")?;
         Ok(Self {
             layout: screen.layout().clone(),
@@ -92,6 +93,20 @@ impl Application for App {
     }
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut args = std::env::args().skip(1);
+    if let Some(flag) = args.next() {
+        if flag != "--export-catalog" {
+            return Err("Expected --export-catalog PATH".into());
+        }
+        let path = args.next().ok_or("Expected catalog path")?;
+        if args.next().is_some() {
+            return Err("Unexpected argument".into());
+        }
+        let mut catalog = App::definition()?.tooling_catalog("Myr starter")?;
+        catalog.panes[0].description = "A greeting rendered by a custom widget".into();
+        std::fs::write(path, catalog.to_json()?)?;
+        return Ok(());
+    }
     terminal::run(&mut App::new()?)?;
     Ok(())
 }

@@ -1,6 +1,7 @@
 use super::{Error, Located, Options, Source};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Layer {
     Framework,
     ApplicationPane,
@@ -9,6 +10,7 @@ pub enum Layer {
     UserScreen,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Setting<T> {
     pub value: T,
     pub layer: Layer,
@@ -36,6 +38,7 @@ impl<T> Setting<T> {
     }
 }
 #[derive(Clone, Debug, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct PanePatch {
     pub title: Option<Located<String>>,
     pub border: Option<Located<bool>>,
@@ -63,12 +66,14 @@ pub struct PaneSettings {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum FloatingPosition {
     Center,
     Bottom,
     Fill,
 }
 #[derive(Clone, Debug, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct FloatingPatch {
     pub position: Option<Located<FloatingPosition>>,
     pub width: Option<Located<u16>>,

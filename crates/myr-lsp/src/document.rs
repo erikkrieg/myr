@@ -1,11 +1,13 @@
 use lsp_types::{Diagnostic, DiagnosticSeverity, Position, Range};
-use myr_language::{self as layout, Document, Source};
+use myr_language::{self as layout, Document, Source, catalog::Catalog};
 use serde_json::{Value, json};
+use std::sync::Arc;
 
 pub struct OpenDocument {
     pub version: i32,
     pub text: String,
     parsed: Result<Document, layout::Error>,
+    catalog: Option<Arc<Catalog>>,
 }
 impl OpenDocument {
     pub fn new(uri: &str, version: i32, text: String) -> Self {
@@ -14,7 +16,12 @@ impl OpenDocument {
             version,
             text,
             parsed,
+            catalog: None,
         }
+    }
+    pub fn with_catalog(mut self, catalog: Option<Arc<Catalog>>) -> Self {
+        self.catalog = catalog;
+        self
     }
     pub fn diagnostics(&self) -> Vec<Diagnostic> {
         let diagnostic = |source: &Source, message: &str, severity| Diagnostic {
@@ -25,11 +32,28 @@ impl OpenDocument {
             ..Diagnostic::default()
         };
         match &self.parsed {
-            Ok(document) => document
-                .warnings
-                .iter()
-                .map(|w| diagnostic(&w.source, &w.message, DiagnosticSeverity::WARNING))
-                .collect(),
+            Ok(document) => {
+                let mut diagnostics: Vec<_> = document
+                    .warnings
+                    .iter()
+                    .map(|w| diagnostic(&w.source, &w.message, DiagnosticSeverity::WARNING))
+                    .collect();
+                if let Some(catalog) = &self.catalog
+                    && let Err(error) = catalog.resolve(document)
+                {
+                    let source = if error.source.name == document.source {
+                        error.source.clone()
+                    } else {
+                        Source::rust(&document.source)
+                    };
+                    diagnostics.push(diagnostic(
+                        &source,
+                        &error.to_string(),
+                        DiagnosticSeverity::ERROR,
+                    ));
+                }
+                diagnostics
+            }
             Err(error) => vec![diagnostic(
                 &error.source,
                 &error.message,
@@ -68,6 +92,14 @@ impl OpenDocument {
         let Some(offset) = byte_offset(&self.text, position) else {
             return json!([]);
         };
+        if let Some((pane, path)) = self.setting_context(offset, false)
+            && let Some(metadata) = self.catalog.as_ref().and_then(|c| c.pane(&pane))
+        {
+            return json!(metadata.settings.iter().filter(|s| s.path.len() == path.len()+1 && s.path.starts_with(&path)).map(|s| {
+                    let key = s.path.last().unwrap();
+                    json!({"label":key,"kind":10,"documentation":s.description,"detail":format!("{:?}",s.kind),"insertText":serde_json::to_string(key).unwrap()})
+                }).collect::<Vec<_>>());
+        }
         let Some(grid) = completion_context(&self.text[..offset]) else {
             return json!([]);
         };
@@ -89,7 +121,38 @@ impl OpenDocument {
                 items.push(json!({"label":name, "kind":6, "detail":kind, "insertText":serde_json::to_string(name).unwrap()}));
             }
         }
+        if grid && let Some(catalog) = &self.catalog {
+            for pane in &catalog.panes {
+                let name = &pane.definition.name.value;
+                if !items.iter().any(|item| item["label"] == *name) {
+                    items.push(json!({"label":name,"kind":6,"detail":"inherited pane","documentation":pane.description,"insertText":serde_json::to_string(name).unwrap()}));
+                }
+            }
+        }
         json!(items)
+    }
+    fn setting_context(&self, offset: usize, value: bool) -> Option<(String, Vec<String>)> {
+        let document = self.parsed.as_ref().ok()?;
+        for (name, pane) in &document.overrides.panes {
+            let object = layout::editing::options_after(document, &pane.source).ok()??;
+            if object.source.bytes.contains(&offset) {
+                return Some((name.clone(), option_path(&object, offset, value)));
+            }
+        }
+        for screen in &document.overrides.screens {
+            if let Some(object) = layout::editing::options_after(document, &screen.name.source)
+                .ok()
+                .flatten()
+                && let Some(panes) = object.optional("panes")
+            {
+                for (name, settings) in panes.fields().ok()? {
+                    if settings.source.bytes.contains(&offset) {
+                        return Some((name.clone(), option_path(settings, offset, value)));
+                    }
+                }
+            }
+        }
+        None
     }
     fn reference(&self, position: Position) -> Option<(&str, &Source, &str)> {
         let offset = byte_offset(&self.text, position)?;
@@ -125,11 +188,38 @@ impl OpenDocument {
         json!({"uri":uri, "range":source_range(&self.text, source)})
     }
     pub fn hover(&self, position: Position) -> Value {
+        if let Some(catalog) = &self.catalog
+            && let Some(offset) = byte_offset(&self.text, position)
+            && let Some((pane, path)) = self.setting_context(offset, true)
+            && !path.is_empty()
+            && let Ok(document) = &self.parsed
+        {
+            let mut lines = vec![];
+            if let Some(setting) = catalog
+                .pane(&pane)
+                .and_then(|p| p.settings.iter().find(|s| s.path == path))
+            {
+                lines.push(setting.description.clone());
+            }
+            for screen in &catalog.screens {
+                if let Ok(value) = catalog.explain(document, &screen.name.value, &pane, &path) {
+                    lines.push(format!(
+                        "{}: {} ({:?}, {})",
+                        value.screen, value.value, value.layer, value.source
+                    ));
+                }
+            }
+            if !lines.is_empty() {
+                return json!({"contents":{"kind":"plaintext","value":lines.join("\n")}});
+            }
+        }
         let Some((name, source, kind)) = self.reference(position) else {
             return Value::Null;
         };
         let text = if name == "empty" {
             "Empty layout cell. It reserves space without placing a pane.".into()
+        } else if let Some(pane) = self.catalog.as_ref().and_then(|c| c.pane(name)) {
+            format!("{kind} {name}\n\n{}", pane.description)
         } else {
             format!(
                 "{kind} {name}\n\nLayout reference or declaration. Widget settings are defined by the application."
@@ -225,6 +315,19 @@ fn byte_offset(text: &str, position: Position) -> Option<usize> {
     (units == position.character).then_some(start + line.len())
 }
 
+fn option_path(node: &myr_layout::Options, offset: usize, value: bool) -> Vec<String> {
+    if let Ok(fields) = node.fields() {
+        for (key, child) in fields {
+            if child.source.bytes.contains(&offset) && (value || child.fields().is_ok()) {
+                let mut path = vec![key.clone()];
+                path.extend(option_path(child, offset, value));
+                return path;
+            }
+        }
+    }
+    vec![]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -310,6 +413,69 @@ mod tests {
                 .unwrap()
                 .iter()
                 .any(|c| c["label"] == "café 😀")
+        );
+    }
+    #[test]
+    fn explicit_catalog_completes_inherited_panes_and_explains_declared_settings() {
+        use myr_layout::*;
+        let app = ApplicationDefinition {
+            panes: PaneCatalog::new(vec![PaneSpec {
+                name: "records".to_owned().into(),
+                minimum: Size::new(1, 1),
+                widget: Options::object([("wrap", true.into())]),
+                defaults: PanePatch::default(),
+            }])
+            .unwrap(),
+            screens: vec![ScreenSpec::new(
+                "home",
+                LayoutSpec::new(GridSpec::rows(&[&["records"]])),
+            )],
+        };
+        let mut catalog = Catalog::new("Synthetic", &app);
+        catalog.panes[0].description = "Records from the application".into();
+        catalog.panes[0].settings.push(layout::catalog::Setting {
+            path: vec!["wrap".into()],
+            description: "Wrap long lines".into(),
+            kind: Some(layout::catalog::Kind::Boolean),
+            choices: vec![],
+        });
+        let catalog = Arc::new(catalog);
+        let inherited = OpenDocument::new("user.myr", 1, "screen home [records]".into())
+            .with_catalog(Some(catalog.clone()));
+        assert!(inherited.diagnostics().is_empty());
+        assert!(
+            inherited
+                .completion(Position::new(0, 13))
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v["label"] == "records" && v["detail"] == "inherited pane")
+        );
+        let text = "pane records {wrap:false}";
+        let document =
+            OpenDocument::new("user.myr", 2, text.into()).with_catalog(Some(catalog.clone()));
+        let hover = document.hover(position(text, text.find("false").unwrap() + 1));
+        let hover = hover["contents"]["value"].as_str().unwrap();
+        assert!(
+            hover.contains("Wrap long lines")
+                && hover.contains("UserPane")
+                && hover.contains("false"),
+            "{hover}"
+        );
+        assert!(
+            document
+                .completion(Position::new(0, 14))
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v["label"] == "wrap")
+        );
+        let bad = OpenDocument::new("user.myr", 3, "pane records {wrap:'no'}".into())
+            .with_catalog(Some(catalog));
+        assert!(
+            bad.diagnostics()
+                .iter()
+                .any(|d| d.message.contains("Boolean"))
         );
     }
 }

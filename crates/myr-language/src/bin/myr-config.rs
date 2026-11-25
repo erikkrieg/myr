@@ -1,0 +1,66 @@
+use myr_language::{catalog::Catalog, read};
+use std::error::Error;
+fn main() {
+    if let Err(e) = run() {
+        eprintln!("{e}");
+        std::process::exit(1);
+    }
+}
+fn run() -> Result<(), Box<dyn Error>> {
+    let mut args = std::env::args().skip(1);
+    let command = args.next().unwrap_or_default();
+    if matches!(command.as_str(), "" | "--help") {
+        println!(
+            "myr-config check FILE [--catalog CATALOG]\nmyr-config explain FILE --catalog CATALOG --screen SCREEN --pane PANE --setting /path/to/key"
+        );
+        return Ok(());
+    }
+    let path = args.next().ok_or("Expected a .myr file")?;
+    let (mut catalog, mut screen, mut pane, mut setting) = (None, None, None, None);
+    while let Some(flag) = args.next() {
+        let value = args.next().ok_or("Expected option value")?;
+        match flag.as_str() {
+            "--catalog" => catalog = Some(Catalog::read(value)?),
+            "--screen" => screen = Some(value),
+            "--pane" => pane = Some(value),
+            "--setting" => setting = Some(value),
+            _ => return Err(format!("Unknown option {flag}").into()),
+        }
+    }
+    let document = read(&path)?;
+    match command.as_str() {
+        "check" => {
+            if let Some(catalog) = catalog {
+                catalog.resolve(&document)?;
+                println!(
+                    "Valid syntax and declared catalog constraints for {}",
+                    catalog.application
+                );
+            } else {
+                println!("Valid syntax (no application catalog supplied)");
+            }
+            for warning in document.warnings {
+                eprintln!("{}: {}", warning.source, warning.message);
+            }
+        }
+        "explain" => {
+            let catalog = catalog.ok_or("explain requires --catalog")?;
+            let setting = setting.ok_or("explain requires --setting /path/to/key")?;
+            let keys = setting
+                .strip_prefix('/')
+                .ok_or("Setting path must start with /")?
+                .split('/')
+                .map(|s| s.replace("~1", "/").replace("~0", "~"))
+                .collect::<Vec<_>>();
+            let explanation = catalog.explain(
+                &document,
+                &screen.ok_or("explain requires --screen")?,
+                &pane.ok_or("explain requires --pane")?,
+                &keys,
+            )?;
+            println!("{}", serde_json::to_string_pretty(&explanation)?);
+        }
+        _ => return Err(format!("Unknown command {command}").into()),
+    }
+    Ok(())
+}

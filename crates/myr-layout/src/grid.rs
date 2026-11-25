@@ -2,6 +2,7 @@ use super::{Error, Located, PaneCatalog};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Size {
     pub width: u16,
     pub height: u16,
@@ -12,11 +13,13 @@ impl Size {
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Dimension {
     Cols,
     Rows,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Comparison {
     Less,
     LessEqual,
@@ -24,6 +27,7 @@ pub enum Comparison {
     GreaterEqual,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Condition {
     Compare(Dimension, Comparison, u16),
     And(Box<Self>, Box<Self>),
@@ -50,6 +54,7 @@ impl Condition {
     }
 }
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct GridSpec(pub Vec<Vec<Located<String>>>);
 impl GridSpec {
     pub fn rows(rows: &[&[&str]]) -> Self {
@@ -61,6 +66,7 @@ impl GridSpec {
     }
 }
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct LayoutSpec {
     pub default: Located<GridSpec>,
     pub variants: Vec<(Located<Condition>, Located<GridSpec>)>,
