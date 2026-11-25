@@ -1,0 +1,90 @@
+# Open an external editor
+
+[Documentation](../guide.md) / Recipes / External editors
+
+**Use the editor the person already knows.** Myr can open it in the current
+Zellij/Rex host, or temporarily suspend the TUI and return afterward.
+
+## Choose how it opens
+
+```mermaid
+flowchart TB
+    R[Editor request] --> H{Supported host available?}
+    H -->|yes| F[One floating editor in existing tab/window]
+    H -->|no| S[Suspend TUI and run editor]
+    F --> C[Editor closes]
+    S --> C
+    C --> U[Resume / report result to app]
+```
+
+| Environment variable | Meaning |
+| --- | --- |
+| `EDITOR` | Preferred editor command; `VISUAL` is the fallback |
+| `TUI_EDITOR_MODE` | `auto` (default), `zellij`, `rex`, or `suspend` |
+| `TUI_ZELLIJ`, `TUI_REX` | Explicit CLI path |
+| `TUI_EDITOR_HIGHLIGHT=0` | Disable bundled highlighting in config buffers |
+
+Unknown modes fall back to suspend. In nested supported hosts, automatic detection
+uses the nearest ancestor. tmux and ambiguous ancestry use suspend.
+
+> [!IMPORTANT]
+> Floating mode opens a pane in the **existing host session**. It must not launch
+> a second Zellij session inside a Myr pane.
+
+## Pass arguments safely
+
+Commands are split into quoted arguments, never evaluated by a shell.
+
+```sh
+EDITOR='nvim -f' just ui-layout
+EDITOR='code --wait --goto {file}:{line}:{column}' just ui-layout
+```
+
+Terminal editors receive `+LINE FILE` by default. `{file}`, `{line}`, and `{column}`
+support another editor's location syntax. A GUI editor must wait until editing ends.
+Paths are arguments, not interpolated editor code.
+
+Direct `nvim` / `nvim.exe` config sessions get temporary syntax assets after init
+and before explicit user command arguments. Wrapper commands are unchanged. For
+permanent Neovim and LSP setup, see [editor installation](../../../../docs/neovim.md).
+
+## Connect the terminal hooks
+
+| Host hook / type | Responsibility |
+| --- | --- |
+| `editor::Request` | Command plus chosen open mode |
+| `Application::take_editor_request` | Hand a request to the runtime |
+| `editor_finished` | Receive status; validate/apply according to app policy |
+| `editor_notice` | Present a fallback notice in the UI |
+| `take_terminal_command` | Legacy path that always suspends |
+
+During a floating edit, Myr continues drawing and ticking. Retain the originating
+view independently of current focus, and permit only one editor session at a time.
+`Editor::prepare` protects dirty editor state; shutdown closes only the owned editor
+pane/block, never the host server or session.
+
+## Separate editing from saving
+
+For a domain-data editor, returning from `$EDITOR` only updates the draft. The app
+parses, validates, and saves explicitly. Failed editor exits and invalid drafts stay
+available for retry. `mark_saved` establishes the new clean baseline after success.
+
+The playground demonstrates floating/full-screen previews of the same JSON5 draft.
+Its temporary directory is private (0700; files 0600 on Unix), reads are bounded
+at 64 KiB, and normal save/discard/shutdown removes the draft. A forced kill can
+leave it behind. Scoped config sessions have their own [sync-back flow](editing-config.md).
+
+<details>
+<summary><strong>Launch, fallback, and ownership guarantees</strong></summary>
+
+- Zellij targets the originating pane's tab; Rex verifies the originating block/window.
+- Host CLI calls capture output and have bounded waits. The editor itself has no fixed deadline.
+- Unsupported hosts or failures before a private launch acknowledgement can fall back to suspend.
+- Once launch is acknowledged, a later failure is reported without launching a second editor.
+- An acknowledgement prevents a delayed host launch from racing with the fallback.
+- Floating support requires Unix and UTF-8 command arguments; unsupported commands use suspend.
+- The integration was tested with Zellij 0.45.1 and Rex 0.1.0-preview.21 (API revision 18).
+
+</details>
+
+**Related:** [Forms](../reference/interaction.md#forms) · [Scoped config editing](editing-config.md)

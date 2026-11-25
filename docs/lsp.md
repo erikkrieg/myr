@@ -1,33 +1,65 @@
-# Myr language server
+# Language server and formatter
 
-`myr-lsp` uses standard JSON-RPC/LSP framing over stdin/stdout, language ID `myr`,
-and UTF-16 positions. It has no Neovim-specific protocol and writes logs only to
-stderr. Neovim's built-in client is the first supported integration.
+[Home](../README.md) / Editor tools / LSP
 
-Incomplete edits retain valid declarations, symbols and local completions. Recovery
-skips malformed declarations without publishing them as runtime configuration.
-Recovery stops after 128 parse errors per document; runtime parsing remains strict.
+**Use `.myr` in a regular editor, without running a terminal app.** `myr-lsp`
+implements standard LSP over stdin/stdout. Neovim is the first supported client;
+other editors can launch `myr-lsp --stdio` with language ID `myr`.
 
-Implemented: parser diagnostics and warnings on open/change, clearing on close,
-document symbols, keyword and local pane-name completion, grid-reference
-navigation to local pane declarations, hover descriptions and document formatting. Full-document
-synchronization is advertised; obsolete document versions are ignored. The server depends on `myr-language`, with no terminal UI dependency. It
-uses the same parser and shared layout definitions as the runtime, including JSON5 and application-defined widget
-settings. It never writes configuration or invokes application commands.
+## Available features
 
-The server is document-scoped by default. Supply `--catalog PATH` for explicit
-application defaults, inherited pane completion, merged layout validation and
-optional setting descriptions/constraints. It does not execute application code;
-custom host validators remain authoritative. See [catalog export](catalogs.md).
-Catalog files are loaded at startup and unknown versions fail clearly.
+| Feature | What you get |
+| --- | --- |
+| Diagnostics | Parse errors and warnings on open/change; clear on close |
+| Symbols | Pane and screen declarations |
+| Completion | Keywords and local pane names |
+| Go to definition | Grid references to local pane declarations |
+| Hover | Language descriptions |
+| Formatting | Whole-document edits for valid source |
+| Optional app catalog | Inherited pane completion, merged validation, setting descriptions/constraints |
 
-## Formatting
+Incomplete edits retain valid declarations, symbols, and local completions. Recovery
+skips malformed declarations and stops after 128 parse errors. Runtime configuration
+parsing remains strict: recovered editor state is never published as app configuration.
 
-`myr-config format FILE` writes formatted source to stdout; `--check` exits
-unsuccessfully when changes are needed and never modifies the file. Invalid input
-returns a diagnostic without output. Standard LSP document formatting returns
-edits only for a valid document; in Neovim use `vim.lsp.buf.format()`.
-Formatting is explicit, not forced on save. The shared formatter uses two spaces,
-expands JSON5 containers, aligns grid columns and preserves comments, literal
-spellings and declaration order. It verifies unchanged tokens and grid rows
-before returning a replacement.
+## Add app knowledge
+
+```sh
+myr-lsp --stdio --catalog /path/to/app-catalog.json
+```
+
+The catalog is an explicit snapshot loaded at startup; unsupported versions fail
+clearly. The server does not execute application code. Custom host validators
+remain authoritative, and undescribed JSON5 settings stay open.
+
+See [exporting a catalog](catalogs.md) and [Neovim setup](neovim.md).
+
+## Format explicitly
+
+```sh
+myr-config format ui.myr
+myr-config format ui.myr --check
+```
+
+| Operation | Result |
+| --- | --- |
+| CLI format | Formatted source on stdout; original file unchanged |
+| CLI `--check` | Nonzero exit when formatting is needed; file unchanged |
+| LSP formatting | Replacement edit for the client to apply |
+| Invalid source | Diagnostic; no formatted replacement |
+
+In Neovim, call `vim.lsp.buf.format()`. Formatting is not forced on save.
+The shared formatter uses two-space indentation, expands JSON5 containers, aligns
+grid columns, and preserves comments, literal spellings, and declaration order.
+It checks that tokens and grid rows are unchanged before returning a replacement.
+
+> [!NOTE]
+> The CLI writes to stdout. Do not redirect it onto its input file: the shell would
+> truncate that file before the formatter reads it.
+
+## Protocol boundary
+
+The server uses JSON-RPC/LSP framing, UTF-16 positions, and full-document sync.
+Obsolete versions are ignored; logs go to stderr, never the protocol stream.
+It depends on `myr-language`, without the terminal UI. It never writes configuration
+or invokes app commands.

@@ -1,0 +1,121 @@
+# Tables and selection
+
+[Documentation](../guide.md) / Reference / Tables
+
+**Format a cell for the reader; sort it by the underlying value.** Myr keeps those
+two declarations together so a currency string or chart bar never becomes an accidental sort key.
+
+## Declare the columns
+
+```rust
+use myr::table::{Column, Direction, Table};
+
+struct Record {
+    name: String,
+    amount_in_cents: i128,
+}
+
+let records = vec![(42, Record {
+    name: "Example".into(),
+    amount_in_cents: 125,
+})];
+
+let table = Table::new(vec![
+    Column::text("Name", |r: &Record| r.name.clone().into())
+        .sort_by(|r| r.name.to_lowercase())
+        .default_sort(Direction::Ascending),
+    Column::value("Amount", |r: &Record| format!("{} cents", r.amount_in_cents).into())
+        .sort_by(|r| r.amount_in_cents),
+    Column::content("Action", |_: &Record| "Open".into())
+        .unsortable(),
+], records, None).unwrap();
+
+assert_eq!(table.sort_choices().len(), 4);
+```
+
+| Column | Reader sees | Sorting compares |
+| --- | --- | --- |
+| Name | `Example` | Lowercase name |
+| Amount | `125 cents` | Integer `125` |
+| Action | `Open` | Nothing: sorting is disabled |
+
+> [!IMPORTANT]
+> Every column builder must end in `sort_by` or `unsortable`. If any columns are
+> sortable, **exactly one** must declare the default direction. These checks also
+> apply to empty tables.
+
+For dates use a date type or normalized ISO date; for money use exact decimals
+or integer units; for a share bar use the underlying number. The host chooses
+text collation and where missing values belong.
+
+## Apply and display the same sort
+
+```text
+construct / rebuild table
+          ↓
+apply retained Sort, or declared default
+          ↓
+render cached rows + matching sort label
+```
+
+| API | Use |
+| --- | --- |
+| `table.default_sort()` | Initialize retained view state |
+| `table.sort(&mut rows, None)` | Apply the declared default |
+| `table.sort_label(None)` | Display that default's column and direction |
+| `table.sort(&mut rows, choice.sort)` | Apply an explicit choice |
+| `table.sort_choices()` | Populate the sort picker |
+
+Register `table::sort_binding(pane_id)` and handle `Action::Sort` in the host.
+Fully unsortable tables keep supplied order and expose no sort control. Disabled
+columns cannot be sorted even by a direct API call.
+
+A new table or grouping should start at its first sorted row. Filtering and refresh
+should preserve the current record and chosen sort. Equal keys retain their previous
+relative order.
+
+## Use stable row identities
+
+`Rows` owns the visible ID order, current row, marks, visual range, and viewport.
+The table caches formatted cells and sort ranks; it retains neither host records
+nor formatting closures after construction.
+
+| Change | Preserve / update |
+| --- | --- |
+| Sort or filter | Keep the current ID and marks, including hidden marks |
+| Visibility/order changes | Cancel an uncommitted visual range |
+| Records are deleted | Use `retain_marks` to remove obsolete marks |
+| Row action | `action_targets` resolves marks/range before the cursor |
+| Source values, totals, or theme change | Rebuild the cached table |
+| Cursor moves | Render cached cells; do not re-query or re-sort |
+
+The host decides whether a particular action supports multiple targets.
+
+## Lists can share table spacing
+
+Use `Table::without_header()` and omit footers for commands, sort choices, and
+other column-aligned lists. `Column::content` measures visible cell content; hidden
+headers do not expand the column.
+
+```text
+Name    ↑  ascending
+Name    ↓  descending
+Amount  ↑  ascending
+Amount  ↓  descending
+```
+
+`ChoiceListView` combines a host table with picker state, pane styling, and input
+placement. Search and command lists retain relevance order rather than exposing
+a nested sort picker.
+
+## Keep totals aligned
+
+`Table::with_footer_rows` accepts one styled cell per column, per total row.
+It uses the body's widths and alignment below one rule, outside scrolling and selection.
+Use separate rows for values that cannot be combined, such as different currencies.
+
+`chart::fraction_bar` renders a normalized fraction. The host computes the ratio
+and missing-value policy; use `Role::Chart` for its semantic style.
+
+**Related:** [Mouse and scrolling](interaction.md#mouse-and-scrolling) ·
+[Focus styling](../ui-styling.md#focus-and-selection) · [Column source](../../src/table.rs)

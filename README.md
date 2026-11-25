@@ -1,50 +1,68 @@
 # Myr
 
-A Rust terminal UI framework, a declarative `.myr` configuration language, and
-editor tooling. Applications consume a pinned Myr Git revision.
+**Build terminal apps from widgets, panes, and screens. Let people arrange them.**
 
-- `crates/myr`: widgets, panes, screens, routing, commands, forms, layout loading,
-  scoped configuration editing, and the standalone playgrounds.
-- `crates/myr-macros`: `Widget` derive support.
-- `crates/myr-period`: application-independent date/period expressions.
-- `crates/myr-layout`: shared declarative model, grid validation and layer resolution.
-- `crates/myr-language`: `.myr` parser, source ranges and source-edit helpers.
-- `crates/myr-lsp`: a standard Language Server Protocol server over stdio.
-- `editors/neovim`: the Neovim plugin and optional embedded syntax assets.
+[Start here](crates/myr/docs/getting-started.md) ·
+[Understand Myr](crates/myr/docs/architecture.md) ·
+[Try the playground](crates/myr/docs/playground.md) ·
+[Configure an app](crates/myr/docs/layout.md) ·
+[Neovim](docs/neovim.md)
 
-Pane layout and configuration belong here. Domain models, widget-specific setting
-contracts, persistence and application queries belong to the host application.
-`.myr` embeds arbitrary JSON5 settings and declarative grids; it is not JSON5 alone.
+![The running Myr playground: a sortable table, text preview, and chart.](docs/assets/playground.png)
 
-Start with the [small app tutorial](crates/myr/docs/getting-started.md).
+*Real terminal output, captured with synthetic records. [How this image is made](docs/assets/README.md).*
 
-## Develop
+Myr is a Rust terminal UI framework built on Ratatui. It combines reusable widgets,
+keyboard and mouse interaction, screen navigation, and a configurable layout.
+The `.myr` language lets an app ship its layout defaults and users override them.
 
-Enter `nix develop` once, then use `just` to list commands. `just check` runs the
-workspace checks and synthetic terminal/editor workflows. Cargo jobs are bounded
-to two. Examples use synthetic data and disposable editor settings. Dependencies and targets stay local to this checkout.
+## See it work
+
+From this checkout:
 
 ```sh
 nix develop
-just ui-layout
 just ui-playground
-just build
 ```
 
-## Consume
+Open `?` for help. For editable layouts, run `just ui-layout`, then try
+`:editScreenConfig`. It opens the active screen configuration in your editor;
+valid saves update the user overrides and reload the UI.
+
+**Want the smallest possible app?** Follow the [starter tutorial](crates/myr/docs/getting-started.md).
+It begins with one pane and shows how the Rust and `.myr` files fit together.
+
+## What you can build with
+
+| Building block | What it gives you | Learn more |
+| --- | --- | --- |
+| Widgets | Tables, forms, text, help, logs, commands—or your own Rust widget | [Widgets and panes](crates/myr/docs/concepts/widgets-and-panes.md) |
+| Screens | Typed destinations, parameterized records, parent links, retained visit history | [Navigation](crates/myr/docs/concepts/navigation.md) |
+| Configuration | Responsive grids, app-defined JSON5 settings, live user overrides | [The `.myr` language](crates/myr/docs/layout.md) |
+| Editor tools | Validation, formatting, LSP services, and Neovim highlighting | [Editor setup](docs/neovim.md) · [LSP](docs/lsp.md) |
+
+> [!IMPORTANT]
+> **Your app owns its data.** Myr handles presentation and interaction; the app
+> supplies models, queries, validation, and persistence. A pane is a place to show
+> a widget, not a container that your data model must belong to.
+
+## Use Myr in an app
 
 ```toml
 myr = { git = "https://github.com/erikkrieg/myr", rev = "<reviewed-commit>", features = ["derive", "layout-config"] }
 ```
 
-The repository is private: Cargo/Git and Nix builds need authenticated access.
-For coordinated local development, use a temporary Cargo source patch pointing
-to your Myr checkout; never commit that machine-specific override.
+The repository is private; Git and Cargo need authenticated access. Pin a reviewed
+revision: the API is still evolving. See [compatibility](docs/releases.md).
 
-[Framework API](crates/myr/README.md) ·
-[Workspace architecture](docs/architecture.md) ·
-[Language and configuration](crates/myr/docs/layout.md) ·
-[Distributions](docs/distributions.md) · [Neovim setup](docs/neovim.md) · [LSP scope](docs/lsp.md)
+## Find your next step
 
-[Application catalogs](docs/catalogs.md) · [Draft recovery](docs/config-recovery.md) ·
-[Compatibility and releases](docs/releases.md) · [Measured workloads](docs/measurements.md)
+| I want to… | Start here |
+| --- | --- |
+| Understand the framework before writing code | [Architecture, visually](crates/myr/docs/architecture.md) |
+| Implement a particular interaction | [Guide index](crates/myr/docs/guide.md) |
+| Understand a setting or override | [Configuration](crates/myr/docs/layout.md) · [catalogs](docs/catalogs.md) |
+| Work on Myr itself | [Workspace map](docs/architecture.md) · [focused checks](docs/testing.md) |
+| Install or distribute editor tools | [Neovim](docs/neovim.md) · [distributions](docs/distributions.md) |
+
+Examples and tests use synthetic data and run independently of consumer applications.

@@ -1,0 +1,154 @@
+# Keyboard, mouse, and forms
+
+[Documentation](../guide.md) / Reference / Interaction
+
+**Use one action path for keys, commands, and clicks.** The host interprets actions;
+Myr supplies mode-aware dispatch, focus, input widgets, and selection.
+
+## Know which mode receives the key
+
+| Mode | `j` / `k` | `h` / `l` | Escape |
+| --- | --- | --- | --- |
+| Normal | Move within the focused widget | Parent / activate | Host close/cancel policy |
+| Pane | Move focus | Move focus | Leave Pane mode |
+| Text input | Type text | Type text | Finish/cancel the input session |
+
+Normal-mode actions cannot fire while typing. `Ctrl-w` deletes a word in text
+input; leave Insert before entering Pane mode with `p`.
+
+The keymap is also the source for contextual help and delayed sequence hints.
+`Binding::group` assigns custom actions to task groups. A displayed hint must
+correspond to an available action.
+
+<details>
+<summary><strong>Counts, kinds, and command scope</strong></summary>
+
+- `KeymapOptions::counted_motions` is off by default. Enabling it reserves bare
+  numeric Normal/Visual keys, including numeric pane shortcuts.
+- `Kind::Rows` supports marks/ranges; `Kind::List` is single-select;
+  `Kind::Display` can focus without row/open actions.
+- `Binding::command_scope` is separate from the context where a keybinding is active.
+  Pane-specific bindings do not automatically become pane commands.
+- `Binding::command("editScreen")` supplies a command name independently of its description.
+
+</details>
+
+## Place input where it belongs
+
+| Presentation | Effect |
+| --- | --- |
+| Reserved | Leave a row for input even while inactive |
+| Bottom border | Replace part of the pane's bottom edge; retain both corners |
+| Bottom overlay | Cover the bottom of the content temporarily |
+| Floating overlay | Present input on a separate floating surface |
+
+`InputConfig` resolves pane → screen → app-default placement. Use
+`placement_for_pane` when opening input and `regions_for` during layout.
+Register outer/content rectangles with `InputRegions::bordered_pane_content`
+(or `pane_content` without a border). Register nested form field IDs against the form pane.
+
+`InputLine` draws the prompt; `PickerView` places completions above it within the
+pane bounds. Bottom-border placement falls back to a reserved row for a borderless
+pane or screen. Overlays clear their own surface and restore underlying content on close.
+
+> [!TIP]
+> For border input, pass the **whole pane rectangle** to `render_on_border`; it
+> excludes the corners. `InputLine::render` instead expects already-safe input bounds.
+
+## Mouse and scrolling
+
+`Application::capture_mouse` enables click and wheel reporting globally; it defaults
+to off. Terminal cleanup restores reporting on normal, signal, and panic exits.
+
+| Input | Expected action |
+| --- | --- |
+| Click an enterable body row | Select it, then dispatch the same action as Enter |
+| Click pane chrome or passive content | Focus only |
+| Vertical wheel | Scroll the hovered pane without changing keyboard focus |
+| Horizontal wheel / drag | Do not navigate screens or change focus |
+
+`Rows::row_at` returns stable IDs from the table's current hit areas. Headers, totals,
+scrollbars, and empty space never identify a row. Refresh hit areas each render;
+clear stale geometry before arranging a new or too-small layout.
+
+For visible click feedback, use `DelayedActivation<T>`: select now, schedule the
+open, consume it from `Application::tick` only if pane and row still match.
+Cancel on intervening input; replace on another click. The playground uses 200 ms.
+Keyboard Enter remains immediate.
+
+`wheel_delta` and `Focus::target_at` respect the active floating scope. `Rows::scroll`
+keeps its cursor visible; textarea scrolling preserves the caret/draft. `Form::scroll_at`
+scrolls a nested control before the enclosing form.
+
+`ScrollState` / `ScrollMetrics` reserve a gutter for a non-draggable overflow marker.
+Use `render_text` for wrapped text. Footers remain fixed, and the marker disappears
+when all content fits.
+
+## Forms
+
+`FormSession` composes fields, focus, and a scoped keymap. The host retains it and
+handles save intent.
+
+```mermaid
+flowchart LR
+    E[Edit fields] --> S[Save intent]
+    S --> V{App validation / persistence}
+    V -->|success| B[mark_saved: new baseline]
+    V -->|failure| D[Keep draft and show error]
+    B --> C{SaveClose?}
+    C -->|yes| X[Host closes pane]
+    C -->|no| E
+```
+
+| Control | Interaction |
+| --- | --- |
+| Text field | `i` / Enter edits; Enter finishes |
+| Textarea | Enter inserts a newline; Escape finishes; multiline paste is retained |
+| Select | `j/k` or arrows choose; Enter confirms; Escape/focus change cancels a pending choice |
+| Save button | Enter or click submits through the host action handler |
+| Form navigation | `j/k` follows field order; Tab cycles, revealing hidden fields |
+
+Current values belong **in fields**. Labels name the field. Empty placeholders
+are display-only and never become stored values.
+
+The built-in command picker provides `:w` (Save) and `:wq` (SaveClose). The form
+neither persists nor closes itself. After successful persistence, call `mark_saved`;
+only then honor SaveClose. `with_host_commands()` lets an app provide its own
+command UI using the same `form::commands()` defaults.
+
+Word deletion works in filters, commands, text fields, and textareas:
+`Alt-Backspace`, `Ctrl-Backspace`, or `Ctrl-w`. On macOS, Option-Delete must be sent
+as Alt/Meta by the terminal. It removes the previous whitespace-delimited word
+and trailing whitespace while preserving text after the caret.
+
+## Selection and files
+
+`ChoiceDialog` provides a filterable list with Accept/Close results. `FilterSession`
+snapshots query and position: Enter keeps the filter; Escape restores the snapshot.
+With `multi_action`, Space toggles marks and Enter accepts all marks, including hidden
+ones. Enter while filtering first accepts the filter. The host decides what an empty
+selection means.
+
+`FileBrowser` consumes host-supplied entries and emits Browse/Accept/Close. The host
+owns directory reads, allowed paths, recursion/symlink policy, and opening files.
+Marks can span directories and filters; confirmation returns the complete marked set.
+`focus_at` only focuses; apply the same delayed activation policy as other lists.
+
+## Period picker
+
+Enable `period-picker` for an expression input, preset select, and resolved preview.
+The host supplies presets, applied bounds, and an explicit calendar context.
+
+| Action | Result |
+| --- | --- |
+| Open picker | Select the first preset matching the applied bounds; otherwise Custom range |
+| Edit expression / choose preset | Update preview only |
+| Apply, Enter on Apply, or `:wq` | Emit Apply with `close: true` |
+| `:w` | Emit Apply with `close: false` |
+| Cancel after an earlier apply | Keep the applied range; discard later draft changes |
+
+Relative expressions resolve to frozen inclusive bounds; unrestricted is `None`.
+Invalid presets are ignored when matching. The picker performs no report query or
+model discovery. The pure calendar logic also lives in [myr-period](../../../myr-period).
+
+**Related:** [Utility panes](utility-panes.md) · [External editors](../recipes/external-editors.md)

@@ -1,46 +1,131 @@
 # Your first Myr app
 
-Inside the Myr checkout, enter `nix develop` once and run:
+[Documentation](guide.md) / Getting started
+
+**Make one widget appear in one pane, then change its title.** This walkthrough
+uses the runnable starter, with no application database or personal configuration.
+
+## 1. Run it
+
+From the Myr checkout:
 
 ```sh
+nix develop
 cargo run --locked -p myr --features layout-config --example starter
 ```
 
-The starter displays a greeting in a pane. Press `q` or Escape to quit. Resize the
-terminal to exercise the layout's minimum size. It uses only public APIs and
-synthetic data, without user configuration or network access.
+You should see a pane titled **welcome**, containing **Hello from Myr**.
+Press <kbd>q</kbd> or <kbd>Esc</kbd> to quit. Resize below 20 × 5 cells to see the
+small-terminal message.
 
-For your own crate, add `myr` from a reviewed private Git revision with the
-`layout-config` feature, then copy [main.rs](../examples/starter/main.rs) and
-[app.myr](../examples/starter/app.myr). Git needs access to the private repository.
+## 2. Meet the two files
 
-The important pieces are:
+| File | What you change there |
+| --- | --- |
+| [`main.rs`](../examples/starter/main.rs) | Widget behavior, app state, drawing, quit action |
+| [`app.myr`](../examples/starter/app.myr) | Pane title and screen arrangement |
 
-1. `Greeting` implements `Widget`. It renders presentation data and has no I/O.
-2. The pane catalog registers its name, identity, minimum size and settings decoder.
-3. `app.myr` supplies the default title and grid. It is embedded in the binary.
-4. `ApplicationDefinition::resolve` validates the whole configuration. A failed
-   parse or binding returns an error before entering the terminal.
-5. The app selects geometry and draws `Pane::with_widget`. `terminal::run` owns
-   raw mode, redraw scheduling and terminal restoration; the app decides when to quit.
+The layout file is deliberately small:
 
-Widget state survives redraws because the host retains it. `configure` changes
-presentation settings; it must preserve local interaction state. Widget messages
-request host work rather than performing persistence or network calls themselves.
+```text
+pane greeting { title: "welcome" }
+screen home [greeting]
+```
 
-Add features in small steps:
+Read it as: **“Give the greeting pane a title; put it on the home screen.”**
+`greeting` is the registered pane name. `welcome` is the label a person sees.
 
-- **User configuration:** read an explicit file with `layout::read`, resolve its
-  overrides against the embedded application, then use `ConfigWatcher` for live
-  reload. Publish only a complete valid replacement. See [layouts](layout.md).
-- **Input and navigation:** use `Keymap`, `Focus`, contextual help and a typed
-  `screen::Router`. The [playground](../examples/playground/main.rs) demonstrates
-  each component; a pane or floating form is not a separate screen visit.
-- **Forms:** retain `FormSession`, handle its save messages in your app and close
-  only after success. See [forms in the guide](guide.md).
-- **Background work:** the [background example](../examples/background/main.rs)
-  uses request identities and host workers. A stale result must not replace the
-  current model or an unsaved draft.
+> [!TIP]
+> Change `welcome` to `hello`, quit, and run the command again. The title changes;
+> the widget still says Hello from Myr. You've changed presentation without changing behavior.
 
-Keep the starter small; use the larger examples as interaction references, not
-as a template that every application needs to copy.
+The file is embedded with `include_str!`, so editing this app default requires a
+rebuild. [User overrides](recipes/configuration.md) are separate files read at runtime.
+
+## 3. Look inside the widget
+
+This is the starter's widget implementation:
+
+```rust
+use myr::{
+    Widget,
+    ratatui::{Frame, widgets::Paragraph},
+    theme::Role,
+    widget::View,
+};
+
+struct Greeting(String);
+
+impl Widget for Greeting {
+    type Settings = ();
+    type Message = std::convert::Infallible;
+
+    fn render(&mut self, frame: &mut Frame, view: View) {
+        frame.render_widget(
+            Paragraph::new(view.theme.line(&self.0, Role::Text)),
+            view.area,
+        );
+    }
+
+    fn configure(&mut self, _: &()) {}
+}
+```
+
+| Piece | Why it's here |
+| --- | --- |
+| `Greeting(String)` | Retains the text to display |
+| `View::area` | The content rectangle after pane chrome takes its space |
+| `Role::Text` | Uses the terminal's normal foreground through Myr's theme |
+| `Settings = ()` | This widget exposes no settings of its own |
+| `Message = Infallible` | This widget emits no actions |
+
+The pane title still works: title is **pane appearance**, separate from the widget's settings.
+
+## 4. Follow startup to the first frame
+
+```mermaid
+flowchart LR
+    C[Register greeting] --> P[Parse embedded app.myr]
+    P --> V[Resolve and validate]
+    V --> T[Enter terminal]
+    T --> D[Arrange pane and draw widget]
+    classDef config fill:#203647,color:#d8f5ff,stroke:#81d4fa
+    classDef view fill:#302744,color:#f3e7ff,stroke:#c4a7e7
+    class C,P,V config
+    class T,D view
+```
+
+The starter's `App::definition` registers the pane's identity, minimum size, and
+settings contract. `App::new` resolves the layout before entering the terminal.
+`App::draw` selects geometry and draws the retained greeting through a pane.
+
+`terminal::run` handles raw mode and terminal restoration. The app's `event` method
+sets its finished flag when you press a quit key.
+
+> [!IMPORTANT]
+> Keep the widget in app state between frames. Applying configuration should preserve
+> its interaction state; drawing should not fetch data or save anything.
+
+## Use it in your own crate
+
+Add the dependency, then copy the two starter files:
+
+```toml
+myr = { git = "https://github.com/erikkrieg/myr", rev = "<reviewed-commit>", features = ["layout-config"] }
+```
+
+The private repository requires Git access. Use a reviewed commit rather than a
+moving branch; see [compatibility](../../../docs/releases.md).
+
+## Choose one next step
+
+| Add… | Read |
+| --- | --- |
+| A selectable, sortable list of records | [Tables](reference/tables.md) |
+| Another screen and a record details route | [Navigation](concepts/navigation.md) |
+| User-editable layout | [Configuration integration](recipes/configuration.md) |
+| A form that saves app data | [Forms](reference/interaction.md#forms) |
+| A slow query without freezing the UI | [Background work](concepts/background-work.md) |
+
+The larger [playground](playground.md) demonstrates these interactions. Use it as a
+reference for the feature you need, rather than copying its entire event loop.

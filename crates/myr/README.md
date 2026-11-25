@@ -1,23 +1,36 @@
 # Myr framework
 
-Build terminal apps from widgets inside configurable panes. Hosts own data, routes,
-and persistence; Myr owns presentation, focus, input and terminal lifecycle.
+**Widgets inside configurable panes. Screens with meaningful navigation.**
 
-Start with the [small starter](docs/getting-started.md), then choose a focused path:
+[Start](docs/getting-started.md) · [Understand](docs/architecture.md) ·
+[Guides](docs/guide.md) · [Playground](docs/playground.md) · [Visual style](docs/ui-styling.md)
 
-| Task | Guide or executable example |
+![A screen contains panes; panes frame widgets; the app owns shared data.](../../docs/assets/screen-anatomy.svg)
+
+Myr builds on Ratatui with reusable interaction components, typed routes,
+configuration, and terminal lifecycle management. Your application owns models,
+background work, validation, and persistence.
+
+## Start small
+
+```sh
+# From the repository root, inside nix develop:
+cargo run --locked -p myr --features layout-config --example starter
+```
+
+The [starter walkthrough](docs/getting-started.md) connects the code to what you see.
+Use the [guide index](docs/guide.md) when you need a particular interaction.
+
+## Optional features
+
+All features below are off by default.
+
+| Feature | Adds |
 | --- | --- |
-| Render a custom widget in a `.myr` layout | [Starter](examples/starter/main.rs) |
-| Configure panes and apply user overrides | [Layout guide](docs/layout.md) · [layout example](examples/layout/main.rs) |
-| Forms, tables and typed navigation | [Framework guide](docs/guide.md) · [playground](examples/playground/main.rs) |
-| Background loads, cancellation and saves | [background example](examples/background/main.rs) |
-| Understand ownership and lifecycle | [Architecture](docs/architecture.md) |
-| Style components consistently | [UI styling](docs/ui-styling.md) |
+| `layout-config` | `.myr` file parsing, live configuration, scoped editing |
+| `derive` | Delegating `#[derive(Widget)]` for custom wrapper widgets |
+| `json5` | JSON5 syntax highlighting inside your TUI |
+| `period-picker` | A date-expression field and preset selector |
 
-Run `cargo doc --locked -p myr --all-features --open` inside the pinned development
-shell for public API documentation. `just` lists development commands. See the
-[validation guide](../../docs/testing.md) for focused checks.
-
-Optional Cargo features are `layout-config`, `derive`, `json5`, and `period-picker`.
-They are off by default. Apps choose their own widget settings; using a table
-internally does not expose its columns or settings automatically.
+For API documentation, run `cargo doc --locked -p myr --all-features --open`.
+For contributor checks, see [testing](../../docs/testing.md).

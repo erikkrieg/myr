@@ -1,207 +1,175 @@
-# Framework UI styling reference
+# Visual style
 
-This is the current visual contract for `myr` and its playground.
-Consult it before changing a component's appearance. The framework README
-documents interaction and configuration APIs.
+[Documentation](guide.md) / Reference / Visual style
 
-## Terminal palette and surfaces
+**One terminal surface, semantic colors, consistent focus.** Use `Theme` roles so
+an app's components remain readable together and respect the terminal palette.
 
-- Use the terminal's foreground/background and named ANSI colors through `Theme`.
-  The approved focus highlight is the one RGB exception: muted lavender
-  `#2b273f`, set centrally in `Theme::focus_highlight`. Pane backgrounds remain unchanged.
-- Panes share the terminal background. Borders, titles and spacing distinguish
-  them; panes do not get their own background fills.
-- A floating view clears the area it covers so underlying content cannot bleed
-  through. Clearing uses the terminal background, not a new surface color.
-- “White” text here means the normal terminal foreground, which is white in the
-  reference dark terminal theme. This is separate from the explicitly white
-  background used only by the monochrome focus fallback.
+[Roles](#semantic-roles) · [Focus](#focus-and-selection) · [Hints](#keybind-hints) ·
+[Loading](#loading-states) · [Components](#component-layout)
 
-## Semantic styles
+## See the reference UI
 
-Use `theme::Role`, `Theme::cursor` / `Theme::on_cursor` and `Theme::marked` rather
-than assigning colors or modifiers in individual views.
+![Actual playground output showing focused and unfocused panes, dim metadata, foreground key hints, and a chart.](../../../docs/assets/playground.png)
 
-| Role/state | Current rendering | Intended use |
+*Captured from the running synthetic playground. ANSI colors reflect the capture
+palette, not a required user theme. [Reproduce it](../../../docs/assets/README.md).*
+
+Panes share the terminal background; borders, titles, and spacing separate them.
+Floating content clears what it covers using that same background. The shared
+focus highlight, `#2b273f`, is the one RGB exception to the named ANSI palette.
+
+## Semantic roles
+
+| Role | Rendering | Use |
 | --- | --- | --- |
-| `Text` | Terminal foreground | Main content, names, input text and descriptions |
-| `Muted` | Dim terminal foreground | Supporting text, labels, metadata and rules |
-| `Strong` | Bold foreground | Titles, important values and totals |
-| `Keybind` | Bold foreground; explicitly clears inherited color and dimming | Displayed keys and exact-case mnemonic characters |
-| `Accent` | ANSI magenta | Focused pane border/title, active screen label, input prompt marker and scroll thumb |
-| `Positive` | ANSI green | Positive result/status when relevant |
-| `Negative` | ANSI red | Negative result/error when relevant |
-| `Warning` | ANSI yellow | A warning requiring attention |
-| `Chart` | ANSI blue | Chart marks |
-| `Busy` | ANSI blue | Animated compact loading spinner |
-| `CodeKey` | ANSI cyan; bold foreground in monochrome | Quoted or unquoted object keys (optional `json5` feature) |
-| `CodeString` | ANSI green; normal foreground in monochrome | String values, including their quotes |
-| `CodeNumber` | ANSI yellow; normal foreground in monochrome | Numeric literals, including hex, Infinity and NaN |
-| `CodeLiteral` | ANSI magenta; bold foreground in monochrome | Boolean and null literals |
-| Focused row/button/select option | Muted lavender background, bold primary text, dim secondary text; semantic colors retained | One shared focus treatment across the framework |
-| Row marker | Magenta `▐` in the left border cell; focus background fills the padding up to the row | Marker extends inward from the border, with no gap or reserved table column |
-| Marked row | Magenta primary/name cell; bold foreground in monochrome | Persistent selection, including under the cursor |
+| `Text` | Terminal foreground | Content and input values |
+| `Muted` | Dim foreground | Supporting text, labels, metadata, rules |
+| `Strong` | Bold foreground | Headings, important values, totals |
+| `Keybind` | Bold foreground; clears inherited color/dim | Keys and exact-case mnemonics |
+| `Accent` | ANSI magenta | Focused pane border/title, prompt marker, scroll thumb |
+| `Positive` / `Negative` | ANSI green / red | Meaningful success/positive and error/negative values |
+| `Warning` | ANSI yellow | Something requiring attention |
+| `Chart` / `Busy` | ANSI blue | Chart marks / spinner |
 
-`Keybind` is independent of `Strong` and `Accent` even though it currently shares
-bold foreground with `Strong`. Future keybind styling changes belong in this one
-role. Do not give shortcuts a different style based on where they appear.
+“Foreground” means the user's terminal foreground, not hardcoded white. Use
+`Theme::cursor`, `on_cursor`, and `marked` for state instead of assigning colors
+in individual views.
 
-## Keybind hints in every context
+## Focus and selection
 
-The playground exposes shortcuts through contextual help (`?`) and useful UI
-labels such as pane titles, sort and filter state. Avoid standalone shortcut
-reminders in footers, including the Help pane. Framework applications may still
-compose arbitrary header/footer content.
+**Rows, select options, and buttons use the same focus treatment.**
 
-| Location | Keybind styling | Surrounding styling |
-| --- | --- | --- |
-| Pane title | Exact bound character, e.g. the `w` in `Text preview` | Focused title magenta; unfocused title dim |
-| Screen navigation | Available numeric/letter shortcut, e.g. `2` | Exact active screen label magenta; other labels dim, including ancestors of a nested screen |
-| Pane or screen header | Key token, e.g. `/` and `s` | `Filter:` / `Sort:` labels dim; values use their content role |
-| Pane or screen footer | Key token, e.g. `Enter`, `Esc`, `:w` | Action descriptions and separators dim |
-| Contextual help | Keys in the key column | Scope headings bold, task groups dim, descriptions normal |
-| Pending-prefix help | Keys/continuations | Action descriptions normal |
-| Button | Exact bound character, e.g. `s` in `[ save ]` | Remaining label normal; focused button uses cursor styling |
+| State | Treatment |
+| --- | --- |
+| Focused item | Lavender background, bold primary text, dim secondary text |
+| Marked row | Magenta name; retain semantic colors under focus |
+| Focused pane | Magenta border/title; foreground mnemonic |
+| Unfocused pane | Dim border/title |
+| Monochrome focus | White background, black/dark-gray text |
 
-- The framework preserves the host's pane title casing. `CommandDialog::with_title` and
-  `FileBrowser::with_titles` customize titles of those compositions.
-- Do not underline mnemonics or change their case. A bold `T` means uppercase `T`.
-- A keybind hint is not an accent. In particular, `/` and `s` above a table are
-  foreground hints, not magenta and not dim.
-- The live `:` or `/` input prefix is an active prompt marker, not a hint about
-  a key the user could press. It retains the accent role.
-- Disabled screen navigation remains dim while typing or inside a floating task.
-- Focused rows, select options and buttons all retain foreground keybind text
-  and bold weight on lavender. In monochrome, keybinds become black on the white
-  focus background. Marked names retain magenta when color is enabled.
-- Use the active keymap as the source of available actions. Styling a hint does
-  not create a binding, and disabled actions must not appear available.
+For a bordered table, `Table::render` returns cursor-row bounds. Pass them with
+the outer pane rectangle to `pane::row_marker`:
 
-For arbitrary composed content, use `theme.span(keys, Role::Keybind)` alongside
-separate label/value spans. For a conventional shortcut row, use:
-
-```rust
-let hints = theme.hint_line(&[("s", "Save"), ("Esc", "Cancel")]);
-let footer = Footer::new(hints);
+```text
+border cell   inner padding   content
+     ▐        focus bg        selected row
+     └──────── no gap ────────┘
 ```
 
-`hint_line` returns a normal styled `Line`; it does not impose a location, layout,
-or interaction. `Pane::controls`, `Footer`, picker hints and ordinary Ratatui
-paragraphs can consume it. Keep keys separate from prose; do not infer keybinds by
-parsing an arbitrary text string. Use `pane::shortcuts` for a compact row derived
-from registered actions.
+The right-half block occupies the border cell; its outer half keeps the terminal
+background. Fill existing padding with the focus background. No table column is
+reserved, so text alignment stays fixed. Redraw the pane to restore its border when
+the row moves. Borderless tables can omit this decoration.
 
-## Component appearance
+## Keybind hints
 
-| Element | Style and layout |
-| --- | --- |
-| Screen header | Bold breadcrumb/title and persistent screen navigation; framework hosts may supply arbitrary content |
-| Screen footer | Playground shows mode; no permanent shortcut wall. `?` provides key discovery |
-| Pane | Single-line border and inset title; one terminal column of horizontal inner padding; no extra form-specific margin |
-| Pane loading status | Right-aligned title content: blue braille spinner, normal foreground Loading/Refreshing label, dim foreground elapsed seconds. Explicitly resets inherited title colour/dimming, including in a focused pane. Spinner disappears when no load is pending; failed reads show a static red `! Failed`, with no elapsed time |
-| Pane focus | Magenta border/title, keeping mnemonic foreground. Unfocused border/title dim |
-| Pane controls | One row below the title, above content; hints use `Keybind`, explanatory labels use `Muted` |
-| Pane footer | `Footer` reserves space at the bottom of the pane's content area, independent of body length |
-| Table/list | Dim column headings and horizontal rules; normal content unless a column has a semantic role; numeric columns right-aligned. With mouse navigation enabled, clicking an enterable body row immediately focuses it, then invokes Enter after a short pause (200 ms in the playground); chrome only focuses the pane |
-| Table selection | Full-width lavender cursor row with bold primary text; magenta marked names remain visible when focused. Optional `▐` replaces the focused row’s border segment, with highlighted padding joining it to the row; text alignment stays intact |
-| Table footer | Bottom-anchored totals with one dim rule above; `with_footer_rows` aligns multiple total rows to the body columns. Hosts choose meaningful totals and their semantic styles |
-| JSON/JSON5 viewer | Optional `json5::highlight` supplies styled lines; comments and punctuation use `Muted`. Preserve source spelling, whitespace and line breaks. No pane background fill |
-| Diagnostic viewer | Host source/context dim, timestamp and operation bold, errors red, trace/details normal. Filter control uses the standard keybind/label/value roles; active input uses the host input-area policy. Wrapped scrolling and the standard overflow marker; host supplies pane title, focus and placement |
-| Text preview/viewer | Normal wrapped body, bold record title, dim metadata; scroll instead of clipping inaccessible content |
-| Scroll marker | Right-side dim track and magenta thumb; reserve a gap before it; show only when content overflows |
-| Text input/textarea | Same pane border/title rules as other content; normal text and terminal caret while editing. Labels name the field; current values belong inside it. Optional empty-value placeholders use `Muted` and never become input values |
-| Select input | Normal options; current option uses shared cursor style; same scroll marker when options overflow |
-| Button | Bracketed label with exact-case keybind mnemonic; focused button uses shared cursor style; no underline |
-| Command completion | Headerless table with no footer: content-sized single-word/camelCase names, a two-space column gap, then dim descriptions using the remaining width. Current option uses table-row styling |
-| Choice list | Headerless table with no footer; content-sized columns use the same two-space gap as tables. One focused pane with normal filtering/scrolling; sorting does not require a separate preview |
-| Search composition | Optional prompt, results and preview panes; each follows ordinary pane styling, not an external fzf UI |
-| History | Fixed or floating choice list in host-supplied order; screen titles normal and clipped to fit, route context and Current label dim. Omit empty context columns and hide context on narrow panes; shared filtering and scrolling, no separate preview or shortcut footer |
-| Help | Focused floating pane; aligned group/key/description columns, with filtering and scrolling |
-| Chart | ANSI blue marks, bold values, normal labels; can be a focusable pane without record actions |
+`Keybind` is distinct from `Strong` and `Accent`, even though it currently shares
+bold foreground with `Strong`. Keep it consistent everywhere.
 
-`Pane::title_right` accepts arbitrary styled content and clips it with room for
-the left title. `LoadingIndicator` supplies the compact spinner at a 110 ms cadence
-with optional elapsed seconds; it does not own a timer or change pane focus.
-Its normal foreground label remains normal when the pane is focused or unfocused.
-`LoadStatus` composes that indicator with a static `! Failed` title when a read
-fails. Both the exclamation mark and label use `Negative`, independently of pane
-focus. Show the error in red in the body, without an empty-state placeholder;
-keep any previous data visible when a refresh fails. Retry replaces the failure
-status with activity. Idle, cancelled and successful reads have no title status.
-No Loaded badge is added on completion. Any persistent loaded status or last-load
-time belongs in host-chosen controls/footer content. In monochrome, the spinner
-uses normal foreground and elapsed time stays dim.
+| Place | Hint | Surrounding text |
+| --- | --- | --- |
+| Pane title | Exact bound character | Focused magenta / unfocused dim |
+| Controls | `/`, `s`, other keys | Dim labels; values use their content role |
+| Help | Key column | Bold scope, dim task group, normal description |
+| Button | Exact character in `[ save ]` | Normal label or shared focus treatment |
+| Navigation | Bound key | Exact active destination magenta; others dim |
 
-Input placement is configurable at app, screen and pane levels. Reserved rows
-remain empty when inactive. Bottom-border inputs cover only prefix + current
-query + caret/padding, preserving the rest of the border. Overlays clear only
-their own surface and restore underlying content when closed. Pass the whole pane
-rectangle to `InputLine::render_on_border`; it excludes both corner cells even for
-long input. `InputLine::render` accepts precomputed input-safe bounds from
-`InputRegions`, not the outer pane rectangle. These are layout
-policies, not different palettes.
+> [!IMPORTANT]
+> A hint must remain foreground and undimmed, even inside a magenta or dim title.
+> The active `:` / `/` **prompt marker** uses Accent; a hint explaining that key does not.
 
-`Table::render` returns the visible cursor row bounds, or `None` when no cursor
-is drawn. A bordered host can pass these to `pane::row_marker` alongside its pane
-rectangle. This leaves table widths and text alignment intact; borderless tables
-can omit the decoration. The right-half block `▐` occupies the border cell;
-its outward half retains the terminal background. Fill the existing left padding
-with the focus background so the row meets the marker without a gap. Redraw the
-pane each frame to restore its border and padding on movement or loss of focus. `Theme::focus_highlight` controls the
-shared background for rows, buttons and select options, independently of pane surfaces.
+Do not underline or change mnemonic case. A displayed `T` means uppercase T.
+`Pane::with_title` recomputes the mnemonic in a renamed title; hosts requiring it
+must reject a title without that exact character. Myr preserves the host's
+supplied case.
 
-Components remain composable. A picker is one useful composition, not the
-required layout for every list. Forms, editors, help and previews can be placed
-in screen panes or floating layouts using the same styling primitives.
+Use `theme.span(keys, Role::Keybind)` with separate label/value spans, or
+`theme.hint_line` for a conventional shortcut row. Do not parse arbitrary prose
+to guess which characters are keys. The active keymap decides availability.
 
-## Monochrome and review
+The playground puts hints in useful existing UI and `?` help, without a permanent
+shortcut footer. Hosts can still compose their own headers and footers.
 
-With color disabled, preserve hierarchy through dim/bold text. Keybinds remain
-bold and undimmed. Marked names become bold; row focus falls back to the existing
-white background with black/dark-gray text. Border markers use normal foreground.
-Monochrome does not mean unstyled output.
+## Loading states
 
-Before accepting a styling change:
+| State | Right side of title | Content |
+| --- | --- | --- |
+| Pending | Blue braille spinner + normal Loading/Refreshing + dim elapsed time | Keep prior data |
+| Failed | Red `! Failed`, no elapsed time | Error plus prior data, if any |
+| Success / idle / cancelled | No status | Current content |
 
-1. Check normal, focused, marked, and focused-plus-marked states where relevant.
-2. Check hints in titles, controls, footers and help. A dim or magenta parent must
-   not override `Keybind`; focused controls must keep readable hint text in color and monochrome.
-3. Preserve padding, bottom-anchored footers and space for scroll markers.
-4. Inspect the synthetic playground at 80 and 120 columns, plus monochrome.
-   A passing text assertion alone does not verify appearance.
-5. Run the focused framework checks.
-   Update this reference when the agreed style changes.
+`Pane::title_right` clips content while leaving room for the left title.
+`LoadingIndicator` advances at 110 ms when the host redraws; it owns no timer.
+`LoadStatus` includes the failed state. Both reset inherited title styling, so a
+focused pane never turns the loading label magenta.
 
-Implementation entry points: `src/theme.rs`, `src/pane.rs`, `src/table.rs`,
-`src/button.rs`, `src/screen_navigation.rs`, `src/help.rs`, `src/scroll.rs`,
-`src/input_area.rs`, `src/picker_view.rs`, `src/loading.rs` and `src/form.rs`.
+A persistent last-load time belongs in host-chosen controls or footer content.
+There is no automatic Loaded badge. For a clickable right-title control,
+`title_right_area` returns the same clipped region used when drawing.
 
-Sortable table columns declare their styled display and raw sort value together
-with `sort_by`; use `unsortable` for actions and mixed values without a
-meaningful common order. Every sortable table declares one default column and
-direction; its sort control shows that default immediately (never a dash), then
-the user's selected override. Apply the same order before the first render and
-when rebuilding visible rows. Render a sort control only when the table exposes sort
-choices. Choice, command and navigation lists keep their host-defined order.
+## Component layout
 
-The optional period picker uses an expression field and the shared preset select
-in a compact form. Open select options support j/k and mouse selection; choosing
-an option previews the range, while Apply confirms it. There are no separate
-start/end inputs. The bottom-anchored preview uses Strong for resolved bounds and
-Negative for errors; reference date/year use Muted. Hosts choose placement.
+### Tables and lists
 
-A host can place the period in a report pane's right title. Its label and dropdown
-indicator use Muted, the range uses Text. `Pane::title_right_area` provides the
-same clipped region used by rendering so hosts can make that title clickable.
+- Dim headers/rules; normal content; numeric columns right-aligned.
+- Shared two-space column gaps, including headerless command and choice lists.
+- Sort controls show the declared default immediately, then the user's override.
+  Omit the control when there are no sortable columns.
+- Totals align to body columns below one rule and remain outside scrolling.
+  Use `with_footer_rows` for stacked totals such as separate currencies.
 
+### Forms and input
 
-Form command input uses the same focused command-pane appearance and headerless
-name/description columns as other command lists. `FormSession` provides a compact
-local composition by default; hosts can supply their own command presentation.
-The period preset field shows a matching preset name when opened, reserving the
-dim Custom range placeholder for a range without a matching preset.
+Fields use ordinary pane borders and horizontal padding. Labels name the field;
+values belong in the field. Empty placeholders are dim and never become data.
+Select options and buttons reuse the focused-row style.
 
-Configured pane titles may use `Pane::with_title` after `Pane::from_definition`.
-It keeps the declared shortcut's exact character, recomputing its byte position in
-the new title. Hosts that require a mnemonic must reject titles lacking that
-character; the primitive otherwise renders the title without an inert hint.
+`Footer` stays at the bottom of content, above a reserved input row. Register the
+pane's content bounds first, then render the body inside the rectangle the footer
+returns. Wrapped footer lines retain styling.
+
+Bottom-border input preserves both corners and unused border. Reserved rows remain
+empty when inactive. Overlays clear only their own surface. See [input placement](reference/interaction.md#place-input-where-it-belongs).
+
+### Text, help, and diagnostics
+
+Use wrapped scrolling rather than inaccessible clipped text. Reserve a separate
+right-edge gutter for the dim track/magenta thumb; hide it when content fits.
+Help aligns task/key/description columns. History aligns title/context/current
+status, omitting empty context and hiding it at narrow widths.
+
+Logs use bold timestamp/operation, red errors, normal trace/details, and dim source
+context. They use the same filter controls and scroll marker as other views.
+The [utility pane reference](reference/utility-panes.md) covers fixed/floating composition.
+
+## JSON5 syntax highlighting
+
+Enable `json5`, then use `json5::highlight(source, theme)` for ordinary Ratatui lines.
+It is a tolerant lexer, not validation or formatting; cache lines until source or
+theme changes. Source spelling, whitespace, and incomplete drafts remain intact.
+
+| Role | Color | Monochrome |
+| --- | --- | --- |
+| `CodeKey` | Cyan | Bold |
+| `CodeString` | Green | Normal |
+| `CodeNumber` | Yellow | Normal |
+| `CodeLiteral` | Magenta | Bold |
+| Comments / punctuation | Muted | Dim |
+
+For **editor** highlighting of whole `.myr` files, use [Neovim support](../../../docs/neovim.md).
+
+## Review a visual change
+
+- [ ] Inspect normal, focused, marked, and focused-plus-marked states.
+- [ ] Check hints inside focused/dim titles, controls, help, and buttons.
+- [ ] Check padding, totals, input corners, and scroll gutters.
+- [ ] Inspect real captures at 80 and 120 columns, including monochrome.
+- [ ] Run the focused component/workflow checks and update this reference.
+
+Monochrome still uses bold/dim hierarchy. A passing text assertion does not verify
+contrast or alignment. See [capture tooling](../../../docs/assets/README.md) and
+[focused validation](../../../docs/testing.md).
+
+Implementation: [theme](../src/theme.rs), [panes](../src/pane.rs),
+[tables](../src/table.rs), [loading](../src/loading.rs), [input areas](../src/input_area.rs).

@@ -1,0 +1,139 @@
+# Explore the playground
+
+[Documentation](guide.md) / Playground
+
+**Try the interactions before implementing them.** These examples use synthetic,
+in-memory data and the same public components as a host application.
+
+```sh
+nix develop
+just ui-playground
+```
+
+![Running playground with a table, text preview, and bar chart.](../../../docs/assets/playground.png)
+
+*Real terminal output with 24 synthetic records. The default run uses 500.*
+
+## Start with three actions
+
+1. Press <kbd>j</kbd> / <kbd>k</kbd> to move the table cursor. The preview follows.
+2. Press <kbd>/</kbd>, type `sample`, then Enter. The list and chart use the filtered records.
+3. Press <kbd>?</kbd> to see actions for the focused pane, screen, and app.
+
+Escape while filtering restores the previous query and position. Escape from
+Normal-mode Help closes it and restores focus. Help itself supports `/` filtering.
+
+## Visit a record and return
+
+| Try | Observe |
+| --- | --- |
+| Enter on a record | Open that record's screen |
+| Open a related record | Visit a sibling record |
+| `h` in Normal mode | Return to the example root, the logical parent |
+| `:history` or `:h` | Pick a previous visit with its retained state |
+| `:goto record 18` | Open a parameterized destination in this example |
+| `:floatingDetails` | Inspect the record without creating a visit |
+
+`l` activates like Enter. Closing floating details restores focus; Enter there
+opens the full record screen. Parent navigation and visit history are distinct:
+see the [navigation diagrams](concepts/navigation.md).
+
+## Move focus and change presentation
+
+| Try | Observe |
+| --- | --- |
+| `T` / `w` in Normal mode | Focus Table / Text preview using the title mnemonic |
+| `p`, then `hjkl` or arrows | Enter Pane mode and move focus spatially |
+| Tab / Shift-Tab | Cycle focusable panes in this scope |
+| `p`, Enter, or Escape in Pane mode | Finish moving focus |
+| `1` / `2` | Open Screen Mode / Pane Mode roots |
+| `s` on a table | Choose a sortable column and direction |
+| Vertical wheel | Scroll the hovered pane without changing keyboard focus |
+
+**Screen Mode** places command/filter input in a reserved screen row.
+**Pane Mode** places it on the focused pane's bottom border, retaining both corners.
+The two roots have independent data and retain their own selection/filter state.
+Only the exact root route highlights its navigation label.
+
+A click selects an enterable row immediately, then opens it after 200 ms.
+Intervening input cancels the pending open. Pane chrome only focuses. Use your
+terminal's text-selection override (often Shift-drag), or run with `--no-mouse`.
+
+## Select and search
+
+| Keys | Action |
+| --- | --- |
+| Space | Toggle a persistent mark |
+| `V`, motions, Space | Mark an inclusive visual range |
+| `gg` / `G`, `Ctrl-d` / `Ctrl-u` | Ends / half-page movement |
+| `f` | Open native fuzzy search with results and preview |
+| `Ctrl-j` / `Ctrl-k` | Move search or command results while typing |
+| Tab into search results, Space | Mark results for multi-selection |
+
+The matcher ranks subsequences using word boundaries and adjacency; it is not typo
+correction. Apps may supply another matcher. Actions target marks before the cursor;
+the demo's single-record editors reject multiple targets without changing selection.
+
+## Edit a draft
+
+Set `EDITOR` before starting, for example `EDITOR=nvim just ui-playground`.
+
+| Key on a record | Opens |
+| --- | --- |
+| `e` / `E` | Form in a floating pane / full screen |
+| `x` / `X` | External-editor draft preview in a floating pane / full screen |
+
+In a form, `j/k` moves between fields; `i` or Enter edits an input. Try an empty
+name or non-numeric page count to see validation. `s`, `:w`, or Save applies the
+draft in memory; `:wq` saves and closes only on success.
+
+In an external-editor preview, `e` launches the editor. Returning updates the draft;
+`s` validates and applies it. Invalid JSON5 and editor failures keep it available
+for retry. See [forms](reference/interaction.md#forms) and [editor hosts](recipes/external-editors.md).
+
+## Watch a load and a save
+
+```sh
+just ui-background
+```
+
+1. Open **Birch** to watch a deliberately slow, 10-second load.
+2. Open **Cedar** to see its first read fail; retry with `:r` / `:refresh`.
+3. Edit a record, save, and navigate elsewhere while the write completes.
+4. Return through `:history`; inspect diagnostics in `:logs`.
+
+The record example refreshes its focused loadable pane. `:goto screenRecord 1`
+demonstrates screen-scoped refresh. The title spinner disappears after success;
+a failed read keeps the error and any previous data.
+
+<details>
+<summary><strong>Failure and conflict exercises</strong></summary>
+
+- `c` cancels interest in a pending read; a late result cannot overwrite newer state.
+- `:failSave` makes a save fail while preserving the draft.
+- `:externalChange` changes the in-memory service revision to exercise conflict handling.
+- `:discard` discards the draft through the host policy.
+- `:logs` retains the current filter/scroll position as the host supplies new entries.
+- `q` guards unsaved work; Ctrl-c is the demo's force-quit path.
+
+</details>
+
+The example has no application database or imposed async runtime. Its service,
+worker scheduling, and revision policy belong to the example host.
+
+## Try configuration and periods
+
+| Example | Run | Try |
+| --- | --- | --- |
+| Live layout | `just ui-layout` | `:editScreenConfig`, `:reloadConfig`, `:configErrors` |
+| Period picker | `just ui-playground` | `:period`; presets use the shared select |
+| Large table | `just ui-playground --rows 10000` | Scroll and filter cached rows |
+| Empty table | `just ui-playground --rows 0` | Empty state and controls |
+| Monochrome | `just ui-playground --no-color` | Bold/dim hierarchy and focus fallback |
+
+The period demo uses a fixed calendar reference of 2026-09-18. Apply or `:wq` saves
+and closes; `:w` applies while keeping the picker open.
+
+**Developing an interaction?** Choose its focused workflow in the
+[validation guide](../../../docs/testing.md). [Screenshot capture](../../../docs/assets/README.md)
+uses the real TUI; a passing text assertion alone is not visual approval.

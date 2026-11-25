@@ -1,0 +1,137 @@
+# Widgets and panes
+
+[Documentation](../guide.md) / [Concepts](../architecture.md) / Widgets and panes
+
+**A widget does something. A pane gives it a place on screen.**
+
+A document preview might wrap text, scroll, and emit an Open message. Its pane
+supplies the title, border, position, and focus treatment. You can move that preview
+from a grid into a floating pane without changing its document model.
+
+## Compose the two
+
+With the `derive` feature, a wrapper can delegate widget behavior to one field:
+
+```rust
+use myr::{Widget, text::TextView};
+
+#[derive(Widget)]
+struct Notes<'a> {
+    #[widget]
+    content: TextView<'a>,
+}
+```
+
+Then compose it with a pane while drawing:
+
+```rust,ignore
+Pane::new("notes")
+    .focused(focused)
+    .with_widget(&mut notes)
+    .draw(frame, area, theme);
+```
+
+*Drawing fragment: `notes`, `frame`, `area`, `focused`, and `theme` come from the host.*
+
+`with_widget` accepts an owned or borrowed widget. `Pane::render` is the lower-level
+alternative: draw the frame and receive the content rectangle for custom rendering.
+
+## The widget contract
+
+| Part | Responsibility |
+| --- | --- |
+| `render` | Paint into the content area the pane supplies |
+| Input, actions, bindings | Handle interaction and expose available actions |
+| `Settings` / `configure` | Apply validated presentation settings without resetting interaction state |
+| `Message` | Return intent for the app to interpret |
+
+The derive forwards this behavior to the marked field. It does not generate a data
+model, persistence, or application routing. Implement `Widget` directly for custom
+behavior; [the starter](../getting-started.md) does exactly that.
+
+> [!IMPORTANT]
+> Retain widgets or their state between frames. Recreating a widget on every draw
+> can lose a filter, caret, selection, or scroll position.
+
+## Settings belong to the widget contract
+
+Suppose a custom document widget uses a table internally. Its public settings
+could expose just `previewLines`, while keeping its table columns fixed.
+
+```json5
+{
+  title: 'documents',
+  previewLines: 8,
+}
+```
+
+| Setting | Decoded by |
+| --- | --- |
+| `title`, `border`, `floating` | Pane appearance |
+| `previewLines` and other app-defined keys | The registered widget settings decoder |
+
+JSON5 settings remain open to the app. Register `WidgetSettings::for_widget::<W>()`
+for typed widget settings, or a custom decoder for another contract. Serde schemas
+may opt into strict keys; the language does not impose them on every widget.
+
+**Decode first, apply second:** resolve all settings, stage any dependent view
+changes, then publish a complete candidate. A failed decode leaves the current
+configuration and widget state intact. Custom decoders decide whether to accept
+JSON5 values such as `null`, `Infinity`, and `NaN`.
+
+## Fixed and floating are placements
+
+```text
+pane help { floating: {position: 'center', width: 90, height: 26} }
+screen overview [documents help]
+```
+
+Here Help is in the grid. If it is absent from the active grid, the host can open
+the same pane using its floating defaults.
+
+| Situation | Host behavior |
+| --- | --- |
+| Action opens a pane already visible in the grid | Focus the existing instance |
+| Pane is registered but absent from the grid | Open it using floating placement |
+| A detail/editor pane has no required record context yet | Show an empty state |
+| Floating task closes | Restore the previous focus scope |
+
+Register **every** app-created pane, including help, commands, logs, history, and
+editors. A layout should not reject a registered pane because the original app
+screen did not happen to place it there.
+
+## Give panes discoverable focus keys
+
+```rust
+use myr::{focus::PaneId, pane::Pane, pane_set};
+
+let panes = pane_set![
+    (PaneId("documents"), "documents", 'd'),
+    (PaneId("preview"), "preview", 'v'),
+];
+let documents = Pane::from_definition(panes.get(PaneId("documents")));
+let bindings = panes.bindings();
+```
+
+Install those bindings in the host keymap and handle `Action::FocusPane(id)` with
+`Focus::focus_visible(id)`. The same declarations supply title mnemonics and help.
+
+The macro checks exact-case characters, duplicate keys/IDs, and reserved Normal-mode
+keys at compile time. `Keymap::new` checks conflicts with other app bindings.
+Typing modes keep letters as text; floating scopes prevent background pane shortcuts.
+
+<details>
+<summary><strong>Focus and geometry rules for custom hosts</strong></summary>
+
+- Clear old geometry with `Focus::clear_areas` before registering visible targets.
+- Use `Focus::set_area` and `ensure_visible`; hidden panes cannot retain active focus.
+- `target_at` hit-tests only the active scope, including borders.
+- Directional focus favors overlapping neighbors, then distance and edge alignment.
+- Floating tasks push/pop a focus scope. Passive hints do not take focus.
+- Pane focus and floating placement never create screen-history entries.
+- `Pane::with_title` preserves the declared shortcut when its exact character is
+  present. Apps requiring a mnemonic must validate renamed titles.
+
+</details>
+
+**Next:** [Interaction](../reference/interaction.md) · [Configuration integration](../recipes/configuration.md)
