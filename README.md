@@ -13,7 +13,7 @@
 <div align="center">
 
 [![Rust 1.90+](https://img.shields.io/badge/Rust-1.90%2B-ce6f49)](Cargo.toml)
-[![Config .myr](https://img.shields.io/badge/config-.myr-b79aef)](crates/myr/docs/layout.md)
+[![API experimental](https://img.shields.io/badge/API-experimental-b79aef)](docs/releases.md)
 [![Neovim 0.11+](https://img.shields.io/badge/Neovim-0.11%2B-73ba82)](docs/neovim.md)
 
 [Documentation](crates/myr/docs/guide.md) ·
@@ -25,51 +25,73 @@
 
 </div>
 
-**Myr** is a Rust terminal UI framework built on Ratatui. Compose tables, forms,
-charts, and custom widgets into panes and screens. Ship a default layout in `.myr`
-and let users make it their own, with live configuration and editor tooling.
+**Myr** helps Rust developers build terminal apps from widgets, panes, and screens.
+Built on [Ratatui](https://github.com/ratatui/ratatui), it provides shared interaction
+and layout components while your app owns its data. Ship a default `.myr` layout;
+let users rearrange panes and edit settings without rebuilding the app.
 
 ## Quickstart
 
-From this checkout:
+You need **Git access to this private repository** and **Nix with flakes enabled**.
+The development shell supplies Rust and `just`.
 
 ```sh
+git clone https://github.com/erikkrieg/myr.git
+cd myr
 nix develop
 just ui-showcase
 ```
 
-Use Tab to switch panes, `j/k` to select requests, and `i` to edit a settings field.
-Pane-title mnemonics jump directly to a pane; `q` quits. The workbench uses local
-fixtures and makes no network requests.
+Already in a checkout? Start at `nix develop`.
 
-For the full interaction tour, run `just ui-playground`. For editable layouts, run
-`just ui-layout`, then `:editScreenConfig` to edit and reload the active screen.
+The **API workbench** opens with requests, a highlighted response, a latency chart,
+settings, and diagnostics. Try these three actions:
 
-**Want the smallest possible app?** Follow the [starter tutorial](crates/myr/docs/getting-started.md).
-It begins with one pane and shows how the Rust and `.myr` files fit together.
+| Try | What changes |
+| --- | --- |
+| <kbd>j</kbd> / <kbd>k</kbd> in requests | The selected request and its response |
+| <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> | The focused pane |
+| <kbd>e</kbd>, then <kbd>i</kbd> | Focus request settings and edit the selected field |
+
+Press <kbd>Esc</kbd> to leave input mode, then <kbd>q</kbd> to quit.
+The workbench uses local fixtures and makes no network requests.
+
+> [!TIP]
+> **Build something smaller first:** [Your first Myr app](crates/myr/docs/getting-started.md)
+> walks through changing one pane and its widget.
+
+For more interactions, run `just ui-playground` and open <kbd>?</kbd> help.
+For live configuration, run `just ui-layout` and enter `:editScreenConfig`.
 
 ## What you can build with
 
-| Building block | What it gives you | Learn more |
-| --- | --- | --- |
-| Widgets | Tables, forms, text, help, logs, commands—or your own Rust widget | [Widgets and panes](crates/myr/docs/concepts/widgets-and-panes.md) |
-| Screens | Typed destinations, parameterized records, parent links, retained visit history | [Navigation](crates/myr/docs/concepts/navigation.md) |
-| Configuration | Responsive grids, app-defined JSON5 settings, live user overrides | [The `.myr` language](crates/myr/docs/layout.md) |
-| Editor tools | Validation, formatting, LSP services, and Neovim highlighting | [Editor setup](docs/neovim.md) · [LSP](docs/lsp.md) |
+| Building block | Use it to… |
+| --- | --- |
+| [Widgets and panes](crates/myr/docs/concepts/widgets-and-panes.md) | Place tables, forms, charts, text, and custom Rust widgets on a screen |
+| [Navigation](crates/myr/docs/concepts/navigation.md) | Open record screens, follow parent links, and revisit history |
+| [Configuration](crates/myr/docs/layout.md) | Arrange responsive grids and expose app-defined JSON5 settings |
+| [Editor tools](docs/neovim.md) | Highlight, validate, and format `.myr` files, with [LSP support](docs/lsp.md) |
 
 > [!IMPORTANT]
 > **Your app owns its data.** Myr handles presentation and interaction; the app
-> supplies models, queries, validation, and persistence. A pane is a place to show
-> a widget, not a container that your data model must belong to.
+> supplies models, queries, validation, and persistence. Multiple panes can share
+> one model.
 
 ## Use Myr in an app
 
+The API is experimental. Replace `REVIEWED_COMMIT` with a commit you have reviewed,
+then add this to your `Cargo.toml`:
+
 ```toml
-myr = { git = "https://github.com/erikkrieg/myr", rev = "<reviewed-commit>", features = ["derive", "layout-config"] }
+[dependencies.myr]
+git = "https://github.com/erikkrieg/myr"
+rev = "REVIEWED_COMMIT"
+features = ["layout-config"]
 ```
 
-The repository is private; Git and Cargo need authenticated access. Pin a reviewed
-revision: the API is still evolving. See [compatibility](docs/releases.md).
+`layout-config` enables `.myr` files. Add `derive` to use `#[derive(Widget)]` for
+widget wrappers. Cargo needs authenticated Git access; see [compatibility](docs/releases.md)
+when choosing a revision.
 
 ## Find your next step
 
