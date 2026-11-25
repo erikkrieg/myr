@@ -6,16 +6,18 @@ use std::sync::Arc;
 pub struct OpenDocument {
     pub version: i32,
     pub text: String,
-    parsed: Result<Document, layout::Error>,
+    parsed: Document,
+    parse_errors: Vec<layout::Error>,
     catalog: Option<Arc<Catalog>>,
 }
 impl OpenDocument {
     pub fn new(uri: &str, version: i32, text: String) -> Self {
-        let parsed = layout::parse(uri, &text);
+        let parsed = layout::parse_recovering(uri, &text);
         Self {
             version,
             text,
-            parsed,
+            parsed: parsed.document,
+            parse_errors: parsed.errors,
             catalog: None,
         }
     }
@@ -31,40 +33,38 @@ impl OpenDocument {
             message: message.into(),
             ..Diagnostic::default()
         };
-        match &self.parsed {
-            Ok(document) => {
-                let mut diagnostics: Vec<_> = document
-                    .warnings
-                    .iter()
-                    .map(|w| diagnostic(&w.source, &w.message, DiagnosticSeverity::WARNING))
-                    .collect();
-                if let Some(catalog) = &self.catalog
-                    && let Err(error) = catalog.resolve(document)
-                {
-                    let source = if error.source.name == document.source {
-                        error.source.clone()
-                    } else {
-                        Source::rust(&document.source)
-                    };
-                    diagnostics.push(diagnostic(
-                        &source,
-                        &error.to_string(),
-                        DiagnosticSeverity::ERROR,
-                    ));
-                }
-                diagnostics
-            }
-            Err(error) => vec![diagnostic(
-                &error.source,
-                &error.message,
+        let document = &self.parsed;
+        let mut diagnostics: Vec<_> = self
+            .parse_errors
+            .iter()
+            .map(|e| diagnostic(&e.source, &e.message, DiagnosticSeverity::ERROR))
+            .collect();
+        diagnostics.extend(
+            document
+                .warnings
+                .iter()
+                .map(|w| diagnostic(&w.source, &w.message, DiagnosticSeverity::WARNING)),
+        );
+        if self.parse_errors.is_empty()
+            && let Some(catalog) = &self.catalog
+            && let Err(error) = catalog.resolve(document)
+        {
+            let source = if error.source.name == document.source {
+                error.source.clone()
+            } else {
+                Source::rust(&document.source)
+            };
+            diagnostics.push(diagnostic(
+                &source,
+                &error.to_string(),
                 DiagnosticSeverity::ERROR,
-            )],
+            ));
         }
+        diagnostics
     }
+
     fn names(&self) -> Vec<(&str, &Source, &'static str)> {
-        let Ok(document) = &self.parsed else {
-            return vec![];
-        };
+        let document = &self.parsed;
         document
             .overrides
             .panes
@@ -80,9 +80,7 @@ impl OpenDocument {
             .collect()
     }
     pub fn symbols(&self) -> Value {
-        let Ok(document) = &self.parsed else {
-            return json!([]);
-        };
+        let document = &self.parsed;
         json!(self.names().into_iter().map(|(name, source, kind)| {
             let declaration = document.declarations.iter().find(|d| d.bytes.start <= source.bytes.start && d.bytes.end >= source.bytes.end).unwrap_or(source);
             json!({"name":name, "detail":kind, "kind":19, "range":source_range(&self.text, declaration), "selectionRange":source_range(&self.text, source)})
@@ -100,7 +98,16 @@ impl OpenDocument {
                     json!({"label":key,"kind":10,"documentation":s.description,"detail":format!("{:?}",s.kind),"insertText":serde_json::to_string(key).unwrap()})
                 }).collect::<Vec<_>>());
         }
-        let Some(grid) = completion_context(&self.text[..offset]) else {
+        let Some(grid) = completion_context(
+            &self.text[self
+                .parsed
+                .declarations
+                .iter()
+                .filter(|s| s.bytes.start <= offset)
+                .map(|s| s.bytes.start)
+                .next_back()
+                .unwrap_or(0)..offset],
+        ) else {
             return json!([]);
         };
         let words: &[&str] = if grid {
@@ -132,7 +139,7 @@ impl OpenDocument {
         json!(items)
     }
     fn setting_context(&self, offset: usize, value: bool) -> Option<(String, Vec<String>)> {
-        let document = self.parsed.as_ref().ok()?;
+        let document = &self.parsed;
         for (name, pane) in &document.overrides.panes {
             let object = layout::editing::options_after(document, &pane.source).ok()??;
             if object.source.bytes.contains(&offset) {
@@ -156,7 +163,7 @@ impl OpenDocument {
     }
     fn reference(&self, position: Position) -> Option<(&str, &Source, &str)> {
         let offset = byte_offset(&self.text, position)?;
-        let document = self.parsed.as_ref().ok()?;
+        let document = &self.parsed;
         for screen in &document.overrides.screens {
             if let Some(layout) = &screen.layout {
                 for grid in std::iter::once(&layout.default)
@@ -192,8 +199,9 @@ impl OpenDocument {
             && let Some(offset) = byte_offset(&self.text, position)
             && let Some((pane, path)) = self.setting_context(offset, true)
             && !path.is_empty()
-            && let Ok(document) = &self.parsed
+            && self.parse_errors.is_empty()
         {
+            let document = &self.parsed;
             let mut lines = vec![];
             if let Some(setting) = catalog
                 .pane(&pane)
@@ -476,6 +484,25 @@ mod tests {
             bad.diagnostics()
                 .iter()
                 .any(|d| d.message.contains("Boolean"))
+        );
+    }
+    #[test]
+    fn incomplete_edit_keeps_valid_symbols_and_local_completions() {
+        let text = "pane before {title:'before'}\npane broken {value:\npane after {title:'after'}\nscreen home [before after]";
+        let document = OpenDocument::new("file:///draft.myr", 1, text.into());
+        assert_eq!(document.diagnostics().len(), 1);
+        assert_eq!(document.symbols().as_array().unwrap().len(), 3);
+        assert!(
+            document
+                .completion(Position::new(3, 13))
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v["label"] == "after")
+        );
+        assert_eq!(
+            document.definition("file:///draft.myr", Position::new(3, 21))["range"]["start"]["line"],
+            2
         );
     }
 }

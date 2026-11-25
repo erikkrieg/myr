@@ -37,12 +37,39 @@ pub fn read_text(path: &Path) -> Result<String, Error> {
     Ok(text)
 }
 
+/// Parse strictly for runtime loading. No configuration is returned if any declaration is invalid.
 pub fn parse(name: &str, text: &str) -> Result<Document, Error> {
+    let result = parse_document(name, text, false);
+    match result.errors.into_iter().next() {
+        Some(error) => Err(error),
+        None => Ok(result.document),
+    }
+}
+/// Valid declarations and diagnostics from an editing buffer. Never publish this as runtime config.
+#[derive(Clone, Debug)]
+pub struct Recovered {
+    pub document: Document,
+    pub errors: Vec<Error>,
+}
+pub fn parse_recovering(name: &str, text: &str) -> Recovered {
+    parse_document(name, text, true)
+}
+fn parse_document(name: &str, text: &str, recover: bool) -> Recovered {
+    let mut document = Document {
+        source: name.into(),
+        text: text.into(),
+        declarations: vec![],
+        overrides: Overrides::default(),
+        warnings: vec![],
+    };
     if text.len() > MAX_BYTES {
-        return Err(Error::new(
-            &Source::rust(name),
-            "Configuration exceeds 1 MiB",
-        ));
+        return Recovered {
+            document,
+            errors: vec![Error::new(
+                &Source::rust(name),
+                "Configuration exceeds 1 MiB",
+            )],
+        };
     }
     let mut parser = Parser {
         name,
@@ -55,91 +82,113 @@ pub fn parse(name: &str, text: &str) -> Result<Document, Error> {
     if text.starts_with('\u{feff}') {
         parser.pos = '\u{feff}'.len_utf8();
     }
-    let mut overrides = Overrides::default();
-    let mut declarations = vec![];
-    let mut warnings = vec![];
-    while !parser.done()? {
-        let start = parser.pos;
-        let keyword = parser.name()?;
-        if text[keyword.source.bytes.clone()] != keyword.value {
-            return Err(Error::new(
-                &keyword.source,
-                "Declaration keywords must be bare pane or screen",
-            ));
+    let mut errors = vec![];
+    let mut starts = None;
+    loop {
+        match parser.done() {
+            Ok(true) => break,
+            Ok(false) => (),
+            Err(error) => {
+                errors.push(error);
+                break;
+            }
         }
-        let name = parser.name()?;
-        valid_name(&name)?;
-        match keyword.value.as_str() {
-            "pane" => {
-                let node = parser.object(0)?;
-                if node.fields()?.is_empty() {
-                    warnings.push(Warning {
-                        source: node.source.clone(),
-                        message: "Empty pane options have no effect".into(),
-                    });
-                }
-                let patch = pane_patch(node)?;
-                if overrides
-                    .panes
-                    .insert(name.value.clone(), Located::at(patch, name.source.clone()))
-                    .is_some()
-                {
-                    return Err(Error::new(&name.source, "Duplicate pane declaration"));
-                }
-            }
-            "screen" => {
-                let settings = if parser.next_is('{')? {
-                    screen_patch(parser.object(0)?)?
-                } else {
-                    ScreenPatch::default()
-                };
-                let layout = if parser.next_is('[')? {
-                    let default = parser.grid()?;
-                    let mut variants = vec![];
-                    loop {
-                        let end = parser.pos;
-                        parser.space()?;
-                        if !matches!(parser.peek(), Some('(' | 'c' | 'r')) {
-                            parser.pos = end;
-                            break;
-                        }
-                        let condition_start = parser.pos;
-                        let condition = parser.or(0)?;
-                        let condition =
-                            Located::at(condition, parser.source(condition_start, parser.pos));
-                        let grid = parser.grid()?;
-                        variants.push((condition, grid));
-                    }
-                    Some(LayoutSpec { default, variants })
-                } else {
-                    None
-                };
-                if overrides.screens.iter().any(|s| s.name.value == name.value) {
-                    return Err(Error::new(&name.source, "Duplicate screen declaration"));
-                }
-                overrides.screens.push(ScreenOverride {
-                    name,
-                    settings,
-                    layout,
-                });
-            }
-            _ => {
+        let start = parser.pos;
+        let warning_count = document.warnings.len();
+        let overrides = &mut document.overrides;
+        let warnings = &mut document.warnings;
+        let parsed = (|| -> Result<(), Error> {
+            let keyword = parser.name()?;
+            if text[keyword.source.bytes.clone()] != keyword.value {
                 return Err(Error::new(
                     &keyword.source,
-                    "Expected pane or screen declaration",
+                    "Declaration keywords must be bare pane or screen",
                 ));
             }
+            let name = parser.name()?;
+            valid_name(&name)?;
+            match keyword.value.as_str() {
+                "pane" => {
+                    let node = parser.object(0)?;
+                    if node.fields()?.is_empty() {
+                        warnings.push(Warning {
+                            source: node.source.clone(),
+                            message: "Empty pane options have no effect".into(),
+                        });
+                    }
+                    let patch = pane_patch(node)?;
+                    if overrides.panes.contains_key(&name.value) {
+                        return Err(Error::new(&name.source, "Duplicate pane declaration"));
+                    }
+                    overrides
+                        .panes
+                        .insert(name.value.clone(), Located::at(patch, name.source.clone()));
+                }
+                "screen" => {
+                    let settings = if parser.next_is('{')? {
+                        screen_patch(parser.object(0)?)?
+                    } else {
+                        ScreenPatch::default()
+                    };
+                    let layout = if parser.next_is('[')? {
+                        let default = parser.grid()?;
+                        let mut variants = vec![];
+                        loop {
+                            let end = parser.pos;
+                            parser.space()?;
+                            if !matches!(parser.peek(), Some('(' | 'c' | 'r')) {
+                                parser.pos = end;
+                                break;
+                            }
+                            let condition_start = parser.pos;
+                            let condition = parser.or(0)?;
+                            let condition =
+                                Located::at(condition, parser.source(condition_start, parser.pos));
+                            let grid = parser.grid()?;
+                            variants.push((condition, grid));
+                        }
+                        Some(LayoutSpec { default, variants })
+                    } else {
+                        None
+                    };
+                    if overrides.screens.iter().any(|s| s.name.value == name.value) {
+                        return Err(Error::new(&name.source, "Duplicate screen declaration"));
+                    }
+                    overrides.screens.push(ScreenOverride {
+                        name,
+                        settings,
+                        layout,
+                    });
+                }
+                _ => {
+                    return Err(Error::new(
+                        &keyword.source,
+                        "Expected pane or screen declaration",
+                    ));
+                }
+            }
+
+            Ok(())
+        })();
+        match parsed {
+            Ok(()) => document.declarations.push(parser.source(start, parser.pos)),
+            Err(error) => {
+                document.warnings.truncate(warning_count);
+                errors.push(error);
+                if !recover || errors.len() >= 128 {
+                    break;
+                }
+                let starts = starts.get_or_insert_with(|| crate::syntax::declaration_starts(text));
+                let Some(next) = starts.iter().copied().find(|p| *p > start) else {
+                    break;
+                };
+                parser.pos = next;
+            }
         }
-        declarations.push(parser.source(start, parser.pos));
     }
-    Ok(Document {
-        source: name.to_string(),
-        text: text.to_string(),
-        declarations,
-        overrides,
-        warnings,
-    })
+    Recovered { document, errors }
 }
+
 fn parser_at(document: &Document, pos: usize) -> Parser<'_> {
     Parser {
         name: &document.source,

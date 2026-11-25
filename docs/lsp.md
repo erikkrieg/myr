@@ -4,6 +4,10 @@
 and UTF-16 positions. It has no Neovim-specific protocol and writes logs only to
 stderr. Neovim's built-in client is the first supported integration.
 
+Incomplete edits retain valid declarations, symbols and local completions. Recovery
+skips malformed declarations without publishing them as runtime configuration.
+Diagnostics are bounded to 128 per document and runtime parsing remains strict.
+
 Implemented: parser diagnostics and warnings on open/change, clearing on close,
 document symbols, keyword and local pane-name completion, grid-reference
 navigation to local pane declarations, and hover descriptions. Full-document
