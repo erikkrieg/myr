@@ -55,11 +55,9 @@ impl Options {
         if self.no_user_config {
             None
         } else {
-            self.user_config.clone().or_else(|| {
-                (!self.rust_defaults).then(|| {
-                    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/layout/user.myr")
-                })
-            })
+            self.user_config
+                .clone()
+                .or_else(|| (!self.rust_defaults).then(|| PathBuf::from("myr-demo.myr")))
         }
     }
     pub fn config(&self) -> io::Result<Configuration> {
@@ -110,28 +108,24 @@ impl Options {
         }
     }
     pub fn help() -> String {
-        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/layout");
-        format!(
-            "Layout playground — synthetic data
+        "Layout playground — synthetic data
 
 Usage: layout [--user-config PATH | --no-user-config] [--no-watch]
        layout --rust-defaults [--user-config PATH]
        layout --check --user-config PATH
 
-Embedded application source: {}
-User config:        {}
+Application defaults: embedded app.myr
+User config: myr-demo.myr in the current working directory
 
 Application defaults are embedded in the binary. Rebuild after editing app.myr.
 The user file reloads live after edits; no recompilation is needed.
 --no-watch disables automatic reload; :reloadConfig reloads explicitly.
 Use :editConfig, :editPaneConfig, :editScreenPaneConfig or :editScreenConfig
-to open the real user file in EDITOR. Return to apply changes, including with --no-watch.
+to edit active settings in EDITOR. Valid saves update user overrides, including with --no-watch.
 --config is an alias for --user-config.
 --rust-defaults uses the Rust example without either default file.
-? keybindings · :goto destination · :history",
-            directory.join("app.myr").display(),
-            directory.join("user.myr").display()
-        )
+? keybindings · :goto destination · :history"
+            .to_owned()
     }
     pub fn app(&self) -> io::Result<App> {
         let app = App::new(self.config()?).map_err(io::Error::other)?;
@@ -178,6 +172,16 @@ mod tests {
         ] {
             assert!(options(&args).is_err(), "{args:?}");
         }
+    }
+    #[cfg(feature = "layout-config")]
+    #[test]
+    fn demo_defaults_do_not_depend_on_source_checkout() {
+        assert_eq!(
+            options(&[]).unwrap().user_path(),
+            Some(PathBuf::from("myr-demo.myr"))
+        );
+        assert_eq!(options(&["--rust-defaults"]).unwrap().user_path(), None);
+        assert_eq!(options(&["--no-user-config"]).unwrap().user_path(), None);
     }
     #[cfg(feature = "layout-config")]
     #[test]

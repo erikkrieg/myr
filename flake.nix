@@ -21,6 +21,22 @@
           server = craneLib.buildPackage (serverArgs // { cargoArtifacts = craneLib.buildDepsOnly serverArgs; });
           configArgs = args // { pname = "myr-config"; cargoExtraArgs = "-p myr-language --bin myr-config --locked --offline"; };
           config = craneLib.buildPackage (configArgs // { cargoArtifacts = craneLib.buildDepsOnly configArgs; });
+          demoArgs = args // {
+            pname = "myr-demos";
+            cargoExtraArgs = "-p myr --all-features --locked --offline --example showcase --example playground --example layout --example background";
+            doCheck = false;
+          };
+          demos = craneLib.buildPackage (demoArgs // {
+            cargoArtifacts = craneLib.buildDepsOnly (demoArgs // {
+              buildPhaseCargoCommand = "cargo build --release ${demoArgs.cargoExtraArgs}";
+            });
+            installPhaseCommand = ''
+              mkdir -p "$out/bin"
+              for name in showcase playground layout background; do
+                cp "target/release/examples/$name" "$out/bin/myr-$name"
+              done
+            '';
+          });
           plugin = pkgs.vimUtils.buildVimPlugin {
             pname = "myr.nvim";
             version = args.version;
@@ -33,20 +49,33 @@
               ];
             };
           };
-        in { inherit pkgs toolchain workspace server config plugin; };
+        in { inherit pkgs toolchain workspace server config plugin demos; };
     in {
       packages = eachSystem (system: let s = settings system; in {
         default = s.server;
         myr-lsp = s.server;
         myr-config = s.config;
         myr-neovim = s.plugin;
+        myr-demos = s.demos;
       });
-      apps = eachSystem (system: let app = { type = "app"; program = "${(settings system).server}/bin/myr-lsp"; }; in {
-        default = app;
-        myr-lsp = app;
-        myr-config = { type = "app"; program = "${(settings system).config}/bin/myr-config"; };
+      apps = eachSystem (system: let
+        s = settings system;
+        serverApp = { type = "app"; program = "${s.server}/bin/myr-lsp"; };
+        demo = name: { type = "app"; program = "${s.demos}/bin/myr-${name}"; };
+      in {
+        default = serverApp;
+        myr-lsp = serverApp;
+        myr-config = { type = "app"; program = "${s.config}/bin/myr-config"; };
+        demo-showcase = demo "showcase";
+        demo-playground = demo "playground";
+        demo-layout = demo "layout";
+        demo-background = demo "background";
       });
       devShells = eachSystem (system: let s = settings system; in {
+        app = s.pkgs.mkShell {
+          packages = [ s.toolchain s.pkgs.git ];
+          CARGO_NET_GIT_FETCH_WITH_CLI = "true";
+        };
         default = s.pkgs.mkShell {
           packages = [ s.toolchain s.pkgs.just s.pkgs.neovim (s.pkgs.python3.withPackages (p: [ p.pyte p.pillow ])) ];
           shellHook = ''

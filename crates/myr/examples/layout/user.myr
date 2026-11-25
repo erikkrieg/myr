@@ -1,4 +1,4 @@
-// Omitted values inherit app.layout. Uncomment a block, save while ui-layout is running.
+// Omitted values inherit app.myr. Uncomment a block and save while the layout demo is running.
 // This user-wide setting beats the app's screen-specific direction on 'Table only'.
 // pane table { sort: { direction: 'ascending' } }
 
