@@ -25,4 +25,6 @@
   Add behavior to its topic rather than appending paragraphs to architecture.
 - Add a collapsible table of contents near the top of the README and longer guides;
   keep its links aligned with the page headings.
+- Keep the README opening ordered as contents, hero capture, centered project links,
+  introduction, and Quickstart. Capture provenance belongs in contributor docs.
 - Preserve ownership/lifecycle guarantees and verify links and examples when moving docs.

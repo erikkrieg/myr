@@ -1,43 +1,49 @@
-# Myr
-
-**Build terminal apps from widgets, panes, and screens. Let people arrange them.**
-
-[Start here](crates/myr/docs/getting-started.md) ·
-[Understand Myr](crates/myr/docs/architecture.md) ·
-[Try the playground](crates/myr/docs/playground.md) ·
-[Configure an app](crates/myr/docs/layout.md) ·
-[Neovim](docs/neovim.md)
-
 <details>
-<summary>Table of contents</summary>
+<summary>Table of Contents</summary>
 
-- [See it work](#see-it-work)
+- [Quickstart](#quickstart)
 - [What you can build with](#what-you-can-build-with)
 - [Use Myr in an app](#use-myr-in-an-app)
 - [Find your next step](#find-your-next-step)
 
 </details>
 
-![The running Myr playground: a sortable table, text preview, and chart.](docs/assets/playground.png)
+![Myr API workbench with requests, JSON response, latency chart, settings form, and diagnostics.](docs/assets/showcase.png)
 
-*Real terminal output, captured with synthetic records. [How this image is made](docs/assets/README.md).*
+<div align="center">
 
-Myr is a Rust terminal UI framework built on Ratatui. It combines reusable widgets,
-keyboard and mouse interaction, screen navigation, and a configurable layout.
-The `.myr` language lets an app ship its layout defaults and users override them.
+[![Rust 1.90+](https://img.shields.io/badge/Rust-1.90%2B-ce6f49)](Cargo.toml)
+[![Config .myr](https://img.shields.io/badge/config-.myr-b79aef)](crates/myr/docs/layout.md)
+[![Neovim 0.11+](https://img.shields.io/badge/Neovim-0.11%2B-73ba82)](docs/neovim.md)
 
-## See it work
+[Documentation](crates/myr/docs/guide.md) ·
+[Architecture](crates/myr/docs/architecture.md) ·
+[Examples](crates/myr/docs/playground.md) ·
+[Configuration](crates/myr/docs/layout.md) ·
+[Neovim](docs/neovim.md) ·
+[Contributing](docs/testing.md)
+
+</div>
+
+**Myr** is a Rust terminal UI framework built on Ratatui. Compose tables, forms,
+charts, and custom widgets into panes and screens. Ship a default layout in `.myr`
+and let users make it their own, with live configuration and editor tooling.
+
+## Quickstart
 
 From this checkout:
 
 ```sh
 nix develop
-just ui-playground
+just ui-showcase
 ```
 
-Open `?` for help. For editable layouts, run `just ui-layout`, then try
-`:editScreenConfig`. It opens the active screen configuration in your editor;
-valid saves update the user overrides and reload the UI.
+Use Tab to switch panes, `j/k` to select requests, and `i` to edit a settings field.
+Pane-title mnemonics jump directly to a pane; `q` quits. The workbench uses local
+fixtures and makes no network requests.
+
+For the full interaction tour, run `just ui-playground`. For editable layouts, run
+`just ui-layout`, then `:editScreenConfig` to edit and reload the active screen.
 
 **Want the smallest possible app?** Follow the [starter tutorial](crates/myr/docs/getting-started.md).
 It begins with one pane and shows how the Rust and `.myr` files fit together.
