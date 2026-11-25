@@ -1,70 +1,65 @@
 use myr::{
-    Widget,
-    crossterm::event::{Event, KeyCode, KeyEventKind},
-    focus::{Kind, PaneId},
-    layout::{self, Overrides, PaneCatalog, PanePatch, PaneSpec, WidgetSettings},
-    pane::Presentation,
+    button::Button,
+    crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers},
+    focus::{Kind, Mode, PaneId},
+    form::{Field, Form, FormSession},
+    keys::Action,
+    layout::{self, Overrides, PaneCatalog, PaneSpec, ResolvedScreen},
+    pane::{Footer, Presentation},
     ratatui::{Frame, layout::Size, widgets::Paragraph},
     terminal::{self, Application},
     theme::{Role, Theme},
-    widget::View,
 };
+use std::{error::Error, time::Instant};
 
-const GREETING: PaneId = PaneId("greeting");
-struct Greeting(String);
-impl Widget for Greeting {
-    type Settings = ();
-    type Message = std::convert::Infallible;
-    fn render(&mut self, frame: &mut Frame, view: View) {
-        frame.render_widget(
-            Paragraph::new(view.theme.line(&self.0, Role::Text)),
-            view.area,
-        );
-    }
-    fn configure(&mut self, _: &()) {}
-}
+const PROFILE: PaneId = PaneId("profile");
+const NAME: PaneId = PaneId("name");
+const TEAM: PaneId = PaneId("team");
+const APPLY: PaneId = PaneId("apply");
+
 struct App {
-    layout: layout::Layout,
-    settings: layout::PaneSettings,
-    greeting: Greeting,
-    finished: bool,
+    screen: ResolvedScreen,
+    form: FormSession,
+    saved: String,
+    quit: bool,
 }
+
 impl App {
-    fn definition() -> Result<layout::ApplicationDefinition, Box<dyn std::error::Error>> {
+    fn definition() -> Result<layout::ApplicationDefinition, Box<dyn Error>> {
         let catalog = PaneCatalog::new(vec![PaneSpec {
-            name: "greeting".to_owned().into(),
-            id: GREETING,
+            name: "profile".to_owned().into(),
+            id: PROFILE,
             kind: Kind::Display,
-            minimum: Size::new(20, 5),
-            widget: WidgetSettings::default(),
-            defaults: PanePatch::default(),
+            minimum: Size::new(28, 12),
+            widget: Default::default(),
+            defaults: Default::default(),
         }])?;
         Ok(layout::parse("app.myr", include_str!("app.myr"))?.application(&catalog)?)
     }
-    fn new() -> Result<Self, Box<dyn std::error::Error>> {
+
+    fn new() -> Result<Self, Box<dyn Error>> {
         let config = Self::definition()?.resolve(&Overrides::default())?;
-        let screen = config.screen("home").ok_or("Missing home screen")?;
+        let form = Form::new(vec![
+            Field::new(NAME, "name", "Ada"),
+            Field::new(TEAM, "team", "platform"),
+        ])?
+        .with_submit(Button::new(APPLY, "apply", 'a')?)?;
         Ok(Self {
-            layout: screen.layout().clone(),
-            settings: screen
-                .pane(GREETING)
-                .ok_or("Missing greeting pane")?
-                .clone(),
-            greeting: Greeting("Hello from Myr".into()),
-            finished: false,
+            screen: config.screen("home").ok_or("Missing home screen")?.clone(),
+            form: FormSession::new(form, APPLY, 'a')?,
+            saved: "Saved: Ada · platform".into(),
+            quit: false,
         })
     }
 }
+
 impl Application for App {
     fn draw(&mut self, frame: &mut Frame) {
         let area = frame.area();
-        let theme = Theme::new(true);
-        let targets = match self.layout.select(area.as_size()).targets(area) {
-            Ok(targets) => targets,
-            Err(_) => {
-                frame.render_widget(Paragraph::new("Resize to at least 20 × 5"), area);
-                return;
-            }
+        let theme = Theme::new(std::env::var_os("NO_COLOR").is_none());
+        let Ok(targets) = self.screen.layout().select(area.as_size()).targets(area) else {
+            frame.render_widget(Paragraph::new("Resize to at least 28 × 12"), area);
+            return;
         };
         for target in targets {
             Presentation {
@@ -74,25 +69,49 @@ impl Application for App {
                 active: true,
                 theme,
             }
-            .pane(&self.settings)
-            .with_widget(&mut self.greeting)
+            .pane(self.screen.pane(target.id).unwrap())
+            .title_right(theme.line(self.form.mode().label(), Role::Muted))
+            .footer(Footer::new(self.saved.as_str()))
+            .with_widget(&mut self.form)
             .draw(frame, target.area, theme);
         }
     }
+
     fn event(&mut self, event: Event) -> bool {
-        if let Event::Key(key) = event
-            && key.kind == KeyEventKind::Press
-            && matches!(key.code, KeyCode::Char('q') | KeyCode::Esc)
-        {
-            self.finished = true;
+        match event {
+            Event::Key(key) if key.kind != KeyEventKind::Release => {
+                if (key.code == KeyCode::Char('q') && self.form.mode() == Mode::Normal)
+                    || (key.code == KeyCode::Char('c')
+                        && key.modifiers.contains(KeyModifiers::CONTROL))
+                {
+                    self.quit = true;
+                } else if let Some(action) = self.form.key(key, Instant::now())
+                    && matches!(
+                        action,
+                        Action::Custom("submit") | Action::Save | Action::SaveClose
+                    )
+                {
+                    self.saved = format!(
+                        "Saved: {} · {}",
+                        self.form.form.value(NAME).unwrap(),
+                        self.form.form.value(TEAM).unwrap()
+                    );
+                    self.form.form.mark_saved();
+                    self.quit = action == Action::SaveClose;
+                }
+            }
+            Event::Paste(text) => self.form.paste(&text),
+            _ => return false,
         }
-        false
+        true
     }
+
     fn finished(&self) -> bool {
-        self.finished
+        self.quit
     }
 }
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+
+fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
     if let Some(flag) = args.next() {
         if flag != "--export-catalog" {
@@ -103,7 +122,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Err("Unexpected argument".into());
         }
         let mut catalog = App::definition()?.tooling_catalog("Myr starter")?;
-        catalog.panes[0].description = "A greeting rendered by a custom widget".into();
+        catalog.panes[0].description =
+            "A modal profile form with application-owned saved values".into();
         std::fs::write(path, catalog.to_json()?)?;
         return Ok(());
     }
@@ -115,11 +135,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::*;
     use myr::ratatui::{Terminal, backend::TestBackend};
+
     #[test]
-    fn public_api_starter_draws_configured_pane_and_handles_small_terminals() {
+    fn starter_draws_the_configured_form_and_handles_small_terminals() {
         let mut app = App::new().unwrap();
-        for (width, text) in [(40, "Hello from Myr"), (10, "Resize")] {
-            let mut terminal = Terminal::new(TestBackend::new(width, 8)).unwrap();
+        for (width, text) in [(60, "Saved: Ada · platform"), (10, "Resize")] {
+            let mut terminal = Terminal::new(TestBackend::new(width, 16)).unwrap();
             terminal.draw(|frame| app.draw(frame)).unwrap();
             let output: String = terminal
                 .backend()
@@ -130,7 +151,7 @@ mod tests {
                 .collect();
             assert!(output.contains(text), "{output}");
         }
-        app.event(Event::Key(KeyCode::Esc.into()));
+        app.event(Event::Key(KeyCode::Char('q').into()));
         assert!(app.finished());
     }
 }

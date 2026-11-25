@@ -7,6 +7,7 @@
 | Image | Runnable example | Terminal size |
 | --- | --- | --- |
 | `showcase.png` | API workbench (`showcase`) | 100 × 38 |
+| `starter.png` | Modal profile editor (`starter`) | 60 × 14 |
 | `playground.png`, `help.png` | `playground --rows 24` | 120 × 34 |
 
 All examples use synthetic records. The shared PTY harness decodes
@@ -23,9 +24,17 @@ python3 -B tools/capture_docs.py /tmp/myr-doc-captures
 ```
 
 The script captures the workbench, exercises selection, form saving and log filtering,
-then captures the playground, opens contextual help, and checks the starter.
+then captures the playground, opens contextual help, and exercises Normal/Insert/Command
+modes and applying values in the starter.
 It writes PNGs and decoded text outside the repository. Inspect the PNGs before
 copying selected images here; do not commit raw terminal traces or test artifacts.
+
+To update just the starter, build and capture only that example:
+
+```sh
+cargo build --locked -p myr --features layout-config --example starter
+python3 -B tools/capture_docs.py /tmp/myr-doc-captures --example starter
+```
 
 The checked-in images render at 3× resolution on macOS with Menlo's actual regular,
 bold, italic and bold-italic faces. The renderer joins terminal box/block glyphs at

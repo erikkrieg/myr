@@ -1,2 +1,5 @@
-pane greeting { title: "welcome" }
-screen home [greeting]
+pane profile {
+  title: 'profile',
+  border: true,
+}
+screen home [profile]
