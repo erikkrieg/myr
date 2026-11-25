@@ -1,0 +1,6 @@
+// Omitted values inherit app.layout. Uncomment a block, save while ui-layout is running.
+// This user-wide setting beats the app's screen-specific direction on 'Table only'.
+// pane table { sort: { direction: 'ascending' } }
+
+// Settings-only overrides keep the application's grid and responsive variants.
+// screen Overview { panes: { table: { title: 'my samples' } } }

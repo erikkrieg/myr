@@ -1,0 +1,104 @@
+use super::{Width, sort};
+use ratatui::text::Line;
+
+#[derive(Clone, Debug)]
+pub(super) struct Layout {
+    pub title: String,
+    pub width: Width,
+    pub right_aligned: bool,
+    pub optional: bool,
+}
+
+type Format<'a, R> = Box<dyn Fn(&R) -> Line<'static> + 'a>;
+type Rank<'a, R> = Box<dyn Fn(&[&R]) -> Vec<usize> + 'a>;
+
+/// A column with an explicit sorting policy. Closures run when the table is built.
+pub struct Column<'a, R> {
+    pub(super) layout: Layout,
+    pub(super) display: Format<'a, R>,
+    pub(super) rank: Option<Rank<'a, R>>,
+    pub(super) default_sort: Option<super::Direction>,
+}
+
+/// Choose `sort_by` or `unsortable` before passing a column to a table.
+///
+/// ```compile_fail
+/// use myr::table::{Column, Table};
+/// let _ = Table::new(vec![Column::text("Name", |s: &String| s.clone().into())],
+///     vec![(1, "Example".to_owned())], None);
+/// ```
+pub struct ColumnBuilder<'a, R> {
+    layout: Layout,
+    display: Format<'a, R>,
+}
+impl<'a, R> Column<'a, R> {
+    pub fn text(
+        title: impl Into<String>,
+        display: impl Fn(&R) -> Line<'static> + 'a,
+    ) -> ColumnBuilder<'a, R> {
+        ColumnBuilder {
+            layout: Layout {
+                title: title.into(),
+                width: Width::Flexible { min: 8 },
+                right_aligned: false,
+                optional: false,
+            },
+            display: Box::new(display),
+        }
+    }
+    pub fn content(
+        title: impl Into<String>,
+        display: impl Fn(&R) -> Line<'static> + 'a,
+    ) -> ColumnBuilder<'a, R> {
+        let mut column = Self::text(title, display);
+        column.layout.width = Width::Content;
+        column
+    }
+    pub fn value(
+        title: impl Into<String>,
+        display: impl Fn(&R) -> Line<'static> + 'a,
+    ) -> ColumnBuilder<'a, R> {
+        let mut column = Self::content(title, display);
+        column.layout.right_aligned = true;
+        column
+    }
+    pub fn default_sort(mut self, direction: super::Direction) -> Self {
+        self.default_sort = Some(direction);
+        self
+    }
+    pub fn optional(mut self) -> Self {
+        self.layout.optional = true;
+        self
+    }
+    pub fn width(mut self, width: Width) -> Self {
+        self.layout.width = width;
+        self
+    }
+}
+impl<'a, R> ColumnBuilder<'a, R> {
+    pub fn sort_by<K: Ord>(self, key: impl Fn(&R) -> K + 'a) -> Column<'a, R> {
+        Column {
+            layout: self.layout,
+            display: self.display,
+            default_sort: None,
+            rank: Some(Box::new(move |rows| {
+                sort::ranks(
+                    rows.iter()
+                        .enumerate()
+                        .map(|(i, row)| (i, key(row)))
+                        .collect(),
+                )
+                .into_values()
+                .collect()
+            })),
+        }
+    }
+    pub fn unsortable(self) -> Column<'a, R> {
+        Column {
+            layout: self.layout,
+            display: self.display,
+            default_sort: None,
+            rank: None,
+        }
+    }
+}

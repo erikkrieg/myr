@@ -1,0 +1,611 @@
+use super::*;
+
+fn application() -> ApplicationDefinition {
+    super::super::tests::application()
+}
+fn screen_pane() -> EditScope {
+    EditScope::ScreenPane {
+        screen: "Overview".into(),
+        pane: "table".into(),
+    }
+}
+fn write(buffer: &EditBuffer, text: &str) {
+    fs::write(buffer.path(), text).unwrap();
+}
+#[test]
+fn buffers_show_defaults_without_creating_or_pinning_user_settings() {
+    let app = application();
+    for scope in [
+        EditScope::File,
+        EditScope::Pane("table".into()),
+        EditScope::Screen("Overview".into()),
+        screen_pane(),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("user.myr");
+        let mut buffer = app.prepare_buffer(&path, scope, Some("Overview")).unwrap();
+        let text = fs::read_to_string(buffer.path()).unwrap();
+        assert!(text.contains("App default"));
+        assert!(text.contains("\n  \""));
+        assert!(!text.contains("// \""));
+        let parsed = parse("buffer", &text).unwrap();
+        assert!(!parsed.overrides.panes.is_empty() || !parsed.overrides.screens.is_empty());
+        write(&buffer, &text.replace(": ", ":  "));
+        assert!(!buffer.sync(&app).unwrap());
+        assert_ne!(buffer.path(), path);
+        assert!(!path.exists());
+        assert!(!buffer.sync(&app).unwrap());
+        assert!(!path.exists());
+    }
+}
+#[test]
+fn pane_saves_preserve_other_declarations_and_deleting_restores_inheritance() {
+    let app = application();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    let other = "\r\n// sibling comment\r\nscreen Overview {title:'Mine'} [table notes] cols < 80 [table]\r\n";
+    fs::write(&path, format!("pane table {{title:'Old'}}{other}")).unwrap();
+    let mut buffer = app
+        .prepare_buffer(&path, EditScope::Pane("table".into()), Some("Overview"))
+        .unwrap();
+    write(
+        &buffer,
+        "pane table {title:'New', /* retained */ border:false}",
+    );
+    assert!(buffer.sync(&app).unwrap());
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(saved.ends_with(other));
+    assert!(saved.contains("New"));
+    assert!(
+        !app.validate_file(&path)
+            .unwrap()
+            .configuration
+            .screen("Overview")
+            .unwrap()
+            .pane(crate::focus::PaneId("table"))
+            .unwrap()
+            .border
+            .value
+    );
+    write(&buffer, "// remove override");
+    buffer.sync(&app).unwrap();
+    assert_eq!(fs::read_to_string(path).unwrap(), other);
+}
+#[test]
+fn screen_pane_saves_touch_only_the_selected_value_and_preserve_layout_variants() {
+    let app = application();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    let original = "// keep\nscreen Overview {title:'Mine', panes:{notes:{title:'Keep'}, table:{title:'Old'}}} [table notes] cols < 80 [table]\npane notes {border:false}\n";
+    fs::write(&path, original).unwrap();
+    let mut buffer = app.prepare_buffer(&path, screen_pane(), None).unwrap();
+    write(&buffer, "screen Overview {panes:{table:{title:'New'}}}");
+    buffer.sync(&app).unwrap();
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        original.replace("title:'Old'", "title:\"New\"")
+    );
+    write(&buffer, "");
+    buffer.sync(&app).unwrap();
+    assert_eq!(
+        fs::read_to_string(path).unwrap(),
+        original.replace("table:{title:'Old'}", "")
+    );
+}
+#[test]
+fn active_screen_layout_is_not_pinned_until_edited() {
+    let mut app = application();
+    app.screens[0].layout.variants.push((
+        Condition::And(
+            Box::new(Condition::Compare(Dimension::Cols, Comparison::Less, 80)),
+            Box::new(Condition::Compare(Dimension::Rows, Comparison::Greater, 5)),
+        )
+        .into(),
+        GridSpec::rows(&[&["table"]]).into(),
+    ));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    let mut buffer = app
+        .prepare_buffer(&path, EditScope::Screen("Overview".into()), None)
+        .unwrap();
+    let generated = fs::read_to_string(buffer.path()).unwrap();
+    assert!(generated.contains("cols < 80"));
+    let renamed = generated.replace("\"title\": \"Overview\"", "\"title\": \"Renamed\"");
+    write(&buffer, &renamed);
+    buffer.sync(&app).unwrap();
+    assert!(
+        app.validate_file(&path).unwrap().document.overrides.screens[0]
+            .layout
+            .is_none()
+    );
+    write(&buffer, &renamed.replace("cols < 80", "cols < 90"));
+    buffer.sync(&app).unwrap();
+    let loaded = app.validate_file(&path).unwrap();
+    assert_eq!(
+        loaded.document.overrides.screens[0]
+            .layout
+            .as_ref()
+            .unwrap()
+            .variants
+            .len(),
+        1
+    );
+    assert!(
+        loaded.document.overrides.screens[0]
+            .settings
+            .panes
+            .is_empty()
+    );
+    write(&buffer, &renamed);
+    buffer.sync(&app).unwrap();
+    assert!(
+        app.validate_file(&path).unwrap().document.overrides.screens[0]
+            .layout
+            .is_none()
+    );
+}
+#[test]
+fn invalid_out_of_scope_and_conflicting_saves_preserve_file_and_draft() {
+    let app = application();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    fs::write(&path, "// original\n").unwrap();
+    let mut buffer = app
+        .prepare_buffer(&path, EditScope::Pane("table".into()), None)
+        .unwrap();
+    for invalid in [
+        "pane table {border:'wrong'}",
+        "pane table {",
+        "pane notes {border:false}",
+        "screen Overview {title:'No'}",
+    ] {
+        write(&buffer, invalid);
+        assert!(buffer.sync(&app).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "// original\n");
+        assert_eq!(fs::read_to_string(buffer.path()).unwrap(), invalid);
+    }
+    write(&buffer, "pane table {border:false}");
+    fs::write(&path, "// concurrent save\n").unwrap();
+    assert!(buffer.sync(&app).unwrap_err().message.contains("changed"));
+    assert_eq!(fs::read_to_string(path).unwrap(), "// concurrent save\n");
+    assert!(buffer.has_unsynced_changes());
+}
+#[test]
+fn global_buffer_syncs_only_explicit_values_and_can_repair_invalid_files() {
+    let app = application();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    let mut buffer = app.prepare_buffer(&path, EditScope::File, None).unwrap();
+    let generated = fs::read_to_string(buffer.path()).unwrap();
+    write(
+        &buffer,
+        &generated.replacen("\"title\": \"App default\",", "\"title\": \"Changed\",", 1),
+    );
+    buffer.sync(&app).unwrap();
+    let loaded = app.validate_file(&path).unwrap();
+    assert_eq!(loaded.document.overrides.panes.len(), 1);
+    assert_eq!(
+        loaded.document.overrides.panes["table"]
+            .value
+            .title
+            .as_ref()
+            .unwrap()
+            .value,
+        "Changed"
+    );
+    assert!(loaded.document.overrides.screens.is_empty());
+    fs::write(&path, "pane table {").unwrap();
+    assert!(app.prepare_buffer(&path, screen_pane(), None).is_err());
+    let mut repair = app.prepare_buffer(&path, EditScope::File, None).unwrap();
+    write(&repair, "pane table {title:'Repaired'}");
+    repair.sync(&app).unwrap();
+    app.validate_file(path).unwrap();
+}
+#[cfg(unix)]
+#[test]
+fn buffer_sync_preserves_symlinks_permissions_and_unicode_context() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let app = application();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    let link = dir.path().join("link.myr");
+    fs::write(&path, "// preserve\n").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+    symlink(&path, &link).unwrap();
+    let mut buffer = app
+        .prepare_buffer(
+            &link,
+            EditScope::ScreenPane {
+                screen: "Écran".into(),
+                pane: "café".into(),
+            },
+            None,
+        )
+        .unwrap();
+    write(&buffer, "screen 'Écran' {panes:{'café':{title:'Café'}}}");
+    buffer.sync(&app).unwrap();
+    assert!(fs::symlink_metadata(link).unwrap().file_type().is_symlink());
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o640
+    );
+    assert!(
+        fs::read_to_string(path)
+            .unwrap()
+            .starts_with("// preserve\n")
+    );
+}
+
+#[test]
+fn nested_widget_settings_keep_json5_values_and_user_comments() {
+    let mut app = application();
+    let catalog = app
+        .panes
+        .iter()
+        .cloned()
+        .map(|mut pane| {
+            if pane.name.value == "table" {
+                pane.widget = WidgetSettings::new(
+                    Options::object([(
+                        "custom",
+                        Options::object([
+                            ("enabled", true.into()),
+                            ("limit", Options::new(Value::Number("0x10".into()))),
+                        ]),
+                    )]),
+                    |_| Ok(()),
+                );
+            }
+            pane
+        })
+        .collect();
+    app.panes = PaneCatalog::new(catalog).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    fs::write(
+        &path,
+        "pane table {custom:{enabled:false /* preserve */}}\nscreen Overview [table notes]\n",
+    )
+    .unwrap();
+    let mut buffer = app
+        .prepare_buffer(&path, EditScope::Pane("table".into()), None)
+        .unwrap();
+    let text = fs::read_to_string(buffer.path()).unwrap();
+    assert!(text.contains("\"limit\": 0x10,"));
+    write(
+        &buffer,
+        &text.replace("\"limit\": 0x10,", "\"limit\": 0x20,"),
+    );
+    buffer.sync(&app).unwrap();
+    let saved = fs::read_to_string(path).unwrap();
+    assert!(saved.contains("/* preserve */"));
+    assert!(saved.ends_with("screen Overview [table notes]\n"));
+    assert!(saved.contains("0x20"));
+}
+#[test]
+fn invalid_save_diagnostics_are_available_in_the_reopened_buffer() {
+    let app = application();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    let mut buffer = app.prepare_buffer(&path, EditScope::File, None).unwrap();
+    write(&buffer, "pane table {border:'wrong'}");
+    let error = buffer.sync(&app).unwrap_err();
+    buffer.annotate_error(&error).unwrap();
+    let text = fs::read_to_string(buffer.path()).unwrap();
+    assert!(text.starts_with("// config-error:"));
+    assert!(text.contains("border:'wrong'"));
+    assert!(!path.exists());
+    write(&buffer, &text.replace("border:'wrong'", "border:false"));
+    buffer.sync(&app).unwrap();
+    assert!(!fs::read_to_string(path).unwrap().contains("config-error:"));
+}
+
+#[test]
+fn diagnostic_cleanup_preserves_comment_like_text_inside_json5_strings_and_comments() {
+    let text = "pane table {title:'first\\\n// context: literal // inherited from user\\\nlast'}\n/*\n// context: comment // inherited from user\n*/\n// \"border\": true, // inherited from framework\n";
+    let cleaned = super::reference::clean(text);
+    assert!(cleaned.contains("// context: literal // inherited from user"));
+    assert!(cleaned.contains("// context: comment // inherited from user"));
+    assert_eq!(cleaned, text);
+    assert_eq!(
+        parse("before", text).unwrap().overrides.panes["table"]
+            .value
+            .title
+            .as_ref()
+            .unwrap()
+            .value,
+        parse("after", &cleaned).unwrap().overrides.panes["table"]
+            .value
+            .title
+            .as_ref()
+            .unwrap()
+            .value
+    );
+}
+
+#[test]
+fn reopening_diagnostics_preserve_the_entire_body_including_multiline_strings() {
+    let app = application();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    let mut buffer = app.prepare_buffer(&path, EditScope::File, None).unwrap();
+    let body = "pane table {title:'first\\\n// config-error: literal\\\nlast', border:'wrong'}";
+    write(&buffer, body);
+    let error = buffer.sync(&app).unwrap_err();
+    buffer.annotate_error(&error).unwrap();
+    buffer.annotate_error(&error).unwrap();
+    let text = fs::read_to_string(buffer.path()).unwrap();
+    assert_eq!(text.split_once('\n').unwrap().1, body);
+}
+
+#[test]
+fn live_sync_waits_for_stable_saves_before_replacing_valid_configuration() {
+    let app = application();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    fs::write(&path, "pane table {title:'Before'}").unwrap();
+    let mut buffer = app.prepare_buffer(&path, EditScope::File, None).unwrap();
+    let start = Instant::now();
+    write(&buffer, "");
+    assert!(buffer.poll_at(&app, start).is_none());
+    write(&buffer, "pane table {");
+    assert!(
+        buffer
+            .poll_at(&app, start + Duration::from_millis(300))
+            .is_none()
+    );
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "pane table {title:'Before'}"
+    );
+    write(&buffer, "pane table {title:'After'}");
+    assert!(
+        buffer
+            .poll_at(&app, start + Duration::from_millis(600))
+            .is_none()
+    );
+    assert!(
+        buffer
+            .poll_at(&app, start + Duration::from_millis(900))
+            .unwrap()
+            .unwrap()
+    );
+    assert_eq!(
+        fs::read_to_string(path).unwrap(),
+        "pane table {title:\"After\"}"
+    );
+}
+
+#[test]
+fn global_edits_preserve_existing_empty_blocks_and_their_comments() {
+    let app = application();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    fs::write(
+        &path,
+        "pane notes { /* intentional placeholder */ }\npane table {title:'Before'}\n",
+    )
+    .unwrap();
+    let mut buffer = app.prepare_buffer(&path, EditScope::File, None).unwrap();
+    let text = fs::read_to_string(buffer.path())
+        .unwrap()
+        .replace("\"title\": \"Before\"", "\"title\": \"After\"");
+    write(&buffer, &text);
+    buffer.sync(&app).unwrap();
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(saved.contains("/* intentional placeholder */"));
+    let loaded = app.validate_file(&path).unwrap();
+    assert!(loaded.document.overrides.panes.contains_key("notes"));
+    assert_eq!(
+        loaded.document.overrides.panes["table"]
+            .value
+            .title
+            .as_ref()
+            .unwrap()
+            .value,
+        "After"
+    );
+    fs::write(
+        &path,
+        "pane notes { /* keep during repair */ }\npane table {",
+    )
+    .unwrap();
+    let mut repair = app.prepare_buffer(&path, EditScope::File, None).unwrap();
+    write(
+        &repair,
+        "pane notes { /* keep during repair */ }\npane table {title:'Repaired'}",
+    );
+    repair.sync(&app).unwrap();
+    assert!(
+        fs::read_to_string(path)
+            .unwrap()
+            .contains("/* keep during repair */")
+    );
+}
+
+#[test]
+fn effective_values_include_all_layers_and_changed_defaults_are_not_pinned_elsewhere() {
+    let mut app = application();
+    app.screens[0].settings.panes.insert(
+        "table".into(),
+        PanePatch {
+            title: Some("Screen default".to_owned().into()),
+            ..Default::default()
+        },
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    fs::write(
+        &path,
+        "pane table {title:'Everywhere'}\nscreen Overview {panes:{table:{title:'Here'}}}",
+    )
+    .unwrap();
+    let mut buffer = app.prepare_buffer(&path, screen_pane(), None).unwrap();
+    let original = fs::read_to_string(buffer.path()).unwrap();
+    assert!(original.contains("\"title\": \"Here\""));
+    write(&buffer, &original.replace("\"Here\"", "\"Everywhere\""));
+    buffer.sync(&app).unwrap();
+    assert!(
+        !app.validate_file(&path).unwrap().document.overrides.screens[0]
+            .settings
+            .panes
+            .contains_key("table")
+    );
+    // A global pane edit must not freeze unchanged effective values into each screen.
+    let mut global = app.prepare_buffer(&path, EditScope::File, None).unwrap();
+    let before = fs::read_to_string(global.path()).unwrap();
+    write(
+        &global,
+        &before.replacen("\"Everywhere\"", "\"New default\"", 1),
+    );
+    global.sync(&app).unwrap();
+    let loaded = app.validate_file(&path).unwrap();
+    assert!(
+        loaded.document.overrides.screens[0]
+            .settings
+            .panes
+            .is_empty()
+    );
+    assert_eq!(
+        loaded
+            .configuration
+            .screen("Overview")
+            .unwrap()
+            .pane(crate::focus::PaneId("table"))
+            .unwrap()
+            .title
+            .value,
+        "New default"
+    );
+}
+
+#[test]
+fn deleting_a_field_and_repeated_saves_preserve_untouched_explicit_overrides() {
+    let app = application();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    let original = "pane table {title:'Pinned', /* keep */ border:true}\n";
+    fs::write(&path, original).unwrap();
+    let mut buffer = app
+        .prepare_buffer(&path, EditScope::Pane("table".into()), None)
+        .unwrap();
+    let before = fs::read_to_string(buffer.path()).unwrap();
+    write(&buffer, &before.replace("\"Pinned\"", "\"Changed\""));
+    buffer.sync(&app).unwrap();
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        original.replace("'Pinned'", "\"Changed\"")
+    );
+    write(&buffer, &before.replace("  \"title\": \"Pinned\",\n", ""));
+    buffer.sync(&app).unwrap();
+    let loaded = app.validate_file(&path).unwrap();
+    assert!(
+        loaded.document.overrides.panes["table"]
+            .value
+            .title
+            .is_none()
+    );
+    assert!(
+        loaded.document.overrides.panes["table"]
+            .value
+            .border
+            .is_some()
+    );
+    assert!(
+        fs::read_to_string(&path)
+            .unwrap()
+            .contains("/* keep */ border:true")
+    );
+    // Returning to an inherited value removes the override written by this edit session.
+    write(&buffer, &before.replace("\"Pinned\"", "\"App default\""));
+    buffer.sync(&app).unwrap();
+    assert!(
+        app.validate_file(&path).unwrap().document.overrides.panes["table"]
+            .value
+            .title
+            .is_none()
+    );
+}
+
+#[test]
+fn screen_only_pane_edit_preserves_unselected_overrides_when_cleared() {
+    let app = application();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    fs::write(&path, "screen Overview {title:'Mine',panes:{table:{border:false},notes:{title:'Note'}}} [table notes]").unwrap();
+    let mut buffer = app.prepare_buffer(&path, screen_pane(), None).unwrap();
+    write(&buffer, "screen Overview {}");
+    buffer.sync(&app).unwrap();
+    let loaded = app.validate_file(path).unwrap();
+    let screen = &loaded.document.overrides.screens[0];
+    assert_eq!(screen.settings.title.as_ref().unwrap().value, "Mine");
+    assert_eq!(
+        screen.settings.panes["notes"].title.as_ref().unwrap().value,
+        "Note"
+    );
+    assert!(!screen.settings.panes.contains_key("table"));
+    assert!(screen.layout.is_some());
+}
+
+#[test]
+fn user_defined_screens_show_active_layouts_and_save_only_changed_settings() {
+    let app = application();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    let original = "screen Custom {title:'Custom title'} [table] cols < 80 [notes]";
+    fs::write(&path, original).unwrap();
+    let mut buffer = app
+        .prepare_buffer(&path, EditScope::Screen("Custom".into()), None)
+        .unwrap();
+    let before = fs::read_to_string(buffer.path()).unwrap();
+    assert!(before.contains("\"notes\"") && before.contains("\"App default\""));
+    write(&buffer, &before.replace("\"Custom title\"", "\"Updated\""));
+    buffer.sync(&app).unwrap();
+    assert_eq!(
+        fs::read_to_string(path).unwrap(),
+        original.replace("'Custom title'", "\"Updated\"")
+    );
+}
+
+#[test]
+fn screen_pane_edit_can_add_settings_to_a_layout_only_declaration() {
+    let app = application();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    let layout = "[table notes] cols < 80 [table] // keep";
+    fs::write(&path, format!("screen Overview {layout}")).unwrap();
+    let mut buffer = app.prepare_buffer(&path, screen_pane(), None).unwrap();
+    let text = fs::read_to_string(buffer.path()).unwrap();
+    write(&buffer, &text.replace("\"App default\"", "\"Changed\""));
+    buffer.sync(&app).unwrap();
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(saved.ends_with(layout));
+    let loaded = app.validate_file(path).unwrap();
+    let patch = &loaded.document.overrides.screens[0].settings.panes["table"];
+    assert_eq!(patch.title.as_ref().unwrap().value, "Changed");
+    assert!(patch.border.is_none());
+}
+
+#[test]
+fn active_screen_values_respect_application_customization_policy() {
+    let mut app = application();
+    app.screens[0].customizable = false;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    fs::write(&path, "pane table {title:'User default'}").unwrap();
+    let mut buffer = app
+        .prepare_buffer(&path, EditScope::Screen("Overview".into()), None)
+        .unwrap();
+    let text = fs::read_to_string(buffer.path()).unwrap();
+    assert!(text.contains("\"App default\""));
+    assert!(!text.contains("User default"));
+    write(
+        &buffer,
+        &text.replace("\"App default\"", "\"Attempted change\""),
+    );
+    assert!(buffer.sync(&app).is_err());
+    assert_eq!(
+        fs::read_to_string(path).unwrap(),
+        "pane table {title:'User default'}"
+    );
+}

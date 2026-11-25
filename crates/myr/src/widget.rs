@@ -1,0 +1,99 @@
+//! Interactive content, independent of pane geometry and application models.
+use crate::{
+    focus::PaneId,
+    keys::{Action, Binding},
+    theme::Theme,
+};
+use crossterm::event::{KeyEvent, MouseEvent};
+use ratatui::{Frame, layout::Rect};
+use std::time::Instant;
+
+#[derive(Clone, Debug)]
+pub enum Event {
+    Action(Action, usize),
+    Key(KeyEvent),
+    Mouse(MouseEvent),
+    Paste(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outcome<M> {
+    Ignored,
+    Handled,
+    Message(M),
+}
+
+#[derive(Clone, Copy)]
+pub struct View {
+    pub area: Rect,
+    pub outer: Rect,
+    pub focused: bool,
+    pub bordered: bool,
+    pub theme: Theme,
+}
+
+/// A widget owns presentation behavior. Messages request application work without performing I/O.
+pub trait Widget {
+    type Settings;
+    type Message;
+
+    fn render(&mut self, frame: &mut Frame, view: View);
+    fn event(&mut self, _event: Event, _now: Instant) -> Outcome<Self::Message> {
+        Outcome::Ignored
+    }
+    fn bindings(&self, _pane: PaneId) -> Vec<Binding> {
+        Vec::new()
+    }
+    /// Settings are validated before application; applying them must preserve interaction state.
+    fn configure(&mut self, settings: &Self::Settings);
+}
+
+impl<W: Widget + ?Sized> Widget for &mut W {
+    type Settings = W::Settings;
+    type Message = W::Message;
+    fn render(&mut self, frame: &mut Frame, view: View) {
+        (**self).render(frame, view);
+    }
+    fn event(&mut self, event: Event, now: Instant) -> Outcome<Self::Message> {
+        (**self).event(event, now)
+    }
+    fn bindings(&self, pane: PaneId) -> Vec<Binding> {
+        (**self).bindings(pane)
+    }
+    fn configure(&mut self, settings: &Self::Settings) {
+        (**self).configure(settings);
+    }
+}
+
+/// Adapt custom rendering without forcing the host to introduce a persistent view object.
+pub struct Draw<F>(pub F);
+impl<F: FnMut(&mut Frame, View)> Widget for Draw<F> {
+    type Settings = ();
+    type Message = std::convert::Infallible;
+    fn render(&mut self, frame: &mut Frame, view: View) {
+        (self.0)(frame, view);
+    }
+    fn configure(&mut self, _: &()) {}
+}
+
+pub fn motion(action: Action, count: usize, visible: usize) -> Option<crate::selection::Motion> {
+    use crate::selection::Motion;
+    Some(match action {
+        Action::Up => Motion::Up(count),
+        Action::Down => Motion::Down(count),
+        Action::First => Motion::First,
+        Action::Last => Motion::Last,
+        Action::HalfUp => Motion::Up((visible / 2).max(1)),
+        Action::HalfDown => Motion::Down((visible / 2).max(1)),
+        _ => return None,
+    })
+}
+impl<M> Outcome<M> {
+    pub fn message(self) -> Option<M> {
+        if let Self::Message(message) = self {
+            Some(message)
+        } else {
+            None
+        }
+    }
+}

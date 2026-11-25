@@ -1,0 +1,433 @@
+mod settings;
+pub use settings::{ColumnInfo, TableSettings};
+mod widget;
+pub use widget::TableView;
+mod column;
+mod sort;
+pub use column::{Column, ColumnBuilder};
+pub use sort::{Direction, Sort, SortChoice, sort_binding};
+
+use crate::{
+    scroll::ScrollMetrics,
+    selection::Rows,
+    theme::{Role, Theme},
+};
+use ratatui::{
+    Frame,
+    layout::{Alignment, Rect},
+    text::{Line, Span},
+    widgets::Paragraph,
+};
+use std::collections::BTreeMap;
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
+
+#[derive(Clone, Debug)]
+pub enum Width {
+    Flexible { min: usize },
+    Content,
+}
+#[derive(Clone, Debug)]
+pub struct Table<Id: Ord> {
+    columns: Vec<column::Layout>,
+    rows: BTreeMap<Id, Vec<Line<'static>>>,
+    widths: Vec<usize>,
+    footer: Vec<Vec<Line<'static>>>,
+    show_header: bool,
+    sort_ranks: Vec<Option<BTreeMap<Id, usize>>>,
+    default_sort: Option<Sort>,
+}
+impl<Id: Ord + Clone> Table<Id> {
+    pub fn new<R>(
+        columns: Vec<Column<'_, R>>,
+        rows: Vec<(Id, R)>,
+        footer: Option<Vec<Line<'static>>>,
+    ) -> Result<Self, &'static str> {
+        if columns.is_empty() {
+            return Err("A table needs columns");
+        }
+        if footer
+            .as_ref()
+            .is_some_and(|values| values.len() != columns.len())
+        {
+            return Err("Footer and column lengths differ");
+        }
+        let mut default_sort = None;
+        for (index, column) in columns.iter().enumerate() {
+            if let Some(direction) = column.default_sort {
+                if column.rank.is_none() {
+                    return Err("Default sort column must be sortable");
+                }
+                if default_sort
+                    .replace(Sort {
+                        column: index,
+                        direction,
+                    })
+                    .is_some()
+                {
+                    return Err("A table must not have multiple default sort columns");
+                }
+            }
+        }
+        if default_sort.is_none() && columns.iter().any(|column| column.rank.is_some()) {
+            return Err("A sortable table requires a default sort column and direction");
+        }
+        let count = rows.len();
+        let rows: BTreeMap<_, _> = rows.into_iter().collect();
+        if rows.len() != count {
+            return Err("Duplicate table row identity");
+        }
+        let values: Vec<_> = rows.values().collect();
+        let sort_ranks = columns
+            .iter()
+            .map(|column| {
+                column
+                    .rank
+                    .as_ref()
+                    .map(|rank| rows.keys().cloned().zip(rank(&values)).collect())
+            })
+            .collect();
+        let rows: BTreeMap<_, Vec<_>> = rows
+            .iter()
+            .map(|(id, row)| {
+                (
+                    id.clone(),
+                    columns.iter().map(|column| (column.display)(row)).collect(),
+                )
+            })
+            .collect();
+        let columns: Vec<_> = columns.into_iter().map(|column| column.layout).collect();
+        let mut table = Self {
+            columns,
+            rows,
+            widths: Vec::new(),
+            footer: footer.into_iter().collect(),
+            show_header: true,
+            sort_ranks,
+            default_sort,
+        };
+        table.measure_columns();
+        Ok(table)
+    }
+    pub fn without_sorting(mut self) -> Self {
+        self.default_sort = None;
+        self.sort_ranks.iter_mut().for_each(|rank| *rank = None);
+        self
+    }
+    /// Apply a validated projection to a fresh table, retaining typed sort ranks and styles.
+    pub fn with_layout(mut self, settings: &TableSettings) -> Result<Self, &'static str> {
+        let mut indices = Vec::new();
+        for name in &settings.columns.value {
+            let matches: Vec<_> = self
+                .columns
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| &c.title == name)
+                .map(|(i, _)| i)
+                .collect();
+            if matches.len() != 1 || indices.contains(&matches[0]) {
+                return Err("Unknown, ambiguous or repeated column");
+            }
+            indices.push(matches[0]);
+        }
+        if indices.is_empty() {
+            return Err("A table needs columns");
+        }
+        let sort = settings.table_sort();
+        if settings.sort_enabled.value && sort.is_none() {
+            return Err("A sortable table requires a displayed default sort column");
+        }
+        if let Some(sort) = sort
+            && self.sort_ranks[indices[sort.column]].is_none()
+        {
+            return Err("Default sort column must be sortable");
+        }
+        self.columns = indices.iter().map(|i| self.columns[*i].clone()).collect();
+        self.sort_ranks = indices
+            .iter()
+            .map(|i| {
+                if settings.sort_enabled.value {
+                    self.sort_ranks[*i].clone()
+                } else {
+                    None
+                }
+            })
+            .collect();
+        for row in self.rows.values_mut().chain(self.footer.iter_mut()) {
+            *row = indices.iter().map(|i| row[*i].clone()).collect();
+        }
+        self.default_sort = sort;
+        self.measure_columns();
+        Ok(self)
+    }
+    /// Replace totals with column-aligned rows below one shared rule.
+    pub fn with_footer_rows(mut self, rows: Vec<Vec<Line<'static>>>) -> Result<Self, &'static str> {
+        if rows.iter().any(|row| row.len() != self.columns.len()) {
+            return Err("Footer and column lengths differ");
+        }
+        self.footer = rows;
+        self.measure_columns();
+        Ok(self)
+    }
+    fn measure_columns(&mut self) {
+        self.widths = self
+            .columns
+            .iter()
+            .enumerate()
+            .map(|(i, column)| match column.width {
+                Width::Flexible { min } => min,
+                Width::Content => self
+                    .rows
+                    .values()
+                    .chain(self.footer.iter())
+                    .map(|row| row[i].width())
+                    .max()
+                    .unwrap_or(0),
+            })
+            .collect();
+    }
+    fn footer_height(&self) -> usize {
+        self.footer
+            .len()
+            .saturating_add(usize::from(!self.footer.is_empty()))
+    }
+    pub fn without_header(mut self) -> Self {
+        self.show_header = false;
+        self
+    }
+    pub fn height_for_rows(&self, rows: usize) -> u16 {
+        rows.saturating_add(usize::from(self.show_header) * 2)
+            .saturating_add(self.footer_height())
+            .min(u16::MAX as usize) as u16
+    }
+    /// The required initial order for sortable tables; absent for unsortable lists.
+    pub fn default_sort(&self) -> Option<Sort> {
+        self.default_sort
+    }
+    pub fn sort_choices(&self) -> Vec<SortChoice> {
+        self.columns
+            .iter()
+            .enumerate()
+            .filter(|(column, _)| self.sort_ranks[*column].is_some())
+            .flat_map(|(column, value)| {
+                [Direction::Ascending, Direction::Descending].map(|direction| SortChoice {
+                    sort: Sort { column, direction },
+                    column_name: value.title.clone(),
+                    label: format!(
+                        "{} {} · {}",
+                        value.title,
+                        direction.symbol(),
+                        direction.label()
+                    ),
+                })
+            })
+            .collect()
+    }
+    pub fn sort_label(&self, sort: impl Into<Option<Sort>>) -> Option<String> {
+        let sort = sort.into().or(self.default_sort)?;
+        self.columns
+            .get(sort.column)
+            .filter(|_| self.sort_ranks[sort.column].is_some())
+            .map(|column| format!("{} {}", column.title, sort.direction.symbol()))
+    }
+    /// Reorder visible IDs using the override or declared default; preserve cursor and marks.
+    pub fn sort(
+        &self,
+        state: &mut Rows<Id>,
+        sort: impl Into<Option<Sort>>,
+    ) -> Result<(), &'static str> {
+        let Some(sort) = sort.into().or(self.default_sort) else {
+            return Ok(());
+        };
+        let ranks = self
+            .sort_ranks
+            .get(sort.column)
+            .ok_or("Unknown sort column")?
+            .as_ref()
+            .ok_or("Column is not sortable")?;
+        let mut ids = state.ids().to_vec();
+        if ids.iter().any(|id| !ranks.contains_key(id)) {
+            return Err("Sorted rows must belong to the table");
+        }
+        ids.sort_by(|a, b| {
+            let order = ranks[a].cmp(&ranks[b]);
+            match sort.direction {
+                Direction::Ascending => order,
+                Direction::Descending => order.reverse(),
+            }
+        });
+        state.set_visible(ids)
+    }
+    /// Returns the focused row's bounds for optional decorations owned by the host pane.
+    pub fn render(
+        &self,
+        frame: &mut Frame,
+        area: Rect,
+        state: &mut Rows<Id>,
+        focused: bool,
+        theme: Theme,
+    ) -> Option<Rect> {
+        state.clear_row_areas();
+        if area.is_empty() {
+            return None;
+        }
+        let header_height = if self.show_header { 2 } else { 0 };
+        let footer_height = self.footer_height();
+        let body_height = (area.height as usize)
+            .saturating_sub(header_height as usize)
+            .saturating_sub(footer_height);
+        let track = Rect::new(
+            area.x,
+            area.y + area.height.min(header_height),
+            area.width,
+            body_height as u16,
+        );
+        let area = ScrollMetrics {
+            offset: 0,
+            visible: body_height,
+            total: state.ids().len(),
+        }
+        .content_area(area);
+        let mut active: Vec<_> = (0..self.columns.len()).collect();
+        let mut widths = self.widths.clone();
+        if self.show_header {
+            for (width, column) in widths.iter_mut().zip(&self.columns) {
+                *width = (*width).max(column.title.width());
+            }
+        }
+        let total = |active: &[usize], widths: &[usize]| {
+            active.iter().map(|i| widths[*i]).sum::<usize>() + active.len().saturating_sub(1) * 2
+        };
+        while total(&active, &widths) > area.width as usize {
+            let Some(index) = active.iter().rposition(|i| self.columns[*i].optional) else {
+                break;
+            };
+            active.remove(index);
+        }
+        if total(&active, &widths) > area.width as usize {
+            frame.render_widget(Paragraph::new("Widen pane to show all values."), area);
+            return None;
+        }
+        let flexible: Vec<_> = active
+            .iter()
+            .copied()
+            .filter(|i| matches!(self.columns[*i].width, Width::Flexible { .. }))
+            .collect();
+        let mut extra = area.width as usize - total(&active, &widths);
+        for (n, i) in flexible.iter().enumerate() {
+            let grow = extra / (flexible.len() - n);
+            widths[*i] += grow;
+            extra -= grow;
+        }
+        let render_row =
+            |frame: &mut Frame, y: u16, values: &[Line<'static>], cursor: bool, marked: bool| {
+                if y >= area.bottom() {
+                    return;
+                }
+                let row_area = Rect::new(area.x, y, area.width, 1);
+                if cursor {
+                    frame.render_widget(Paragraph::new("").style(theme.cursor()), row_area);
+                }
+                let mut x = area.x;
+                for i in &active {
+                    let width = widths[*i] as u16;
+                    let mut line = clip(&values[*i], width as usize);
+                    if *i == 0 && marked {
+                        for span in &mut line.spans {
+                            span.style = theme.marked();
+                        }
+                    }
+                    if cursor {
+                        theme.on_cursor(&mut line);
+                    }
+                    if self.columns[*i].right_aligned {
+                        line = line.alignment(Alignment::Right);
+                    }
+                    frame.render_widget(Paragraph::new(line), Rect::new(x, y, width, 1));
+                    x += width + 2;
+                }
+            };
+        if self.show_header {
+            let header: Vec<_> = self
+                .columns
+                .iter()
+                .map(|c| theme.line(&c.title, Role::Muted))
+                .collect();
+            render_row(frame, area.y, &header, false, false);
+            rule(
+                frame,
+                Rect::new(
+                    area.x,
+                    area.y + 1,
+                    area.width,
+                    area.height.saturating_sub(1).min(1),
+                ),
+                theme,
+            );
+        }
+        let range = state.viewport(body_height);
+        if state.ids().is_empty() && body_height > 0 {
+            frame.render_widget(
+                Paragraph::new(theme.line("No matching rows", Role::Muted)),
+                Rect::new(area.x, area.y + header_height, area.width, 1),
+            );
+        }
+        let mut cursor_area = None;
+        for (offset, index) in range.enumerate() {
+            let id = state.ids()[index].clone();
+            if let Some(values) = self.rows.get(&id) {
+                let current = index == state.cursor();
+                let cursor = focused && current;
+                let marked = state.is_marked(&id);
+                let y = area.y + header_height + offset as u16;
+                render_row(frame, y, values, cursor, marked);
+                state.set_row_area(Rect::new(area.x, y, area.width, 1), id);
+                if cursor {
+                    cursor_area = Some(Rect::new(area.x, y, area.width, 1));
+                }
+            }
+        }
+        if !self.footer.is_empty() && area.height as usize >= header_height as usize + footer_height
+        {
+            let top = area.bottom() - footer_height as u16;
+            rule(frame, Rect::new(area.x, top, area.width, 1), theme);
+            for (offset, row) in self.footer.iter().enumerate() {
+                render_row(frame, top + 1 + offset as u16, row, false, false);
+            }
+        }
+        state.scroll_metrics().render(frame, track, theme);
+        cursor_area
+    }
+}
+fn rule(frame: &mut Frame, area: Rect, theme: Theme) {
+    if !area.is_empty() {
+        frame.render_widget(
+            Paragraph::new(theme.line("─".repeat(area.width as usize), Role::Muted)),
+            area,
+        );
+    }
+}
+pub fn clip<'a>(line: &Line<'a>, limit: usize) -> Line<'a> {
+    if line.width() <= limit {
+        return line.clone();
+    }
+    if limit == 0 {
+        return Line::default();
+    }
+    let mut remaining = limit - 1;
+    let mut spans = vec![];
+    'spans: for span in &line.spans {
+        let mut part = String::new();
+        for g in span.content.graphemes(true) {
+            if g.width() > remaining {
+                spans.push(Span::styled(part, span.style));
+                break 'spans;
+            }
+            remaining -= g.width();
+            part.push_str(g);
+        }
+        spans.push(Span::styled(part, span.style));
+    }
+    spans.push(Span::raw("…"));
+    Line::from(spans).style(line.style)
+}

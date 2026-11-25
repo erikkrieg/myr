@@ -1,0 +1,173 @@
+use myr::{
+    focus::{Focus, Kind, PaneId},
+    layout::*,
+    picker::{Item, Picker},
+    ratatui::layout::Size,
+    screen::{Destination, Route, ScreenCatalog, ScreenDefinition, ScreenId},
+    table::{Column, Direction, Table, TableSettings},
+    theme::{Role, Theme},
+};
+use std::collections::BTreeMap;
+
+pub const TABLE: PaneId = PaneId("table");
+pub const NOTES: PaneId = PaneId("notes");
+pub const SUMMARY: PaneId = PaneId("summary");
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PageRoute(pub String);
+impl Route for PageRoute {
+    fn screen_id(&self) -> ScreenId {
+        ScreenId("configured")
+    }
+}
+pub struct Page {
+    pub layout: ResolvedScreen,
+    pub focus: Focus,
+    pub picker: Picker<usize>,
+    pub table: Table<usize>,
+}
+pub fn table(theme: Theme) -> Table<usize> {
+    Table::new(
+        vec![
+            Column::text("Name", |r: &usize| {
+                theme.line(format!("Sample {:03}", r + 1), Role::Text)
+            })
+            .sort_by(|r| *r)
+            .default_sort(Direction::Ascending),
+            Column::value("Value", |r: &usize| {
+                theme.line((100 - r).to_string(), Role::Text)
+            })
+            .sort_by(|r| 100 - r),
+        ],
+        (0..100).map(|i| (i, i)).collect(),
+        None,
+    )
+    .unwrap()
+}
+pub fn definitions() -> (PaneCatalog, Vec<ScreenSpec>) {
+    let table = table(Theme::new(true));
+    let catalog = PaneCatalog::new(vec![
+        PaneSpec {
+            name: "table".to_string().into(),
+            id: TABLE,
+            kind: Kind::Rows,
+            minimum: Size::new(30, 6),
+            widget: table.layout_settings(true),
+            defaults: PanePatch {
+                widget: Options::object([("filter", Options::object([("enable", true.into())]))]),
+                ..Default::default()
+            },
+        },
+        PaneSpec {
+            name: "notes".to_string().into(),
+            id: NOTES,
+            kind: Kind::Display,
+            minimum: Size::new(24, 5),
+            widget: WidgetSettings::default(),
+            defaults: PanePatch::default(),
+        },
+        PaneSpec {
+            name: "summary".to_string().into(),
+            id: SUMMARY,
+            kind: Kind::Display,
+            minimum: Size::new(24, 5),
+            widget: WidgetSettings::default(),
+            defaults: PanePatch::default(),
+        },
+    ])
+    .unwrap();
+    let mut layout = LayoutSpec::new(GridSpec::rows(&[
+        &["table", "notes"],
+        &["table", "summary"],
+    ]));
+    layout.variants.push((
+        Condition::Compare(Dimension::Cols, Comparison::Less, 100).into(),
+        GridSpec::rows(&[&["table"], &["summary"]]).into(),
+    ));
+    let screens = vec![
+        ScreenSpec {
+            name: "Overview".to_string().into(),
+            settings: ScreenPatch::default(),
+            layout,
+            customizable: true,
+        },
+        ScreenSpec {
+            name: "Table only".to_string().into(),
+            settings: ScreenPatch {
+                panes: BTreeMap::from([(
+                    "table".into(),
+                    PanePatch {
+                        widget: Options::object([(
+                            "sort",
+                            Options::object([("direction", "descending".into())]),
+                        )]),
+                        ..Default::default()
+                    },
+                )]),
+                ..Default::default()
+            },
+            layout: LayoutSpec::new(GridSpec::rows(&[&["table"]])),
+            customizable: true,
+        },
+    ];
+    (catalog, screens)
+}
+pub struct Catalog<'a>(pub &'a Configuration, pub Theme);
+impl ScreenCatalog for Catalog<'_> {
+    type Route = PageRoute;
+    type State = Page;
+    fn definitions(&self) -> &[ScreenDefinition] {
+        &[ScreenDefinition {
+            id: ScreenId("configured"),
+            name: "screen",
+            description: "Configured screen",
+            parameters: &["name"],
+        }]
+    }
+    fn load(&self, route: &PageRoute) -> Result<Page, String> {
+        let screen = self.0.screen(&route.0).ok_or("Unknown screen")?;
+        let targets = screen.layout().panes();
+        let focus = Focus::new(targets.clone(), targets[0].id)?;
+        let mut picker = Picker::new(
+            (0..100)
+                .map(|i| Item::new(i, format!("Sample {:03}", i + 1), ""))
+                .collect(),
+        )?;
+        let table = table(self.1).with_layout(
+            screen
+                .pane(TABLE)
+                .unwrap()
+                .widget
+                .get::<TableSettings>()
+                .unwrap(),
+        )?;
+        table.sort(&mut picker.rows, None)?;
+        picker.rows.move_cursor(myr::selection::Motion::First);
+        Ok(Page {
+            layout: screen.clone(),
+            focus,
+            picker,
+            table,
+        })
+    }
+    fn title(&self, _route: &PageRoute, state: &Page) -> String {
+        state.layout.title().value.clone()
+    }
+    fn resolve(&self, input: &str, _current: &PageRoute) -> Result<PageRoute, String> {
+        let name = input.trim();
+        self.0
+            .screen(name)
+            .map(|_| PageRoute(name.to_string()))
+            .ok_or_else(|| format!("Unknown screen {name:?}"))
+    }
+    fn complete(&self, input: &str, _current: &PageRoute) -> Vec<Destination<PageRoute>> {
+        self.0
+            .screens()
+            .filter(|s| s.name().to_lowercase().contains(&input.to_lowercase()))
+            .map(|s| Destination {
+                input: s.name().to_string(),
+                description: s.title().value.clone(),
+                route: Some(PageRoute(s.name().to_string())),
+            })
+            .collect()
+    }
+}

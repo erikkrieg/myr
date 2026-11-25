@@ -1,0 +1,208 @@
+//! Optional, statically checked pane mnemonics. Declare one set per focus scope.
+//!
+//! ```
+//! use myr::{focus::PaneId, pane::Pane, pane_set};
+//! let panes = pane_set![
+//!     (PaneId("records"), "Records", 'R'),
+//!     (PaneId("preview"), "Preview", 'w'),
+//!     (PaneId("notes"), "Notes"),
+//! ];
+//! let pane = Pane::from_definition(panes.get(PaneId("records")));
+//! let bindings = panes.bindings();
+//! ```
+//!
+//! Framework keys and sequence prefixes are unavailable, even in a runtime `let`.
+//! ```compile_fail
+//! use myr::{focus::PaneId, pane_set};
+//! let panes = pane_set![(PaneId("history"), "History", 'h')];
+//! ```
+//! ```compile_fail
+//! use myr::{focus::PaneId, pane_set};
+//! let panes = pane_set![(PaneId("graphs"), "Graphs", 'g')];
+//! ```
+//! A shortcut must occur in its own title with exactly the same case.
+//! ```compile_fail
+//! use myr::{focus::PaneId, pane_set};
+//! let panes = pane_set![(PaneId("records"), "Records", 'z')];
+//! ```
+//! Each shortcut and pane identity must be unique within a scope.
+//! ```compile_fail
+//! use myr::{focus::PaneId, pane_set};
+//! let panes = pane_set![(PaneId("records"), "Records", 'r'), (PaneId("preview"), "Preview", 'r')];
+//! ```
+//! ```compile_fail
+//! use myr::{focus::PaneId, pane_set};
+//! let panes = pane_set![(PaneId("same"), "Records", 'r'), (PaneId("same"), "Notes")];
+//! ```
+//! Case mismatches and reserved uppercase keys are also rejected.
+//! ```compile_fail
+//! use myr::{focus::PaneId, pane_set};
+//! let panes = pane_set![(PaneId("table"), "Table", 't')];
+//! ```
+//! ```compile_fail
+//! use myr::{focus::PaneId, pane_set};
+//! let panes = pane_set![(PaneId("graphs"), "Graphs", 'G')];
+//! ```
+//! Numeric mnemonics are available when counted motions are disabled.
+//! Enabling counts in `KeymapOptions` rejects these bindings.
+//! ```
+//! use myr::{focus::PaneId, pane_set};
+//! let panes = pane_set![(PaneId("report"), "Report 5", '5')];
+//! ```
+
+use crate::{
+    focus::PaneId,
+    keys::{Action, Binding, CommandScope, Key, reserved_normal_key},
+};
+
+#[derive(Clone, Copy, Debug)]
+pub struct PaneDefinition {
+    id: PaneId,
+    title: &'static str,
+    shortcut: Option<char>,
+    shortcut_index: Option<usize>,
+    label: &'static str,
+}
+impl PaneDefinition {
+    #[doc(hidden)]
+    pub const fn checked(
+        id: PaneId,
+        title: &'static str,
+        shortcut: Option<char>,
+        label: &'static str,
+    ) -> Self {
+        let mut shortcut_index = None;
+        if let Some(key) = shortcut {
+            assert!(
+                key.is_ascii_alphanumeric(),
+                "Pane hotkeys must be ASCII letters or digits"
+            );
+            assert!(
+                !reserved_normal_key(key),
+                "Pane hotkey conflicts with a framework Normal-mode key or sequence prefix"
+            );
+            let mut index = 0;
+            while index < title.len() {
+                if title.as_bytes()[index] == key as u8 {
+                    shortcut_index = Some(index);
+                    break;
+                }
+                index += 1;
+            }
+            assert!(
+                shortcut_index.is_some(),
+                "Pane hotkey must exactly match a character in its title, including case"
+            );
+        }
+        Self {
+            id,
+            title,
+            shortcut,
+            shortcut_index,
+            label,
+        }
+    }
+    pub const fn id(self) -> PaneId {
+        self.id
+    }
+    pub const fn title(self) -> &'static str {
+        self.title
+    }
+    pub const fn shortcut(self) -> Option<char> {
+        self.shortcut
+    }
+    pub(crate) const fn shortcut_index(self) -> Option<usize> {
+        self.shortcut_index
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct PaneSet<const N: usize> {
+    panes: [PaneDefinition; N],
+}
+impl<const N: usize> PaneSet<N> {
+    #[doc(hidden)]
+    pub const fn checked(panes: [PaneDefinition; N]) -> Self {
+        let mut index = 0;
+        while index < N {
+            let mut other = 0;
+            while other < index {
+                assert!(
+                    !same_text(panes[index].id.0, panes[other].id.0),
+                    "Duplicate pane identity in pane set"
+                );
+                if let (Some(a), Some(b)) = (panes[index].shortcut, panes[other].shortcut) {
+                    assert!(a != b, "Duplicate pane hotkey in pane set");
+                }
+                other += 1;
+            }
+            index += 1;
+        }
+        Self { panes }
+    }
+    pub const fn get(&self, id: PaneId) -> PaneDefinition {
+        let mut index = 0;
+        while index < N {
+            if same_text(self.panes[index].id.0, id.0) {
+                return self.panes[index];
+            }
+            index += 1;
+        }
+        panic!("Pane is not declared in this pane set");
+    }
+    pub const fn definitions(&self) -> &[PaneDefinition] {
+        &self.panes
+    }
+    pub fn bindings(&self) -> Vec<Binding> {
+        bindings(&self.panes)
+    }
+}
+
+pub fn bindings(panes: &[PaneDefinition]) -> Vec<Binding> {
+    panes
+        .iter()
+        .flat_map(|source| {
+            panes.iter().filter_map(move |target| {
+                target.shortcut.map(|key| {
+                    Binding::new(
+                        vec![Key::char(key)],
+                        Action::FocusPane(target.id),
+                        target.label,
+                    )
+                    .pane(source.id)
+                    .command_scope(CommandScope::Screen)
+                })
+            })
+        })
+        .collect()
+}
+
+const fn same_text(a: &str, b: &str) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut index = 0;
+    while index < a.len() {
+        if a.as_bytes()[index] != b.as_bytes()[index] {
+            return false;
+        }
+        index += 1;
+    }
+    true
+}
+
+/// Declare optional pane shortcuts with compile-time title, reservation and uniqueness checks.
+#[macro_export]
+macro_rules! pane_set {
+    ($(($id:expr, $title:literal $(, $shortcut:literal)?)),* $(,)?) => {
+        const {
+            $crate::pane_hotkeys::PaneSet::checked([
+                $($crate::pane_hotkeys::PaneDefinition::checked(
+                    $id, $title, $crate::pane_set!(@shortcut $($shortcut)?), concat!("Focus ", $title)
+                )),*
+            ])
+        }
+    };
+    (@shortcut $shortcut:literal) => { Some($shortcut) };
+    (@shortcut) => { None };
+}

@@ -1,0 +1,23 @@
+pane table {
+  filter: { enable: true, location: 'pane' },
+  input: 'bottomBorder',
+  columns: ['Name', 'Value'],
+  sort: { enable: true, column: 'Name', direction: 'ascending' },
+}
+
+pane notes { title: "notes" }
+pane summary { title: "summary" }
+
+screen Overview [
+  table notes
+  table summary
+] cols < 100 [
+  table
+  summary
+]
+
+screen 'Table only' {
+  panes: { table: { sort: { direction: 'descending' } } },
+} [
+  table
+]

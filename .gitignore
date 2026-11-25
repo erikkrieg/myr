@@ -1,0 +1,9 @@
+/target/
+/.cargo-home/
+/.cache/
+/.direnv/
+/result
+/result-*
+/scratch/
+__pycache__/
+.DS_Store

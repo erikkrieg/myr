@@ -1,0 +1,182 @@
+mod document;
+use document::OpenDocument;
+use lsp_server::{Connection, ErrorCode, Message, Notification, Request, Response};
+use lsp_types::{
+    DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
+    DocumentSymbolParams, TextDocumentPositionParams,
+};
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, error::Error};
+
+fn main() {
+    if let Err(error) = run() {
+        eprintln!("myr-lsp: {error}");
+        std::process::exit(1);
+    }
+}
+fn run() -> Result<(), Box<dyn Error>> {
+    match std::env::args().nth(1).as_deref() {
+        Some("--version") => {
+            println!("myr-lsp {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        Some("--help") => {
+            println!(
+                "myr-lsp [--stdio]\nLanguage Server Protocol over stdin/stdout for .myr files."
+            );
+            return Ok(());
+        }
+        None | Some("--stdio") => (),
+        Some(argument) => return Err(format!("Unknown argument {argument}; use --help").into()),
+    }
+    let (connection, threads) = Connection::stdio();
+    let result = serve(&connection);
+    drop(connection);
+    threads.join()?;
+    result
+}
+fn serve(connection: &Connection) -> Result<(), Box<dyn Error>> {
+    let (id, _) = connection.initialize_start()?;
+    connection.initialize_finish(
+        id,
+        json!({
+            "capabilities": {
+                "positionEncoding":"utf-16",
+                "textDocumentSync":{"openClose":true,"change":1},
+                "documentSymbolProvider":true,"definitionProvider":true,"hoverProvider":true,
+                "completionProvider":{"resolveProvider":false}
+            },
+            "serverInfo":{"name":"myr-lsp","version":env!("CARGO_PKG_VERSION")}
+        }),
+    )?;
+    let mut documents = BTreeMap::<String, OpenDocument>::new();
+    for message in &connection.receiver {
+        match message {
+            Message::Request(request) => {
+                if connection.handle_shutdown(&request)? {
+                    return Ok(());
+                }
+                let response = respond(request, &documents);
+                connection.sender.send(response.into())?;
+            }
+            Message::Notification(notification) => {
+                if notification.method == "exit" {
+                    return Err("exit before shutdown".into());
+                }
+                if let Err(error) = notify(connection, notification, &mut documents) {
+                    eprintln!("myr-lsp: ignored invalid notification: {error}");
+                }
+            }
+            Message::Response(_) => (),
+        }
+    }
+    Ok(())
+}
+fn respond(request: Request, documents: &BTreeMap<String, OpenDocument>) -> Response {
+    let id = request.id.clone();
+    let result: Result<Value, serde_json::Error> = (|| {
+        if request.method == "textDocument/documentSymbol" {
+            let params: DocumentSymbolParams = serde_json::from_value(request.params)?;
+            return Ok(documents
+                .get(params.text_document.uri.as_str())
+                .map_or(json!([]), OpenDocument::symbols));
+        }
+        if !matches!(
+            request.method.as_str(),
+            "textDocument/hover" | "textDocument/definition" | "textDocument/completion"
+        ) {
+            return Ok(Value::Null);
+        }
+        let params: TextDocumentPositionParams = serde_json::from_value(request.params)?;
+        let uri = params.text_document.uri.as_str();
+        let Some(document) = documents.get(uri) else {
+            return Ok(Value::Null);
+        };
+        Ok(match request.method.as_str() {
+            "textDocument/hover" => document.hover(params.position),
+            "textDocument/definition" => document.definition(uri, params.position),
+            "textDocument/completion" => document.completion(params.position),
+            _ => unreachable!(),
+        })
+    })();
+    if !matches!(
+        request.method.as_str(),
+        "textDocument/documentSymbol"
+            | "textDocument/hover"
+            | "textDocument/definition"
+            | "textDocument/completion"
+    ) {
+        return Response::new_err(
+            id,
+            ErrorCode::MethodNotFound as i32,
+            format!("Unsupported method {}", request.method),
+        );
+    }
+    match result {
+        Ok(value) => Response::new_ok(id, value),
+        Err(error) => Response::new_err(id, ErrorCode::InvalidParams as i32, error.to_string()),
+    }
+}
+fn publish(
+    connection: &Connection,
+    uri: &str,
+    document: Option<&OpenDocument>,
+) -> Result<(), Box<dyn Error>> {
+    connection.sender.send(
+        Notification::new(
+            "textDocument/publishDiagnostics".into(),
+            json!({
+                "uri":uri,"version":document.map(|d| d.version),
+                "diagnostics":document.map_or(vec![], OpenDocument::diagnostics)
+            }),
+        )
+        .into(),
+    )?;
+    Ok(())
+}
+fn notify(
+    connection: &Connection,
+    notification: Notification,
+    documents: &mut BTreeMap<String, OpenDocument>,
+) -> Result<(), Box<dyn Error>> {
+    match notification.method.as_str() {
+        "textDocument/didOpen" => {
+            let params: DidOpenTextDocumentParams = serde_json::from_value(notification.params)?;
+            let item = params.text_document;
+            let uri = item.uri.as_str().to_owned();
+            let document = OpenDocument::new(&uri, item.version, item.text);
+            publish(connection, &uri, Some(&document))?;
+            documents.insert(uri, document);
+        }
+        "textDocument/didChange" => {
+            let params: DidChangeTextDocumentParams = serde_json::from_value(notification.params)?;
+            let uri = params.text_document.uri.as_str();
+            let Some(current) = documents.get(uri) else {
+                return Ok(());
+            };
+            if params.text_document.version <= current.version {
+                return Ok(());
+            }
+            if params
+                .content_changes
+                .iter()
+                .any(|change| change.range.is_some())
+            {
+                return Err("Client sent ranged changes despite full-sync capability".into());
+            }
+            if let Some(change) = params.content_changes.into_iter().last() {
+                let document = OpenDocument::new(uri, params.text_document.version, change.text);
+                publish(connection, uri, Some(&document))?;
+                documents.insert(uri.into(), document);
+            }
+        }
+        "textDocument/didClose" => {
+            let params: DidCloseTextDocumentParams = serde_json::from_value(notification.params)?;
+            let uri = params.text_document.uri.as_str();
+            documents.remove(uri);
+            publish(connection, uri, None)?;
+        }
+        _ => (),
+    }
+    Ok(())
+}

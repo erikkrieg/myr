@@ -1,0 +1,735 @@
+use crate::focus::{Context, Kind, Mode, PaneId};
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    Refresh(crate::request::RefreshTarget),
+    Save,
+    SaveClose,
+    Up,
+    Down,
+    First,
+    Last,
+    HalfUp,
+    HalfDown,
+    Toggle,
+    Visual,
+    Filter,
+    Sort,
+    Insert,
+    Accept,
+    Escape,
+    Help,
+    Commands,
+    Parent,
+    Back,
+    Forward,
+    PaneMode,
+    NormalMode,
+    NextField,
+    PreviousField,
+    FocusPane(PaneId),
+    FocusNext,
+    FocusPrevious,
+    FocusLeft,
+    FocusRight,
+    FocusUp,
+    FocusDown,
+    Custom(&'static str),
+}
+
+impl Action {
+    fn command_name(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Refresh(_) => "refresh",
+            Self::Save => "w",
+            Self::SaveClose => "wq",
+            Self::Up => "previousRow",
+            Self::Down => "nextRow",
+            Self::First => "firstRow",
+            Self::Last => "lastRow",
+            Self::HalfUp => "pageUp",
+            Self::HalfDown => "pageDown",
+            Self::Toggle => "toggleMark",
+            Self::Visual => "selectRange",
+            Self::Filter => "filter",
+            Self::Sort => "sort",
+            Self::Insert => "editInput",
+            Self::Accept => "open",
+            Self::Escape => "cancel",
+            Self::Help => "help",
+            Self::Commands => "commands",
+            Self::Parent => "parent",
+            Self::Back => "back",
+            Self::Forward => "forward",
+            Self::PaneMode => "paneMode",
+            Self::NormalMode => "normalMode",
+            Self::NextField => "nextField",
+            Self::PreviousField => "previousField",
+            Self::FocusNext => "focusNext",
+            Self::FocusPrevious => "focusPrevious",
+            Self::FocusLeft => "focusLeft",
+            Self::FocusRight => "focusRight",
+            Self::FocusUp => "focusUp",
+            Self::FocusDown => "focusDown",
+            Self::FocusPane(_) | Self::Custom(_) => return None,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Key {
+    pub code: KeyCode,
+    pub modifiers: KeyModifiers,
+}
+impl Key {
+    pub fn char(c: char) -> Self {
+        Self {
+            code: KeyCode::Char(c),
+            modifiers: KeyModifiers::NONE,
+        }
+    }
+    pub fn code(code: KeyCode) -> Self {
+        Self {
+            code,
+            modifiers: KeyModifiers::NONE,
+        }
+    }
+    pub fn ctrl(c: char) -> Self {
+        Self {
+            code: KeyCode::Char(c),
+            modifiers: KeyModifiers::CONTROL,
+        }
+    }
+    fn from_event(event: KeyEvent) -> Self {
+        let mut modifiers = event.modifiers;
+        // Character case already incorporates Shift on terminal backends.
+        if matches!(event.code, KeyCode::Char(_)) {
+            modifiers.remove(KeyModifiers::SHIFT);
+        }
+        Self {
+            code: event.code,
+            modifiers,
+        }
+    }
+    pub fn label(self) -> String {
+        let label = match self.code {
+            KeyCode::Char(' ') => "Space".into(),
+            KeyCode::Char(c) => c.to_string(),
+            KeyCode::Esc => "Esc".into(),
+            KeyCode::BackTab => "Shift-Tab".into(),
+            key => format!("{key:?}"),
+        };
+        if self.modifiers.contains(KeyModifiers::CONTROL) {
+            format!("Ctrl-{label}")
+        } else {
+            label
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommandScope {
+    Application,
+    Screen,
+    Pane,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum BindingGroup {
+    Movement,
+    Selection,
+    Search,
+    Display,
+    Editing,
+    PaneNavigation,
+    ScreenNavigation,
+    Application,
+    Other,
+    Custom(&'static str),
+}
+impl BindingGroup {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Movement => "Movement",
+            Self::Selection => "Selection",
+            Self::Search => "Search & commands",
+            Self::Display => "Display",
+            Self::Editing => "Editing",
+            Self::PaneNavigation => "Pane navigation",
+            Self::ScreenNavigation => "Screen navigation",
+            Self::Application => "Application controls",
+            Self::Other => "Other actions",
+            Self::Custom(label) => label,
+        }
+    }
+    fn for_action(action: Action) -> Self {
+        match action {
+            Action::Up
+            | Action::Down
+            | Action::First
+            | Action::Last
+            | Action::HalfUp
+            | Action::HalfDown => Self::Movement,
+            Action::Toggle | Action::Visual => Self::Selection,
+            Action::Filter | Action::Commands => Self::Search,
+            Action::Sort | Action::Refresh(_) => Self::Display,
+            Action::Save
+            | Action::SaveClose
+            | Action::Insert
+            | Action::NextField
+            | Action::PreviousField => Self::Editing,
+            Action::PaneMode
+            | Action::NormalMode
+            | Action::FocusPane(_)
+            | Action::FocusNext
+            | Action::FocusPrevious
+            | Action::FocusLeft
+            | Action::FocusRight
+            | Action::FocusUp
+            | Action::FocusDown => Self::PaneNavigation,
+            Action::Parent | Action::Back | Action::Forward | Action::Accept => {
+                Self::ScreenNavigation
+            }
+            Action::Escape | Action::Help => Self::Application,
+            Action::Custom(_) => Self::Other,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Binding {
+    pub keys: Vec<Key>,
+    pub action: Action,
+    pub label: &'static str,
+    pub command_name: Option<&'static str>,
+    pub modes: Vec<Mode>,
+    pub pane: Option<PaneId>,
+    pub kind: Option<Kind>,
+    pub command_scope: CommandScope,
+    pub group: BindingGroup,
+}
+impl Binding {
+    pub fn new(keys: Vec<Key>, action: Action, label: &'static str) -> Self {
+        Self {
+            keys,
+            action,
+            label,
+            command_name: action.command_name(),
+            modes: vec![Mode::Normal],
+            pane: None,
+            kind: None,
+            command_scope: CommandScope::Application,
+            group: BindingGroup::for_action(action),
+        }
+    }
+    pub fn command(mut self, name: &'static str) -> Self {
+        self.command_name = Some(name);
+        self
+    }
+    pub fn command_scope(mut self, scope: CommandScope) -> Self {
+        self.command_scope = scope;
+        self
+    }
+    pub fn group(mut self, group: BindingGroup) -> Self {
+        self.group = group;
+        self
+    }
+    pub fn modes(mut self, modes: &[Mode]) -> Self {
+        self.modes = modes.to_vec();
+        self
+    }
+    pub fn pane(mut self, pane: PaneId) -> Self {
+        self.pane = Some(pane);
+        self
+    }
+    pub fn kind(mut self, kind: Kind) -> Self {
+        self.kind = Some(kind);
+        self
+    }
+    pub fn matches(&self, context: Context) -> bool {
+        self.modes.contains(&context.mode)
+            && self.pane.is_none_or(|p| p == context.pane)
+            && self.kind.is_none_or(|k| k == context.kind)
+    }
+    pub fn key_label(&self) -> String {
+        self.keys
+            .iter()
+            .map(|k| k.label())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+}
+
+struct StandardCharacterBinding {
+    keys: &'static [char],
+    action: Action,
+    label: &'static str,
+    kind: Option<Kind>,
+    visual: bool,
+}
+const OPEN_KEY: char = 'l';
+pub(crate) const SORT_KEY: char = 's';
+const NORMAL_CHARACTER_BINDINGS: &[StandardCharacterBinding] = &[
+    StandardCharacterBinding {
+        keys: &['p'],
+        action: Action::PaneMode,
+        label: "Navigate panes",
+        kind: None,
+        visual: false,
+    },
+    StandardCharacterBinding {
+        keys: &['j'],
+        action: Action::Down,
+        label: "Next row",
+        kind: Some(Kind::Rows),
+        visual: true,
+    },
+    StandardCharacterBinding {
+        keys: &['k'],
+        action: Action::Up,
+        label: "Previous row",
+        kind: Some(Kind::Rows),
+        visual: true,
+    },
+    StandardCharacterBinding {
+        keys: &['G'],
+        action: Action::Last,
+        label: "Last row",
+        kind: Some(Kind::Rows),
+        visual: true,
+    },
+    StandardCharacterBinding {
+        keys: &['g', 'g'],
+        action: Action::First,
+        label: "First row",
+        kind: Some(Kind::Rows),
+        visual: true,
+    },
+    StandardCharacterBinding {
+        keys: &[' '],
+        action: Action::Toggle,
+        label: "Toggle mark / commit visual range",
+        kind: Some(Kind::Rows),
+        visual: true,
+    },
+    StandardCharacterBinding {
+        keys: &['V'],
+        action: Action::Visual,
+        label: "Select a range of rows",
+        kind: Some(Kind::Rows),
+        visual: false,
+    },
+    StandardCharacterBinding {
+        keys: &['/'],
+        action: Action::Filter,
+        label: "Filter rows",
+        kind: Some(Kind::Rows),
+        visual: false,
+    },
+    StandardCharacterBinding {
+        keys: &['i'],
+        action: Action::Insert,
+        label: "Edit input",
+        kind: Some(Kind::Input),
+        visual: false,
+    },
+    StandardCharacterBinding {
+        keys: &[':'],
+        action: Action::Commands,
+        label: "Commands",
+        kind: None,
+        visual: false,
+    },
+    StandardCharacterBinding {
+        keys: &['?'],
+        action: Action::Help,
+        label: "Contextual help",
+        kind: None,
+        visual: false,
+    },
+    StandardCharacterBinding {
+        keys: &['h'],
+        action: Action::Parent,
+        label: "Parent screen / close floating pane",
+        kind: None,
+        visual: false,
+    },
+];
+
+pub(crate) const fn reserved_normal_key(key: char) -> bool {
+    if key == OPEN_KEY || key == SORT_KEY {
+        return true;
+    }
+    let mut index = 0;
+    while index < NORMAL_CHARACTER_BINDINGS.len() {
+        if NORMAL_CHARACTER_BINDINGS[index].keys[0] == key {
+            return true;
+        }
+        index += 1;
+    }
+    false
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct KeymapOptions {
+    pub counted_motions: bool,
+}
+
+#[derive(Debug)]
+pub struct Keymap {
+    bindings: Vec<Binding>,
+    options: KeymapOptions,
+}
+impl Keymap {
+    pub fn new(bindings: Vec<Binding>) -> Result<Self, String> {
+        Self::with_options(bindings, KeymapOptions::default())
+    }
+    pub fn with_options(bindings: Vec<Binding>, options: KeymapOptions) -> Result<Self, String> {
+        for (i, binding) in bindings.iter().enumerate() {
+            if binding.keys.is_empty() || binding.modes.is_empty() {
+                return Err("A binding needs keys and modes".into());
+            }
+            if options.counted_motions
+                && binding
+                    .modes
+                    .iter()
+                    .any(|mode| matches!(mode, Mode::Normal | Mode::Visual))
+                && binding.keys[0].modifiers.is_empty()
+                && matches!(binding.keys[0].code, KeyCode::Char(c) if c.is_ascii_digit())
+            {
+                return Err(format!(
+                    "Numeric hotkey {} ({}) conflicts with enabled counted motions",
+                    binding.key_label(),
+                    binding.label
+                ));
+            }
+            if let Some(name) = binding.command_name {
+                crate::commands::validate_name(name)?;
+            }
+            for other in &bindings[..i] {
+                let scope_overlap =
+                    binding.pane.is_none() || other.pane.is_none() || binding.pane == other.pane;
+                let kind_overlap =
+                    binding.kind.is_none() || other.kind.is_none() || binding.kind == other.kind;
+                let mode_overlap = binding.modes.iter().any(|m| other.modes.contains(m));
+                if scope_overlap
+                    && kind_overlap
+                    && mode_overlap
+                    && binding.command_scope == other.command_scope
+                    && let (Some(name), Some(other_name)) =
+                        (binding.command_name, other.command_name)
+                    && name.eq_ignore_ascii_case(other_name)
+                    && (name != other_name || binding.action != other.action)
+                {
+                    return Err(format!(
+                        "Conflicting command names: {name} and {other_name}"
+                    ));
+                }
+                if scope_overlap
+                    && kind_overlap
+                    && mode_overlap
+                    && (binding.keys.starts_with(&other.keys)
+                        || other.keys.starts_with(&binding.keys))
+                {
+                    return Err(format!(
+                        "Conflicting keys: {} ({}) and {} ({})",
+                        binding.key_label(),
+                        binding.label,
+                        other.key_label(),
+                        other.label
+                    ));
+                }
+            }
+        }
+        Ok(Self { bindings, options })
+    }
+    pub fn active(&self, context: Context) -> impl Iterator<Item = &Binding> {
+        self.bindings.iter().filter(move |b| b.matches(context))
+    }
+    pub fn commands(
+        &self,
+        context: Context,
+        scope: CommandScope,
+    ) -> impl Iterator<Item = &Binding> {
+        self.active(context)
+            .filter(move |binding| binding.command_scope == scope)
+    }
+    pub fn command_catalog(
+        &self,
+        context: Context,
+        scope: CommandScope,
+    ) -> crate::commands::Commands {
+        crate::commands::Commands::new(
+            self.commands(context, scope)
+                .filter_map(|binding| {
+                    binding.command_name.map(|name| {
+                        if let Action::Refresh(target) = binding.action {
+                            crate::commands::Command::refresh(target)
+                        } else {
+                            crate::commands::Command::new(name, binding.label, binding.action)
+                        }
+                    })
+                })
+                .collect(),
+        )
+        .expect("Command names validated by Keymap")
+    }
+    pub fn standard() -> Vec<Binding> {
+        use Action::*;
+        use KeyCode::{BackTab, Enter, Esc, Tab};
+        let mut bindings = vec![];
+        for definition in NORMAL_CHARACTER_BINDINGS {
+            let mut binding = Binding::new(
+                definition.keys.iter().copied().map(Key::char).collect(),
+                definition.action,
+                definition.label,
+            );
+            binding.kind = definition.kind;
+            if definition.kind.is_some() {
+                binding.command_scope = CommandScope::Pane;
+            }
+            if definition.visual {
+                binding.modes.push(Mode::Visual);
+            }
+            bindings.push(binding);
+        }
+        for (key, action, label) in [
+            ('d', HalfDown, "Half-page down"),
+            ('u', HalfUp, "Half-page up"),
+        ] {
+            bindings.push(
+                Binding::new(vec![Key::ctrl(key)], action, label)
+                    .modes(&[Mode::Normal, Mode::Visual])
+                    .kind(Kind::Rows)
+                    .command_scope(CommandScope::Pane),
+            );
+        }
+        for (key, action, label) in [
+            (KeyCode::Down, Down, "Next row"),
+            (KeyCode::Up, Up, "Previous row"),
+        ] {
+            bindings.push(
+                Binding::new(vec![Key::code(key)], action, label)
+                    .modes(&[Mode::Normal, Mode::Visual])
+                    .kind(Kind::Rows)
+                    .command_scope(CommandScope::Pane),
+            );
+        }
+        for kind in [Kind::Rows, Kind::Input, Kind::Preview, Kind::Button] {
+            for (key, modes) in [
+                (
+                    Key::code(Enter),
+                    &[Mode::Normal, Mode::Insert, Mode::Filter, Mode::Command][..],
+                ),
+                (Key::char(OPEN_KEY), &[Mode::Normal][..]),
+            ] {
+                bindings.push(
+                    Binding::new(
+                        vec![key],
+                        Accept,
+                        if kind == Kind::Button {
+                            "Activate button"
+                        } else {
+                            "Open / accept"
+                        },
+                    )
+                    .kind(kind)
+                    .command(if kind == Kind::Button {
+                        "activate"
+                    } else {
+                        "open"
+                    })
+                    .group(if matches!(kind, Kind::Input | Kind::Button) {
+                        BindingGroup::Editing
+                    } else {
+                        BindingGroup::ScreenNavigation
+                    })
+                    .command_scope(CommandScope::Pane)
+                    .modes(modes),
+                );
+            }
+        }
+        bindings.push(
+            Binding::new(
+                vec![Key::code(Esc)],
+                Escape,
+                "Cancel input / clear marks; stay on page",
+            )
+            .modes(&[
+                Mode::Normal,
+                Mode::Insert,
+                Mode::Visual,
+                Mode::Filter,
+                Mode::Command,
+            ]),
+        );
+        for (key, action, label) in [
+            ('h', FocusLeft, "Focus left pane"),
+            ('j', FocusDown, "Focus lower pane"),
+            ('k', FocusUp, "Focus upper pane"),
+            ('l', FocusRight, "Focus right pane"),
+            ('w', FocusNext, "Next pane"),
+            ('?', Help, "Pane navigation help"),
+        ] {
+            bindings.push(Binding::new(vec![Key::char(key)], action, label).modes(&[Mode::Pane]));
+        }
+        for key in [Key::code(Enter), Key::code(Esc), Key::char('p')] {
+            bindings.push(
+                Binding::new(vec![key], NormalMode, "Finish pane navigation").modes(&[Mode::Pane]),
+            );
+        }
+        for (key, action, label) in [
+            (KeyCode::Left, FocusLeft, "Focus left pane"),
+            (KeyCode::Down, FocusDown, "Focus lower pane"),
+            (KeyCode::Up, FocusUp, "Focus upper pane"),
+            (KeyCode::Right, FocusRight, "Focus right pane"),
+        ] {
+            bindings.push(Binding::new(vec![Key::code(key)], action, label).modes(&[Mode::Pane]));
+        }
+        bindings.push(
+            Binding::new(vec![Key::code(Tab)], FocusNext, "Next pane").modes(&[
+                Mode::Normal,
+                Mode::Pane,
+                Mode::Insert,
+                Mode::Command,
+            ]),
+        );
+        bindings.push(
+            Binding::new(
+                vec![Key {
+                    code: BackTab,
+                    modifiers: KeyModifiers::SHIFT,
+                }],
+                FocusPrevious,
+                "Previous pane",
+            )
+            .modes(&[Mode::Normal, Mode::Pane, Mode::Insert, Mode::Command]),
+        );
+        let single_select = bindings
+            .iter()
+            .filter(|b| b.kind == Some(Kind::Rows) && !matches!(b.action, Toggle | Visual))
+            .cloned()
+            .map(|mut b| {
+                b.kind = Some(Kind::List);
+                b.modes.retain(|m| *m != Mode::Visual);
+                b
+            })
+            .collect::<Vec<_>>();
+        bindings.extend(single_select);
+        bindings
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Dispatch {
+    Action(Action, Option<usize>),
+    Text(KeyEvent),
+    Pending,
+    Ignored,
+}
+
+#[derive(Default, Debug)]
+pub struct Keys {
+    context: Option<Context>,
+    pending: Vec<Key>,
+    count: Option<usize>,
+    started: Option<Instant>,
+}
+impl Keys {
+    pub fn reset(&mut self) {
+        self.pending.clear();
+        self.count = None;
+        self.started = None;
+    }
+    pub fn pending_label(&self) -> String {
+        format!(
+            "{}{}",
+            self.count.map(|n| n.to_string()).unwrap_or_default(),
+            self.pending
+                .iter()
+                .map(|k| k.label())
+                .collect::<Vec<_>>()
+                .join(" ")
+        )
+    }
+    pub fn hints<'a>(&self, map: &'a Keymap, context: Context, now: Instant) -> Vec<&'a Binding> {
+        if self.context != Some(context)
+            || self.pending.is_empty()
+            || self
+                .started
+                .is_none_or(|t| now.saturating_duration_since(t) < Duration::from_millis(400))
+        {
+            return vec![];
+        }
+        map.active(context)
+            .filter(|b| b.keys.starts_with(&self.pending))
+            .collect()
+    }
+    pub fn feed(
+        &mut self,
+        map: &Keymap,
+        context: Context,
+        event: KeyEvent,
+        now: Instant,
+    ) -> Dispatch {
+        if event.kind == KeyEventKind::Release {
+            return Dispatch::Ignored;
+        }
+        if self.context != Some(context) {
+            self.reset();
+            self.context = Some(context);
+        }
+        let key = Key::from_event(event);
+        if key.code == KeyCode::Esc {
+            let pending = !self.pending.is_empty() || self.count.is_some();
+            self.reset();
+            if pending {
+                return Dispatch::Pending;
+            }
+        }
+        if map.options.counted_motions
+            && self.pending.is_empty()
+            && matches!(context.mode, Mode::Normal | Mode::Visual)
+            && matches!(context.kind, Kind::Rows | Kind::List)
+            && key.modifiers.is_empty()
+            && let KeyCode::Char(c) = key.code
+            && let Some(n) = c.to_digit(10)
+            && (n != 0 || self.count.is_some())
+        {
+            self.count = Some(
+                self.count
+                    .unwrap_or(0)
+                    .saturating_mul(10)
+                    .saturating_add(n as usize)
+                    .min(999_999),
+            );
+            return Dispatch::Pending;
+        }
+        self.pending.push(key);
+        let mut matches = map
+            .active(context)
+            .filter(|b| b.keys.starts_with(&self.pending));
+        if let Some(binding) = matches.next() {
+            if binding.keys.len() == self.pending.len() {
+                let count = self.count;
+                let action = binding.action;
+                self.reset();
+                return Dispatch::Action(action, count);
+            }
+            self.started.get_or_insert(now);
+            return Dispatch::Pending;
+        }
+        let was_prefix = self.pending.len() > 1;
+        let had_count = self.count.is_some();
+        self.reset();
+        if context.mode.is_text() && !was_prefix {
+            Dispatch::Text(event)
+        } else if was_prefix || had_count {
+            Dispatch::Pending
+        } else {
+            Dispatch::Ignored
+        }
+    }
+}

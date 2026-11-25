@@ -1,0 +1,164 @@
+//! Optional compositions. Hosts choose layout, commands and persistence behavior.
+mod command_dialog;
+pub use command_dialog::{CommandDialog, CommandResult, CommandSettings, CommandView};
+
+use crate::{
+    commands::{Commands, arguments},
+    input::TextInput,
+    keys::Action,
+    navigation::HistoryEntryId,
+    picker::{Item, Picker, fuzzy_matches},
+    screen::{Destination, Route, Router, ScreenCatalog},
+    table::{Column, Table},
+    theme::{Role, Theme},
+};
+
+#[derive(Clone)]
+pub enum CommandChoice<R> {
+    Action(Action),
+    Destination(Destination<R>),
+}
+pub struct CommandMenu<R> {
+    catalog: Commands,
+    pub choices: Vec<CommandChoice<R>>,
+    pub error: Option<String>,
+}
+impl<R: Route> CommandMenu<R> {
+    pub fn new(catalog: Commands) -> Self {
+        Self {
+            catalog,
+            choices: vec![],
+            error: None,
+        }
+    }
+    pub fn action_arguments(&self, input: &str, action: Action) -> Option<String> {
+        self.catalog
+            .invocation(input)
+            .filter(|(index, _)| self.catalog.entries()[*index].action == action)
+            .map(|(_, args)| args.to_owned())
+            .filter(|args| !args.trim().is_empty())
+    }
+    pub fn refresh(
+        &mut self,
+        input: &TextInput,
+        screens: &impl ScreenCatalog<Route = R>,
+        current: &R,
+        theme: Theme,
+    ) -> (Picker<usize>, Table<usize>) {
+        self.error = None;
+        if let Some(query) = arguments(input.value(), "goto") {
+            let mut destinations = screens.complete(query, current);
+            let query = query.trim().to_lowercase();
+            if !query.is_empty() {
+                destinations.sort_by_key(|destination| {
+                    let name = destination.input.trim().to_lowercase();
+                    if name == query {
+                        0
+                    } else if name.starts_with(&query) {
+                        1
+                    } else if fuzzy_matches(&query, &name) {
+                        2
+                    } else {
+                        3
+                    }
+                });
+            }
+            let mut picker = Picker::new(
+                destinations
+                    .iter()
+                    .enumerate()
+                    .map(|(id, d)| Item::new(id, &d.input, &d.description))
+                    .collect(),
+            )
+            .unwrap();
+            picker.query = input.clone();
+            let table = Table::new(
+                vec![
+                    Column::content("Destination", |d: &&Destination<R>| {
+                        theme.line(d.input.trim_end(), Role::Text)
+                    })
+                    .unsortable(),
+                    Column::text("Description", |d: &&Destination<R>| {
+                        theme.line(&d.description, Role::Muted)
+                    })
+                    .unsortable(),
+                ],
+                destinations.iter().enumerate().collect(),
+                None,
+            )
+            .unwrap()
+            .without_header();
+            self.choices = destinations
+                .into_iter()
+                .map(CommandChoice::Destination)
+                .collect();
+            (picker, table)
+        } else {
+            self.choices = self
+                .catalog
+                .entries()
+                .iter()
+                .map(|c| CommandChoice::Action(c.action))
+                .collect();
+            (self.catalog.complete(input), self.catalog.table(theme))
+        }
+    }
+}
+
+pub struct HistoryChoices {
+    pub picker: Picker<usize>,
+    pub table: Table<usize>,
+    pub entries: Vec<HistoryEntryId>,
+}
+pub fn history_choices<R: Route, S>(
+    router: &Router<R, S>,
+    catalog: &impl ScreenCatalog<Route = R, State = S>,
+    theme: Theme,
+    context: impl Fn(&R) -> String,
+) -> HistoryChoices {
+    let visits = router.history().rev().collect::<Vec<_>>();
+    let snapshot = visits
+        .iter()
+        .enumerate()
+        .map(|(index, visit)| crate::history::HistoryEntry {
+            id: index,
+            title: catalog.title(visit.screen.route(), &visit.screen.state),
+            context: context(visit.screen.route()),
+            is_current: visit.is_current,
+        })
+        .collect::<Vec<_>>();
+    let (picker, table) =
+        crate::history::choices(&snapshot, theme).expect("History IDs are unique");
+    let entries = visits.iter().map(|v| v.id).collect();
+    HistoryChoices {
+        picker,
+        table,
+        entries,
+    }
+}
+
+/// Snapshot a filter's query and host-owned viewport/selection state for Escape restoration.
+pub struct FilterSession<S> {
+    pub input: TextInput,
+    original: String,
+    state: S,
+}
+impl<S> FilterSession<S> {
+    pub fn new(query: impl Into<String>, state: S) -> Self {
+        let original = query.into();
+        Self {
+            input: TextInput::new(&original),
+            original,
+            state,
+        }
+    }
+    pub(crate) fn update_snapshot(&mut self, update: impl FnOnce(&str, &mut S)) {
+        update(&self.original, &mut self.state);
+    }
+    pub fn cancel(self) -> (String, S) {
+        (self.original, self.state)
+    }
+    pub fn accept(self) -> String {
+        self.input.value().to_owned()
+    }
+}

@@ -1,0 +1,470 @@
+use std::{
+    env, fs,
+    io::{self, Read},
+    path::{Path, PathBuf},
+    process::{Command, ExitStatus, Stdio},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
+};
+
+mod multiplexers;
+use multiplexers::Pane;
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum OpenMode {
+    #[default]
+    Auto,
+    Suspend,
+    Zellij,
+    Rex,
+}
+
+/// A terminal editor request. Generic terminal commands still always suspend.
+pub struct Request {
+    pub command: Command,
+    pub mode: OpenMode,
+    pub zellij: PathBuf,
+    pub rex: PathBuf,
+}
+impl Request {
+    pub fn new(command: Command) -> Self {
+        Self {
+            command,
+            mode: OpenMode::Auto,
+            zellij: "zellij".into(),
+            rex: "rex".into(),
+        }
+    }
+    pub fn from_environment(command: Command) -> Self {
+        let mut request = Self::new(command);
+        request.mode = match env::var("TUI_EDITOR_MODE").as_deref() {
+            Ok("zellij") => OpenMode::Zellij,
+            Ok("rex") => OpenMode::Rex,
+            Ok("suspend") => OpenMode::Suspend,
+            Ok("auto") | Err(_) => OpenMode::Auto,
+            _ => OpenMode::Suspend,
+        };
+        if let Some(path) = env::var_os("TUI_ZELLIJ") {
+            request.zellij = path.into();
+        }
+        if let Some(path) = env::var_os("TUI_REX") {
+            request.rex = path.into();
+        }
+        request
+    }
+}
+
+pub(crate) enum Outcome {
+    Finished(io::Result<ExitStatus>),
+    Suspend(Box<Command>, Option<String>),
+}
+
+pub(crate) struct Job {
+    cancel: Arc<AtomicBool>,
+    opened: Arc<AtomicBool>,
+    worker: Option<JoinHandle<()>>,
+    result: mpsc::Receiver<Outcome>,
+}
+impl Job {
+    pub fn start(request: Request) -> io::Result<Self> {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let opened = Arc::new(AtomicBool::new(false));
+        let ready = opened.clone();
+        let (send, result) = mpsc::channel();
+        let flag = cancel.clone();
+        let worker = thread::Builder::new()
+            .name("tui-editor".into())
+            .spawn(move || {
+                let captured = crate::terminal::capture_background_unwind(
+                    std::panic::AssertUnwindSafe(|| execute(request, &flag, &ready)),
+                );
+                let outcome = captured.result.unwrap_or_else(|_| {
+                    Outcome::Finished(Err(io::Error::other(format!(
+                        "Editor worker panicked: {}",
+                        captured.panics.join("\n")
+                    ))))
+                });
+                let _ = send.send(outcome);
+            })?;
+        Ok(Self {
+            cancel,
+            opened,
+            worker: Some(worker),
+            result,
+        })
+    }
+    pub fn opened(&self) -> bool {
+        self.opened.load(Ordering::Relaxed)
+    }
+    pub fn poll(&self) -> Option<Outcome> {
+        match self.result.try_recv() {
+            Ok(result) => Some(result),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => Some(Outcome::Finished(Err(
+                io::Error::other("Editor worker stopped"),
+            ))),
+        }
+    }
+}
+impl Drop for Job {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+fn execute(request: Request, cancel: &AtomicBool, opened: &AtomicBool) -> Outcome {
+    let result: io::Result<Option<(Control, Pane)>> = (|| {
+        let Some(target) = multiplexers::Target::detect(&request, cancel)? else {
+            return Ok(None);
+        };
+        let control = Control::new(&request.command)?;
+        let pane = target.open(&control, cancel)?;
+        // A late launcher response cannot start an editor after suspend fallback.
+        if cancel.load(Ordering::Relaxed) {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        fs::write(control.path.join("go"), b"")?;
+        opened.store(true, Ordering::Relaxed);
+        Ok(Some((control, pane)))
+    })();
+    match result {
+        Ok(Some((control, pane))) => Outcome::Finished(wait(control, pane, cancel)),
+        Ok(None) => Outcome::Suspend(Box::new(request.command), None),
+        Err(error) => Outcome::Suspend(
+            Box::new(request.command),
+            Some(format!(
+                "Floating editor unavailable; using suspend: {error}"
+            )),
+        ),
+    }
+}
+
+fn wait(control: Control, pane: Pane, cancel: &AtomicBool) -> io::Result<ExitStatus> {
+    let mut check = Instant::now();
+    loop {
+        if let Some(status) = control.status()? {
+            return Ok(status);
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        if Instant::now() >= check {
+            if !pane.running(cancel)? {
+                return control.status()?.ok_or_else(|| {
+                    io::Error::other("Floating editor closed before reporting its exit status")
+                });
+            }
+            check = Instant::now() + Duration::from_millis(500);
+        }
+        thread::sleep(Duration::from_millis(30));
+    }
+}
+
+struct Control {
+    _directory: tempfile::TempDir,
+    path: PathBuf,
+    cwd: PathBuf,
+    argv: Vec<String>,
+}
+impl Control {
+    fn new(command: &Command) -> io::Result<Self> {
+        let directory = tempfile::Builder::new()
+            .prefix("tui-floating-editor-")
+            .tempdir()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700))?;
+        }
+        let path = directory.path().to_owned();
+        fs::write(path.join("run.sh"), include_str!("run.sh"))?;
+        let cwd = command
+            .get_current_dir()
+            .map(Path::to_owned)
+            .unwrap_or(env::current_dir()?);
+        let cwd = fs::canonicalize(cwd)?;
+        let mut editor_argv = vec!["/usr/bin/env".to_owned()];
+        for (key, value) in command.get_envs() {
+            if value.is_none() {
+                editor_argv.extend(["-u".into(), utf8(key)?]);
+            }
+        }
+        let path_env = command.get_envs().find(|(key, _)| *key == "PATH");
+        let search = match path_env {
+            Some((_, value)) => value.map(ToOwned::to_owned),
+            None => env::var_os("PATH"),
+        };
+        let mut environment: std::collections::BTreeMap<_, _> = env::vars_os()
+            .filter(|(key, _)| {
+                let name = key.to_string_lossy();
+                !name.starts_with("REX_")
+                    && !name.starts_with("ZELLIJ")
+                    && !matches!(
+                        name.as_ref(),
+                        "TERM"
+                            | "COLORTERM"
+                            | "LINES"
+                            | "COLUMNS"
+                            | "TERM_PROGRAM"
+                            | "TERM_PROGRAM_VERSION"
+                            | "TERM_SESSION_ID"
+                            | "WINDOWID"
+                    )
+            })
+            .collect();
+        for (key, value) in command.get_envs() {
+            if let Some(value) = value {
+                environment.insert(key.into(), value.into());
+            } else {
+                environment.remove(key);
+            }
+        }
+        for (key, value) in environment {
+            editor_argv.push(format!("{}={}", utf8(&key)?, utf8(&value)?));
+        }
+        let program = Path::new(command.get_program());
+        let program = if program.is_absolute() {
+            program.to_owned()
+        } else if program.components().count() > 1 {
+            cwd.join(program)
+        } else {
+            search
+                .as_ref()
+                .and_then(|paths| {
+                    env::split_paths(paths)
+                        .map(|p| cwd.join(p).join(program))
+                        .find(|p| p.is_file())
+                })
+                .ok_or_else(|| io::Error::other("Editor executable is not on PATH"))?
+        };
+        editor_argv.push(utf8(program.as_os_str())?);
+        for arg in command.get_args() {
+            editor_argv.push(utf8(arg)?);
+        }
+        // Keep inherited environment values out of multiplexer arguments and metadata.
+        let launch = path.join("command.sh");
+        fs::write(
+            &launch,
+            format!("exec {}\n", shell_words::join(&editor_argv)),
+        )?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&launch, fs::Permissions::from_mode(0o600))?;
+        }
+        let argv = vec![
+            "/bin/sh".into(),
+            utf8(path.join("run.sh").as_os_str())?,
+            utf8(path.as_os_str())?,
+            "/bin/sh".into(),
+            utf8(launch.as_os_str())?,
+        ];
+        Ok(Self {
+            _directory: directory,
+            path,
+            cwd,
+            argv,
+        })
+    }
+    fn status(&self) -> io::Result<Option<ExitStatus>> {
+        match fs::read_to_string(self.path.join("status")) {
+            Ok(text) => {
+                let code: u8 = text.trim().parse().map_err(io::Error::other)?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::process::ExitStatusExt;
+                    Ok(Some(ExitStatus::from_raw(i32::from(code) << 8)))
+                }
+                #[cfg(not(unix))]
+                {
+                    let _ = code;
+                    Err(io::Error::other("Floating editors require Unix"))
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+}
+fn utf8(value: &std::ffi::OsStr) -> io::Result<String> {
+    value
+        .to_str()
+        .map(str::to_owned)
+        .ok_or_else(|| io::Error::other("Floating editor arguments require UTF-8"))
+}
+
+fn quiet(command: &mut Command, cancel: &AtomicBool) -> io::Result<String> {
+    let output = tempfile::tempfile()?;
+    let errors = tempfile::tempfile()?;
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(output.try_clone()?)
+        .stderr(errors.try_clone()?)
+        .spawn()?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if cancel.load(Ordering::Relaxed) || Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(io::Error::other(
+                "Multiplexer command cancelled or timed out",
+            ));
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
+    let read = |mut file: fs::File| -> io::Result<String> {
+        use std::io::{Seek, SeekFrom};
+        file.seek(SeekFrom::Start(0))?;
+        let mut value = String::new();
+        file.take(64 * 1024).read_to_string(&mut value)?;
+        Ok(value)
+    };
+    if status.success() {
+        read(output)
+    } else {
+        let error = read(errors)?;
+        Err(io::Error::other(format!(
+            "Multiplexer command {status}: {}",
+            error.trim()
+        )))
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use multiplexers::Target;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn fixture() -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let cli = dir.path().join("fake multiplexer");
+        fs::write(&cli, include_str!("external/fake_mux.py")).unwrap();
+        fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
+        (dir, cli)
+    }
+    fn target(cli: PathBuf, rex: bool) -> Target {
+        if rex {
+            Target::Rex {
+                cli,
+                session: "session:test".into(),
+                origin: "block:origin".into(),
+            }
+        } else {
+            Target::Zellij {
+                cli,
+                session: "test".into(),
+                origin: 3,
+            }
+        }
+    }
+    #[test]
+    fn editors_preserve_arguments_environment_and_nonzero_exit_without_relaunching() {
+        for rex in [false, true] {
+            let (dir, cli) = fixture();
+            let file = dir.path().join("draft ' $(not-a-command).json5");
+            let mut command = Command::new("/bin/sh");
+            command
+                .args([
+                    "-c",
+                    "printf '%s' \"$1|$EDITOR_TEST_VALUE\" > \"$2\"; exit 7",
+                    "editor",
+                    "literal $(no) '",
+                ])
+                .arg(&file)
+                .env("EDITOR_TEST_VALUE", "value with spaces");
+            let control = Control::new(&command).unwrap();
+            let flag = AtomicBool::new(false);
+            let pane = target(cli, rex).open(&control, &flag).unwrap();
+            assert!(
+                !file.exists(),
+                "Editor must wait for launch acknowledgement"
+            );
+            fs::write(control.path.join("go"), "").unwrap();
+            let status = wait(control, pane, &flag).unwrap();
+            assert_eq!(status.code(), Some(7));
+            assert_eq!(
+                fs::read_to_string(file).unwrap(),
+                "literal $(no) '|value with spaces"
+            );
+            assert!(dir.path().join("closed").exists());
+        }
+    }
+    #[test]
+    fn ambiguous_launch_failure_never_starts_editor_before_suspend_fallback() {
+        let (dir, cli) = fixture();
+        fs::write(dir.path().join("reject"), "").unwrap();
+        let file = dir.path().join("must-not-run");
+        let mut command = Command::new("/usr/bin/touch");
+        command.arg(&file);
+        let control = Control::new(&command).unwrap();
+        let flag = AtomicBool::new(false);
+        assert!(target(cli, false).open(&control, &flag).is_err());
+        drop(control);
+        thread::sleep(Duration::from_millis(200));
+        assert!(!file.exists());
+    }
+    #[test]
+    fn cancellation_closes_only_the_owned_editor_pane() {
+        for rex in [false, true] {
+            let (dir, cli) = fixture();
+            let control = Control::new(Command::new("/bin/sleep").arg("60")).unwrap();
+            let flag = AtomicBool::new(false);
+            let pane = target(cli, rex).open(&control, &flag).unwrap();
+            fs::write(control.path.join("go"), "").unwrap();
+            flag.store(true, Ordering::Relaxed);
+            assert_eq!(
+                wait(control, pane, &flag).unwrap_err().kind(),
+                io::ErrorKind::Interrupted
+            );
+            assert!(dir.path().join("closed").exists());
+        }
+    }
+    #[test]
+    fn completion_never_mutates_the_original_command_for_suspend() {
+        let mut command = Command::new("/bin/echo");
+        command
+            .arg("a b")
+            .env("EDITOR_TEST", "yes")
+            .current_dir("/private/tmp");
+        let control = Control::new(&command).unwrap();
+        assert_eq!(command.get_program(), "/bin/echo");
+        assert_eq!(command.get_args().collect::<Vec<_>>(), ["a b"]);
+        assert!(control.cwd.is_absolute());
+    }
+    #[test]
+    #[ignore = "requires an isolated installed multiplexer session and its origin environment"]
+    fn installed_multiplexer_runs_and_closes_a_floating_editor() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("edited file");
+        let mut command = Command::new("/bin/sh");
+        command
+            .args(["-c", "printf 'edited' > \"$1\"; sleep 1; exit 7", "editor"])
+            .arg(&file);
+        let job = Job::start(Request::from_environment(command)).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            if let Some(result) = job.poll() {
+                match result {
+                    Outcome::Finished(result) => assert_eq!(result.unwrap().code(), Some(7)),
+                    Outcome::Suspend(_, reason) => panic!("Unexpected fallback: {reason:?}"),
+                }
+                break;
+            }
+            assert!(Instant::now() < deadline, "Editor did not complete");
+            thread::sleep(Duration::from_millis(30));
+        }
+        assert_eq!(fs::read_to_string(file).unwrap(), "edited");
+    }
+}

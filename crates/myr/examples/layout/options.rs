@@ -1,0 +1,224 @@
+use super::{App, definitions};
+use myr::layout::*;
+use std::{io, path::PathBuf};
+
+#[derive(Default)]
+pub struct Options {
+    user_config: Option<PathBuf>,
+    no_user_config: bool,
+    no_watch: bool,
+    rust_defaults: bool,
+    pub help: bool,
+    pub check: bool,
+}
+impl Options {
+    pub fn parse(args: impl IntoIterator<Item = String>) -> io::Result<Self> {
+        let mut args = args.into_iter();
+        let mut options = Self::default();
+        while let Some(arg) = args.next() {
+            match arg.as_str() {
+                "--user-config" | "--config" => {
+                    let path = args
+                        .next()
+                        .filter(|p| !p.starts_with("--"))
+                        .ok_or_else(|| io::Error::other(format!("{arg} requires a path")))?;
+                    if options.user_config.replace(path.into()).is_some() {
+                        return Err(io::Error::other(format!("Repeated option: {arg}")));
+                    }
+                }
+                "--check" => options.check = true,
+                "--no-watch" => options.no_watch = true,
+                "--no-user-config" => options.no_user_config = true,
+                "--rust-defaults" => options.rust_defaults = true,
+                "--help" | "-h" => options.help = true,
+                _ => return Err(io::Error::other(format!("Unknown argument: {arg}"))),
+            }
+        }
+        if options.no_user_config && options.user_config.is_some() {
+            return Err(io::Error::other(
+                "--no-user-config conflicts with --user-config/--config",
+            ));
+        }
+        Ok(options)
+    }
+    #[cfg(feature = "layout-config")]
+    pub fn definition(&self) -> Result<ApplicationDefinition, Error> {
+        let (panes, screens) = definitions();
+        if self.rust_defaults {
+            Ok(ApplicationDefinition { panes, screens })
+        } else {
+            parse("embedded app.myr", include_str!("app.myr"))?.application(&panes)
+        }
+    }
+    #[cfg(feature = "layout-config")]
+    pub fn user_path(&self) -> Option<PathBuf> {
+        if self.no_user_config {
+            None
+        } else {
+            self.user_config.clone().or_else(|| {
+                (!self.rust_defaults).then(|| {
+                    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/layout/user.myr")
+                })
+            })
+        }
+    }
+    pub fn config(&self) -> io::Result<Configuration> {
+        #[cfg(feature = "layout-config")]
+        {
+            let user = self
+                .user_path()
+                .filter(|path| path.try_exists().unwrap_or(true))
+                .map(read)
+                .transpose()
+                .map_err(io::Error::other)?;
+            self.definition()
+                .and_then(|app| app.resolve(&user.map(|doc| doc.overrides).unwrap_or_default()))
+                .map_err(io::Error::other)
+        }
+        #[cfg(not(feature = "layout-config"))]
+        {
+            if self.user_config.is_some() || self.no_user_config || self.no_watch {
+                return Err(io::Error::other(
+                    "Build with --features layout-config to load files",
+                ));
+            }
+            let (panes, screens) = definitions();
+            resolve(&panes, &screens, &Overrides::default()).map_err(io::Error::other)
+        }
+    }
+    pub fn check_file(&self) -> io::Result<()> {
+        #[cfg(feature = "layout-config")]
+        {
+            let path = self
+                .user_path()
+                .ok_or_else(|| io::Error::other("--check requires a user configuration file"))?;
+            let validated = self
+                .definition()
+                .and_then(|app| app.validate_file(&path))
+                .map_err(io::Error::other)?;
+            println!("Valid layout: {}", path.display());
+            for warning in validated.document.warnings {
+                eprintln!("{}: warning: {}", warning.source, warning.message);
+            }
+            Ok(())
+        }
+        #[cfg(not(feature = "layout-config"))]
+        {
+            Err(io::Error::other(
+                "Build with --features layout-config to validate files",
+            ))
+        }
+    }
+    pub fn help() -> String {
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/layout");
+        format!(
+            "Layout playground — synthetic data
+
+Usage: layout [--user-config PATH | --no-user-config] [--no-watch]
+       layout --rust-defaults [--user-config PATH]
+       layout --check --user-config PATH
+
+Embedded application source: {}
+User config:        {}
+
+Application defaults are embedded in the binary. Rebuild after editing app.myr.
+The user file reloads live after edits; no recompilation is needed.
+--no-watch disables automatic reload; :reloadConfig reloads explicitly.
+Use :editConfig, :editPaneConfig, :editScreenPaneConfig or :editScreenConfig
+to open the real user file in EDITOR. Return to apply changes, including with --no-watch.
+--config is an alias for --user-config.
+--rust-defaults uses the Rust example without either default file.
+? keybindings · :goto destination · :history",
+            directory.join("app.myr").display(),
+            directory.join("user.myr").display()
+        )
+    }
+    pub fn app(&self) -> io::Result<App> {
+        let app = App::new(self.config()?).map_err(io::Error::other)?;
+        #[cfg(feature = "layout-config")]
+        {
+            let mut app = app;
+            if let Some(path) = self.user_path() {
+                let options = WatchOptions {
+                    poll_interval: if self.no_watch {
+                        None
+                    } else {
+                        WatchOptions::default().poll_interval
+                    },
+                    allow_initial_missing: true,
+                    ..Default::default()
+                };
+                let application = self.definition().map_err(io::Error::other)?;
+                let watcher = ConfigWatcher::spawn(&path, application.clone(), options)?;
+                app.reload = Some(super::reload::LiveConfig::new(watcher, application, path));
+            }
+            Ok(app)
+        }
+        #[cfg(not(feature = "layout-config"))]
+        {
+            Ok(app)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn options(args: &[&str]) -> io::Result<Options> {
+        Options::parse(args.iter().map(|s| s.to_string()))
+    }
+    #[test]
+    fn invalid_or_conflicting_paths_are_not_silently_ignored() {
+        for args in [
+            vec!["--app-config"],
+            vec!["--user-config", "--no-user-config"],
+            vec!["--config", "a", "--user-config", "b"],
+            vec!["--user-config", "a", "--no-user-config"],
+            vec!["--app-config", "a", "--rust-defaults"],
+        ] {
+            assert!(options(&args).is_err(), "{args:?}");
+        }
+    }
+    #[cfg(feature = "layout-config")]
+    #[test]
+    fn embedded_defaults_combine_with_mutable_user_overrides() {
+        let directory = tempfile::tempdir().unwrap();
+        let user_path = directory.path().join("user.myr");
+        std::fs::write(&user_path, "screen Overview {title:'User title'}").unwrap();
+        let settings = options(&["--user-config", user_path.to_str().unwrap()]).unwrap();
+        let first = settings.app().unwrap();
+        assert_eq!(first.router.current().route().0, "Overview");
+        assert_eq!(
+            first.config.screen("Overview").unwrap().title().value,
+            "User title"
+        );
+        assert_eq!(
+            first
+                .config
+                .screen("Overview")
+                .unwrap()
+                .layout()
+                .panes()
+                .len(),
+            3
+        );
+        std::fs::write(
+            &user_path,
+            "screen Overview {title:'Changed user title'} [table]",
+        )
+        .unwrap();
+        let second = settings.config().unwrap();
+        assert_eq!(
+            second.screen("Overview").unwrap().title().value,
+            "Changed user title"
+        );
+        assert_eq!(second.screen("Overview").unwrap().layout().panes().len(), 1);
+        let defaults = options(&["--no-user-config"]).unwrap().config().unwrap();
+        assert_eq!(
+            defaults.screen("Overview").unwrap().layout().panes().len(),
+            3
+        );
+        std::fs::write(&user_path, "screen Overview []").unwrap();
+        assert!(settings.config().is_err());
+    }
+}

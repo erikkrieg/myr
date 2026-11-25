@@ -1,0 +1,14 @@
+# Working on Myr
+
+- Keep the framework independent of applications. Widgets own presentation and input;
+  panes own placement and focus; hosts own domain models and background work.
+- Read `crates/myr/docs/architecture.md` before changing these boundaries.
+- Use the shared parser for `.myr` tooling. JSON5 widget settings are application-defined;
+  do not reject or invent settings without the application's schema.
+- Follow `docs/development-loop.md`: one pinned Nix shell, serial Cargo commands,
+  bounded jobs, and focused validation. Never copy Cargo targets between checkouts.
+- Use synthetic data only. Never commit application state, personal configuration,
+  editor caches, generated traces, or credentials.
+- Review and commit completed changes. Preserve unrelated edits and stop only
+  processes started for the task.
+- Keep comments concise and explain non-obvious constraints rather than code behavior.

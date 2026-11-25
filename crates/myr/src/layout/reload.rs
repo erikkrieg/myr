@@ -1,0 +1,215 @@
+use super::{
+    ApplicationDefinition, Configuration, Document, Error, Source, parse, parser::read_text,
+};
+use std::{
+    io,
+    path::PathBuf,
+    sync::{
+        Arc, Mutex,
+        mpsc::{self, Receiver, SyncSender},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+#[derive(Clone, Copy, Debug)]
+pub struct WatchOptions {
+    /// None disables automatic reads; request_reload still works.
+    pub poll_interval: Option<Duration>,
+    pub debounce: Duration,
+    /// An absent optional file inherits defaults until it has existed once.
+    pub allow_initial_missing: bool,
+}
+impl Default for WatchOptions {
+    fn default() -> Self {
+        Self {
+            poll_interval: Some(Duration::from_millis(100)),
+            debounce: Duration::from_millis(200),
+            allow_initial_missing: false,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Reload {
+    pub document: Document,
+    pub configuration: Configuration,
+}
+
+type Mailbox = Arc<Mutex<Option<Result<Reload, Error>>>>;
+
+/// Optional file worker. Only complete validated candidates cross to the event loop.
+/// The host applies them and retains its last good configuration on failure.
+/// Dropping the watcher stops polling without waiting for filesystem I/O.
+pub struct ConfigWatcher {
+    requests: SyncSender<()>,
+    updates: Mailbox,
+}
+impl ConfigWatcher {
+    pub fn spawn(
+        path: impl Into<PathBuf>,
+        application: ApplicationDefinition,
+        options: WatchOptions,
+    ) -> io::Result<Self> {
+        if options
+            .poll_interval
+            .is_some_and(|interval| interval.is_zero())
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Polling interval must be positive",
+            ));
+        }
+        let path = path.into();
+        let (requests, receiver) = mpsc::sync_channel(1);
+        let updates = Arc::new(Mutex::new(None));
+        let output = updates.clone();
+        thread::Builder::new()
+            .name("layout-config".into())
+            .spawn(move || {
+                let result = crate::terminal::capture_background_unwind(|| {
+                    watch(&path, &application, options, receiver, &output)
+                });
+                if result.result.is_err() {
+                    *output.lock().unwrap_or_else(|p| p.into_inner()) = Some(Err(Error::new(
+                        &Source::rust(path.display().to_string()),
+                        format!("Configuration worker failed: {}", result.panics.join("\n")),
+                    )));
+                }
+            })?;
+        Ok(Self { requests, updates })
+    }
+    /// Coalesce repeated requests; explicit reload bypasses the edit debounce.
+    pub fn request_reload(&self) -> bool {
+        !matches!(
+            self.requests.try_send(()),
+            Err(mpsc::TrySendError::Disconnected(_))
+        )
+    }
+    /// Latest observed result only; slow consumers cannot accumulate an unbounded queue.
+    pub fn take_update(&mut self) -> Option<Result<Reload, Error>> {
+        match self.updates.try_lock() {
+            Ok(mut update) => update.take(),
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner().take(),
+            Err(std::sync::TryLockError::WouldBlock) => None,
+        }
+    }
+}
+
+fn watch(
+    path: &std::path::Path,
+    application: &ApplicationDefinition,
+    options: WatchOptions,
+    requests: Receiver<()>,
+    updates: &Mailbox,
+) {
+    let mut edits = Edits::default();
+    let mut force = true;
+    let mut seen_file = false;
+    loop {
+        let snapshot = if options.allow_initial_missing
+            && !seen_file
+            && path.try_exists().is_ok_and(|exists| !exists)
+        {
+            Ok(String::new())
+        } else {
+            seen_file = true;
+            read_text(path)
+        };
+        if edits.observed.as_ref() != Some(&snapshot) {
+            updates.lock().unwrap_or_else(|p| p.into_inner()).take();
+        }
+        if let Some(source) = edits.observe(snapshot, Instant::now(), options.debounce, force) {
+            let result = source.and_then(|text| {
+                let document = parse(&path.display().to_string(), &text)?;
+                let configuration = application.resolve(&document.overrides)?;
+                Ok(Reload {
+                    document,
+                    configuration,
+                })
+            });
+            *updates.lock().unwrap_or_else(|p| p.into_inner()) = Some(result);
+        }
+        match options.poll_interval {
+            Some(interval) => match requests.recv_timeout(interval) {
+                Ok(()) => force = true,
+                Err(mpsc::RecvTimeoutError::Timeout) => force = false,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            },
+            None => match requests.recv() {
+                Ok(()) => force = true,
+                Err(_) => return,
+            },
+        }
+    }
+}
+
+#[derive(Default)]
+struct Edits {
+    observed: Option<Result<String, Error>>,
+    changed: Option<Instant>,
+}
+impl Edits {
+    fn observe(
+        &mut self,
+        snapshot: Result<String, Error>,
+        now: Instant,
+        debounce: Duration,
+        force: bool,
+    ) -> Option<Result<String, Error>> {
+        if self.observed.as_ref() != Some(&snapshot) {
+            self.observed = Some(snapshot);
+            self.changed = Some(now);
+        }
+        if force
+            || self
+                .changed
+                .is_some_and(|at| now.saturating_duration_since(at) >= debounce)
+        {
+            self.changed = None;
+            self.observed.clone()
+        } else {
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn partial_writes_are_debounced_and_manual_reload_can_retry_unchanged_text() {
+        let mut edits = Edits::default();
+        let now = Instant::now();
+        let delay = Duration::from_millis(200);
+        assert!(
+            edits
+                .observe(Ok("screen A [".into()), now, delay, false)
+                .is_none()
+        );
+        assert!(
+            edits
+                .observe(Ok("screen A [table]".into()), now + delay / 2, delay, false)
+                .is_none()
+        );
+        assert!(
+            edits
+                .observe(Ok("screen A [table]".into()), now + delay, delay, false)
+                .is_none()
+        );
+        assert_eq!(
+            edits.observe(Ok("screen A [table]".into()), now + delay * 2, delay, false),
+            Some(Ok("screen A [table]".into()))
+        );
+        assert!(
+            edits
+                .observe(Ok("screen A [table]".into()), now + delay * 3, delay, false)
+                .is_none()
+        );
+        assert!(
+            edits
+                .observe(Ok("screen A [table]".into()), now + delay * 4, delay, true)
+                .is_some()
+        );
+    }
+}

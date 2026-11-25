@@ -1,0 +1,31 @@
+// User-wide preferences beat application screen-specific defaults.
+pane table {
+  filter: { enable: true, location: 'pane' },
+  input: 'bottomBorder',
+  sort: { column: 'Value', direction: 'descending' },
+}
+
+// Settings only: inherit the Overview layout and its narrow variant.
+screen Overview { title: 'Configured overview' }
+
+// Supplying a grid replaces the layout and every variant together.
+screen 'Table only' { panes: { table: { columns: ['Value', 'Name'] } } } [
+  table table
+  notes empty
+] cols < 100 [
+  table
+  notes
+]
+
+// New screens use the same application-provided panes with independent view state.
+screen 'My overview' {
+  panes: {
+    table: { title: 'samples', sort: { direction: 'ascending' } },
+  },
+} [
+  table summary
+  table notes
+] (cols < 100 && rows >= 30) || cols < 70 [
+  table
+  summary
+]

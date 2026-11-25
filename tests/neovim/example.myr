@@ -1,0 +1,25 @@
+// Synthetic layout: app-defined settings, nested JSON5 and responsive grids.
+pane /* declaration context */ 'café' {
+  title: "screen [empty] } is text",
+  'custom-key': [true, false, null, 0x2A, +Infinity, -NaN, .5, 2.e3],
+  nested: {endpoint: 'https://example.test/*}', deep: [{note: "} ]"}]},
+  escapes: '\x41\u00E9\0',
+  continued: 'first\
+second',
+  /* A comment with } ] screen and pane */
+}
+pane account/history {title: 'history'} // Adjacent settings and declaration.
+pane notes/* no whitespace required */{title: 'notes'}
+screen "Overview" {panes: {'café': {border: false}}} [
+  café "two words" empty
+  café account/history 'empty'
+] cols <= 100 && (rows > 20 || cols >= 140) [
+  café
+  empty
+]
+screen /* next line name */
+  'two words' [notes]
+screen settingsOnly {title: 'settings only'}
+pane// name after a line comment
+  afterComment {title: 'still settings'}
+pane "two words" {title: "two words"}

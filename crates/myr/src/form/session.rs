@@ -1,0 +1,329 @@
+use super::Form;
+use crate::{
+    focus::{Focus, Mode, PaneId},
+    keys::{
+        Action, Binding, BindingGroup, CommandScope, Dispatch, Key, Keymap, KeymapOptions, Keys,
+    },
+    theme::Theme,
+};
+use crossterm::event::{KeyCode, KeyEvent, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::{
+    Frame,
+    layout::{Position, Rect},
+};
+use std::time::Instant;
+
+/// Optional form controller. Validation, saving and navigation belong to the host.
+pub struct FormSession {
+    pub form: Form,
+    pub focus: Focus,
+    keymap: Keymap,
+    keys: Keys,
+    submit: PaneId,
+    host_commands: bool,
+    commands: Option<Box<super::commands::FormCommands>>,
+}
+impl FormSession {
+    pub fn new(form: Form, submit: PaneId, hotkey: char) -> Result<Self, String> {
+        Self::with_options(form, submit, hotkey, KeymapOptions::default())
+    }
+    pub fn with_options(
+        form: Form,
+        submit: PaneId,
+        hotkey: char,
+        options: KeymapOptions,
+    ) -> Result<Self, String> {
+        let targets = form.targets();
+        if !targets.iter().any(|t| t.id == submit) {
+            return Err("Submit button missing from form".into());
+        }
+        let focus = Focus::new(targets.clone(), targets[0].id)?;
+        let mut bindings = Keymap::standard();
+        let ids = targets.iter().map(|t| t.id).collect::<Vec<_>>();
+        bindings.extend(super::bindings(&ids));
+        for target in &targets {
+            bindings.push(
+                Binding::new(
+                    vec![Key::char(hotkey)],
+                    Action::Custom("submit"),
+                    "Review and save",
+                )
+                .pane(target.id)
+                .kind(target.kind)
+                .command_scope(CommandScope::Pane)
+                .group(BindingGroup::Editing),
+            );
+        }
+        Ok(Self {
+            form,
+            focus,
+            keymap: Keymap::with_options(bindings, options)?,
+            keys: Keys::default(),
+            submit,
+            host_commands: false,
+            commands: None,
+        })
+    }
+    /// Delegate command presentation to a host that includes `form::commands()` in its catalog.
+    pub fn with_host_commands(mut self) -> Self {
+        self.host_commands = true;
+        self
+    }
+    pub fn mode(&self) -> Mode {
+        if self.commands.is_some() {
+            Mode::Command
+        } else {
+            self.focus.context().mode
+        }
+    }
+    pub fn bindings(&self) -> Vec<&Binding> {
+        self.keymap.active(self.focus.context()).collect()
+    }
+    pub fn key(&mut self, key: KeyEvent, now: Instant) -> Option<Action> {
+        if let Some(commands) = &mut self.commands {
+            let action = commands.key(key);
+            if action.is_some() {
+                self.commands = None;
+            }
+            return action.filter(|a| *a != Action::Escape);
+        }
+        let context = self.focus.context();
+        if context.mode == Mode::Insert {
+            match key.code {
+                KeyCode::Esc => {
+                    self.form.cancel_edit(context.pane);
+                    self.focus.set_mode(Mode::Normal);
+                }
+                KeyCode::Enter => {
+                    if !self.form.accept(context.pane) {
+                        self.focus.set_mode(Mode::Normal);
+                    }
+                }
+                KeyCode::Tab | KeyCode::BackTab => {
+                    self.form.cancel_edit(context.pane);
+                    if let Some(next) = self
+                        .form
+                        .cycle_field(context.pane, key.code == KeyCode::BackTab)
+                    {
+                        self.focus.focus(next);
+                        self.focus.set_mode(Mode::Normal);
+                    }
+                }
+                _ => {
+                    self.form.edit(context.pane, key);
+                }
+            }
+            return None;
+        }
+        match self.keys.feed(&self.keymap, context, key, now) {
+            Dispatch::Action(Action::Accept | Action::Insert, _) => {
+                if context.pane == self.submit {
+                    return Some(Action::Custom("submit"));
+                }
+                self.form.begin_edit(context.pane);
+                self.focus.set_mode(Mode::Insert);
+            }
+            Dispatch::Action(Action::NextField | Action::Down, _) => {
+                if let Some(next) = self.form.adjacent_field(context.pane, false) {
+                    self.focus.focus(next);
+                }
+            }
+            Dispatch::Action(Action::PreviousField | Action::Up, _) => {
+                if let Some(next) = self.form.adjacent_field(context.pane, true) {
+                    self.focus.focus(next);
+                }
+            }
+            Dispatch::Action(Action::FocusNext | Action::FocusPrevious, _) => {
+                if let Some(next) = self
+                    .form
+                    .cycle_field(context.pane, key.code == KeyCode::BackTab)
+                {
+                    self.focus.focus(next);
+                }
+            }
+            Dispatch::Action(Action::Commands, _) if !self.host_commands => {
+                self.commands = Some(Box::new(super::commands::FormCommands::new()));
+            }
+            Dispatch::Action(action, _) => return Some(action),
+            _ => (),
+        }
+        None
+    }
+    pub fn paste(&mut self, text: &str) {
+        if let Some(commands) = &mut self.commands {
+            commands.paste(text);
+        } else if self.focus.context().mode == Mode::Insert {
+            self.form.insert(self.focus.context().pane, text);
+        }
+    }
+    pub fn mouse(&mut self, event: MouseEvent) -> Option<Action> {
+        if let Some(commands) = &mut self.commands {
+            let action = commands.mouse(event);
+            if action.is_some() {
+                self.commands = None;
+            }
+            return action;
+        }
+        let pos = Position::new(event.column, event.row);
+        match event.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                if let Some(target) = self.focus.target_at(pos) {
+                    let chosen = match self.form.field_mut(target) {
+                        Some(super::FieldInput::Select(input)) => input.choose_at(pos),
+                        _ => false,
+                    };
+                    self.form.cancel_edit(self.focus.context().pane);
+                    self.focus.focus(target);
+                    self.focus.set_mode(Mode::Normal);
+                    if !chosen
+                        && matches!(
+                            self.form.field_mut(target),
+                            Some(super::FieldInput::Select(_))
+                        )
+                    {
+                        self.form.begin_edit(target);
+                        self.focus.set_mode(Mode::Insert);
+                    }
+                    if target == self.submit {
+                        return Some(Action::Custom("submit"));
+                    }
+                }
+            }
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
+                self.form.scroll_at(
+                    pos,
+                    if event.kind == MouseEventKind::ScrollUp {
+                        -3
+                    } else {
+                        3
+                    },
+                );
+            }
+            _ => (),
+        }
+        None
+    }
+    pub fn render(&mut self, frame: &mut Frame, area: Rect, active: bool, theme: Theme) {
+        self.focus.clear_areas();
+        self.form.render(
+            frame,
+            area,
+            &mut self.focus,
+            active && self.commands.is_none(),
+            theme,
+        );
+        if let Some(commands) = &mut self.commands {
+            commands.render(frame, area, theme);
+        }
+    }
+}
+
+impl crate::Widget for FormSession {
+    type Settings = ();
+    type Message = Action;
+    fn render(&mut self, frame: &mut Frame, view: crate::widget::View) {
+        self.render(frame, view.area, view.focused, view.theme);
+    }
+    fn event(
+        &mut self,
+        event: crate::widget::Event,
+        now: Instant,
+    ) -> crate::widget::Outcome<Action> {
+        use crate::widget::{Event, Outcome};
+        let message = match event {
+            Event::Key(key) => self.key(key, now),
+            Event::Mouse(mouse) => self.mouse(mouse),
+            Event::Paste(text) => {
+                self.paste(&text);
+                None
+            }
+            Event::Action(action @ (Action::Save | Action::SaveClose), _) => Some(action),
+            _ => return Outcome::Ignored,
+        };
+        message.map(Outcome::Message).unwrap_or(Outcome::Handled)
+    }
+    fn bindings(&self, _: PaneId) -> Vec<Binding> {
+        self.bindings().into_iter().cloned().collect()
+    }
+    fn configure(&mut self, _: &()) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        button::Button,
+        form::{Field, SelectInput, SelectOption},
+    };
+    use crossterm::event::KeyModifiers;
+    #[test]
+    fn field_motion_does_not_edit_text_and_submission_remains_explicit() {
+        let name = PaneId("name");
+        let kind = PaneId("kind");
+        let save = PaneId("save");
+        let mut session = FormSession::new(
+            Form::new(vec![
+                Field::new(name, "Name", ""),
+                Field::select(
+                    kind,
+                    "Kind",
+                    SelectInput::new(
+                        vec![
+                            SelectOption::new("a", "Alpha"),
+                            SelectOption::new("b", "Beta"),
+                        ],
+                        "a",
+                    )
+                    .unwrap(),
+                ),
+            ])
+            .unwrap()
+            .with_submit(Button::new(save, "save", 's').unwrap())
+            .unwrap(),
+            save,
+            's',
+        )
+        .unwrap();
+        let key =
+            |s: &mut FormSession, c| s.key(KeyEvent::new(c, KeyModifiers::NONE), Instant::now());
+        key(&mut session, KeyCode::Char('i'));
+        key(&mut session, KeyCode::Char('j'));
+        key(&mut session, KeyCode::Esc);
+        assert_eq!(session.form.value(name), Some("j"));
+        key(&mut session, KeyCode::Char('j'));
+        assert_eq!(session.focus.context().pane, kind);
+        key(&mut session, KeyCode::Enter);
+        key(&mut session, KeyCode::Down);
+        key(&mut session, KeyCode::Esc);
+        assert_eq!(session.form.value(kind), Some("a"));
+        key(&mut session, KeyCode::Char('j'));
+        assert_eq!(session.focus.context().pane, save);
+        assert_eq!(
+            key(&mut session, KeyCode::Enter),
+            Some(Action::Custom("submit"))
+        );
+        assert!(session.form.is_dirty());
+        key(&mut session, KeyCode::Char(':'));
+        assert_eq!(session.mode(), Mode::Command);
+        session.paste("w");
+        assert_eq!(key(&mut session, KeyCode::Enter), Some(Action::Save));
+        assert!(
+            session.form.is_dirty(),
+            "The host must acknowledge a successful save"
+        );
+        key(&mut session, KeyCode::Char(':'));
+        session.paste("wq");
+        assert_eq!(key(&mut session, KeyCode::Enter), Some(Action::SaveClose));
+        key(&mut session, KeyCode::Char(':'));
+        session.paste("unknown");
+        assert_eq!(key(&mut session, KeyCode::Enter), None);
+        assert_eq!(session.mode(), Mode::Command);
+        assert_eq!(key(&mut session, KeyCode::Esc), None);
+        assert_eq!(session.mode(), Mode::Normal);
+        session = session.with_host_commands();
+        assert_eq!(
+            key(&mut session, KeyCode::Char(':')),
+            Some(Action::Commands)
+        );
+    }
+}

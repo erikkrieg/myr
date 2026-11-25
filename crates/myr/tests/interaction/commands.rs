@@ -1,0 +1,241 @@
+use super::*;
+use myr::{
+    commands::{Command, Commands},
+    keys::CommandScope,
+};
+
+#[test]
+fn commands_validate_names_and_reject_conflicts_without_duplicating_key_aliases() {
+    for name in [
+        "",
+        "sort by",
+        "Sort",
+        "edit-screen",
+        "edit_screen",
+        "1sort",
+        "sort!",
+        "café",
+    ] {
+        let error =
+            Commands::new(vec![Command::new(name, "Description", Action::Sort)]).unwrap_err();
+        assert!(error.contains("camelCase"), "{error}");
+    }
+    for name in ["sort", "editScreen", "export2026"] {
+        assert!(Commands::new(vec![Command::new(name, "", Action::Sort)]).is_ok());
+    }
+    let command = Command::new("sort", "Sort by column", Action::Sort);
+    assert_eq!(
+        Commands::new(vec![command.clone(), command.clone()])
+            .unwrap()
+            .entries()
+            .len(),
+        1
+    );
+    let error = Commands::new(vec![
+        command,
+        Command::new("sort", "Something else", Action::Back),
+    ])
+    .unwrap_err();
+    assert!(error.contains("sort"));
+    assert!(
+        Commands::new(vec![
+            Command::new("editScreen", "First", Action::Insert),
+            Command::new("editscreen", "Second", Action::Insert),
+        ])
+        .is_err()
+    );
+}
+
+#[test]
+fn command_search_matches_names_and_descriptions_but_exact_names_win() {
+    let commands = Commands::new(vec![
+        Command::new(
+            "editScreen",
+            "Form in screen pane",
+            Action::Custom("screen"),
+        ),
+        Command::new("edit", "Form in floating pane", Action::Custom("floating")),
+        Command::new("sort", "Sort by column", Action::Sort),
+    ])
+    .unwrap();
+    let mut picker = commands.picker();
+    for (query, expected) in [
+        ("column", vec![2]),
+        ("sort column", vec![2]),
+        ("FORM", vec![0, 1]),
+        ("form floating", vec![1]),
+        ("editScreen", vec![0]),
+        ("not-present", vec![]),
+    ] {
+        picker.query.set(query);
+        picker.refresh();
+        assert_eq!(picker.rows.ids(), expected, "{query}");
+    }
+    picker.query.set("edit");
+    picker.refresh();
+    assert_eq!(picker.current().unwrap().id, 1);
+    assert_eq!(picker.current().unwrap().label, "edit");
+    assert_eq!(
+        commands.entries()[picker.current().unwrap().id].action,
+        Action::Custom("floating")
+    );
+    let mut ordinary = Picker::new(vec![Item::new(0, "Name", "Unrelated preview")]).unwrap();
+    ordinary.query.set("Unrelated");
+    ordinary.refresh();
+    assert!(
+        ordinary.rows.ids().is_empty(),
+        "Preview prose is not implicitly searchable"
+    );
+}
+
+#[test]
+fn keymap_catalog_preserves_scope_and_separates_names_from_help_labels() {
+    let binding = Binding::new(
+        vec![Key::char('e')],
+        Action::Custom("edit-screen"),
+        "Form in screen pane",
+    )
+    .command("editScreen")
+    .command_scope(CommandScope::Pane)
+    .pane(TABLE);
+    let mut bindings = Keymap::standard();
+    bindings.push(binding.clone());
+    let map = Keymap::new(bindings).unwrap();
+    let context = context(Mode::Normal, Kind::Rows);
+    let commands = map.command_catalog(context, CommandScope::Pane);
+    let edit = commands
+        .entries()
+        .iter()
+        .find(|c| c.name == "editScreen")
+        .unwrap();
+    assert_eq!(edit.description, "Form in screen pane");
+    assert_eq!(
+        commands
+            .entries()
+            .iter()
+            .filter(|c| c.name == "nextRow")
+            .count(),
+        1
+    );
+    assert!(
+        !commands
+            .entries()
+            .iter()
+            .any(|c| c.action == Action::Parent)
+    );
+    assert!(
+        map.commands(context, CommandScope::Pane)
+            .any(|b| b.label == "Form in screen pane")
+    );
+    assert!(Keymap::new(vec![binding.clone().command("invalid command")]).is_err());
+    assert!(
+        Keymap::new(vec![
+            binding,
+            Binding::new(vec![Key::char('z')], Action::Sort, "Conflict")
+                .command("editScreen")
+                .command_scope(CommandScope::Pane)
+                .pane(TABLE)
+        ])
+        .is_err()
+    );
+}
+
+#[test]
+fn command_columns_are_aligned_headerless_and_descriptions_stay_dim() {
+    for color in [false, true] {
+        for width in [32, 80, 120] {
+            let theme = Theme::new(color);
+            let commands = Commands::new(vec![
+                Command::new("sort", "Sort by column", Action::Sort),
+                Command::new("editScreen", "Form in screen pane", Action::Insert),
+            ])
+            .unwrap();
+            let mut picker = commands.picker();
+            let table = commands.table(theme);
+            assert_eq!(table.height_for_rows(2), 2);
+            let mut terminal = Terminal::new(TestBackend::new(width, 6)).unwrap();
+            terminal
+                .draw(|frame| {
+                    table.render(frame, frame.area(), &mut picker.rows, true, theme);
+                })
+                .unwrap();
+            let buffer = terminal.backend().buffer();
+            assert_eq!(buffer[(0, 0)].symbol(), "s");
+            assert_eq!(
+                buffer[(0, 0)].fg,
+                if color { Color::Reset } else { Color::Black }
+            );
+            assert_eq!(buffer[(12, 0)].symbol(), "S");
+            assert_eq!(
+                buffer[(12, 0)].fg,
+                if color { Color::Reset } else { Color::DarkGray }
+            );
+            assert_eq!(
+                buffer[(12, 0)].bg,
+                if color {
+                    Color::Rgb(43, 39, 63)
+                } else {
+                    Color::White
+                }
+            );
+            assert_eq!(buffer[(0, 1)].symbol(), "e");
+            assert!(!buffer[(0, 1)].modifier.contains(Modifier::DIM));
+            assert_eq!(buffer[(12, 1)].symbol(), "F");
+            assert!(buffer[(12, 1)].modifier.contains(Modifier::DIM));
+            assert_eq!(buffer[(0, 2)].symbol(), " ", "No footer or rule");
+            picker.query.set("sort");
+            picker.refresh();
+            terminal
+                .draw(|frame| {
+                    table.render(frame, frame.area(), &mut picker.rows, true, theme);
+                })
+                .unwrap();
+            let buffer = terminal.backend().buffer();
+            assert_eq!(
+                buffer[(12, 0)].symbol(),
+                "S",
+                "Filtering preserves column widths"
+            );
+            assert_eq!(buffer[(0, 1)].symbol(), " ");
+        }
+    }
+}
+
+#[test]
+fn explicit_bang_aliases_resolve_without_changing_normal_quit() {
+    let commands = Commands::new(vec![
+        Command::new("quit", "Quit", Action::Custom("quit")).aliases(&["q"]),
+        Command::new(
+            "forceQuit",
+            "Quit without saving",
+            Action::Custom("forceQuit"),
+        )
+        .aliases(&["q!", "quit!"]),
+    ])
+    .unwrap();
+    for (query, expected) in [("q", 0), ("quit", 0), ("q!", 1), ("quit!", 1)] {
+        assert_eq!(
+            commands
+                .complete(&myr::input::TextInput::new(query))
+                .current()
+                .unwrap()
+                .id,
+            expected
+        );
+    }
+    for aliases in [&["!"][..], &["q!!"][..], &["q !"][..], &["q!foo"][..]] {
+        assert!(
+            Commands::new(vec![
+                Command::new("quit", "", Action::Back).aliases(aliases)
+            ])
+            .is_err()
+        );
+    }
+    assert!(
+        Commands::new(vec![
+            Command::new("quit", "", Action::Back).aliases(&["q!"]),
+            Command::new("forceQuit", "", Action::Forward).aliases(&["q!"]),
+        ])
+        .is_err()
+    );
+}
