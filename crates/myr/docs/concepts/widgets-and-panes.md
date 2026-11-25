@@ -58,7 +58,8 @@ alternative: draw the frame and receive the content rectangle for custom renderi
 
 The derive forwards this behavior to the marked field. It does not generate a data
 model, persistence, or application routing. Implement `Widget` directly for custom
-behavior; [the starter](../getting-started.md) does exactly that.
+behavior, or compose an existing widget as [the starter](../getting-started.md)
+does with `FormSession`.
 
 > [!IMPORTANT]
 > Retain widgets or their state between frames. Recreating a widget on every draw

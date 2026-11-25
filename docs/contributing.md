@@ -65,10 +65,11 @@ For the smallest configuration example:
 cargo run --locked -p myr --features layout-config --example starter
 ```
 
-Change the title in `crates/myr/examples/starter/app.myr` and the greeting in
-`crates/myr/examples/starter/main.rs`, then rerun. The border label comes from the
-layout; the widget content comes from Rust. This is a framework example-development
-exercise, separate from the user tutorial's independent app.
+Change the title in `crates/myr/examples/starter/app.myr` and the form defaults in
+`crates/myr/examples/starter/main.rs`, then rerun. The layout controls the frame;
+`FormSession` handles modal input, and the application applies saved values.
+This is a framework example-development exercise, separate from the user
+tutorial's independent app.
 
 ## Choose focused checks
 

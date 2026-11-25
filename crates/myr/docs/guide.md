@@ -23,7 +23,7 @@ choose the concepts and interactions you need.
 
 | Task | Guide | Example source |
 | --- | --- | --- |
-| Render a custom widget | [First app](getting-started.md) | [starter](../examples/starter/main.rs) |
+| Build a modal form with a `.myr` layout | [First app](getting-started.md) | [starter](../examples/starter/main.rs) |
 | Display and sort records | [Tables](reference/tables.md) | [playground](../examples/playground/main.rs) |
 | Add keyboard, mouse, or form input | [Interaction](reference/interaction.md) | [playground](../examples/playground/main.rs) |
 | Add help, commands, logs, or history | [Utility panes](reference/utility-panes.md) | [layout](../examples/layout/main.rs) |
@@ -34,7 +34,7 @@ choose the concepts and interactions you need.
 
 | Task | Read |
 | --- | --- |
-| Add an embedded `.myr` file to your app | [First layout](recipes/first-layout.md) |
+| Customize an embedded `.myr` file | [Pane configuration](recipes/first-layout.md) |
 | Understand grids, settings, and override priority | [The `.myr` language](layout.md) |
 | Register panes and apply user edits live | [Configuration integration](recipes/configuration.md) |
 | Edit one pane, one screen, or the whole config | [Scoped editing](recipes/editing-config.md) |

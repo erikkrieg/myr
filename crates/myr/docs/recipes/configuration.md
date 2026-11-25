@@ -20,7 +20,7 @@ to the same layout model, whether their declarations started in Rust or `.myr`.
 
 ## Start with the runnable example
 
-For your own app, first [embed a layout](first-layout.md). To explore live overrides
+For your own app, first [build the configured starter app](../getting-started.md). To explore live overrides
 without writing the reload integration yet, launch the packaged layout demo.
 This requires Nix with flakes and SSH access to the private repository:
 

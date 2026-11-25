@@ -17,7 +17,10 @@ Keep two distinct paths:
 The README quickstart and starter guide must show adding the supported dependency,
 a complete minimal Rust application, any required `.myr` file, the run command,
 and the expected result. Editing strings in Myr's bundled examples is not a
-substitute for teaching library adoption.
+substitute for teaching library adoption. The small app should demonstrate
+Myr's modal interaction and `.myr` configuration, with a short keyboard exercise
+and an observable configuration change. Use shared components, not a hand-built
+interaction that hides what the framework provides.
 
 Myr is Nix-first. Offer optional demos through verified flake-based `nix run`
 commands that do not require a manual checkout. Check actual flake exports and

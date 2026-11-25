@@ -23,10 +23,10 @@ With [the config CLI installed](lsp.md#install), validate your user file against
 myr-config check ui.myr --catalog my-app.catalog.json
 ```
 
-For the `home` screen and `greeting` pane from the [first-layout guide](../crates/myr/docs/recipes/first-layout.md):
+For the `home` screen and `profile` pane from the [starter guide](../crates/myr/docs/getting-started.md):
 
 ```sh
-myr-config explain ui.myr --catalog my-app.catalog.json --screen home --pane greeting --setting /title
+myr-config explain ui.myr --catalog my-app.catalog.json --screen home --pane profile --setting /title
 ```
 
 Setting paths use JSON Pointer escaping (`~1` for `/`, `~0` for `~`). In Rust,

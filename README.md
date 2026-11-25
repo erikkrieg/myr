@@ -32,9 +32,12 @@ live reload. Your application owns its data and decides what user actions mean.
 
 ## Quickstart
 
-**Build a TUI in your own application.** You need Rust 1.90+ and an interactive
-terminal. Myr is currently private: your GitHub SSH identity must have access to
-`erikkrieg/myr`.
+**Build a small profile editor in your own Rust app.** Navigate in Normal mode,
+type in Insert mode, and apply changes with `:w`. A `.myr` file defines the pane
+and its place on the screen.
+
+You need Rust 1.90+ and an interactive terminal. Myr is currently private: your
+GitHub SSH identity must have access to `erikkrieg/myr`.
 
 For a Nix-provided Rust toolchain, enter the consumer shell from any directory:
 
@@ -59,42 +62,132 @@ Add Myr from `main` to `Cargo.toml`:
 [dependencies.myr]
 git = "ssh://git@github.com/erikkrieg/myr.git"
 branch = "main"
+features = ["layout-config"]
 ```
 
-Replace `src/main.rs` with this complete application:
+Create `src/app.myr`:
+
+```text
+pane profile {
+  title: 'profile',
+  border: true,
+}
+screen home [profile]
+```
+
+Replace `src/main.rs` with the complete application below. It uses Myr's form
+controller for editing and keeps the saved values in application state.
+
+<details>
+<summary><strong>Complete src/main.rs</strong></summary>
 
 ```rust
 use myr::{
-    crossterm::event::{Event, KeyCode, KeyEventKind},
-    pane::Pane,
-    ratatui::{Frame, widgets::Paragraph},
+    button::Button,
+    crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers},
+    focus::{Kind, Mode, PaneId},
+    form::{Field, Form, FormSession},
+    keys::Action,
+    layout::{self, Overrides, PaneCatalog, PaneSpec, ResolvedScreen},
+    pane::{Footer, Presentation},
+    ratatui::{Frame, layout::Size, widgets::Paragraph},
     terminal::{self, Application},
-    theme::Theme,
-    widget::{Draw, View},
+    theme::{Role, Theme},
 };
+use std::{error::Error, time::Instant};
+
+const PROFILE: PaneId = PaneId("profile");
+const NAME: PaneId = PaneId("name");
+const TEAM: PaneId = PaneId("team");
+const APPLY: PaneId = PaneId("apply");
 
 struct App {
+    screen: ResolvedScreen,
+    form: FormSession,
+    saved: String,
     quit: bool,
+}
+
+impl App {
+    fn definition() -> Result<layout::ApplicationDefinition, Box<dyn Error>> {
+        let catalog = PaneCatalog::new(vec![PaneSpec {
+            name: "profile".to_owned().into(),
+            id: PROFILE,
+            kind: Kind::Display,
+            minimum: Size::new(28, 12),
+            widget: Default::default(),
+            defaults: Default::default(),
+        }])?;
+        Ok(layout::parse("app.myr", include_str!("app.myr"))?.application(&catalog)?)
+    }
+
+    fn new() -> Result<Self, Box<dyn Error>> {
+        let config = Self::definition()?.resolve(&Overrides::default())?;
+        let form = Form::new(vec![
+            Field::new(NAME, "name", "Ada"),
+            Field::new(TEAM, "team", "platform"),
+        ])?
+        .with_submit(Button::new(APPLY, "apply", 'a')?)?;
+        Ok(Self {
+            screen: config.screen("home").ok_or("Missing home screen")?.clone(),
+            form: FormSession::new(form, APPLY, 'a')?,
+            saved: "Saved: Ada · platform".into(),
+            quit: false,
+        })
+    }
 }
 
 impl Application for App {
     fn draw(&mut self, frame: &mut Frame) {
-        Pane::new("hello")
-            .focused(true)
-            .with_widget(Draw(|frame: &mut Frame, view: View| {
-                frame.render_widget(Paragraph::new("Hello from Myr"), view.area);
-            }))
-            .draw(frame, frame.area(), Theme::new(true));
+        let area = frame.area();
+        let theme = Theme::new(std::env::var_os("NO_COLOR").is_none());
+        let Ok(targets) = self.screen.layout().select(area.as_size()).targets(area) else {
+            frame.render_widget(Paragraph::new("Resize to at least 28 × 12"), area);
+            return;
+        };
+        for target in targets {
+            Presentation {
+                area: target.area,
+                screen: area,
+                focused: true,
+                active: true,
+                theme,
+            }
+            .pane(self.screen.pane(target.id).unwrap())
+            .title_right(theme.line(self.form.mode().label(), Role::Muted))
+            .footer(Footer::new(self.saved.as_str()))
+            .with_widget(&mut self.form)
+            .draw(frame, target.area, theme);
+        }
     }
 
     fn event(&mut self, event: Event) -> bool {
-        if let Event::Key(key) = event
-            && key.kind == KeyEventKind::Press
-            && matches!(key.code, KeyCode::Char('q') | KeyCode::Esc)
-        {
-            self.quit = true;
+        match event {
+            Event::Key(key) if key.kind != KeyEventKind::Release => {
+                if (key.code == KeyCode::Char('q') && self.form.mode() == Mode::Normal)
+                    || (key.code == KeyCode::Char('c')
+                        && key.modifiers.contains(KeyModifiers::CONTROL))
+                {
+                    self.quit = true;
+                } else if let Some(action) = self.form.key(key, Instant::now())
+                    && matches!(
+                        action,
+                        Action::Custom("submit") | Action::Save | Action::SaveClose
+                    )
+                {
+                    self.saved = format!(
+                        "Saved: {} · {}",
+                        self.form.form.value(NAME).unwrap(),
+                        self.form.form.value(TEAM).unwrap()
+                    );
+                    self.form.form.mark_saved();
+                    self.quit = action == Action::SaveClose;
+                }
+            }
+            Event::Paste(text) => self.form.paste(&text),
+            _ => return false,
         }
-        false
+        true
     }
 
     fn finished(&self) -> bool {
@@ -102,10 +195,13 @@ impl Application for App {
     }
 }
 
-fn main() -> std::io::Result<()> {
-    terminal::run(&mut App { quit: false })
+fn main() -> Result<(), Box<dyn Error>> {
+    terminal::run(&mut App::new()?)?;
+    Ok(())
 }
 ```
+
+</details>
 
 Run it:
 
@@ -113,12 +209,22 @@ Run it:
 cargo run
 ```
 
-A pane titled **hello** displays **Hello from Myr**. Press <kbd>q</kbd> or
-<kbd>Esc</kbd> to quit and return to your terminal. This app needs no `.myr` file;
-its pane is defined in Rust.
+The **profile** pane opens in **NORMAL** mode with a name, a team, and an apply
+button. Its footer shows **Saved: Ada · platform**.
 
-**Continue:** [Your first Myr app](crates/myr/docs/getting-started.md) explains the
-pieces and shows how to change the content, then add file-based layout.
+| Try | What happens |
+| --- | --- |
+| `j`, then `i` | Focus **team**, then enter **INSERT** mode |
+| `Ctrl-u`, then type `jupiter` | Replace the team; `j` now types text instead of moving focus |
+| `Esc` | Return to Normal mode, keeping the draft |
+| `:w`, then `Enter` | Apply the draft; the footer becomes **Saved: Ada · jupiter** |
+| `q` | Quit from Normal mode |
+
+This example saves in memory; values reset on restart. To customize the frame,
+change `title` in `src/app.myr` and run `cargo run` again. The embedded configuration rebuilds with your app.
+
+**Continue:** [Your first Myr app](crates/myr/docs/getting-started.md) walks through
+the mode changes, the layout connection, and where your save logic belongs.
 
 ## Build with Myr
 
@@ -140,16 +246,13 @@ Check [compatibility](docs/releases.md) when updating your dependency.
 
 ## Configure with .myr
 
-Enable the `layout-config` feature to define panes and screen arrangements in `.myr`:
+The quickstart embeds `.myr` as application defaults: JSON5 settings describe the
+pane, and `[profile]` places it in a screen grid. Rust supplies the widget and
+its behavior.
 
-```text
-pane greeting { title: 'hello' }
-screen home [greeting]
-```
-
-Your app registers the `greeting` pane and supplies its widget. It can embed this
-file as its defaults and load user overrides separately. Start with
-[a complete configured app](crates/myr/docs/recipes/first-layout.md), then explore
+Apps can also load user overrides so people can rearrange screens and change
+exposed settings while the app runs. Start with
+[customizing the starter pane](crates/myr/docs/recipes/first-layout.md), then explore
 [the language](crates/myr/docs/layout.md) and [live user configuration](crates/myr/docs/recipes/configuration.md).
 
 [Neovim highlighting](docs/neovim.md) and a standalone [language server and formatter](docs/lsp.md)
