@@ -58,3 +58,10 @@ SOURCE.json in distributed plugins records the reviewed commit. Report issues
 against Myr; do not edit the generated repository directly.
 
  vim:tw=78:ts=8:ft=help:norl:
+
+Formatting ~
+    :lua vim.lsp.buf.format()
+The server formats valid .myr documents with two-space JSON5 and aligned grid
+columns, preserving comments and literals. Invalid files keep their text. This
+plugin does not enable format-on-save. Use matching server/runtime releases;
+:checkhealth myr reports the server identity and exported runtime revision.

@@ -8,6 +8,9 @@ from pathlib import Path
 import subprocess
 import tarfile
 import tempfile
+import tomllib
+import shutil
+import re
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "https://github.com/erikkrieg/myr"
@@ -37,8 +40,35 @@ def export_plugin(destination, revision):
         path.write_bytes(content)
         files[name] = hashlib.sha256(content).hexdigest()
     (destination / "SOURCE.json").write_text(json.dumps({
-        "repository": SOURCE, "revision": revision, "sha256": files,
+        **identity(revision), "sha256": files,
     }, indent=2) + "\n")
+
+
+def identity(revision):
+    package = tomllib.loads(git("show", f"{revision}:Cargo.toml").decode())["workspace"]["package"]
+    return {"repository": SOURCE, "revision": revision, "version": package["version"],
+            "catalogVersion": 1, "neovimMinimum": "0.11", "rustMinimum": package["rust-version"]}
+
+
+def export_tools(destination, revision, server, config, target):
+    revision = commit(revision)
+    if not re.fullmatch(r"[a-z0-9_-]+", target):
+        raise ValueError("Target must be a Rust target triple")
+    metadata = identity(revision)
+    expected = f'{metadata["version"]} ({revision}; catalog {metadata["catalogVersion"]})'
+    for name, binary in [("myr-lsp", server), ("myr-config", config)]:
+        version = subprocess.check_output([str(binary.resolve()), "--version"], timeout=3).decode().strip()
+        if version != f"{name} {expected}":
+            raise ValueError(f"{name} identity does not match the requested source revision: {version}")
+    destination.mkdir(parents=True, exist_ok=False)
+    (destination / "bin").mkdir()
+    hashes = {}
+    for name, binary in [("myr-lsp", server), ("myr-config", config)]:
+        path = destination / "bin" / name
+        shutil.copyfile(binary, path)
+        path.chmod(0o755)
+        hashes[f"bin/{name}"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    (destination / "SOURCE.json").write_text(json.dumps({**metadata,"target":target,"sha256":hashes}, indent=2)+"\n")
 
 
 def archive(directory):
@@ -96,12 +126,22 @@ def main():
     plugin.add_argument("destination", type=Path)
     plugin.add_argument("--revision", default="HEAD")
     plugin.add_argument("--archive", action="store_true")
+    binaries = commands.add_parser("tools")
+    binaries.add_argument("destination", type=Path)
+    binaries.add_argument("--revision", default="HEAD")
+    binaries.add_argument("--server", type=Path, required=True)
+    binaries.add_argument("--config", type=Path, required=True)
+    binaries.add_argument("--target", required=True)
+    binaries.add_argument("--archive", action="store_true")
     publish = commands.add_parser("publish-neovim")
     publish.add_argument("--repository", default="erikkrieg/myr.nvim")
     publish.add_argument("--revision", default="HEAD")
     args = parser.parse_args()
     if args.command == "publish-neovim":
         publish_plugin(args.repository, args.revision)
+    elif args.command == "tools":
+        export_tools(args.destination, args.revision, args.server, args.config, args.target)
+        print(archive(args.destination) if args.archive else args.destination)
     else:
         export_plugin(args.destination, args.revision)
         print(archive(args.destination) if args.archive else args.destination)

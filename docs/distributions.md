@@ -12,8 +12,8 @@ Myr has one source repository and separate installation units:
 
 Build the standalone server with `nix build .#myr-lsp`, or install from a pinned
 private revision with `nix profile add 'git+ssh://git@github.com/erikkrieg/myr?rev=COMMIT#myr-lsp'`.
-The output contains `bin/myr-lsp`; editors launch it with `--stdio`. Nix supports
-both ARM and Intel macOS/Linux. Only supported host platforms can execute it.
+The output contains `bin/myr-lsp`; editors launch it with `--stdio`. Nix defines ARM and Intel macOS/Linux outputs. ARM macOS is verified in this
+quality pass; other outputs require qualification before release.
 
 Without Nix, use the pinned Rust toolchain and
 `cargo install --locked --path crates/myr-lsp --root ~/.local` from a checkout.
@@ -21,6 +21,11 @@ This compiles the server and language dependencies, not the TUI framework.
 Server installation and plugin installation are independent. No package currently
 appears in Mason or a public registry, and no prebuilt cross-platform releases
 are promised. The repository is private and requires Git credentials.
+
+The standalone config CLI is `nix build .#myr-config` (`bin/myr-config`). It
+validates, explains and formats `.myr` without the terminal framework.
+See [release policy and artifact export](releases.md) for versions, source identity
+and distribution checks.
 
 ## Neovim
 

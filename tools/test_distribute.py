@@ -15,6 +15,7 @@ class DistributionTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
+        (root / "Cargo.toml").write_bytes((distribute.ROOT / "Cargo.toml").read_bytes())
         for name in distribute.PLUGIN_FILES:
             destination = root / "editors/neovim" / name
             destination.parent.mkdir(parents=True, exist_ok=True)
@@ -40,6 +41,28 @@ class DistributionTests(unittest.TestCase):
                 self.assertEqual(hashlib.sha256((root / name).read_bytes()).hexdigest(), digest)
             with self.assertRaises(FileExistsError):
                 distribute.export_plugin(root, "HEAD")
+
+    def test_tool_export_requires_matching_revision_and_records_binary_hashes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            revision = distribute.commit("HEAD")
+            version = distribute.identity(revision)["version"]
+            binaries = []
+            for name in ["myr-lsp", "myr-config"]:
+                binary = root / name
+                binary.write_text(f"#!/bin/sh\nprintf '%s\\n' '{name} {version} ({revision}; catalog 1)'\n")
+                binary.chmod(0o755)
+                binaries.append(binary)
+            destination = root / "tools"
+            distribute.export_tools(destination, revision, *binaries, "synthetic-target")
+            metadata = json.loads((destination / "SOURCE.json").read_text())
+            self.assertEqual(metadata["target"], "synthetic-target")
+            for name,digest in metadata["sha256"].items():
+                self.assertEqual(hashlib.sha256((destination / name).read_bytes()).hexdigest(),digest)
+            binaries[0].write_text("#!/bin/sh\necho mismatched\n")
+            with self.assertRaises(ValueError):
+                distribute.export_tools(root / "bad", revision, *binaries, "synthetic-target")
+            self.assertFalse((root / "bad").exists())
 
     def test_archive_is_reproducible_and_has_no_build_inputs(self):
         with tempfile.TemporaryDirectory() as temp:

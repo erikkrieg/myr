@@ -9,6 +9,10 @@ fn main() {
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
     let command = args.next().unwrap_or_default();
+    if command == "--version" {
+        println!("myr-config {}", myr_language::identity::version());
+        return Ok(());
+    }
     if matches!(command.as_str(), "" | "--help") {
         println!(
             "myr-config check FILE [--catalog CATALOG]\nmyr-config format FILE [--check]\nmyr-config explain FILE --catalog CATALOG --screen SCREEN --pane PANE --setting /path/to/key"

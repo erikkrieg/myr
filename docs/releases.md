@@ -1,0 +1,59 @@
+# Compatibility and releases
+
+Myr is private and experimental. `0.1.0` is the current development line, not a
+promise that every commit on main is interchangeable. Pin a reviewed Git revision
+for applications and editor distributions. Breaking Rust API or `.myr` grammar
+changes require an upgrade note and a minor version bump before the next tagged
+release. Patch releases preserve public behavior and accepted configuration.
+Persisted recovery and catalog formats carry independent versions; unknown
+versions are rejected without deleting drafts or guessing their meaning.
+
+Use server, plugin and application catalog exports from the same release/source
+revision when possible. The plugin speaks standard LSP, but available settings and
+language features depend on the server and the host's catalog. Re-export the catalog
+after changing app defaults or declared settings. The plugin contains no server
+binary, application state or Rust sources. No public registry/Mason distribution
+or license change is implied.
+
+Rust minimum: 1.90 (pinned in the workspace). Neovim minimum for the LSP setup and
+health module: 0.11. Nix definitions cover ARM/Intel macOS and Linux; this quality
+pass is verified on ARM macOS only. Other targets need a native smoke check before
+a release claims support. Windows terminal/editor integration is not qualified.
+Suspend remains the editor fallback when a supported multiplexer is unavailable.
+
+## Manual release (CI is intentionally out of scope)
+
+1. Review the changelog, API/language changes, catalog/recovery versions and upgrade
+   notes. Commit a clean source tree; record the exact revision and chosen targets.
+2. Run focused checks for changes, then the appropriate integration/package checks.
+   Keep Cargo/Nix runs serial and bounded as in `development-loop.md`. Build the
+   standalone tools with `MYR_BUILD_REVISION=COMMIT cargo build --locked --release
+   -p myr-lsp -p myr-language --bins`, or use the pinned Nix packages. Nix records its
+   source revision (and explicitly marks dirty inputs).
+3. Verify `myr-lsp --version`, `myr-config --version`, and an actual Neovim session.
+   Unstamped local builds report `development`; they are not release artifacts.
+4. Export the tools with `python3 -B tools/distribute.py tools DEST --revision COMMIT
+   --server target/release/myr-lsp --config target/release/myr-config
+   --target aarch64-apple-darwin --archive`. Export the plugin using the same revision
+   and `neovim DEST --revision COMMIT --archive`. Use Python 3.11 or newer.
+5. Check the manifest hashes, target and versions; install the exported runtime
+   without the monorepo on Neovim's runtime path. Smoke-test those binaries and
+   plugin. Archives have stable ordering, ownership and timestamps. Binary builds
+   are not claimed bit-reproducible across different compilers/platforms.
+6. Tag the reviewed commit and publish the private artifacts/plugin with source
+   metadata and checksums. Record validation and verified platforms. Do not publish
+   untested target binaries or user configuration. Update application pins only
+   after its focused integration checks pass.
+
+The exporter verifies tool-reported revision/version and records hashes; this is
+traceability, not a signed supply-chain attestation. It does not cross-compile.
+The declared target must match the machine that built and tested the executable.
+
+## Upgrading this development line
+
+Existing `.myr` syntax and user overrides remain accepted. Catalog v1 is optional;
+without it the LSP offers syntax/document services and the CLI labels checks as
+syntax-only. Formatting is explicit. Durable drafts are opt-in for other apps;
+The layout playground enables them. Before upgrading with an editor
+open, close it and synchronize or retain the draft; do not delete the recovery
+metadata to clear a conflict.

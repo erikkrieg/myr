@@ -21,7 +21,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     while let Some(argument) = args.next() {
         match argument.as_str() {
             "--version" => {
-                println!("myr-lsp {}", env!("CARGO_PKG_VERSION"));
+                println!("myr-lsp {}", myr_language::identity::version());
                 return Ok(());
             }
             "--help" => {
@@ -56,7 +56,7 @@ fn serve(connection: &Connection, catalog: Option<Arc<Catalog>>) -> Result<(), B
                 "documentFormattingProvider":true,"documentSymbolProvider":true,"definitionProvider":true,"hoverProvider":true,
                 "completionProvider":{"resolveProvider":false}
             },
-            "serverInfo":{"name":"myr-lsp","version":env!("CARGO_PKG_VERSION")}
+            "serverInfo":{"name":"myr-lsp","version":myr_language::identity::version()}
         }),
     )?;
     let mut documents = BTreeMap::<String, OpenDocument>::new();
