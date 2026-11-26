@@ -146,6 +146,9 @@ impl<Id: Ord + Clone> Rows<Id> {
             self.anchor = Some(self.cursor);
         }
     }
+    pub fn is_visual(&self) -> bool {
+        self.anchor.is_some()
+    }
     pub fn cancel_visual(&mut self) {
         self.anchor = None;
     }

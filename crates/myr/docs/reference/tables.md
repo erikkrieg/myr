@@ -100,9 +100,11 @@ input and opens its preferred sort picker.
 | `set_sorting_enabled(false)` | Hide sorting while retaining its choice and typed values for re-enabling |
 | `replace(table, picker, visible_ids)` | Apply fresh data or a host-specific filter projection without replacing interaction state |
 
-The default matcher uses the picker's search text. Apps can supply their own visible
-IDs and totals through `replace`; domain records and report calculations stay in the
-app. Clear `session.sort` before replacing a schema whose sortable columns differ.
+The default matcher uses the picker's search text. Set
+`session.filtering = Filtering::Application` to update the query without local
+matching, then supply visible IDs and totals through `replace` after input events.
+This also supports search indexes larger than the formatted projection. Domain
+records and report calculations stay in the app. Clear `session.sort` before replacing a schema whose sortable columns differ.
 For simpler views, `Table::view(&mut rows)` remains available without a session.
 
 `Table::set_sorting_enabled` also works directly. Disabling preserves ranks and the

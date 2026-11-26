@@ -122,3 +122,32 @@ fn replacement_errors_leave_the_current_session_intact() {
     assert!(session.replace(table, picker, vec![1, 1]).is_err());
     assert_eq!(session.picker.rows.ids(), &[1, 3, 2]);
 }
+
+#[test]
+fn application_filtering_accepts_a_search_index_larger_than_the_rendered_projection() {
+    let mut session = session();
+    session.filtering = myr::table::Filtering::Application;
+    action(&mut session, Action::Filter);
+    session.event(Event::Paste("Beta".into()), Instant::now());
+    assert_eq!(session.picker.query.value(), "Beta");
+    assert_eq!(session.picker.rows.ids(), &[1, 3, 2]);
+    let table = Table::new(
+        vec![
+            Column::text("Name", |r: &u32| r.to_string().into()).unsortable(),
+            Column::value("Amount", |r: &u32| r.to_string().into())
+                .sort_by(|r| *r)
+                .default_sort(Direction::Ascending),
+        ],
+        vec![(3, 10)],
+        None,
+    )
+    .unwrap();
+    let (_, picker) = data();
+    session.replace(table, picker, vec![3]).unwrap();
+    assert_eq!(session.picker.rows.ids(), &[3]);
+    action(&mut session, Action::Escape);
+    assert_eq!(session.picker.query.value(), "");
+    let (table, picker) = data();
+    session.replace(table, picker, vec![1, 2, 3]).unwrap();
+    assert_eq!(session.picker.rows.ids(), &[1, 3, 2]);
+}

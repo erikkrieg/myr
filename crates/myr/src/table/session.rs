@@ -12,13 +12,21 @@ use crate::{
 use ratatui::Frame;
 use std::time::Instant;
 
+/// Choose whether input filters the local picker or requests a host projection.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Filtering {
+    #[default]
+    Picker,
+    Application,
+}
+
 /// Retained table interaction, independent of pane placement and domain data.
 pub struct TableSession<Id: Ord> {
     pub table: Table<Id>,
     pub picker: Picker<Id>,
     pub filter: Option<FilterSession<Rows<Id>>>,
     pub sort: Option<Sort>,
-    visual: bool,
+    pub filtering: Filtering,
 }
 impl<Id: Ord + Clone> TableSession<Id> {
     pub fn new(table: Table<Id>, mut picker: Picker<Id>) -> Result<Self, &'static str> {
@@ -31,14 +39,15 @@ impl<Id: Ord + Clone> TableSession<Id> {
             picker,
             filter: None,
             sort,
-            visual: false,
+            filtering: Filtering::Picker,
         })
     }
     fn validate_rows(table: &Table<Id>, picker: &Picker<Id>) -> Result<(), &'static str> {
         if picker
-            .items()
+            .rows
+            .ids()
             .iter()
-            .any(|item| !table.rows.contains_key(&item.id))
+            .any(|id| !table.rows.contains_key(id))
         {
             return Err("Picker rows must belong to the table");
         }
@@ -47,7 +56,7 @@ impl<Id: Ord + Clone> TableSession<Id> {
     pub fn mode(&self) -> Mode {
         if self.filter.is_some() {
             Mode::Filter
-        } else if self.visual {
+        } else if self.picker.rows.is_visual() {
             Mode::Visual
         } else {
             Mode::Normal
@@ -56,7 +65,7 @@ impl<Id: Ord + Clone> TableSession<Id> {
     pub fn set_sort(&mut self, sort: Sort) -> Result<(), &'static str> {
         self.table.sort(&mut self.picker.rows, sort)?;
         self.sort = Some(sort);
-        self.visual = false;
+        self.picker.rows.cancel_visual();
         Ok(())
     }
     pub fn set_sorting_enabled(&mut self, enabled: bool) -> Result<(), &'static str> {
@@ -83,10 +92,12 @@ impl<Id: Ord + Clone> TableSession<Id> {
         mut picker: Picker<Id>,
         visible: Vec<Id>,
     ) -> Result<(), &'static str> {
-        Self::validate_rows(&table, &picker)?;
         let mut rows = self.picker.rows.clone();
-        if visible.iter().any(|id| picker.item(id).is_none()) {
-            return Err("Visible rows must belong to the picker");
+        if visible
+            .iter()
+            .any(|id| picker.item(id).is_none() || !table.rows.contains_key(id))
+        {
+            return Err("Visible rows must belong to the table and picker");
         }
         rows.retain_marks(|id| picker.item(id).is_some());
         rows.set_visible(visible)?;
@@ -122,13 +133,12 @@ impl<Id: Ord + Clone> TableSession<Id> {
         self.sort = self.sort.or(table.default_sort());
         self.table = table;
         self.picker = picker;
-        self.visual = false;
+        self.picker.rows.cancel_visual();
         Ok(())
     }
     pub fn begin_filter(&mut self) {
         if self.filter.is_none() {
             self.picker.rows.cancel_visual();
-            self.visual = false;
             self.filter = Some(FilterSession::new(
                 self.picker.query.value(),
                 self.picker.rows.clone(),
@@ -148,6 +158,9 @@ impl<Id: Ord + Clone> TableSession<Id> {
     fn refresh_filter(&mut self) {
         let current = self.picker.rows.current().cloned();
         self.picker.query = self.filter.as_ref().unwrap().input.clone();
+        if self.filtering == Filtering::Application {
+            return;
+        }
         self.picker.refresh();
         if let Some(id) = current {
             self.picker.rows.select(&id);
@@ -185,19 +198,18 @@ impl<Id: Ord + Clone> Widget for TableSession<Id> {
             Event::Action(Action::Filter, _) => self.begin_filter(),
             Event::Action(Action::Visual, _) => {
                 self.picker.rows.begin_visual();
-                self.visual = true;
             }
             Event::Action(Action::Toggle, _) => {
-                if self.visual {
+                if self.picker.rows.is_visual() {
                     self.picker.rows.commit_visual();
-                    self.visual = false;
+                    self.picker.rows.cancel_visual();
                 } else {
                     self.picker.rows.toggle();
                 }
             }
             Event::Action(Action::Escape, _) => {
                 self.picker.rows.clear_marks();
-                self.visual = false;
+                self.picker.rows.cancel_visual();
             }
             _ => return self.table.view(&mut self.picker.rows).event(event, now),
         }

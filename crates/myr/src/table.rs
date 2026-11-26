@@ -1,7 +1,7 @@
 mod settings;
 pub use settings::{ColumnInfo, TableSettings};
 mod session;
-pub use session::TableSession;
+pub use session::{Filtering, TableSession};
 mod widget;
 pub use widget::TableView;
 mod column;
