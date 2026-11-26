@@ -39,6 +39,33 @@ impl FormSession {
         }
         let focus = Focus::new(targets.clone(), targets[0].id)?;
         let mut bindings = Keymap::standard();
+        let accept = bindings
+            .iter()
+            .filter(|binding| binding.action == Action::Accept)
+            .cloned()
+            .collect::<Vec<_>>();
+        bindings.retain(|binding| binding.action != Action::Accept);
+        for target in &targets {
+            for mut binding in accept
+                .iter()
+                .filter(|binding| binding.kind == Some(target.kind))
+                .cloned()
+            {
+                binding.pane = Some(target.id);
+                if let Some((action, label)) = form.activation(target.id) {
+                    let mut activation = binding.clone();
+                    activation.action = action;
+                    activation.label = label.to_owned().into();
+                    activation.command_name = None;
+                    activation.modes = vec![Mode::Normal];
+                    bindings.push(activation);
+                    binding.modes.retain(|mode| *mode != Mode::Normal);
+                }
+                if !binding.modes.is_empty() {
+                    bindings.push(binding);
+                }
+            }
+        }
         let ids = targets.iter().map(|t| t.id).collect::<Vec<_>>();
         bindings.extend(super::bindings(&ids));
         for target in &targets {
@@ -80,6 +107,9 @@ impl FormSession {
         self.keymap.active(self.focus.context()).collect()
     }
     pub fn key(&mut self, key: KeyEvent, now: Instant) -> Option<Action> {
+        if key.kind == crossterm::event::KeyEventKind::Release {
+            return None;
+        }
         if let Some(commands) = &mut self.commands {
             let action = commands.key(key);
             if action.is_some() {
@@ -168,6 +198,14 @@ impl FormSession {
         match event.kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 if let Some(target) = self.focus.target_at(pos) {
+                    if self.mode() == Mode::Normal
+                        && let Some(action) = self.form.activation_at(pos)
+                    {
+                        self.form.cancel_edit(self.focus.context().pane);
+                        self.focus.focus(target);
+                        self.focus.set_mode(Mode::Normal);
+                        return Some(action);
+                    }
                     let chosen = match self.form.field_mut(target) {
                         Some(super::FieldInput::Select(input)) => input.choose_at(pos),
                         _ => false,
@@ -243,6 +281,18 @@ impl crate::Widget for FormSession {
             Event::Paste(text) => {
                 self.paste(&text);
                 None
+            }
+            Event::Action(Action::Accept, _) if self.mode() == Mode::Normal => {
+                let target = self.focus.context().pane;
+                if target == self.submit {
+                    Some(Action::Custom("submit"))
+                } else if let Some((action, _)) = self.form.activation(target) {
+                    Some(action)
+                } else {
+                    self.form.begin_edit(target);
+                    self.focus.set_mode(Mode::Insert);
+                    None
+                }
             }
             Event::Action(action @ (Action::Save | Action::SaveClose), _) => Some(action),
             _ => return Outcome::Ignored,

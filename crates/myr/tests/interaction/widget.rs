@@ -291,3 +291,94 @@ fn form_widget_routes_edits_and_emits_save_messages_to_the_host() {
     widget.configure(&());
     assert_eq!(widget.form.value(name), Some("X pasted"));
 }
+
+#[test]
+fn field_activation_uses_one_intent_for_keys_actions_and_clicks_without_editing() {
+    use myr::{
+        button::Button,
+        crossterm::event::{
+            KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+        },
+        focus::{Mode, PaneId},
+        form::{Field, Form, FormSession},
+    };
+    let owner = PaneId("owner");
+    let save = PaneId("save");
+    let mut form = FormSession::new(
+        Form::new(vec![
+            Field::textarea(owner, "Owner", "Alex", 2).on_activate("chooseOwner", "Choose owner"),
+        ])
+        .unwrap()
+        .with_submit(Button::new(save, "save", 's').unwrap())
+        .unwrap(),
+        save,
+        's',
+    )
+    .unwrap();
+    let now = Instant::now();
+    for code in [KeyCode::Enter, KeyCode::Char('l')] {
+        assert_eq!(
+            form.event(Event::Key(KeyEvent::new(code, KeyModifiers::NONE)), now),
+            Outcome::Message(Action::Custom("chooseOwner"))
+        );
+        assert_eq!(form.focus.context().pane, owner);
+        assert_eq!(form.mode(), Mode::Normal);
+        assert!(!form.form.field_changed(owner));
+    }
+    assert_eq!(
+        form.event(Event::Action(Action::Accept, 1), now),
+        Outcome::Message(Action::Custom("chooseOwner"))
+    );
+    assert!(
+        form.bindings()
+            .iter()
+            .any(|binding| binding.action == Action::Custom("chooseOwner")
+                && binding.label == "Choose owner")
+    );
+    let mut terminal = Terminal::new(TestBackend::new(40, 10)).unwrap();
+    terminal
+        .draw(|frame| form.render(frame, frame.area(), true, Theme::new(false)))
+        .unwrap();
+    let click = |x, y| {
+        Event::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: x,
+            row: y,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+    assert_eq!(form.event(click(0, 0), now), Outcome::Handled);
+    assert_eq!(
+        form.event(click(3, 1), now),
+        Outcome::Message(Action::Custom("chooseOwner"))
+    );
+    assert_eq!(form.form.value(owner), Some("Alex"));
+    form.event(
+        Event::Key(KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE)),
+        now,
+    );
+    assert_eq!(form.mode(), Mode::Insert);
+    let mut release = KeyEvent::new(KeyCode::Char('l'), KeyModifiers::NONE);
+    release.kind = KeyEventKind::Release;
+    form.event(Event::Key(release), now);
+    assert_eq!(form.form.value(owner), Some("Alex"));
+    form.event(
+        Event::Key(KeyEvent::new(KeyCode::Char('l'), KeyModifiers::NONE)),
+        now,
+    );
+    form.event(
+        Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        now,
+    );
+    assert_eq!(form.mode(), Mode::Insert);
+    assert_eq!(form.form.value(owner), Some("l\nAlex"));
+    form.event(
+        Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        now,
+    );
+    assert!(form.form.field_changed(owner));
+    assert_eq!(
+        form.event(Event::Action(Action::Save, 1), now),
+        Outcome::Message(Action::Save)
+    );
+}

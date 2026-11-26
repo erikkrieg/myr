@@ -55,6 +55,7 @@ pub struct Field {
     pub input: FieldInput,
     original: String,
     placeholder: Option<String>,
+    activation: Option<(Action, String)>,
 }
 impl Field {
     pub fn new(id: PaneId, label: impl Into<String>, value: impl Into<String>) -> Self {
@@ -78,6 +79,11 @@ impl Field {
     pub fn select(id: PaneId, label: impl Into<String>, input: SelectInput) -> Self {
         Self::with_input(id, label, FieldInput::Select(input))
     }
+    /// Enter/l or a click requests host work; `i` still edits the stored value directly.
+    pub fn on_activate(mut self, intent: &'static str, label: impl Into<String>) -> Self {
+        self.activation = Some((Action::Custom(intent), label.into()));
+        self
+    }
     pub fn placeholder(mut self, text: impl Into<String>) -> Self {
         self.placeholder = Some(text.into());
         self
@@ -90,6 +96,7 @@ impl Field {
             input,
             original,
             placeholder: None,
+            activation: None,
         }
     }
 }
@@ -170,6 +177,20 @@ impl Form {
         let index = targets.iter().position(|target| target.id == current)?;
         let step = if backwards { targets.len() - 1 } else { 1 };
         Some(targets[(index + step) % targets.len()].id)
+    }
+    pub fn activation(&self, id: PaneId) -> Option<(Action, &str)> {
+        self.fields
+            .iter()
+            .find(|field| field.id == id)?
+            .activation
+            .as_ref()
+            .map(|(action, label)| (*action, label.as_str()))
+    }
+    fn activation_at(&self, pos: Position) -> Option<Action> {
+        self.field_areas
+            .iter()
+            .find(|(_, area)| area.inner(ratatui::layout::Margin::new(1, 1)).contains(pos))
+            .and_then(|(id, _)| self.activation(*id).map(|(action, _)| action))
     }
     pub fn value(&self, id: PaneId) -> Option<&str> {
         self.fields

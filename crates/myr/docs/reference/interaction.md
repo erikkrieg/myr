@@ -168,6 +168,25 @@ Word deletion works in filters, commands, text fields, and textareas:
 as Alt/Meta by the terminal. It removes the previous whitespace-delimited word
 and trailing whitespace while preserving text after the caret.
 
+### Fields that open an application selector
+
+```rust
+use myr::{focus::PaneId, form::Field};
+
+let owners = Field::textarea(PaneId("owners"), "Owners", "Alex", 2)
+    .on_activate("chooseOwners", "Choose account owners");
+```
+
+In Normal mode, Enter/`l`, a content click, or `Event::Action(Action::Accept, 1)`
+emits `Action::Custom("chooseOwners")`. Focus stays on the field and its value stays
+unchanged. The label appears in the form's bindings for contextual help. Clicking
+the border only focuses the field.
+
+The host opens its selector and writes back accepted values. Cancel leaves the
+original draft intact. `i` still enters direct editing; Insert-mode typing, Enter,
+and paste retain the field's usual behavior. Options, validation and persistence
+remain application-owned.
+
 ## Selection and files
 
 `ChoiceDialog` provides a filterable list with Accept/Close results. `FilterSession`
