@@ -71,6 +71,17 @@ fn scoped_edit_commands() -> Vec<(crate::keys::CommandScope, crate::commands::Co
     .collect()
 }
 
+pub fn edit_actions() -> Vec<crate::actions::ActionDefinition> {
+    scoped_edit_commands()
+        .into_iter()
+        .map(|(scope, command)| {
+            crate::actions::ActionDefinition::from(command)
+                .scope(scope)
+                .group(crate::keys::BindingGroup::Custom("Configuration"))
+        })
+        .collect()
+}
+
 pub fn edit_commands() -> Vec<crate::commands::Command> {
     scoped_edit_commands()
         .into_iter()

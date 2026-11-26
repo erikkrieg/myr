@@ -164,7 +164,7 @@ impl BindingGroup {
             Self::Custom(label) => label,
         }
     }
-    fn for_action(action: Action) -> Self {
+    pub(crate) fn for_action(action: Action) -> Self {
         match action {
             Action::Up
             | Action::Down

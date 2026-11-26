@@ -24,6 +24,7 @@
 //! The `layout-config` feature adds parsed configuration and scoped editing;
 //! `derive` forwards a widget implementation; `json5` adds syntax highlighting;
 //! `period-picker` adds a date-range form. All are optional.
+pub mod actions;
 pub mod activation;
 pub mod button;
 pub mod chart;

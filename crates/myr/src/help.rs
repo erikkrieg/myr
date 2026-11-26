@@ -92,7 +92,21 @@ impl Help {
             .iter_mut()
             .find(|section| section.title == title)
         {
-            section.entries.extend(entries);
+            for entry in entries {
+                if let Some(previous) = section.entries.iter_mut().find(|previous| {
+                    previous.action == entry.action
+                        && previous.group == entry.group
+                        && previous.label == entry.label
+                }) {
+                    for key in entry.keys {
+                        if !previous.keys.contains(&key) {
+                            previous.keys.push(key);
+                        }
+                    }
+                } else {
+                    section.entries.push(entry);
+                }
+            }
             section
                 .entries
                 .sort_by(|a, b| (a.group, &a.label).cmp(&(b.group, &b.label)));

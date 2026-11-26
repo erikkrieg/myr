@@ -6,6 +6,7 @@
 <summary>Table of contents</summary>
 
 - [Know which mode receives the key](#know-which-mode-receives-the-key)
+- [Describe actions once](#describe-actions-once)
 - [Place input where it belongs](#place-input-where-it-belongs)
 - [Mouse and scrolling](#mouse-and-scrolling)
 - [Forms](#forms)
@@ -44,6 +45,40 @@ correspond to an available action.
 - `Binding::command("editScreen")` supplies a command name independently of its description.
 
 </details>
+
+## Describe actions once
+
+`ActionDefinition` supplies the label, help scope, shortcut sequences and optional
+command name/aliases/argument support. Build an `ActionCatalog` from the actions
+available in the current context, then derive its `bindings()`, `commands()` and
+`help(pane_title, screen_title, application_title)`.
+
+```rust
+use myr::{actions::{ActionCatalog, ActionDefinition, Shortcut}, keys::{Action, CommandScope, Key}};
+
+let actions = ActionCatalog::new(vec![
+    ActionDefinition::new(Action::Custom("archive"), "Archive selected record")
+        .scope(CommandScope::Pane)
+        .shortcut(Shortcut::new(vec![Key::char('a')]))
+        .command("archive"),
+]);
+let commands = actions.commands()?;
+# Ok::<(), String>(())
+```
+
+| Integration | API |
+| --- | --- |
+| Existing keybindings | `ActionDefinition::from(binding)` |
+| Aliases or arguments | Convert a `Command` built with `aliases` / `with_arguments` |
+| Runtime labels or scopes | `ActionCatalog::define` replaces metadata and retains existing shortcuts |
+| Keyboard-only action | Leave `command` as `None` |
+| Command-only action | Leave `shortcuts` empty |
+
+Availability stays in application Rust code: filter the snapshot before generating
+any of the three views. Shortcut modes/pane/kind control key dispatch; command scope
+controls where help appears. Validate derived bindings with `Keymap::new` and
+commands with `commands()`. Destinations remain in `ScreenCatalog` and `goto`
+completion; they need no individual action definitions.
 
 ## Place input where it belongs
 

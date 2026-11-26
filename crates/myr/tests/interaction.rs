@@ -1,3 +1,6 @@
+#[path = "interaction/actions.rs"]
+mod actions;
+
 #[path = "interaction/runtime_panes.rs"]
 mod runtime_panes;
 

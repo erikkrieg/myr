@@ -17,7 +17,9 @@
 #[cfg(feature = "layout-config")]
 mod edit;
 #[cfg(feature = "layout-config")]
-pub use edit::{ConfigEditor, EditBuffer, EditFile, EditScope, edit_commands, edit_help};
+pub use edit::{
+    ConfigEditor, EditBuffer, EditFile, EditScope, edit_actions, edit_commands, edit_help,
+};
 mod grid;
 mod options;
 pub use options::*;
