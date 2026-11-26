@@ -202,7 +202,7 @@ impl BindingGroup {
 pub struct Binding {
     pub keys: Vec<Key>,
     pub action: Action,
-    pub label: &'static str,
+    pub label: std::borrow::Cow<'static, str>,
     pub command_name: Option<&'static str>,
     pub modes: Vec<Mode>,
     pub pane: Option<PaneId>,
@@ -211,11 +211,15 @@ pub struct Binding {
     pub group: BindingGroup,
 }
 impl Binding {
-    pub fn new(keys: Vec<Key>, action: Action, label: &'static str) -> Self {
+    pub fn new(
+        keys: Vec<Key>,
+        action: Action,
+        label: impl Into<std::borrow::Cow<'static, str>>,
+    ) -> Self {
         Self {
             keys,
             action,
-            label,
+            label: label.into(),
             command_name: action.command_name(),
             modes: vec![Mode::Normal],
             pane: None,
@@ -468,7 +472,11 @@ impl Keymap {
                         if let Action::Refresh(target) = binding.action {
                             crate::commands::Command::refresh(target)
                         } else {
-                            crate::commands::Command::new(name, binding.label, binding.action)
+                            crate::commands::Command::new(
+                                name,
+                                binding.label.clone(),
+                                binding.action,
+                            )
                         }
                     })
                 })

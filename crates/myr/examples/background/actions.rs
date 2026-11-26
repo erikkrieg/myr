@@ -279,7 +279,7 @@ impl App {
         let items = bindings
             .iter()
             .enumerate()
-            .map(|(i, b)| Item::new(i, b.label, "").search_terms(b.key_label()))
+            .map(|(i, b)| Item::new(i, b.label.as_ref(), "").search_terms(b.key_label()))
             .collect();
         let table = Table::new(
             vec![
@@ -288,7 +288,7 @@ impl App {
                 })
                 .unsortable(),
                 Column::text("Action", |b: &&Binding| {
-                    self.theme.line(b.label, Role::Text)
+                    self.theme.line(b.label.as_ref(), Role::Text)
                 })
                 .unsortable(),
             ],

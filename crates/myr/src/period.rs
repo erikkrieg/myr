@@ -309,9 +309,9 @@ impl PeriodPicker {
             .collect();
         for binding in &mut bindings {
             if binding.action == Action::Custom("submit") {
-                binding.label = "Apply period";
+                binding.label = "Apply period".into();
             } else if binding.action == Action::Commands {
-                binding.label = "Form commands: w save, wq save and close";
+                binding.label = "Form commands: w save, wq save and close".into();
             }
         }
         bindings.extend(

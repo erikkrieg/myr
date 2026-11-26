@@ -1,3 +1,6 @@
+#[path = "interaction/runtime_panes.rs"]
+mod runtime_panes;
+
 #[path = "interaction/table_session.rs"]
 mod table_session;
 

@@ -10,6 +10,7 @@
 - [Settings belong to the widget contract](#settings-belong-to-the-widget-contract)
 - [Fixed and floating are placements](#fixed-and-floating-are-placements)
 - [Give panes discoverable focus keys](#give-panes-discoverable-focus-keys)
+- [Runtime pane titles and help](#runtime-pane-titles-and-help)
 
 </details>
 
@@ -147,3 +148,26 @@ Typing modes keep letters as text; floating scopes prevent background pane short
 </details>
 
 **Next:** [Interaction](../reference/interaction.md) · [Configuration integration](../recipes/configuration.md)
+
+## Runtime pane titles and help
+
+Use `pane_set!` for compile-time definitions. For titles loaded from configuration,
+use `PaneMetadata` and validate the complete focus scope before applying it:
+
+```rust
+use myr::{focus::PaneId, pane::Pane, pane_hotkeys::{PaneMetadata, runtime_bindings}};
+
+let metadata = PaneMetadata::new(PaneId("records"), String::from("saved records"), Some('r'))?;
+let bindings = runtime_bindings(std::slice::from_ref(&metadata))?;
+let pane = Pane::from_metadata(&metadata);
+```
+
+The same metadata supplies the title, highlighted shortcut and “Focus saved records”
+help label. Titles and custom labels accept borrowed text or owned strings; generated
+bindings own their labels and can outlive the configuration buffer. Pane IDs remain
+stable application identifiers.
+
+Construction rejects reserved or missing shortcuts; scope validation rejects duplicate
+IDs and shortcuts. Keep the previous configuration if validation fails. Rebuild help
+from the newly applied bindings when titles change. `Binding` labels and `Command`
+descriptions also accept owned strings.

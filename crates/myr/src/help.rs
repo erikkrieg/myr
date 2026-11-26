@@ -19,7 +19,7 @@ use unicode_width::UnicodeWidthStr;
 struct Entry {
     action: Action,
     group: BindingGroup,
-    label: &'static str,
+    label: std::borrow::Cow<'static, str>,
     keys: Vec<String>,
 }
 struct Section {
@@ -50,12 +50,12 @@ impl Help {
                         entries.push(Entry {
                             action: binding.action,
                             group: binding.group,
-                            label: binding.label,
+                            label: binding.label.clone(),
                             keys: vec![binding.key_label()],
                         });
                     }
                 }
-                entries.sort_by_key(|entry| (entry.group, entry.label));
+                entries.sort_by(|a, b| (a.group, &a.label).cmp(&(b.group, &b.label)));
                 Section {
                     title: (*title).into(),
                     entries,
@@ -95,7 +95,7 @@ impl Help {
             section.entries.extend(entries);
             section
                 .entries
-                .sort_by_key(|entry| (entry.group, entry.label));
+                .sort_by(|a, b| (a.group, &a.label).cmp(&(b.group, &b.label)));
         } else {
             self.sections.push(Section {
                 title: title.into(),
@@ -105,7 +105,7 @@ impl Help {
                 .last_mut()
                 .unwrap()
                 .entries
-                .sort_by_key(|entry| (entry.group, entry.label));
+                .sort_by(|a, b| (a.group, &a.label).cmp(&(b.group, &b.label)));
         }
         self
     }
@@ -153,7 +153,7 @@ impl Help {
                 .filter(|entry| {
                     fuzzy_matches(&self.query, &section.title)
                         || fuzzy_matches(&self.query, entry.group.label())
-                        || fuzzy_matches(&self.query, entry.label)
+                        || fuzzy_matches(&self.query, &entry.label)
                         || entry.keys.iter().any(|key| fuzzy_matches(&self.query, key))
                 })
                 .collect::<Vec<_>>();
@@ -181,12 +181,12 @@ impl Help {
                         lines.push(theme.line(group_label, Role::Muted));
                     }
                     lines.push(theme.line(entry.keys.join(" / "), Role::Keybind));
-                    lines.push(theme.line(entry.label, Role::Text));
+                    lines.push(theme.line(entry.label.as_ref(), Role::Text));
                     continue;
                 }
                 let groups = wrap_cell(group_label, group_width);
                 let keys = wrap_cell(&entry.keys.join(" / "), key_width);
-                let descriptions = wrap_cell(entry.label, description_width);
+                let descriptions = wrap_cell(&entry.label, description_width);
                 for row in 0..groups.len().max(keys.len()).max(descriptions.len()) {
                     let group = groups.get(row).map_or("", String::as_str);
                     let key = keys.get(row).map_or("", String::as_str);

@@ -9,16 +9,20 @@ use std::collections::BTreeMap;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Command {
     pub name: &'static str,
-    pub description: &'static str,
+    pub description: std::borrow::Cow<'static, str>,
     pub aliases: &'static [&'static str],
     pub action: Action,
     pub accepts_arguments: bool,
 }
 impl Command {
-    pub fn new(name: &'static str, description: &'static str, action: Action) -> Self {
+    pub fn new(
+        name: &'static str,
+        description: impl Into<std::borrow::Cow<'static, str>>,
+        action: Action,
+    ) -> Self {
         Self {
             name,
-            description,
+            description: description.into(),
             aliases: &[],
             action,
             accepts_arguments: false,
@@ -109,7 +113,7 @@ impl Commands {
                 .iter()
                 .enumerate()
                 .map(|(id, command)| {
-                    Item::new(id, command.name, command.description).search_terms(format!(
+                    Item::new(id, command.name, command.description.as_ref()).search_terms(format!(
                         "{} {}",
                         command.description,
                         command.aliases.join(" ")
@@ -160,7 +164,7 @@ impl Commands {
                 Column::content("Command", |c: &&Command| theme.line(c.name, Role::Text))
                     .unsortable(),
                 Column::text("Description", |c: &&Command| {
-                    theme.line(c.description, Role::Muted)
+                    theme.line(c.description.as_ref(), Role::Muted)
                 })
                 .unsortable(),
             ],

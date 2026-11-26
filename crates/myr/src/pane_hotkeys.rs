@@ -177,6 +177,111 @@ pub fn bindings(panes: &[PaneDefinition]) -> Vec<Binding> {
         .collect()
 }
 
+/// Validated runtime title and focus-help label for a stable application pane ID.
+#[derive(Clone, Debug)]
+pub struct PaneMetadata<'a> {
+    id: PaneId,
+    title: std::borrow::Cow<'a, str>,
+    shortcut: Option<char>,
+    shortcut_index: Option<usize>,
+    label: std::borrow::Cow<'a, str>,
+}
+impl<'a> PaneMetadata<'a> {
+    pub fn new(
+        id: PaneId,
+        title: impl Into<std::borrow::Cow<'a, str>>,
+        shortcut: Option<char>,
+    ) -> Result<Self, &'static str> {
+        let title = title.into();
+        if title.is_empty() {
+            return Err("Pane titles must not be empty");
+        }
+        let shortcut_index = shortcut
+            .map(|key| {
+                if !key.is_ascii_alphanumeric() {
+                    return Err("Pane hotkeys must be ASCII letters or digits");
+                }
+                if reserved_normal_key(key) {
+                    return Err(
+                        "Pane hotkey conflicts with a framework Normal-mode key or sequence prefix",
+                    );
+                }
+                title.find(key).ok_or(
+                    "Pane hotkey must exactly match a character in its title, including case",
+                )
+            })
+            .transpose()?;
+        let label = format!("Focus {title}").into();
+        Ok(Self {
+            id,
+            title,
+            shortcut,
+            shortcut_index,
+            label,
+        })
+    }
+    pub fn with_label(mut self, label: impl Into<std::borrow::Cow<'a, str>>) -> Self {
+        self.label = label.into();
+        self
+    }
+    pub fn id(&self) -> PaneId {
+        self.id
+    }
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+    pub fn shortcut(&self) -> Option<char> {
+        self.shortcut
+    }
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+    pub(crate) fn shortcut_index(&self) -> Option<usize> {
+        self.shortcut_index
+    }
+}
+impl From<PaneDefinition> for PaneMetadata<'static> {
+    fn from(definition: PaneDefinition) -> Self {
+        Self {
+            id: definition.id,
+            title: definition.title.into(),
+            shortcut: definition.shortcut,
+            shortcut_index: definition.shortcut_index,
+            label: definition.label.into(),
+        }
+    }
+}
+
+/// Validate the entire focus scope before publishing its bindings or layout.
+pub fn runtime_bindings(panes: &[PaneMetadata<'_>]) -> Result<Vec<Binding>, &'static str> {
+    let mut ids = std::collections::BTreeSet::new();
+    let mut shortcuts = std::collections::BTreeSet::new();
+    for pane in panes {
+        if !ids.insert(pane.id) {
+            return Err("Duplicate pane identity in pane set");
+        }
+        if pane.shortcut.is_some_and(|key| !shortcuts.insert(key)) {
+            return Err("Duplicate pane hotkey in pane set");
+        }
+    }
+    Ok(panes
+        .iter()
+        .flat_map(|source| {
+            panes.iter().filter_map(move |target| {
+                target.shortcut.map(|key| {
+                    Binding::new(
+                        vec![Key::char(key)],
+                        Action::FocusPane(target.id),
+                        target.label.to_string(),
+                    )
+                    .pane(source.id)
+                    .command_scope(CommandScope::Screen)
+                })
+            })
+        })
+        .collect())
+}
+
 const fn same_text(a: &str, b: &str) -> bool {
     if a.len() != b.len() {
         return false;

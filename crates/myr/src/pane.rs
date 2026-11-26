@@ -118,6 +118,12 @@ impl<'a> Pane<'a> {
             ..Self::new(definition.title())
         }
     }
+    pub fn from_metadata(metadata: &'a crate::pane_hotkeys::PaneMetadata<'_>) -> Self {
+        Self {
+            shortcut_index: metadata.shortcut_index(),
+            ..Self::new(metadata.title())
+        }
+    }
     pub fn with_title(mut self, title: &'a str) -> Self {
         let key = self
             .shortcut_index
@@ -336,7 +342,7 @@ pub fn help_lines(bindings: &[&Binding], theme: Theme) -> Vec<Line<'static>> {
         .map(|b| {
             Line::from(vec![
                 theme.span(format!("{:<18}", b.key_label()), Role::Keybind),
-                theme.span(b.label, Role::Text),
+                theme.span(b.label.as_ref(), Role::Text),
             ])
         })
         .collect()
