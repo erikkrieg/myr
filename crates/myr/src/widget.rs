@@ -1,7 +1,7 @@
 //! Interactive content, independent of pane geometry and application models.
 use crate::{
-    focus::PaneId,
-    keys::{Action, Binding},
+    focus::{Context, PaneId},
+    keys::{Action, Binding, Dispatch},
     theme::Theme,
 };
 use crossterm::event::{KeyEvent, MouseEvent};
@@ -14,6 +14,16 @@ pub enum Event {
     Key(KeyEvent),
     Mouse(MouseEvent),
     Paste(String),
+}
+
+impl Event {
+    pub fn from_dispatch(dispatch: Dispatch) -> Option<Self> {
+        match dispatch {
+            Dispatch::Action(action, count) => Some(Self::Action(action, count.unwrap_or(1))),
+            Dispatch::Text(key) => Some(Self::Key(key)),
+            Dispatch::Pending | Dispatch::Ignored => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,6 +51,10 @@ pub trait Widget {
     fn event(&mut self, _event: Event, _now: Instant) -> Outcome<Self::Message> {
         Outcome::Ignored
     }
+    /// Override for widgets whose input mode is independent of the host's focus mode.
+    fn context(&self, _pane: PaneId) -> Option<Context> {
+        None
+    }
     fn bindings(&self, _pane: PaneId) -> Vec<Binding> {
         Vec::new()
     }
@@ -56,6 +70,9 @@ impl<W: Widget + ?Sized> Widget for &mut W {
     }
     fn event(&mut self, event: Event, now: Instant) -> Outcome<Self::Message> {
         (**self).event(event, now)
+    }
+    fn context(&self, pane: PaneId) -> Option<Context> {
+        (**self).context(pane)
     }
     fn bindings(&self, pane: PaneId) -> Vec<Binding> {
         (**self).bindings(pane)

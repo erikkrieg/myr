@@ -172,6 +172,13 @@ impl<Id: Ord + Clone> TableSession<Id> {
     }
 }
 impl<Id: Ord + Clone> Widget for TableSession<Id> {
+    fn context(&self, pane: crate::focus::PaneId) -> Option<crate::focus::Context> {
+        Some(crate::focus::Context {
+            pane,
+            kind: crate::focus::Kind::Rows,
+            mode: self.mode(),
+        })
+    }
     type Settings = ();
     type Message = Id;
     fn render(&mut self, frame: &mut Frame, view: View) {

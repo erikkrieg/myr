@@ -147,6 +147,13 @@ impl<Id: Ord + Clone> HistoryPane<Id> {
     }
 }
 impl<Id: Ord + Clone> Widget for HistoryPane<Id> {
+    fn context(&self, pane: crate::focus::PaneId) -> Option<crate::focus::Context> {
+        Some(crate::focus::Context {
+            pane,
+            kind: crate::focus::Kind::List,
+            mode: self.mode(),
+        })
+    }
     type Settings = HistorySettings;
     type Message = HistoryResult<Id>;
     fn configure(&mut self, settings: &HistorySettings) {

@@ -53,6 +53,7 @@ alternative: draw the frame and receive the content rectangle for custom renderi
 | Part | Responsibility |
 | --- | --- |
 | `render` | Paint into the content area the pane supplies |
+| `context(pane)` | Supply the widget’s current input mode and kind; `None` uses host focus |
 | Input, actions, bindings | Handle interaction and expose available actions |
 | `Settings` / `configure` | Apply validated presentation settings without resetting interaction state |
 | `Message` | Return intent for the app to interpret |
@@ -108,6 +109,22 @@ the same pane using its floating defaults.
 | Pane is registered but absent from the grid | Open it using floating placement |
 | A detail/editor pane has no required record context yet | Show an empty state |
 | Floating task closes | Restore the previous focus scope |
+
+Use `PaneHost<W>` when one event-loop slot serves multiple retained panes:
+
+| Operation | Effect |
+| --- | --- |
+| `stash(id, &mut active)` | Retain the current widget, including its filter and selection |
+| `activate(id, &mut active, &mut focus)` | Resume it and remember the previous focus target |
+| `resume(id, &mut active)` | Resume after focus has already moved |
+| `restore_focus(id, &mut focus)` | Return focus, falling back if the old target disappeared |
+
+The app supplies the geometry and decides when to retain or discard a widget.
+A pane absent from the fixed focus targets can use floating geometry. Hosts using
+nested floating focus scopes still push/pop those scopes with `Focus`.
+`Event::from_dispatch` converts resolved actions and text keys to widget events;
+pending key sequences produce no event. `Widget::context` works through borrowed
+widgets and `#[derive(Widget)]` wrappers.
 
 Register **every** app-created pane, including help, commands, logs, history, and
 editors. A layout should not reject a registered pane because the original app

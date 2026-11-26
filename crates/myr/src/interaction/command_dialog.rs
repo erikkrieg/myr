@@ -308,6 +308,13 @@ impl<R: Route> CommandDialog<R> {
             .draw(frame, presentation.area, presentation.theme);
         Ok(())
     }
+    pub fn context(&self, pane: crate::focus::PaneId) -> crate::focus::Context {
+        crate::focus::Context {
+            pane,
+            kind: crate::focus::Kind::Input,
+            mode: crate::focus::Mode::Command,
+        }
+    }
     pub fn view<'a, C: ScreenCatalog<Route = R>>(
         &'a mut self,
         catalog: &'a C,
@@ -331,6 +338,9 @@ pub struct CommandView<'a, C: ScreenCatalog> {
     theme: Theme,
 }
 impl<C: ScreenCatalog> crate::Widget for CommandView<'_, C> {
+    fn context(&self, pane: crate::focus::PaneId) -> Option<crate::focus::Context> {
+        Some(self.dialog.context(pane))
+    }
     type Settings = CommandSettings;
     type Message = CommandResult<C::Route>;
     fn configure(&mut self, settings: &CommandSettings) {

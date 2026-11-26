@@ -219,6 +219,13 @@ impl FormSession {
 }
 
 impl crate::Widget for FormSession {
+    fn context(&self, pane: crate::focus::PaneId) -> Option<crate::focus::Context> {
+        Some(crate::focus::Context {
+            pane,
+            kind: self.focus.context().kind,
+            mode: self.mode(),
+        })
+    }
     type Settings = ();
     type Message = Action;
     fn render(&mut self, frame: &mut Frame, view: crate::widget::View) {

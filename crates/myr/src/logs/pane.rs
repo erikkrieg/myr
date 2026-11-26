@@ -160,6 +160,13 @@ impl LogPane {
     }
 }
 impl Widget for LogPane {
+    fn context(&self, pane: crate::focus::PaneId) -> Option<crate::focus::Context> {
+        Some(crate::focus::Context {
+            pane,
+            kind: crate::focus::Kind::Preview,
+            mode: self.mode(),
+        })
+    }
     type Settings = LogSettings;
     type Message = Action;
     fn configure(&mut self, settings: &LogSettings) {

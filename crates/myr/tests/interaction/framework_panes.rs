@@ -148,3 +148,49 @@ fn framework_help_settings_allow_presentation_overrides_but_not_content_definiti
         .is_err()
     );
 }
+
+#[test]
+fn retained_widget_context_survives_fixed_and_floating_hosting() {
+    use myr::{
+        focus::{Focus, Kind, Target},
+        keys::Dispatch,
+        pane::PaneHost,
+    };
+    let main = PaneId("main");
+    let mut focus = Focus::new(
+        vec![Target::new(main, Kind::Rows), Target::new(HELP, Kind::List)],
+        main,
+    )
+    .unwrap();
+    let mut host = PaneHost::default();
+    host.retained
+        .insert(HELP, HelpPane::new(content("Edit record")));
+    let mut active = None;
+    assert!(host.activate(HELP, &mut active, &mut focus));
+    let help = active.as_mut().unwrap();
+    help.event(
+        Event::from_dispatch(Dispatch::Action(Action::Filter, None)).unwrap(),
+        Instant::now(),
+    );
+    help.event(Event::Paste("Edit".into()), Instant::now());
+    assert_eq!(Widget::context(help, HELP).unwrap().mode, Mode::Filter);
+    assert_eq!(Widget::context(&&mut *help, HELP).unwrap().pane, HELP);
+    assert!(Event::from_dispatch(Dispatch::Pending).is_none());
+    host.stash(HELP, &mut active);
+    host.restore_focus(HELP, &mut focus);
+    assert!(focus.is_focused(main));
+    let mut floating_focus = Focus::new(vec![Target::new(main, Kind::Rows)], main).unwrap();
+    assert!(host.activate(HELP, &mut active, &mut floating_focus));
+    assert!(floating_focus.is_focused(main));
+    assert_eq!(active.as_ref().unwrap().query(), "Edit");
+    assert_eq!(
+        active.as_ref().unwrap().context(HELP).unwrap().mode,
+        Mode::Filter
+    );
+    assert!(!host.resume(HELP, &mut active));
+    host.stash(HELP, &mut active);
+    host.restore_focus(HELP, &mut floating_focus);
+    assert!(host.activate(HELP, &mut active, &mut focus));
+    assert_eq!(active.as_ref().unwrap().query(), "Edit");
+    assert!(focus.is_focused(HELP));
+}

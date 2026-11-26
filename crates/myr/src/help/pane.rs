@@ -169,6 +169,13 @@ impl HelpPane {
     }
 }
 impl Widget for HelpPane {
+    fn context(&self, pane: crate::focus::PaneId) -> Option<crate::focus::Context> {
+        Some(crate::focus::Context {
+            pane,
+            kind: crate::focus::Kind::List,
+            mode: self.mode(),
+        })
+    }
     type Settings = HelpSettings;
     type Message = Action;
     fn configure(&mut self, settings: &HelpSettings) {

@@ -1,3 +1,6 @@
+mod host;
+pub use host::PaneHost;
+
 use crate::{
     focus::Context,
     input::TextInput,

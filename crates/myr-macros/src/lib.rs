@@ -58,6 +58,9 @@ fn expand(mut input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
             fn event(&mut self, event: ::myr::widget::Event, now: ::std::time::Instant) -> ::myr::widget::Outcome<Self::Message> {
                 ::myr::Widget::event(&mut self.#member, event, now)
             }
+            fn context(&self, pane: ::myr::focus::PaneId) -> Option<::myr::focus::Context> {
+                ::myr::Widget::context(&self.#member, pane)
+            }
             fn bindings(&self, pane: ::myr::focus::PaneId) -> ::std::vec::Vec<::myr::keys::Binding> {
                 ::myr::Widget::bindings(&self.#member, pane)
             }

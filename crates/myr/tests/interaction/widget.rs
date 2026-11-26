@@ -33,6 +33,13 @@ impl Widget for Counter {
             Outcome::Ignored
         }
     }
+    fn context(&self, pane: myr::focus::PaneId) -> Option<myr::focus::Context> {
+        Some(myr::focus::Context {
+            pane,
+            kind: myr::focus::Kind::Input,
+            mode: myr::focus::Mode::Insert,
+        })
+    }
     fn configure(&mut self, label: &String) {
         self.label.clone_from(label);
     }
@@ -138,6 +145,10 @@ fn derive_delegates_settings_messages_and_rendering_for_named_and_tuple_structs(
         Outcome::Message(2)
     );
     assert_eq!(widget.0.model_id, 42);
+    assert_eq!(
+        widget.context(myr::focus::PaneId("counter")).unwrap().mode,
+        myr::focus::Mode::Insert
+    );
     let mut terminal = Terminal::new(TestBackend::new(20, 6)).unwrap();
     terminal
         .draw(|frame| {
