@@ -7,6 +7,7 @@
 
 - [Declare the columns](#declare-the-columns)
 - [Apply and display the same sort](#apply-and-display-the-same-sort)
+- [Retain table interaction](#retain-table-interaction)
 - [Use stable row identities](#use-stable-row-identities)
 - [Lists can share table spacing](#lists-can-share-table-spacing)
 - [Keep totals aligned](#keep-totals-aligned)
@@ -84,6 +85,30 @@ columns cannot be sorted even by a direct API call.
 A new table or grouping should start at its first sorted row. Filtering and refresh
 should preserve the current record and chosen sort. Equal keys retain their previous
 relative order.
+
+## Retain table interaction
+
+Use `TableSession::new(table, picker)` for filtering, selection and sorting together.
+It implements `Widget`; forward dispatched actions, text keys and paste events, then
+use `session.mode()` for the focused pane's input context. The host draws the filter
+input and opens its preferred sort picker.
+
+| Session API | Behavior |
+| --- | --- |
+| `event(Event::Action(Action::Filter, 1), now)` | Begin a filter draft; Escape restores query, rows, marks and viewport |
+| `set_sort(choice.sort)` | Sort visible rows, preserving the current ID and marks |
+| `set_sorting_enabled(false)` | Hide sorting while retaining its choice and typed values for re-enabling |
+| `replace(table, picker, visible_ids)` | Apply fresh data or a host-specific filter projection without replacing interaction state |
+
+The default matcher uses the picker's search text. Apps can supply their own visible
+IDs and totals through `replace`; domain records and report calculations stay in the
+app. Clear `session.sort` before replacing a schema whose sortable columns differ.
+For simpler views, `Table::view(&mut rows)` remains available without a session.
+
+`Table::set_sorting_enabled` also works directly. Disabling preserves ranks and the
+declared default, hides sort choices/labels, and rejects explicit sort requests.
+Enabling returns an error if a column projection removed the declared default but
+left other sortable columns; provide a displayed default in that projection first.
 
 ## Use stable row identities
 

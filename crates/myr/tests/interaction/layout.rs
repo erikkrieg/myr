@@ -318,6 +318,19 @@ fn final_cross_setting_validation_reports_both_origins() {
     projected.sort(&mut rows, None).unwrap();
     assert_eq!(rows.ids(), &[1, 0]);
     assert_eq!(projected.sort_label(None).unwrap(), "Amount ↓");
+    let mut disabled = settings.widget.get::<TableSettings>().unwrap().clone();
+    disabled.sort_enabled.value = false;
+    let mut projected = table().with_layout(&disabled).unwrap();
+    assert!(projected.sort_choices().is_empty());
+    projected.set_sorting_enabled(true).unwrap();
+    assert_eq!(projected.sort_label(None).as_deref(), Some("Amount ↓"));
+    disabled.sort_column.value = "Name".into();
+    let mut projected = table().with_layout(&disabled).unwrap();
+    assert_eq!(
+        projected.set_sorting_enabled(true),
+        Err("A sortable table requires a displayed default sort column")
+    );
+    assert!(projected.sort_choices().is_empty());
 }
 #[test]
 fn unsupported_capabilities_and_invalid_names_are_errors() {

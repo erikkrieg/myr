@@ -1,3 +1,6 @@
+#[path = "interaction/table_session.rs"]
+mod table_session;
+
 #[path = "interaction/framework_panes.rs"]
 mod framework_panes;
 

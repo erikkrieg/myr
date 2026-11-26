@@ -1,5 +1,7 @@
 mod settings;
 pub use settings::{ColumnInfo, TableSettings};
+mod session;
+pub use session::TableSession;
 mod widget;
 pub use widget::TableView;
 mod column;
@@ -36,6 +38,7 @@ pub struct Table<Id: Ord> {
     show_header: bool,
     sort_ranks: Vec<Option<BTreeMap<Id, usize>>>,
     default_sort: Option<Sort>,
+    sorting_enabled: bool,
 }
 impl<Id: Ord + Clone> Table<Id> {
     pub fn new<R>(
@@ -105,14 +108,25 @@ impl<Id: Ord + Clone> Table<Id> {
             show_header: true,
             sort_ranks,
             default_sort,
+            sorting_enabled: true,
         };
         table.measure_columns();
         Ok(table)
     }
     pub fn without_sorting(mut self) -> Self {
-        self.default_sort = None;
-        self.sort_ranks.iter_mut().for_each(|rank| *rank = None);
+        self.sorting_enabled = false;
         self
+    }
+    /// Toggle interaction without discarding typed sort values or the declared default.
+    pub fn set_sorting_enabled(&mut self, enabled: bool) -> Result<(), &'static str> {
+        if enabled && self.default_sort.is_none() && self.sort_ranks.iter().any(Option::is_some) {
+            return Err("A sortable table requires a displayed default sort column");
+        }
+        self.sorting_enabled = enabled;
+        Ok(())
+    }
+    pub fn sorting_enabled(&self) -> bool {
+        self.sorting_enabled && self.default_sort.is_some()
     }
     /// Apply a validated projection to a fresh table, retaining typed sort ranks and styles.
     pub fn with_layout(mut self, settings: &TableSettings) -> Result<Self, &'static str> {
@@ -133,30 +147,32 @@ impl<Id: Ord + Clone> Table<Id> {
         if indices.is_empty() {
             return Err("A table needs columns");
         }
-        let sort = settings.table_sort();
+        let sort = settings
+            .columns
+            .value
+            .iter()
+            .position(|name| *name == settings.sort_column.value)
+            .map(|column| Sort {
+                column,
+                direction: settings.sort_direction.value,
+            });
         if settings.sort_enabled.value && sort.is_none() {
             return Err("A sortable table requires a displayed default sort column");
         }
-        if let Some(sort) = sort
-            && self.sort_ranks[indices[sort.column]].is_none()
-        {
+        let sort = sort.filter(|sort| self.sort_ranks[indices[sort.column]].is_some());
+        if settings.sort_enabled.value && sort.is_none() {
             return Err("Default sort column must be sortable");
         }
         self.columns = indices.iter().map(|i| self.columns[*i].clone()).collect();
         self.sort_ranks = indices
             .iter()
-            .map(|i| {
-                if settings.sort_enabled.value {
-                    self.sort_ranks[*i].clone()
-                } else {
-                    None
-                }
-            })
+            .map(|i| self.sort_ranks[*i].clone())
             .collect();
         for row in self.rows.values_mut().chain(self.footer.iter_mut()) {
             *row = indices.iter().map(|i| row[*i].clone()).collect();
         }
         self.default_sort = sort;
+        self.sorting_enabled = settings.sort_enabled.value;
         self.measure_columns();
         Ok(self)
     }
@@ -202,13 +218,13 @@ impl<Id: Ord + Clone> Table<Id> {
     }
     /// The required initial order for sortable tables; absent for unsortable lists.
     pub fn default_sort(&self) -> Option<Sort> {
-        self.default_sort
+        self.default_sort.filter(|_| self.sorting_enabled)
     }
     pub fn sort_choices(&self) -> Vec<SortChoice> {
         self.columns
             .iter()
             .enumerate()
-            .filter(|(column, _)| self.sort_ranks[*column].is_some())
+            .filter(|(column, _)| self.sorting_enabled && self.sort_ranks[*column].is_some())
             .flat_map(|(column, value)| {
                 [Direction::Ascending, Direction::Descending].map(|direction| SortChoice {
                     sort: Sort { column, direction },
@@ -224,6 +240,9 @@ impl<Id: Ord + Clone> Table<Id> {
             .collect()
     }
     pub fn sort_label(&self, sort: impl Into<Option<Sort>>) -> Option<String> {
+        if !self.sorting_enabled {
+            return None;
+        }
         let sort = sort.into().or(self.default_sort)?;
         self.columns
             .get(sort.column)
@@ -236,7 +255,15 @@ impl<Id: Ord + Clone> Table<Id> {
         state: &mut Rows<Id>,
         sort: impl Into<Option<Sort>>,
     ) -> Result<(), &'static str> {
-        let Some(sort) = sort.into().or(self.default_sort) else {
+        let requested = sort.into();
+        if !self.sorting_enabled {
+            return if requested.is_some() {
+                Err("Sorting is disabled")
+            } else {
+                Ok(())
+            };
+        }
+        let Some(sort) = requested.or(self.default_sort) else {
             return Ok(());
         };
         let ranks = self

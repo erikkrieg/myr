@@ -1,0 +1,124 @@
+use myr::{
+    Widget,
+    focus::Mode,
+    keys::Action,
+    picker::{Item, Picker},
+    table::{Column, Direction, Sort, Table, TableSession},
+    widget::{Event, Outcome},
+};
+use std::time::Instant;
+
+fn data() -> (Table<u8>, Picker<u8>) {
+    let records = vec![(1, ("Alpha", 2)), (2, ("Alpine", 100)), (3, ("Beta", 10))];
+    let picker = Picker::new(
+        records
+            .iter()
+            .map(|(id, (name, _))| Item::new(*id, *name, ""))
+            .collect(),
+    )
+    .unwrap();
+    let table = Table::new(
+        vec![
+            Column::text("Name", |r: &(&str, u32)| r.0.to_owned().into()).unsortable(),
+            Column::value("Amount", |r: &(&str, u32)| format!("${}", r.1).into())
+                .sort_by(|r| r.1)
+                .default_sort(Direction::Ascending),
+        ],
+        records,
+        None,
+    )
+    .unwrap();
+    (table, picker)
+}
+fn session() -> TableSession<u8> {
+    let (table, picker) = data();
+    TableSession::new(table, picker).unwrap()
+}
+fn action(session: &mut TableSession<u8>, action: Action) -> Outcome<u8> {
+    session.event(Event::Action(action, 1), Instant::now())
+}
+#[test]
+fn toggling_sort_keeps_typed_values_choice_and_selection() {
+    let mut session = session();
+    assert_eq!(session.picker.rows.ids(), &[1, 3, 2]);
+    session
+        .set_sort(Sort {
+            column: 1,
+            direction: Direction::Descending,
+        })
+        .unwrap();
+    session.picker.rows.select(&3);
+    session.picker.rows.mark(1);
+    session.set_sorting_enabled(false).unwrap();
+    assert!(session.table.sort_choices().is_empty());
+    assert_eq!(session.table.sort_label(session.sort), None);
+    assert_eq!(
+        session
+            .table
+            .sort(&mut session.picker.rows, Sort::ascending(1)),
+        Err("Sorting is disabled")
+    );
+    session.picker.rows.set_visible(vec![1, 2, 3]).unwrap();
+    session.set_sorting_enabled(true).unwrap();
+    assert_eq!(session.picker.rows.ids(), &[2, 3, 1]);
+    assert_eq!(session.picker.rows.current(), Some(&3));
+    assert!(session.picker.rows.marked().contains(&1));
+    assert_eq!(session.table.default_sort(), Some(Sort::ascending(1)));
+    assert_eq!(
+        session.table.sort_label(session.sort).as_deref(),
+        Some("Amount ↓")
+    );
+}
+#[test]
+fn filter_cancel_restores_cursor_marks_and_scroll_accept_keeps_query() {
+    let mut session = session();
+    session.picker.rows.select(&2);
+    session.picker.rows.mark(3);
+    session.picker.rows.viewport(1);
+    let offset = session.picker.rows.scroll_metrics().offset;
+    action(&mut session, Action::Filter);
+    session.event(Event::Paste("Al".into()), Instant::now());
+    assert_eq!(session.mode(), Mode::Filter);
+    assert_eq!(session.picker.rows.ids(), &[1, 2]);
+    assert_eq!(session.picker.rows.current(), Some(&2));
+    action(&mut session, Action::Escape);
+    assert_eq!(session.picker.query.value(), "");
+    assert_eq!(session.picker.rows.ids(), &[1, 3, 2]);
+    assert_eq!(session.picker.rows.current(), Some(&2));
+    assert_eq!(session.picker.rows.scroll_metrics().offset, offset);
+    assert!(session.picker.rows.marked().contains(&3));
+    action(&mut session, Action::Filter);
+    session.event(Event::Paste("Beta".into()), Instant::now());
+    assert_eq!(action(&mut session, Action::Accept), Outcome::Handled);
+    assert_eq!(session.mode(), Mode::Normal);
+    assert_eq!(session.picker.query.value(), "Beta");
+    assert_eq!(action(&mut session, Action::Accept), Outcome::Message(3));
+}
+#[test]
+fn visual_selection_and_host_projection_keep_stable_ids() {
+    let mut session = session();
+    action(&mut session, Action::Visual);
+    action(&mut session, Action::Down);
+    action(&mut session, Action::Toggle);
+    assert_eq!(session.mode(), Mode::Normal);
+    assert_eq!(session.picker.rows.action_targets(), vec![1, 3]);
+    action(&mut session, Action::Filter);
+    let (table, picker) = data();
+    session.replace(table, picker, vec![2, 3]).unwrap();
+    assert_eq!(session.picker.rows.ids(), &[3, 2]);
+    assert_eq!(session.picker.rows.current(), Some(&3));
+    assert!(session.filter.is_some());
+    action(&mut session, Action::Escape);
+    assert_eq!(session.picker.rows.ids(), &[1, 3, 2]);
+    assert_eq!(session.picker.rows.action_targets(), vec![1, 3]);
+}
+#[test]
+fn replacement_errors_leave_the_current_session_intact() {
+    let mut session = session();
+    let (table, picker) = data();
+    assert!(session.replace(table, picker, vec![9]).is_err());
+    assert_eq!(session.picker.rows.ids(), &[1, 3, 2]);
+    let (table, picker) = data();
+    assert!(session.replace(table, picker, vec![1, 1]).is_err());
+    assert_eq!(session.picker.rows.ids(), &[1, 3, 2]);
+}
