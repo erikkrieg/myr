@@ -7,6 +7,7 @@
 
 - [Read your first layout](#read-your-first-layout)
 - [Grids](#grids)
+  - [Size tracks and add gaps](#size-tracks-and-add-gaps)
   - [Adapt to terminal size](#adapt-to-terminal-size)
 - [Settings](#settings)
 - [Override priority](#override-priority)
@@ -60,6 +61,71 @@ without becoming a focus target; its cells need not form a rectangle.
 | A name occupying one cell or a filled rectangle | An L-shaped or disconnected pane |
 | At least one real pane | A grid containing only `empty` |
 | Names registered in the pane catalog | An unknown pane implementation |
+
+### Size tracks and add gaps
+
+Put an optional JSON5 sizing block **first inside each grid**:
+
+```text
+screen workspace [
+  { columns: [28, '1fr'], rows: [3, '1fr'], columnGap: 2, rowGap: 1 }
+  header header
+  notes  table
+] cols < 90 [
+  { rows: [3, '1fr'], rowGap: 1 }
+  header
+  table
+]
+```
+
+The header spans the full width and stays three cells high. Below it, `notes`
+stays 28 cells wide and `table` fills the remaining width. The narrow variant
+omits `notes` and gives the table the full width. Register these panes in the app
+before using the example.
+
+| Grid option | Values | Default |
+| --- | --- | --- |
+| `columns` | One track per grid column | Equal flexible tracks |
+| `rows` | One track per grid row | Equal flexible tracks |
+| `columnGap` | Integer cells between columns, 0–65535 | `0` |
+| `rowGap` | Integer cells between rows, 0–65535 | `0` |
+
+A track is either a **fixed cell count** (`28`) or a **flexible weight** (`'1fr'`).
+Counts and weights are positive integers up to 65535. For example, `'1fr'` and
+`'2fr'` split the space left after fixed tracks and gaps in a 1:2 ratio. Cumulative
+boundaries round down to whole cells, keeping adjacent tracks aligned. If every
+track is fixed, unused space remains at the right or bottom.
+
+Gaps appear only between tracks, not at the outer edges. A spanning pane covers
+its internal gaps. Sizes include pane borders and padding: a bordered pane with
+one content line normally needs at least three rows.
+
+Each responsive grid has its own sizing; omitted options use the defaults above,
+not the preceding variant's options. Sizing travels with the complete layout when
+[overriding a screen](#layout-inheritance-is-all-or-nothing). Scoped config editing
+keeps unchanged sizing inherited; valid changes take effect through the app's
+normal configuration reload.
+
+> [!IMPORTANT]
+> Unknown sizing keys, incorrect track counts and invalid numbers are errors.
+> Fixed sizes plus gaps must fit the terminal coordinate limit. At render time,
+> Myr returns `ArrangeError::Grid` if they exceed the available area, or
+> `ArrangeError::Pane` if an allocated pane is below its declared minimum.
+> Minimums do not silently change weights or shrink fixed tracks. Supply a smaller
+> responsive layout when needed.
+
+The same definition is available without a config parser:
+
+```rust
+use myr::layout::{GridSpec, LayoutSpec, Track};
+
+let layout = LayoutSpec::new(
+    GridSpec::rows(&[&["header", "header"], &["notes", "table"]])
+        .with_columns(&[Track::Fixed(28), Track::Flex(1)])
+        .with_rows(&[Track::Fixed(3), Track::Flex(1)])
+        .with_gaps(2, 1),
+);
+```
 
 ### Adapt to terminal size
 

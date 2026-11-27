@@ -21,3 +21,15 @@ screen 'Table only' {
 } [
   table
 ]
+
+pane header { title: 'status' }
+
+screen Sizing [
+  { columns: [28, '1fr'], rows: [3, '1fr'], columnGap: 2, rowGap: 1 }
+  header header
+  notes  table
+] cols < 90 [
+  { rows: [3, '1fr'], rowGap: 1 }
+  header
+  table
+]

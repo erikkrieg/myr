@@ -3,6 +3,7 @@
 ## Unreleased — 0.1.0 development
 
 - Fixed and weighted flexible grid tracks, row/column gutters, and explicit sizing errors.
+  Grid-local JSON5 configuration, scoped editing, formatting and Neovim/LSP support.
   Rust API and catalog v2 migration: see `docs/releases.md`.
 
 - Separate shared layout model, language tools, terminal framework and Neovim runtime.

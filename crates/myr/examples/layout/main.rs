@@ -400,6 +400,7 @@ impl Application for App {
                         if settings.border.value { pane::row_marker(frame,target.area,row,self.theme); }
 
                     }
+                    HEADER => frame.render_widget(Paragraph::new(self.theme.line(format!("Fixed header · {} samples", page.picker.rows.ids().len()), Role::Strong)), inner),
                     NOTES => frame.render_widget(Paragraph::new("Application-provided content\n\nLayout chooses this pane's rectangle. Its data and view state remain in application code.").wrap(Wrap {trim:false}),inner),
                     SUMMARY => frame.render_widget(Paragraph::new(format!("{} visible samples\n\n{} columns × {} rows",page.picker.rows.ids().len(),area.width,area.height)).wrap(Wrap {trim:false}),inner),
                     _ => {}
@@ -421,12 +422,16 @@ impl Application for App {
                 self.theme,
             );
         }
-        let recovery = self
+        #[cfg(not(feature = "layout-config"))]
+        let has_recovery = false;
+        #[cfg(feature = "layout-config")]
+        let has_recovery = self
             .reload
             .as_ref()
             .filter(|r| !r.editor.active())
-            .and_then(|r| r.editor.recovery_path());
-        let footer = if recovery.is_some() {
+            .and_then(|r| r.editor.recovery_path())
+            .is_some();
+        let footer = if has_recovery {
             myr::ratatui::text::Line::from(vec![
                 self.theme
                     .span("Draft retained · reopen its edit command or ", Role::Muted),

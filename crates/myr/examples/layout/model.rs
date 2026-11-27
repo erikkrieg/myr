@@ -9,6 +9,7 @@ use myr::{
 };
 use std::collections::BTreeMap;
 
+pub const HEADER: PaneId = PaneId("header");
 pub const TABLE: PaneId = PaneId("table");
 pub const NOTES: PaneId = PaneId("notes");
 pub const SUMMARY: PaneId = PaneId("summary");
@@ -47,6 +48,17 @@ pub fn definitions() -> (PaneCatalog, Vec<ScreenSpec>) {
     let table = table(Theme::new(true));
     let catalog = PaneCatalog::new(vec![
         PaneSpec {
+            name: "header".to_string().into(),
+            id: HEADER,
+            kind: Kind::Display,
+            minimum: Size::new(24, 3),
+            widget: WidgetSettings::default(),
+            defaults: PanePatch {
+                title: Some("status".to_string().into()),
+                ..Default::default()
+            },
+        },
+        PaneSpec {
             name: "table".to_string().into(),
             id: TABLE,
             kind: Kind::Rows,
@@ -83,7 +95,21 @@ pub fn definitions() -> (PaneCatalog, Vec<ScreenSpec>) {
         Condition::Compare(Dimension::Cols, Comparison::Less, 100).into(),
         GridSpec::rows(&[&["table"], &["summary"]]).into(),
     ));
+    let mut sized = LayoutSpec::new(
+        GridSpec::rows(&[&["header", "header"], &["notes", "table"]])
+            .with_columns(&[Track::Fixed(28), Track::Flex(1)])
+            .with_rows(&[Track::Fixed(3), Track::Flex(1)])
+            .with_gaps(2, 1),
+    );
+    sized.variants.push((
+        Condition::Compare(Dimension::Cols, Comparison::Less, 90).into(),
+        GridSpec::rows(&[&["header"], &["table"]])
+            .with_rows(&[Track::Fixed(3), Track::Flex(1)])
+            .with_gaps(0, 1)
+            .into(),
+    ));
     let screens = vec![
+        ScreenSpec::new("Sizing", sized),
         ScreenSpec {
             name: "Overview".to_string().into(),
             settings: ScreenPatch::default(),
@@ -126,7 +152,12 @@ impl ScreenCatalog for Catalog<'_> {
     fn load(&self, route: &PageRoute) -> Result<Page, String> {
         let screen = self.0.screen(&route.0).ok_or("Unknown screen")?;
         let targets = screen.layout().panes();
-        let focus = Focus::new(targets.clone(), targets[0].id)?;
+        let initial = targets
+            .iter()
+            .find(|t| t.id == TABLE)
+            .unwrap_or(&targets[0])
+            .id;
+        let focus = Focus::new(targets.clone(), initial)?;
         let mut picker = Picker::new(
             (0..100)
                 .map(|i| Item::new(i, format!("Sample {:03}", i + 1), ""))
