@@ -328,6 +328,52 @@ fn pane_patch(node: Options) -> Result<PanePatch, Error> {
     patch.widget = Options::new(Value::Object(options)).at(source);
     Ok(patch)
 }
+fn grid_sizing(node: Options) -> Result<GridSizing, Error> {
+    let mut sizing = GridSizing::default();
+    for (key, value) in fields(node)? {
+        match key.as_str() {
+            "columns" => sizing.columns = Some(tracks(value)?),
+            "rows" => sizing.rows = Some(tracks(value)?),
+            "columnGap" => sizing.column_gap = Some(Located::at(value.decode()?, value.source)),
+            "rowGap" => sizing.row_gap = Some(Located::at(value.decode()?, value.source)),
+            _ => return Err(value.error(format!("Unknown grid sizing option {key:?}"))),
+        }
+    }
+    Ok(sizing)
+}
+fn tracks(node: Options) -> Result<Located<Vec<Located<Track>>>, Error> {
+    let Value::Array(values) = &node.value else {
+        return Err(
+            node.error("Expected an array of fixed cell counts or flexible weights such as '1fr'")
+        );
+    };
+    let tracks = values
+        .iter()
+        .map(|value| {
+            let track = match &value.value {
+                Value::String(text) => {
+                    let weight = text
+                        .strip_suffix("fr")
+                        .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+                        .and_then(|n| n.parse::<u16>().ok())
+                        .ok_or_else(|| {
+                            value.error("Expected a positive integer flexible weight such as '1fr'")
+                        })?;
+                    Track::Flex(weight)
+                }
+                Value::Number(_) => Track::Fixed(value.decode()?),
+                _ => {
+                    return Err(
+                        value.error("Expected a fixed cell count or flexible weight such as '1fr'")
+                    );
+                }
+            };
+            Ok(Located::at(track, value.source.clone()))
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
+    Ok(Located::at(tracks, node.source))
+}
+
 fn screen_patch(node: Options) -> Result<ScreenPatch, Error> {
     let mut patch = ScreenPatch::default();
     for (key, node) in fields(node)? {
@@ -464,6 +510,12 @@ impl Parser<'_> {
         self.space()?;
         let start = self.pos;
         self.expect("[")?;
+        let sizing = if self.next_is('{')? {
+            let options = self.object(0)?;
+            Some(Located::at(grid_sizing(options.clone())?, options.source))
+        } else {
+            None
+        };
         let mut rows = vec![];
         let mut row = vec![];
         loop {
@@ -485,13 +537,13 @@ impl Parser<'_> {
             }
             row.push(self.name()?);
         }
-        Ok(Located::at(
-            GridSpec {
-                cells: rows,
-                sizing: None,
-            },
-            self.source(start, self.pos),
-        ))
+        let grid = GridSpec {
+            cells: rows,
+            sizing,
+        };
+        let source = self.source(start, self.pos);
+        grid.validate_sizing(&source)?;
+        Ok(Located::at(grid, source))
     }
     fn depth(&self, depth: usize) -> Result<(), Error> {
         if depth >= MAX_DEPTH {

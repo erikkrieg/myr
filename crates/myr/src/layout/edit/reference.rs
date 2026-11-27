@@ -110,7 +110,14 @@ fn condition(value: &Condition) -> String {
 }
 fn grid(grid: &GridSpec) -> String {
     format!(
-        "[\n{}\n]",
+        "[\n{}{}\n]",
+        grid.sizing
+            .as_ref()
+            .map(|s| format!(
+                "  {}\n",
+                pretty(&sizing_options(&s.value), 0).replace('\n', "\n  ")
+            ))
+            .unwrap_or_default(),
         grid.cells
             .iter()
             .map(|row| format!(
@@ -127,6 +134,35 @@ fn grid(grid: &GridSpec) -> String {
             .collect::<Vec<_>>()
             .join("\n")
     )
+}
+fn sizing_options(sizing: &GridSizing) -> Options {
+    let mut fields = std::collections::BTreeMap::new();
+    for (name, tracks) in [("columns", &sizing.columns), ("rows", &sizing.rows)] {
+        if let Some(tracks) = tracks {
+            fields.insert(
+                name,
+                Options::new(Value::Array(
+                    tracks
+                        .value
+                        .iter()
+                        .map(|t| match t.value {
+                            Track::Fixed(n) => number(n),
+                            Track::Flex(n) => Options::from(format!("{n}fr")),
+                        })
+                        .collect(),
+                )),
+            );
+        }
+    }
+    for (name, gap) in [
+        ("columnGap", &sizing.column_gap),
+        ("rowGap", &sizing.row_gap),
+    ] {
+        if let Some(gap) = gap {
+            fields.insert(name, number(gap.value));
+        }
+    }
+    Options::object(fields)
 }
 pub(super) fn layout(layout: &LayoutSpec) -> String {
     let mut text = grid(&layout.default.value);

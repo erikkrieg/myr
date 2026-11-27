@@ -17,3 +17,14 @@ fn comments_and_wide_quoted_grid_cells_remain_safe() {
     assert!(output.contains("// inline"));
     assert!(format("invalid.myr", "pane x { broken:").is_err());
 }
+
+#[test]
+fn sized_grid_formatting_preserves_json5_comments_and_variant_boundaries() {
+    let input = "screen home [/* dimensions */{columns:[24,'1fr'],rows:[3,'1fr'], columnGap:2,/* gap\n   stays literal */rowGap:1} a a\nb empty] cols < 80 [{rows:[3,'1fr']} a\nb]";
+    let formatted = format("sized.myr", input).unwrap();
+    assert!(formatted.contains("columns: [\n      24,"));
+    assert!(formatted.contains("/* dimensions */"));
+    assert!(formatted.contains("/* gap\n   stays literal */"));
+    assert!(formatted.contains("\n  a a\n  b empty\n]"));
+    assert_eq!(format("sized.myr", &formatted).unwrap(), formatted);
+}

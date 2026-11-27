@@ -33,7 +33,7 @@ syntax match myrDelimiter /[()]/
 
 syntax keyword myrEmpty empty contained
 syntax match myrEmpty /"empty"\|'empty'/ contained
-syntax region myrGrid matchgroup=myrDelimiter start=/\[/ end=/\]/ contains=myrReference,myrQuotedReference,myrEmpty,myrComment
+syntax region myrGrid matchgroup=myrDelimiter start=/\[/ end=/\]/ contains=myrReference,myrQuotedReference,myrEmpty,myrComment,myrSettings
 
 " Recursive regions keep JSON5 arrays distinct from grids and shield closing braces in strings.
 syntax region myrSettings matchgroup=myrDelimiter start=/{/ end=/}/ transparent contains=@MyrJSON5,myrSettings,myrJSONArray

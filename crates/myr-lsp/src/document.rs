@@ -98,6 +98,11 @@ impl OpenDocument {
         let Some(offset) = byte_offset(&self.text, position) else {
             return json!([]);
         };
+        if grid_sizing_context(&self.text[..offset]) {
+            return json!(GRID_FIELDS.iter().map(|(name, description)|
+                json!({"label":name,"kind":10,"documentation":description})
+            ).collect::<Vec<_>>());
+        }
         if let Some((pane, path)) = self.setting_context(offset, false)
             && let Some(metadata) = self.catalog.as_ref().and_then(|c| c.pane(&pane))
         {
@@ -203,6 +208,23 @@ impl OpenDocument {
         json!({"uri":uri, "range":source_range(&self.text, source)})
     }
     pub fn hover(&self, position: Position) -> Value {
+        if let Some(offset) = byte_offset(&self.text, position) {
+            for screen in &self.parsed.overrides.screens {
+                if let Some(layout) = &screen.layout {
+                    for grid in std::iter::once(&layout.default)
+                        .chain(layout.variants.iter().map(|(_, grid)| grid))
+                    {
+                        if let Some(sizing) = &grid.value.sizing
+                            && sizing.source.bytes.contains(&offset)
+                        {
+                            return json!({"contents":{"kind":"plaintext","value":format!("Grid sizing\n{}",
+                                GRID_FIELDS.iter().map(|(key, help)| format!("{key}: {help}")).collect::<Vec<_>>().join("\n"))},
+                                "range":source_range(&self.text, &sizing.source)});
+                        }
+                    }
+                }
+            }
+        }
         if let Some(catalog) = &self.catalog
             && let Some(offset) = byte_offset(&self.text, position)
             && let Some((pane, path)) = self.setting_context(offset, true)
@@ -243,6 +265,58 @@ impl OpenDocument {
         };
         json!({"contents":{"kind":"plaintext", "value":text}, "range":source_range(&self.text, source)})
     }
+}
+
+const GRID_FIELDS: &[(&str, &str)] = &[
+    (
+        "columns",
+        "One track per column: positive fixed cell count or weighted remainder, e.g. '1fr'. Defaults to equal flexible tracks.",
+    ),
+    (
+        "rows",
+        "One track per row: positive fixed cell count or weighted remainder, e.g. '1fr'. Defaults to equal flexible tracks.",
+    ),
+    (
+        "columnGap",
+        "Cells between columns; defaults to zero. Spanning panes include internal gaps.",
+    ),
+    (
+        "rowGap",
+        "Cells between rows; defaults to zero. Spanning panes include internal gaps.",
+    ),
+];
+fn grid_sizing_context(prefix: &str) -> bool {
+    use myr_language::syntax::{Kind, tokens};
+    let mut stack = vec![];
+    let mut previous = "";
+    for token in tokens(prefix) {
+        let text = token.text(prefix);
+        if token.bytes.end == prefix.len() {
+            match token.kind {
+                Kind::LineComment | Kind::BlockComment => return false,
+                Kind::Quoted if text.len() < 2 || !text.ends_with(text.chars().next().unwrap()) => {
+                    return false;
+                }
+                _ => (),
+            }
+        }
+        if token.trivia() {
+            continue;
+        }
+        match text {
+            "[" => stack.push(('[', false)),
+            "{" => {
+                let sizing = stack.len() == 1 && stack[0].0 == '[' && previous == "[";
+                stack.push(('{', sizing));
+            }
+            "]" | "}" => {
+                stack.pop();
+            }
+            _ => (),
+        }
+        previous = text;
+    }
+    stack.last() == Some(&('{', true))
 }
 
 fn completion_context(prefix: &str) -> Option<bool> {
@@ -347,6 +421,50 @@ fn option_path(node: &myr_layout::Options, offset: usize, value: bool) -> Vec<St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sizing_completion_hover_diagnostics_and_references_share_the_parser() {
+        let draft = "screen home [ { col";
+        let document = OpenDocument::new("file:///sized.myr", 1, draft.into());
+        let choices = document.completion(Position::new(0, draft.len() as u32));
+        assert_eq!(choices.as_array().unwrap().len(), 4);
+        assert!(
+            choices
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["label"] == "columnGap")
+        );
+        let text = "pane a {}\nscreen home [{columns:[24, '1fr'], columnGap:2}\n a empty]";
+        let document = OpenDocument::new("file:///sized.myr", 2, text.into());
+        assert!(
+            document.hover(Position::new(1, 16))["contents"]["value"]
+                .as_str()
+                .unwrap()
+                .contains("fixed cell count")
+        );
+        assert_eq!(
+            document.definition("file:///sized.myr", Position::new(2, 1))["range"]["start"]["line"],
+            0
+        );
+        assert!(
+            document
+                .completion(Position::new(2, 1))
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["label"] == "a")
+        );
+        let invalid = OpenDocument::new(
+            "file:///sized.myr",
+            3,
+            "screen home [{columns:[0]} a]".into(),
+        );
+        assert_eq!(invalid.diagnostics()[0].range.start.character, 23);
+        assert!(invalid.diagnostics()[0].message.contains("positive"));
+        assert!(!grid_sizing_context("screen home [{columns:['"));
+        assert!(!grid_sizing_context("pane x {custom:[{"));
+    }
     #[test]
     fn completion_respects_json5_quotes_comments_and_grids() {
         for text in [

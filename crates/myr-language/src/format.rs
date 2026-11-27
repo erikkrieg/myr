@@ -77,8 +77,11 @@ fn grids(document: &Document) -> Vec<Vec<Vec<&str>>> {
         .collect()
 }
 fn object(text: &str) -> String {
+    object_at(text, 0)
+}
+fn object_at(text: &str, base: usize) -> String {
     let mut output = String::new();
-    let mut depth = 0usize;
+    let mut depth = base;
     for token in tokens(text)
         .into_iter()
         .filter(|t| t.kind != Kind::Whitespace)
@@ -114,7 +117,7 @@ fn object(text: &str) -> String {
             }
         }
     }
-    output
+    output.trim_start_matches(' ').to_owned()
 }
 fn indent(text: &mut String, depth: usize) {
     if text.is_empty() || text.ends_with('\n') {
@@ -143,6 +146,17 @@ fn format_grid(text: &str, grid: &Located<GridSpec>) -> String {
         .collect();
     let mut edits = vec![];
     let mut previous = grid.source.bytes.start + 1;
+    if let Some(sizing) = &grid.value.sizing {
+        let gap = previous..sizing.source.bytes.start;
+        if text[gap.clone()].chars().all(char::is_whitespace) {
+            edits.push((gap, "\n  ".into()));
+        }
+        edits.push((
+            sizing.source.bytes.clone(),
+            object_at(&text[sizing.source.bytes.clone()], 1),
+        ));
+        previous = sizing.source.bytes.end;
+    }
     for row in rows {
         for (column, cell) in row.iter().enumerate() {
             let gap = previous..cell.source.bytes.start;

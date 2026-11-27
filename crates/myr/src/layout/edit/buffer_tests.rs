@@ -646,3 +646,72 @@ fn generated_scoped_saves_preserve_siblings_and_unchanged_inheritance() {
         assert_eq!(fs::read_to_string(&path).unwrap(), sibling);
     }
 }
+
+#[test]
+fn sizing_survives_scoped_edits_and_only_deliberate_grid_changes_are_pinned() {
+    let mut app = application();
+    app.screens[0].layout = LayoutSpec::new(
+        GridSpec::rows(&[&["table", "notes"]])
+            .with_columns(&[Track::Flex(1), Track::Fixed(24)])
+            .with_gaps(2, 0),
+    );
+    app.screens[0].layout.variants.push((
+        Condition::Compare(Dimension::Cols, Comparison::Less, 80).into(),
+        GridSpec::rows(&[&["table"]]).into(),
+    ));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    let mut buffer = app
+        .prepare_buffer(&path, EditScope::Screen("Overview".into()), None)
+        .unwrap();
+    let generated = fs::read_to_string(buffer.path()).unwrap();
+    assert!(generated.contains("\"columnGap\": 2"));
+    assert!(!buffer.sync(&app).unwrap());
+    assert!(!path.exists());
+    let renamed = generated.replace("\"title\": \"Overview\"", "\"title\": \"Renamed\"");
+    write(&buffer, &renamed);
+    assert!(buffer.sync(&app).unwrap());
+    assert!(
+        app.validate_file(&path).unwrap().document.overrides.screens[0]
+            .layout
+            .is_none()
+    );
+    write(
+        &buffer,
+        &renamed.replace("\"columnGap\": 2", "\"columnGap\": 4"),
+    );
+    assert!(buffer.sync(&app).unwrap());
+    let loaded = app.validate_file(&path).unwrap();
+    let spec = loaded.document.overrides.screens[0]
+        .layout
+        .as_ref()
+        .unwrap();
+    assert_eq!(spec.variants.len(), 1);
+    assert_eq!(
+        spec.default
+            .value
+            .sizing
+            .as_ref()
+            .unwrap()
+            .value
+            .column_gap
+            .as_ref()
+            .unwrap()
+            .value,
+        4
+    );
+    let saved = fs::read_to_string(&path).unwrap();
+    write(
+        &buffer,
+        &renamed.replace("\"columnGap\": 2", "\"columnGap\": -1"),
+    );
+    assert!(buffer.sync(&app).is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), saved);
+    write(&buffer, &renamed);
+    assert!(buffer.sync(&app).unwrap());
+    assert!(
+        app.validate_file(&path).unwrap().document.overrides.screens[0]
+            .layout
+            .is_none()
+    );
+}

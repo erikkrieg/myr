@@ -88,6 +88,26 @@ token(301, 'true', 'json5Boolean')
 token(303, 'empty', 'myrEmpty')
 token(303, 'cols', 'myrDimension')
 
+-- Grid-local sizing is JSON5, followed by pane references rather than an array.
+vim.api.nvim_buf_set_lines(0, 0, -1, false, {
+  'screen sized [',
+  "  {columns: [24, '1fr'], rows: [3, '2fr'], columnGap: 2, rowGap: 1}",
+  '  header header',
+  '  sidebar body',
+  '] cols < 80 [ {rows: [3, "1fr"]} header',
+  '  body',
+  ']',
+})
+vim.cmd('redraw')
+token(2, 'columns', 'json5Key')
+token(2, '24', 'json5Number')
+token(2, '1fr', 'json5String')
+token(2, 'columnGap', 'json5Key')
+token(3, 'header', 'myrReference')
+token(5, 'cols', 'myrDimension')
+token(5, 'rows', 'json5Key')
+token(5, 'header', 'myrReference')
+
 -- Existing application/example files and temporary scoped buffers share detection.
 local framework = root .. '/crates/myr'
 for _, path in ipairs({

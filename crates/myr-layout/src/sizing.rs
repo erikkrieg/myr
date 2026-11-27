@@ -17,6 +17,16 @@ pub struct GridSizing {
     pub row_gap: Option<Located<u16>>,
 }
 impl GridSpec {
+    pub fn validate_sizing(&self, source: &Source) -> Result<(), Error> {
+        if let Some(sizing) = &self.sizing {
+            sizing
+                .value
+                .columns(self.cells.first().map_or(0, Vec::len), source)?;
+            sizing.value.rows(self.cells.len(), source)?;
+        }
+        Ok(())
+    }
+
     pub fn with_columns(mut self, tracks: &[Track]) -> Self {
         self.sizing
             .get_or_insert_with(|| GridSizing::default().into())
