@@ -2,6 +2,8 @@
 #[cfg(feature = "serde")]
 mod de;
 mod grid;
+mod sizing;
+pub use sizing::*;
 mod options;
 mod resolve;
 mod settings;

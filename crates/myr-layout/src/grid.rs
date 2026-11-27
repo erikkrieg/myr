@@ -1,4 +1,4 @@
-use super::{Error, Located, PaneCatalog};
+use super::{Error, GridSizing, Located, PaneCatalog, Track};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -55,14 +55,19 @@ impl Condition {
 }
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct GridSpec(pub Vec<Vec<Located<String>>>);
+pub struct GridSpec {
+    pub cells: Vec<Vec<Located<String>>>,
+    pub sizing: Option<Located<GridSizing>>,
+}
 impl GridSpec {
     pub fn rows(rows: &[&[&str]]) -> Self {
-        Self(
-            rows.iter()
+        Self {
+            cells: rows
+                .iter()
                 .map(|row| row.iter().map(|name| name.to_string().into()).collect())
                 .collect(),
-        )
+            sizing: None,
+        }
     }
 }
 #[derive(Clone, Debug)]
@@ -93,6 +98,10 @@ pub struct Grid {
     columns: usize,
     rows: usize,
     regions: Vec<Region>,
+    column_tracks: Vec<Track>,
+    row_tracks: Vec<Track>,
+    column_gap: u16,
+    row_gap: u16,
 }
 #[derive(Clone, Debug)]
 pub struct Layout {
@@ -101,7 +110,7 @@ pub struct Layout {
 }
 impl Grid {
     fn validate(spec: &Located<GridSpec>, catalog: &PaneCatalog) -> Result<Self, Error> {
-        let rows = &spec.value.0;
+        let rows = &spec.value.cells;
         let columns = rows.first().map_or(0, Vec::len);
         if columns == 0 || rows.len() > u16::MAX as usize || columns > u16::MAX as usize {
             return Err(Error::new(
@@ -115,6 +124,14 @@ impl Grid {
                 "Grid rows must have equal column counts",
             ));
         }
+        let sizing = spec
+            .value
+            .sizing
+            .as_ref()
+            .map(|s| s.value.clone())
+            .unwrap_or_default();
+        let (column_tracks, column_gap) = sizing.columns(columns, &spec.source)?;
+        let (row_tracks, row_gap) = sizing.rows(rows.len(), &spec.source)?;
         let mut bounds: BTreeMap<&str, (usize, usize, usize, usize, usize)> = BTreeMap::new();
         let mut order = vec![];
         for (y, row) in rows.iter().enumerate() {
@@ -167,7 +184,23 @@ impl Grid {
             columns,
             rows: rows.len(),
             regions,
+            column_tracks,
+            row_tracks,
+            column_gap,
+            row_gap,
         })
+    }
+    pub fn column_tracks(&self) -> &[Track] {
+        &self.column_tracks
+    }
+    pub fn row_tracks(&self) -> &[Track] {
+        &self.row_tracks
+    }
+    pub fn column_gap(&self) -> u16 {
+        self.column_gap
+    }
+    pub fn row_gap(&self) -> u16 {
+        self.row_gap
     }
     pub fn columns(&self) -> usize {
         self.columns

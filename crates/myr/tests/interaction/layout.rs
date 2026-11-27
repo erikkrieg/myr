@@ -943,3 +943,104 @@ fn floating_panes_share_layered_settings_even_when_absent_from_the_grid() {
         );
     }
 }
+
+#[test]
+fn fixed_tracks_gutters_and_spans_have_stable_geometry() {
+    let grid = GridSpec::rows(&[&["a", "a"], &["b", "empty"]])
+        .with_columns(&[Track::Fixed(24), Track::Flex(1)])
+        .with_rows(&[Track::Fixed(3), Track::Flex(1)])
+        .with_gaps(2, 1);
+    let config = resolve(
+        &catalog(),
+        &[ScreenSpec::new("sized", LayoutSpec::new(grid))],
+        &Overrides::default(),
+    )
+    .unwrap();
+    let layout = config.screen("sized").unwrap().layout();
+    for (width, height) in [(101, 31), (80, 20)] {
+        let targets = layout
+            .select(Size::new(width, height))
+            .targets(Rect::new(3, 2, width, height))
+            .unwrap();
+        assert_eq!(targets[0].area, Rect::new(3, 2, width, 3));
+        assert_eq!(targets[1].area, Rect::new(3, 6, 24, height - 4));
+    }
+    assert!(matches!(
+        layout
+            .select(Size::new(25, 20))
+            .targets(Rect::new(0, 0, 25, 20)),
+        Err(ArrangeError::Grid {
+            minimum: Size {
+                width: 26,
+                height: 4
+            },
+            ..
+        })
+    ));
+    assert!(matches!(
+        layout
+            .select(Size::new(80, 6))
+            .targets(Rect::new(0, 0, 80, 6)),
+        Err(ArrangeError::Pane(TooSmall {
+            pane: B,
+            available: Size { height: 2, .. },
+            ..
+        }))
+    ));
+}
+
+#[test]
+fn weighted_tracks_distribute_remainders_and_fixed_only_tracks_leave_trailing_space() {
+    let grid = GridSpec::rows(&[&["a", "a", "b"], &["a", "a", "empty"]])
+        .with_columns(&[Track::Fixed(10), Track::Flex(1), Track::Flex(2)])
+        .with_rows(&[Track::Fixed(3), Track::Flex(1)])
+        .with_gaps(2, 1);
+    let config = resolve(
+        &catalog(),
+        &[ScreenSpec::new("sized", LayoutSpec::new(grid))],
+        &Overrides::default(),
+    )
+    .unwrap();
+    let targets = config
+        .screen("sized")
+        .unwrap()
+        .layout()
+        .select(Size::new(102, 31))
+        .targets(Rect::new(3, 2, 102, 31))
+        .unwrap();
+    assert_eq!(targets[0].area, Rect::new(3, 2, 41, 31));
+    assert_eq!(targets[1].area, Rect::new(46, 2, 59, 3));
+    let fixed = GridSpec::rows(&[&["a", "b"]])
+        .with_columns(&[Track::Fixed(4), Track::Fixed(5)])
+        .with_gaps(1, 0);
+    let config = resolve(
+        &catalog(),
+        &[ScreenSpec::new("fixed", LayoutSpec::new(fixed))],
+        &Overrides::default(),
+    )
+    .unwrap();
+    let targets = config
+        .screen("fixed")
+        .unwrap()
+        .layout()
+        .select(Size::new(20, 10))
+        .targets(Rect::new(0, 0, 20, 10))
+        .unwrap();
+    assert_eq!(targets[0].area, Rect::new(0, 0, 4, 10));
+    assert_eq!(targets[1].area, Rect::new(5, 0, 5, 10));
+}
+
+#[test]
+fn invalid_track_specs_are_rejected_even_in_inactive_variants() {
+    for grid in [
+        GridSpec::rows(&[&["a", "b"]]).with_columns(&[Track::Flex(1)]),
+        GridSpec::rows(&[&["a", "b"]]).with_columns(&[Track::Fixed(0), Track::Flex(1)]),
+        GridSpec::rows(&[&["a", "b"]]).with_columns(&[Track::Flex(0), Track::Flex(1)]),
+        GridSpec::rows(&[&["a", "b"]]).with_columns(&[Track::Fixed(u16::MAX), Track::Fixed(1)]),
+        GridSpec::rows(&[&["a", "b", "empty"]]).with_gaps(u16::MAX, 0),
+    ] {
+        let mut screen = app();
+        screen.layout.variants[0].1 = grid.into();
+        assert!(resolve(&catalog(), &[screen], &Overrides::default()).is_err());
+    }
+}

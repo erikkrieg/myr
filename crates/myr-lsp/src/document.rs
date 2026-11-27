@@ -177,7 +177,7 @@ impl OpenDocument {
                 for grid in std::iter::once(&layout.default)
                     .chain(layout.variants.iter().map(|(_, grid)| grid))
                 {
-                    for cell in grid.value.0.iter().flatten() {
+                    for cell in grid.value.cells.iter().flatten() {
                         if cell.source.bytes.contains(&offset) {
                             return Some((&cell.value, &cell.source, "pane"));
                         }

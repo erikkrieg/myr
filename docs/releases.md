@@ -54,9 +54,22 @@ The declared target must match the machine that built and tested the executable.
 
 ## Upgrading this development line
 
-Existing `.myr` syntax and user overrides remain accepted. Catalog v1 is optional;
+Existing `.myr` syntax and user overrides remain accepted. Catalog v2 is optional;
 without it the LSP offers syntax/document services and the CLI labels checks as
 syntax-only. Formatting is explicit. Durable drafts are opt-in for other apps;
 The layout playground enables them. Before upgrading with an editor
 open, close it and synchronize or retain the draft; do not delete the recovery
 metadata to clear a conflict.
+
+### Grid sizing
+
+`GridSpec` now has named `cells` and `sizing` fields. Prefer `GridSpec::rows`
+with `with_columns`, `with_rows` and `with_gaps` builders; direct tuple
+construction and `.0` access must migrate to the named fields. Geometry methods
+now return `ArrangeError`: `Grid` reports fixed-track/gap overflow and `Pane`
+wraps the existing `TooSmall` minimum-size error.
+
+Re-export application catalogs with the updated app and use matching language
+tools: catalog version 2 carries the new grid representation. Existing `.myr`
+grids keep their equal sizing and zero gaps. These Rust API changes require a
+minor version bump before the next tagged release.

@@ -69,7 +69,7 @@ fn grids(document: &Document) -> Vec<Vec<Vec<&str>>> {
         .flat_map(|l| std::iter::once(&l.default).chain(l.variants.iter().map(|(_, g)| g)))
         .map(|g| {
             g.value
-                .0
+                .cells
                 .iter()
                 .map(|r| r.iter().map(|c| c.value.as_str()).collect())
                 .collect()
@@ -130,7 +130,7 @@ fn newline(text: &mut String) {
     }
 }
 fn format_grid(text: &str, grid: &Located<GridSpec>) -> String {
-    let rows = &grid.value.0;
+    let rows = &grid.value.cells;
     let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
     let widths: Vec<_> = (0..columns)
         .map(|column| {

@@ -1,6 +1,6 @@
 use super::PaneCatalog;
 use crate::focus::{Focus, PaneId, Target};
-pub use myr_layout::{Comparison, Condition, Dimension, GridSpec, LayoutSpec};
+pub use myr_layout::{Comparison, Condition, Dimension, GridSizing, GridSpec, LayoutSpec, Track};
 use ratatui::layout::{Rect, Size};
 
 #[derive(Clone, Debug)]
@@ -14,8 +14,10 @@ struct Region {
 }
 #[derive(Clone, Debug)]
 pub struct Grid {
-    columns: usize,
-    rows: usize,
+    columns: Vec<Track>,
+    rows: Vec<Track>,
+    column_gap: u16,
+    row_gap: u16,
     regions: Vec<Region>,
 }
 #[derive(Clone, Debug)]
@@ -46,8 +48,10 @@ impl std::error::Error for TooSmall {}
 impl Grid {
     fn bind(grid: &myr_layout::Grid, catalog: &PaneCatalog) -> Self {
         Self {
-            columns: grid.columns(),
-            rows: grid.rows(),
+            columns: grid.column_tracks().to_vec(),
+            rows: grid.row_tracks().to_vec(),
+            column_gap: grid.column_gap(),
+            row_gap: grid.row_gap(),
             regions: grid
                 .regions()
                 .iter()
@@ -65,27 +69,34 @@ impl Grid {
                 .collect(),
         }
     }
-    pub fn targets(&self, area: Rect) -> Result<Vec<Target>, TooSmall> {
-        let x = |cell: usize| {
-            area.x + (u32::from(area.width) * cell as u32 / self.columns as u32) as u16
-        };
-        let y =
-            |cell: usize| area.y + (u32::from(area.height) * cell as u32 / self.rows as u32) as u16;
+    pub fn targets(&self, area: Rect) -> Result<Vec<Target>, ArrangeError> {
+        let required = Size::new(
+            axis_minimum(&self.columns, self.column_gap),
+            axis_minimum(&self.rows, self.row_gap),
+        );
+        if required.width > area.width || required.height > area.height {
+            return Err(ArrangeError::Grid {
+                minimum: required,
+                available: area.as_size(),
+            });
+        }
+        let columns = allocate(&self.columns, self.column_gap, area.width);
+        let rows = allocate(&self.rows, self.row_gap, area.height);
         self.regions
             .iter()
             .map(|region| {
                 let rect = Rect::new(
-                    x(region.x),
-                    y(region.y),
-                    x(region.x + region.width) - x(region.x),
-                    y(region.y + region.height) - y(region.y),
+                    area.x + columns[region.x].start,
+                    area.y + rows[region.y].start,
+                    columns[region.x + region.width - 1].end - columns[region.x].start,
+                    rows[region.y + region.height - 1].end - rows[region.y].start,
                 );
                 if rect.width < region.minimum.width || rect.height < region.minimum.height {
-                    return Err(TooSmall {
+                    return Err(ArrangeError::Pane(TooSmall {
                         pane: region.target.id,
                         minimum: region.minimum,
                         available: rect.as_size(),
-                    });
+                    }));
                 }
                 Ok(Target {
                     area: rect,
@@ -132,7 +143,7 @@ impl Layout {
         terminal: Size,
         area: Rect,
         focus: &mut Focus,
-    ) -> Result<Vec<Target>, TooSmall> {
+    ) -> Result<Vec<Target>, ArrangeError> {
         focus.clear_areas();
         let targets = self.select(terminal).targets(area)?;
         for target in &targets {
@@ -141,4 +152,67 @@ impl Layout {
         focus.ensure_visible();
         Ok(targets)
     }
+}
+
+/// Geometry can fail before a pane is allocated, or at a pane's declared minimum.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ArrangeError {
+    Grid { minimum: Size, available: Size },
+    Pane(TooSmall),
+}
+impl std::fmt::Display for ArrangeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Pane(error) => error.fmt(f),
+            Self::Grid { minimum, available } => write!(
+                f,
+                "Fixed grid tracks and gaps need at least {}×{} cells (has {}×{}).",
+                minimum.width, minimum.height, available.width, available.height
+            ),
+        }
+    }
+}
+impl std::error::Error for ArrangeError {}
+fn axis_minimum(tracks: &[Track], gap: u16) -> u16 {
+    let fixed: u32 = tracks
+        .iter()
+        .map(|t| match t {
+            Track::Fixed(n) => u32::from(*n),
+            _ => 0,
+        })
+        .sum();
+    // Model validation bounds fixed sizes plus gaps to the terminal coordinate range.
+    (fixed + u32::from(gap) * tracks.len().saturating_sub(1) as u32) as u16
+}
+fn allocate(tracks: &[Track], gap: u16, available: u16) -> Vec<std::ops::Range<u16>> {
+    let remaining = u64::from(available - axis_minimum(tracks, gap));
+    let weights: u64 = tracks
+        .iter()
+        .map(|t| match t {
+            Track::Flex(n) => u64::from(*n),
+            _ => 0,
+        })
+        .sum();
+    let mut weight = 0;
+    let mut offset = 0;
+    tracks
+        .iter()
+        .enumerate()
+        .map(|(index, track)| {
+            let length = match track {
+                Track::Fixed(n) => *n,
+                Track::Flex(n) => {
+                    let before = remaining * weight / weights;
+                    weight += u64::from(*n);
+                    (remaining * weight / weights - before) as u16
+                }
+            };
+            let range = offset..offset + length;
+            offset += length;
+            if index + 1 < tracks.len() {
+                offset += gap;
+            }
+            range
+        })
+        .collect()
 }

@@ -111,7 +111,7 @@ fn condition(value: &Condition) -> String {
 fn grid(grid: &GridSpec) -> String {
     format!(
         "[\n{}\n]",
-        grid.0
+        grid.cells
             .iter()
             .map(|row| format!(
                 "  {}",
@@ -152,7 +152,7 @@ fn screen_options(
         {
             names.extend(
                 grid.value
-                    .0
+                    .cells
                     .iter()
                     .flatten()
                     .filter(|n| n.value != "empty")
@@ -168,7 +168,7 @@ fn screen_options(
             {
                 names.extend(
                     grid.value
-                        .0
+                        .cells
                         .iter()
                         .flatten()
                         .filter(|n| n.value != "empty")

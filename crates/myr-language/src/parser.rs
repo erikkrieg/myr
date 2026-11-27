@@ -485,7 +485,13 @@ impl Parser<'_> {
             }
             row.push(self.name()?);
         }
-        Ok(Located::at(GridSpec(rows), self.source(start, self.pos)))
+        Ok(Located::at(
+            GridSpec {
+                cells: rows,
+                sizing: None,
+            },
+            self.source(start, self.pos),
+        ))
     }
     fn depth(&self, depth: usize) -> Result<(), Error> {
         if depth >= MAX_DEPTH {
