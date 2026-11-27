@@ -58,7 +58,11 @@ impl<T> RequestSlot<T> {
     }
 }
 
-/// State for one pane's data. The host performs I/O; independent panes own independent resources.
+/// Optional result and request state, owned wherever the application needs it.
+///
+/// A resource may serve several views. Its lifetime and query identity need not match
+/// any pane or history visit. The host owns I/O, freshness, and revision policy;
+/// request IDs only reject completions that no longer belong to this resource.
 pub struct Resource<T> {
     value: Option<T>,
     error: Option<String>,
@@ -135,7 +139,7 @@ impl<T> Resource<T> {
         self.request.cancel();
         self.loading_since = None;
     }
-    /// A newer saved model supersedes any older in-flight read of this pane.
+    /// Replace a result and invalidate older reads of this resource.
     pub fn replace(&mut self, value: T) {
         self.cancel();
         self.error = None;

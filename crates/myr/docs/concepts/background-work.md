@@ -33,10 +33,19 @@ sequenceDiagram
     H-->>V: Accepted data or error
 ```
 
-A `Resource<T>` is optional presentation support. It can hold a cached result,
-loading timing, and an error for a view. It does not make a domain model belong to
-a pane, and it does not start I/O. One pane may display several resources; several
-panes may present a shared app-owned model.
+A `Resource<T>` holds an optional result, request status, timing, and an error.
+The app decides where it lives: a shared query service can own one resource used
+by both a table and a summary. Neither consumer needs to own the query or its data.
+
+| State | Owner / lifetime |
+| --- | --- |
+| Records, revisions, persistence | Application model or service |
+| Query keys, cached results, invalidation | Application query layer |
+| Selection, filter, scroll, unsaved draft | Widget or retained view |
+| Spinner and error placement | Pane presentation |
+
+`Resource` starts no I/O and imposes no cache or async runtime. A view may retain a
+snapshot, but removing that view must not decide whether an application write counts.
 
 ## Reject results that arrive too late
 
@@ -106,15 +115,20 @@ be bound to a key. Forms and static views do not acquire reload behavior automat
 
 ## Save without losing the originating draft
 
-A write may finish after the user has navigated elsewhere. Track its origin with
-`RequestSlot<HistoryEntryId>`, not whichever pane happens to be focused on completion.
+A write may finish after the user has navigated elsewhere. Give the operation an
+application-owned identity and capture the model revision when dispatching it.
+Track the originating draft separately, using a visit or draft ID for UI feedback.
 
-1. Capture the visit ID and model revision when dispatching the save.
-2. Reject duplicate submissions; protect the visit from history branch removal.
-3. On failure, retain the draft and show the error at its origin.
-4. On success, update clean views of that model; preserve other dirty drafts.
+1. Reject duplicate submissions and protect pending drafts from accidental removal.
+2. Process the operation result in the application data layer, even if its view is gone.
+3. On success, publish the saved model and invalidate affected reads. Refresh clean
+   views; preserve other dirty drafts and their base revisions.
+4. If the originating draft still exists, update its saved state or attach its error.
 5. Close only if the successful save requested it. A background completion must
    not unexpectedly navigate the user to another screen.
+
+`RequestSlot<HistoryEntryId>` can track interest in feedback. It must not be the
+condition for accepting a successful write into shared application state.
 
 The app decides whether leaving a view cancels a read, and whether revisiting it
 refreshes. Pending writes require explicit shutdown and discard policy.
