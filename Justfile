@@ -21,6 +21,7 @@ check:
     python3 -B -m unittest discover -s test_support
     python3 -B crates/myr/tests/playground_pty.py
     python3 -B crates/myr/tests/background_pty.py
+    python3 -B crates/myr/tests/shared_data_pty.py
     python3 -B crates/myr/tests/layout_pty.py
 
 ui-layout *args:
@@ -34,6 +35,12 @@ ui-playground *args:
 
 ui-background *args:
     @cargo run --quiet --locked -p myr --all-features --example background -- "$@"
+
+ui-shared-data *args:
+    @cargo run --quiet --locked -p myr --all-features --example shared-data -- "$@"
+
+test-ui-shared-data *args:
+    @python3 -B crates/myr/tests/shared_data_pty.py --build "$@"
 
 test-ui-layout *args:
     @python3 -B crates/myr/tests/layout_pty.py --build "$@"

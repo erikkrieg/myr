@@ -45,6 +45,7 @@ LSP, and editor assets. Read the applicable `AGENTS.md` before making changes.
 | `just ui-showcase` | API workbench with tables, JSON, chart, form, and diagnostics |
 | `just ui-playground` | Selection, navigation, forms, commands, and periods |
 | `just ui-background` | Slow loads, saves, failure, and stale worker results |
+| `just ui-shared-data` | Shared app queries, independent views, and saves after navigation |
 | `just ui-layout` | Embedded defaults, user overrides, and config editing |
 
 Arguments pass through where supported, for example:

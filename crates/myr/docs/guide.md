@@ -28,6 +28,7 @@ choose the concepts and interactions you need.
 | Add keyboard, mouse, or form input | [Interaction](reference/interaction.md) | [playground](../examples/playground/main.rs) |
 | Add help, commands, logs, or history | [Utility panes](reference/utility-panes.md) | [layout](../examples/layout/main.rs) |
 | Load and save without blocking | [Background work](concepts/background-work.md) | [background](../examples/background/main.rs) |
+| Share data across panes and screens | [Shared queries](concepts/background-work.md#share-a-query-between-views) | [shared-data](../examples/shared-data/main.rs) |
 | Open an external editor | [Editor hosts](recipes/external-editors.md) | [layout](../examples/layout/main.rs) |
 
 ## Configure an app

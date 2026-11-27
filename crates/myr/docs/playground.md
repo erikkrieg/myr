@@ -11,6 +11,7 @@
 - [Select and search](#select-and-search)
 - [Edit a draft](#edit-a-draft)
 - [Watch a load and a save](#watch-a-load-and-a-save)
+- [Share data across panes](#share-data-across-panes)
 - [Try configuration and periods](#try-configuration-and-periods)
 
 </details>
@@ -144,6 +145,27 @@ a failed read keeps the error and any previous data.
 
 The example has no application database or imposed async runtime. Its service,
 worker scheduling, and revision policy belong to the example host.
+
+## Share data across panes
+
+```sh
+nix run "$MYR_FLAKE#demo-shared-data"
+```
+
+1. The project table and summary load **one** shared query. Tab changes focus;
+   `j/k` moves within that widget.
+2. Press `r` in either pane. Both titles show Refreshing. Repeated refreshes during
+   that read keep the query count unchanged. Selection, filter, and scroll remain local.
+3. Open a project with `e`, press `i`, and edit its name. Escape returns to Normal
+   mode; `s` or `:w` saves. Press `2` while saving to visit Priority projects.
+4. The completed save updates the shared data without returning you to the editor.
+   Press `b` to restore the previous visit, then `e` to see its saved draft.
+
+Each screen visit retains its own draft. Escape hides it; `D` discards it in the
+editor's Normal mode. `?` lists the example's controls. The data is synthetic and
+in memory; `q` waits for pending saves, while Ctrl-c forces exit.
+
+See [how the app owns shared queries](concepts/background-work.md#share-a-query-between-views).
 
 ## Try configuration and periods
 

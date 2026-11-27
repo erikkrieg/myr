@@ -61,3 +61,8 @@ required-features = ["layout-config"]
 name = "showcase"
 path = "examples/showcase/main.rs"
 required-features = ["layout-config", "json5"]
+
+[[example]]
+name = "shared-data"
+path = "examples/shared-data/main.rs"
+test = true

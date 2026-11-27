@@ -23,7 +23,7 @@
           config = craneLib.buildPackage (configArgs // { cargoArtifacts = craneLib.buildDepsOnly configArgs; });
           demoArgs = args // {
             pname = "myr-demos";
-            cargoExtraArgs = "-p myr --all-features --locked --offline --example showcase --example playground --example layout --example background";
+            cargoExtraArgs = "-p myr --all-features --locked --offline --example showcase --example playground --example layout --example background --example shared-data";
             doCheck = false;
           };
           demos = craneLib.buildPackage (demoArgs // {
@@ -32,7 +32,7 @@
             });
             installPhaseCommand = ''
               mkdir -p "$out/bin"
-              for name in showcase playground layout background; do
+              for name in showcase playground layout background shared-data; do
                 cp "target/release/examples/$name" "$out/bin/myr-$name"
               done
             '';
@@ -70,6 +70,7 @@
         demo-playground = demo "playground";
         demo-layout = demo "layout";
         demo-background = demo "background";
+        demo-shared-data = demo "shared-data";
       });
       devShells = eachSystem (system: let s = settings system; in {
         app = s.pkgs.mkShell {

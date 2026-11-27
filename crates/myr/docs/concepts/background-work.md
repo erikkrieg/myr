@@ -11,6 +11,7 @@
 - [Refresh the right scope](#refresh-the-right-scope)
 - [Save without losing the originating draft](#save-without-losing-the-originating-draft)
 - [Report errors without writing over the terminal](#report-errors-without-writing-over-the-terminal)
+- [Share a query between views](#share-a-query-between-views)
 
 </details>
 
@@ -150,3 +151,32 @@ their normal hook.
 **Try it:** [background playground](../playground.md#watch-a-load-and-a-save).
 The example uses an in-memory service, independent worker requests, a deliberately
 slow read, a failed first read, and revision conflicts—without imposing an async runtime.
+
+## Share a query between views
+
+The [shared-data example](../../examples/shared-data/main.rs) puts a project table
+and summary over the same report. Their filters, selection, and scrolling stay
+local. Refresh from either pane reloads the report once and updates both.
+
+```mermaid
+flowchart LR
+    S[Application service: records and revisions] --> Q[App query: one shared result]
+    Q --> T[Table: local selection and filter]
+    Q --> M[Summary: local scroll]
+    D[Draft: record ID and base revision] --> S
+```
+
+| Example module | Responsibility |
+| --- | --- |
+| [model.rs](../../examples/shared-data/model.rs) | Records, queries, optimistic revision checks; no Myr dependency |
+| [data.rs](../../examples/shared-data/data.rs) | Coalesce reads by query key, publish saves, invalidate older reads |
+| [worker.rs](../../examples/shared-data/worker.rs) | In-memory service and delayed replies |
+| [main.rs](../../examples/shared-data/main.rs) | Route optional feedback to the originating draft after updating data |
+| [view.rs](../../examples/shared-data/view.rs) | Project shared data into independently retained widgets |
+
+A saved record updates both cached reports. Old pending reads are invalidated so
+they cannot undo the save. Another dirty draft keeps its base revision and receives
+a conflict if it later attempts to overwrite the newer record.
+
+These are example application policies, not a required Myr data architecture.
+Use your own service, query keys, cache, and executor. [Try the example](../playground.md#share-data-across-panes).
