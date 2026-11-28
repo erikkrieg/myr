@@ -75,6 +75,10 @@ binds names to existing targets; `PaneHost` coordinates one active float and its
 focus while the app retains its widgets. Config reload never constructs another
 model or router visit. See [floating membership](../crates/myr/docs/layout.md#optional-floating-panes).
 
+The CLI and LSP both use `myr-language::diagnostics::warnings` for advisory name
+checks. Clients format locations and severity; they do not reinterpret or merge
+case-sensitive identities.
+
 ## Editor distributions
 
 The standalone Neovim plugin exports only runtime files from `editors/neovim`.

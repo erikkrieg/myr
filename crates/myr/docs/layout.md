@@ -320,6 +320,10 @@ case-insensitively, even when quoted. App and widget decoders validate their own
 keys. Errors retain source paths and positions, including nested settings and
 array items.
 
+[CLI and LSP name checks](../../../docs/lsp.md#check-names) warn about declarations
+such as `Issues` and `issues` in the same namespace. These warnings are advisory;
+intentionally distinct spellings stay legal and exact-name overrides add no warning.
+
 Parsing is bounded to 1 MiB and 64 levels of nesting. Source positions use UTF-8
 byte ranges and one-based line/character locations. Failed candidates do not
 partially replace an active layout.

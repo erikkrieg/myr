@@ -8,6 +8,7 @@
 - [Install](#install)
 - [Available features](#available-features)
 - [Add app knowledge](#add-app-knowledge)
+- [Check names](#check-names)
 - [Format explicitly](#format-explicitly)
 - [Protocol boundary](#protocol-boundary)
 
@@ -65,6 +66,39 @@ clearly. The server does not execute application code. Custom host validators
 remain authoritative, and undescribed JSON5 settings stay open.
 
 See [exporting a catalog](catalogs.md) and [Neovim setup](neovim.md).
+
+## Check names
+
+```sh
+myr-config check ui.myr --catalog app.catalog.json
+```
+
+Both the CLI and LSP warn when declarations differ only by case:
+
+```text
+screen Issues [records]
+screen issues [records]
+```
+
+The warning on `issues` suggests `Issues` as the existing spelling. The declaration
+still creates a distinct screen; **names remain case-sensitive**.
+
+| Situation | Result |
+| --- | --- |
+| Different case in the same pane or screen namespace | Advisory warning |
+| Exact-name override | No additional name warning |
+| Pane `Issues` and screen `issues` | Separate namespaces; no warning |
+| Repeated grid cells such as `[records records]` | A span, not another declaration |
+
+Without a catalog, the check compares local declarations. With one, it includes
+application names and identifies catalog-provided spellings. Comparison uses
+Unicode lowercasing, without accent normalization or automatic renaming.
+
+Warnings go to CLI stderr and do not change a successful exit status. Existing
+errors still fail validation. The editor shows exact local ranges and related
+locations; catalog sources link to their recorded line when a file location is
+available, otherwise the message identifies their source. Neither tool rewrites
+the file to resolve a warning.
 
 ## Format explicitly
 

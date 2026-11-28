@@ -103,3 +103,10 @@ Catalog version **4** records this presentation. Re-export catalogs and update
 the LSP/config CLI together; older tools cannot interpret the new membership.
 Existing `.myr` files keep their behavior. Screens without `floating` inherit an
 empty list unless the application supplies one.
+
+## Advisory name diagnostics
+
+`myr_language::diagnostics::warnings(document, catalog)` combines parser warnings
+with case-mismatch analysis. `Document::warnings` remains the parser-only list.
+`Warning` now includes `related: Vec<Source>`; callers constructing warnings must
+supply it. The catalog format and case-sensitive layout identity are unchanged.
