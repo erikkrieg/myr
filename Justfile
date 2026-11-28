@@ -22,6 +22,7 @@ check:
     python3 -B crates/myr/tests/playground_pty.py
     python3 -B crates/myr/tests/background_pty.py
     python3 -B crates/myr/tests/shared_data_pty.py
+    python3 -B crates/myr/tests/composition_pty.py
     python3 -B crates/myr/tests/layout_pty.py
 
 ui-layout *args:
@@ -36,8 +37,14 @@ ui-playground *args:
 ui-background *args:
     @cargo run --quiet --locked -p myr --all-features --example background -- "$@"
 
+ui-composition *args:
+    @cargo run --quiet --locked -p myr --example composition -- "$@"
+
 ui-shared-data *args:
     @cargo run --quiet --locked -p myr --all-features --example shared-data -- "$@"
+
+test-ui-composition *args:
+    @python3 -B crates/myr/tests/composition_pty.py --build "$@"
 
 test-ui-shared-data *args:
     @python3 -B crates/myr/tests/shared_data_pty.py --build "$@"
