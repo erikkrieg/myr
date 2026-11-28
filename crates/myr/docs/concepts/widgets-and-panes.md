@@ -98,10 +98,12 @@ JSON5 values such as `null`, `Infinity`, and `NaN`.
 ```text
 pane help { floating: {position: 'center', width: 90, height: 26} }
 screen overview [documents help]
+screen focused { floating: ['help'] } [documents]
 ```
 
-Here Help is in the grid. If it is absent from the active grid, the host can open
-the same pane using its floating defaults.
+Help is fixed on `overview` and starts closed on `focused`. Both placements use
+the same catalog widget and pane settings. The screen list determines availability;
+the pane object determines floating geometry.
 
 | Situation | Host behavior |
 | --- | --- |
@@ -110,8 +112,9 @@ the same pane using its floating defaults.
 | A detail/editor pane has no required record context yet | Show an empty state |
 | Floating task closes | Restore the previous focus scope |
 
-For responsive layouts, `PaneHost` and the shared `:panes` chooser make panes
-omitted by the active variant reachable. [Wire up temporary pane access →](../recipes/omitted-panes.md)
+`PaneHost` and the shared `:panes` chooser make omitted and configured floating
+panes reachable. One configured float is active per host; widgets remain retained
+when switching or closing it. [Wire up temporary pane access →](../recipes/omitted-panes.md)
 
 Use `PaneHost<W>` when one event-loop slot serves multiple retained panes:
 

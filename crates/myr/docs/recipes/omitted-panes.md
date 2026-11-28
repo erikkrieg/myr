@@ -13,17 +13,39 @@ and **Screen → Pane navigation** help metadata. Handle `Action::Custom("panes"
 by presenting `pane::pane_chooser(screen, terminal_size, theme)` as a floating
 `ChoiceDialog<PaneId>`.
 
-The chooser lists panes used by the screen's default grid or any variant:
+The chooser lists panes used by any grid variant and the screen's `floating` list:
 
 | Label | Selecting it does… |
 | --- | --- |
 | In layout | Focus the existing pane |
 | Omitted · opens floating | Open the retained pane in a temporary float |
+| Floating | Open a pane declared optional by the screen |
 
 `/` filters by title, pane ID, or placement. The chooser returns an ID; it neither
 constructs a widget nor loads data. To build your own chooser, use
 `screen.layout().availability(terminal_size)` for membership in the selected grid.
 This reports grid membership even when the terminal is too small to render it.
+
+## Declare an optional pane
+
+Keep a pane out of every grid variant but available through the same chooser:
+
+```text
+screen workspace { floating: ['notes'] } [documents]
+```
+
+The Rust equivalent is:
+
+```rust
+let screen = ScreenSpec::new(
+    "workspace",
+    LayoutSpec::new(GridSpec::rows(&[&["documents"]])),
+).with_floating(&["notes"]);
+```
+
+Both names must be registered in the application's pane catalog. No special app
+placement branch is needed; `PaneHost::open` uses the resolved screen membership.
+[Membership and override rules →](../layout.md#optional-floating-panes)
 
 ## Present the same widget
 
@@ -51,7 +73,12 @@ Then integrate it with the existing frame and input loops:
 4. Let the widget finish or cancel its input mode first. When the host dismisses
    the float, call `access.close(&mut screen_focus)` and keep the widget state.
 
-Keep updating the screen's geometry while the float is open. A resize can make
+On live reload, validate and prepare the whole candidate, then replace the root
+focus targets with `screen.layout().panes()`. Retain the existing `PaneHost` and
+widgets. Defer reload while an input/dialog is editing if necessary; an open
+Normal-mode float does not itself require deferral.
+
+Keep updating the screen's geometry while the float is open. Resize or reload can make
 its pane eligible for the grid again, but the float stays open until dismissed;
 its grid slot stays vacant so the widget is never rendered twice. Closing returns
 to the screen's retained focus, or a visible fallback if that pane was omitted.
@@ -78,6 +105,17 @@ In the [layout playground](../playground.md#try-configuration-and-periods):
 4. Resize wider. The note stays floating. Press Escape again to close it.
 5. Narrow and reopen it through `:panes`: your draft is still there. `:history`
    still has the same visits.
+
+To try an explicitly floating pane, run `:goto Floating`, then `:panes` and choose
+**notes**. It starts closed at every terminal width. With user config enabled,
+change its presentation live using:
+
+```text
+screen Floating { floating: [] } [table notes]
+```
+
+An already-open note stays floating until you close it. Then it appears in the
+grid with the same draft. Remove the override to return it to optional placement.
 
 The example note is kept in memory for the visit; it is not saved to disk. Its
 filterable table likewise retains selection, marks, query, and viewport when omitted.

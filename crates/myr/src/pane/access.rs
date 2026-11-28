@@ -21,7 +21,7 @@ impl<W> PaneHost<W> {
     pub fn focus_mut<'a>(&'a mut self, screen: &'a mut Focus) -> &'a mut Focus {
         self.floating.as_mut().unwrap_or(screen)
     }
-    /// Focus an in-grid pane or lend an omitted pane its own floating focus scope.
+    /// Focus an in-grid pane or give an omitted/configured float its own focus scope.
     /// Unknown IDs leave the current presentation untouched.
     pub fn open(
         &mut self,
@@ -57,7 +57,8 @@ impl<W> PaneHost<W> {
         screen.ensure_visible();
         true
     }
-    /// A float stays open across resizes. Its grid slot is vacant until the host closes it.
+    /// A float stays open across resizes and layout reloads until the host closes it.
+    /// If it becomes a grid member, that slot stays vacant to avoid a second rendering.
     /// Keep the screen's geometry current so closing restores a visible focus target.
     pub fn arrange(
         &self,
@@ -80,7 +81,7 @@ impl<W> PaneHost<W> {
 pub fn panes_action() -> ActionDefinition {
     ActionDefinition::new(
         Action::Custom("panes"),
-        "Focus a pane, including panes omitted by this layout",
+        "Focus a pane or open an omitted or floating pane",
     )
     .scope(CommandScope::Screen)
     .group(BindingGroup::PaneNavigation)

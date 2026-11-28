@@ -38,3 +38,5 @@ screen Sizing [
   header
   table
 ]
+
+screen Floating { floating: ['notes'] } [table]

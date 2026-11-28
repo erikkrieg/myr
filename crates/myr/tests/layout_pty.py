@@ -86,6 +86,77 @@ def pane_access_workflow(binary, artifacts, width=120, plain=False):
             ui.close()
 
 
+
+def screen_floating_workflow(binary, artifacts, width=120, plain=False):
+    import fcntl
+    import os
+    import signal
+    import struct
+    import termios
+
+    for origin, args in (("rust", ("--rust-defaults",)), ("embedded", ())):
+        with TemporaryDirectory(prefix="layout-floating-") as directory:
+            config = Path(directory) / "user.myr"
+            config.write_text("app {startScreen:'Floating'}")
+            ui = Session(binary, width, (*args, "--user-config", str(config)),
+                         env_overrides={"NO_COLOR": "1" if plain else None})
+            try:
+                ui.wait("Layout playground / Floating")
+                assert "Application-provided content" not in ui.text()
+                ui.send("/012\r ")
+                ui.wait("Filter: 012")
+                ui.send(":panes\r")
+                ui.wait("Floating")
+                ui.send("/notes\r\r")
+                ui.wait("Application-provided content")
+                ui.send("iRetained draft. ")
+                ui.wait("INSERT")
+                for cols in (80, 120):
+                    ui.width = cols
+                    ui.screen.resize(lines=ui.height, columns=cols)
+                    fcntl.ioctl(ui.slave, termios.TIOCSWINSZ, struct.pack("HHHH", ui.height, cols, 0, 0))
+                    os.killpg(ui.process.pid, signal.SIGWINCH)
+                    ui.settle()
+                    ui.wait("Retained draft.")
+                    assert ui.text().count("Application-provided content") == 1
+                ui.screenshot(artifacts, f"screen-floating-{origin}-{width}", scale=2)
+                config.write_text("screen Floating {floating:[], title:'Grid reloaded'} [table notes]")
+                ui.settle(.4)
+                assert "Grid reloaded" not in ui.text()
+                ui.send("\x1b")
+                ui.wait("Grid reloaded")
+                ui.wait("Retained draft.")
+                assert ui.text().count("Application-provided content") == 1
+                ui.send("\x1b")
+                ui.settle()
+                ui.wait("Retained draft.")
+                ui.wait("Filter: 012")
+                ui.screenshot(artifacts, f"screen-floating-to-grid-{origin}-{width}", scale=2)
+                config.write_text("screen Floating {title:'Float reloaded'}")
+                ui.wait("Float reloaded")
+                ui.settle()
+                assert "Retained draft." not in ui.text()
+                ui.send(":panes\r/notes\r\r")
+                ui.wait("Retained draft.")
+                config.write_text("screen Floating {floating:['table']}")
+                ui.wait("Configuration error")
+                ui.wait("Retained draft.")
+                config.write_text("screen Floating {title:'Recovered'}")
+                ui.wait("Layout playground / Recovered")
+                ui.wait("Retained draft.")
+                ui.send("\x1b")
+                ui.settle()
+                ui.wait("Filter: 012")
+                ui.send(":history\r")
+                ui.wait("History")
+                ui.settle()
+                assert sum("Recovered" in line for line in ui.screen.display) == 2, ui.text()
+                ui.send("\x1b")
+                ui.quit()
+            finally:
+                ui.close()
+
+
 def application_workflow(binary, artifacts, width=120, plain=False):
     import shlex
     import time
@@ -640,6 +711,6 @@ sys.exit(7)
 
 
 if __name__ == "__main__":
-    run_suite("layout", cases("panes", pane_access_workflow, ((120,False),(80,True))) + cases("application", application_workflow, ((120,False),(80,True))) + cases("sizing", sizing_workflow, ((120,False),(80,True))) + cases("help", help_workflow, ((120,False),(80,True))) + cases("rust", workflow, ((120,False),(80,True))) + cases("file", configured_workflow, ((120,False),(80,True))) + cases("layers", layered_workflow, ((120,False),)) + cases("mouse", mouse_workflow, ((120,False),)) + cases("live", live_workflow, ((120,False),(80,True))) + cases("manual", manual_reload_workflow, ((120,False),)) + cases("recovery", recovery_workflow, ((120,False),)) + cases("editor", editor_workflow, ((120,False),(80,True))) + cases("neovim-editor", neovim_editor_workflow, ((120,False),)) + cases("floating-editor", floating_editor_workflow, ((120,False),)),
+    run_suite("layout", cases("screen-floating", screen_floating_workflow, ((120,False),(80,True))) + cases("panes", pane_access_workflow, ((120,False),(80,True))) + cases("application", application_workflow, ((120,False),(80,True))) + cases("sizing", sizing_workflow, ((120,False),(80,True))) + cases("help", help_workflow, ((120,False),(80,True))) + cases("rust", workflow, ((120,False),(80,True))) + cases("file", configured_workflow, ((120,False),(80,True))) + cases("layers", layered_workflow, ((120,False),)) + cases("mouse", mouse_workflow, ((120,False),)) + cases("live", live_workflow, ((120,False),(80,True))) + cases("manual", manual_reload_workflow, ((120,False),)) + cases("recovery", recovery_workflow, ((120,False),)) + cases("editor", editor_workflow, ((120,False),(80,True))) + cases("neovim-editor", neovim_editor_workflow, ((120,False),)) + cases("floating-editor", floating_editor_workflow, ((120,False),)),
               "target/debug/examples/layout",
               ["cargo","build","--locked","-p","myr","--all-features","--example","layout"])

@@ -69,6 +69,12 @@ the runtime exposes custom values through a `SettingsContract`. The host chooses
 when to apply custom settings and consumes the initial screen only at startup.
 Neither the resolver nor the watcher navigates or owns application data.
 
+Screen membership is the union of grid variants and the screen's optional
+`floating` list. The shared model validates that the two are disjoint. The runtime
+binds names to existing targets; `PaneHost` coordinates one active float and its
+focus while the app retains its widgets. Config reload never constructs another
+model or router visit. See [floating membership](../crates/myr/docs/layout.md#optional-floating-panes).
+
 ## Editor distributions
 
 The standalone Neovim plugin exports only runtime files from `editors/neovim`.

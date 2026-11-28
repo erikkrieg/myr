@@ -84,7 +84,8 @@ current record screen.
 
 A pane can contain a framework table, a form, or an entirely app-specific widget.
 The same content can appear in a fixed grid or a floating pane. Responsive layouts
-may omit a pane without discarding it. `PaneHost` lends that retained view a
+may omit a pane without discarding it; a screen can also declare optional panes
+with `floating: ['name']`. `PaneHost` lends that retained view a
 floating focus scope; presentation changes do not create models or history visits.
 
 ```text

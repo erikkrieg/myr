@@ -108,15 +108,14 @@ impl App {
                 }
             }
         }
-        if self.router.current().state.access.floating().is_none()
-            && !self
-                .router
-                .current()
-                .state
-                .active_focus()
-                .context()
-                .mode
-                .is_text()
+        if !self
+            .router
+            .current()
+            .state
+            .active_focus()
+            .context()
+            .mode
+            .is_text()
             && self.filter.is_none()
             && self.overlay.is_none()
             && let Some(config) = reload.pending.take()
@@ -208,7 +207,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use myr::ratatui::{Terminal, backend::TestBackend};
+    use myr::ratatui::{Terminal, backend::TestBackend, layout::Size};
     fn config(source: &str) -> Configuration {
         let (panes, screens) = definitions();
         ApplicationDefinition::new(panes, screens)
@@ -221,6 +220,114 @@ mod tests {
             .unwrap()
             .draw(|frame| app.draw(frame))
             .unwrap();
+    }
+
+    #[test]
+    fn floating_reload_keeps_drafts_and_focus_across_placement_and_membership_changes() {
+        let mut app = App::new(config("app {startScreen:'Floating'}")).unwrap();
+        draw(&mut app);
+        let visit = app.router.current_id();
+        let page = &mut app.router.current_mut().state;
+        page.picker.query = TextInput::new("Sample");
+        page.picker.refresh();
+        page.picker.rows.select(&65);
+        page.picker.rows.mark(42);
+        page.note = myr::input::TextArea::new("Retained draft");
+        assert!(page.access.open(
+            NOTES,
+            page.layout.layout(),
+            Size::new(120, 34),
+            &mut page.focus
+        ));
+        app.apply_config(config("screen Floating {floating:[]} [notes table]"))
+            .unwrap();
+        draw(&mut app);
+        let page = &mut app.router.current_mut().state;
+        assert_eq!(page.access.floating(), Some(NOTES));
+        assert!(!page.focus.clone().focus_visible(NOTES));
+        page.access.close(&mut page.focus);
+        draw(&mut app);
+        let page = &app.router.current().state;
+        assert!(page.focus.is_focused(TABLE));
+        assert!(page.focus.clone().focus_visible(NOTES));
+        assert_eq!(page.note.value(), "Retained draft");
+        app.apply_config(config("")).unwrap();
+        draw(&mut app);
+        let page = &mut app.router.current_mut().state;
+        assert!(!page.focus.clone().focus_visible(NOTES));
+        assert!(page.access.open(
+            NOTES,
+            page.layout.layout(),
+            Size::new(120, 34),
+            &mut page.focus
+        ));
+        app.apply_config(config("screen Floating {floating:[]} [summary]"))
+            .unwrap();
+        draw(&mut app);
+        let page = &mut app.router.current_mut().state;
+        assert_eq!(page.access.floating(), Some(NOTES));
+        assert_eq!(page.note.value(), "Retained draft");
+        page.access.close(&mut page.focus);
+        assert!(page.focus.is_focused(SUMMARY));
+        assert!(!page.access.open(
+            NOTES,
+            page.layout.layout(),
+            Size::new(120, 34),
+            &mut page.focus
+        ));
+        assert_eq!(page.picker.rows.current(), Some(&65));
+        assert!(page.picker.rows.is_marked(&42));
+        assert_eq!(page.picker.query.value(), "Sample");
+        assert_eq!(app.router.current_id(), visit);
+        assert_eq!(app.router.history().count(), 1);
+    }
+    #[test]
+    fn floating_reload_defers_insert_mode_but_applies_without_closing_normal_mode_float() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("user.myr");
+        std::fs::write(&path, "app {startScreen:'Floating'}").unwrap();
+        let options = options::Options::parse([
+            "--no-watch".into(),
+            "--user-config".into(),
+            path.display().to_string(),
+        ])
+        .unwrap();
+        let mut app = options.app().unwrap();
+        draw(&mut app);
+        let page = &mut app.router.current_mut().state;
+        page.access.open(
+            NOTES,
+            page.layout.layout(),
+            Size::new(120, 34),
+            &mut page.focus,
+        );
+        page.active_focus_mut().set_mode(Mode::Insert);
+        std::fs::write(&path, "screen Floating {title:'Updated'}").unwrap();
+        app.reload.as_ref().unwrap().watcher.request_reload();
+        let until = Instant::now() + std::time::Duration::from_secs(3);
+        while !app
+            .reload
+            .as_ref()
+            .unwrap()
+            .pending
+            .as_ref()
+            .is_some_and(|c| c.screen("Floating").unwrap().title().value == "Updated")
+        {
+            app.tick_reload();
+            assert!(Instant::now() < until, "Reload did not arrive");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        app.tick_reload();
+        assert_eq!(app.router.current().state.layout.title().value, "Floating");
+        app.router
+            .current_mut()
+            .state
+            .active_focus_mut()
+            .set_mode(Mode::Normal);
+        app.tick_reload();
+        assert_eq!(app.router.current().state.layout.title().value, "Updated");
+        assert_eq!(app.router.current().state.access.floating(), Some(NOTES));
+        draw(&mut app);
     }
     #[test]
     fn reload_preserves_filters_marks_scroll_focus_and_removed_visits() {

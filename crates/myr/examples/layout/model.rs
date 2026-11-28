@@ -124,6 +124,8 @@ pub fn definitions() -> (PaneCatalog, Vec<ScreenSpec>) {
     ));
     let screens = vec![
         ScreenSpec::new("Sizing", sized),
+        ScreenSpec::new("Floating", LayoutSpec::new(GridSpec::rows(&[&["table"]])))
+            .with_floating(&["notes"]),
         ScreenSpec {
             name: "Overview".to_string().into(),
             settings: ScreenPatch::default(),

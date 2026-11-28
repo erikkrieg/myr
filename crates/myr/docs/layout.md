@@ -10,6 +10,7 @@
 - [Grids](#grids)
   - [Size tracks and add gaps](#size-tracks-and-add-gaps)
   - [Adapt to terminal size](#adapt-to-terminal-size)
+- [Optional floating panes](#optional-floating-panes)
 - [Settings](#settings)
 - [Override priority](#override-priority)
   - [Layout inheritance is all-or-nothing](#layout-inheritance-is-all-or-nothing)
@@ -185,6 +186,38 @@ without losing its state. See [temporary pane access](recipes/omitted-panes.md).
 > Grid brackets are **not JSON arrays**. Use spaces and newlines between pane names,
 > not commas. The `{ ... }` settings blocks are JSON5.
 
+## Optional floating panes
+
+Use the screen's `floating` list to make a catalog pane available without a grid
+slot. The same pane can be fixed on another screen:
+
+```text
+screen overview [documents notes]
+screen focused { floating: ['notes'] } [documents]
+```
+
+| Screen `floating` value | Effect |
+| --- | --- |
+| Omitted | Inherit the application's list; otherwise empty |
+| `['notes', 'help']` | Replace the list with these optional panes |
+| `[]` | Clear the inherited list |
+
+Names must exist in the pane catalog and be unique. A listed pane cannot also
+appear in that screen's default grid or any responsive variant. The screen still
+requires a nonempty fixed grid. Grid replacement does not clear `floating`; clear
+or replace the list explicitly when moving one of its panes into the grid.
+
+These panes **start closed**. With [pane access](recipes/omitted-panes.md) installed,
+`:panes` or an app action opens the retained widget. `PaneHost` presents one such
+float at a time; opening another switches it without discarding either widget.
+It creates no screen history and performs no loads, saves, or domain actions.
+
+The pane's existing `floating: {position, width, height}` setting controls its
+rectangle. This is separate from the screen's `floating: ['name']` membership.
+An open float survives resize and valid reload until dismissed, even if its pane
+moves into the grid or is removed from screen membership. It is drawn only once.
+Invalid candidates leave the last good layout active.
+
 ## Settings
 
 ```json5
@@ -200,7 +233,7 @@ without losing its state. See [temporary pane access](recipes/omitted-panes.md).
 | --- | --- |
 | Pane appearance | `title`, `border`, `floating` |
 | Widget behavior | All other keys, according to the app's declared contract |
-| Screen options | `title`, `panes` (per-pane settings on that screen) |
+| Screen options | `title`, `panes` (per-pane settings), `floating` (optional pane names) |
 
 Apps may expose arbitrary nested JSON5, including comments, trailing commas,
 quoted/unquoted keys, hex numbers, `Infinity`, and `NaN`. A typed widget decoder can
