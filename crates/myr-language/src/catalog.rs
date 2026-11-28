@@ -6,7 +6,7 @@ use myr_layout::{
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, io::Read, path::Path};
 
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Catalog {
@@ -114,11 +114,14 @@ impl Catalog {
         Error::new(&Source::rust(&self.application), text)
     }
     pub fn application(&self) -> Result<ApplicationDefinition, Error> {
-        if self.version != VERSION {
+        if ![4, VERSION].contains(&self.version) {
             return Err(self.error(format!(
-                "Unsupported catalog version {}; expected {VERSION}",
+                "Unsupported catalog version {}; expected 4 or {VERSION}",
                 self.version
             )));
+        }
+        if self.version == 4 && self.screens.iter().any(|s| s.layout.is_nested()) {
+            return Err(self.error("Nested grids require catalog version 5"));
         }
         Ok(ApplicationDefinition {
             settings: self.app.clone(),

@@ -568,6 +568,7 @@ impl Parser<'_> {
         let grid = GridSpec {
             cells: rows,
             sizing,
+            groups: vec![],
         };
         let source = self.source(start, self.pos);
         grid.validate_sizing(&source)?;
