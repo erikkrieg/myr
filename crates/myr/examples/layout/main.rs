@@ -1,9 +1,12 @@
 use myr::table::TableSettings;
+#[cfg(test)]
+mod access_tests;
 mod model;
 mod mouse;
 mod options;
 #[cfg(feature = "layout-config")]
 mod reload;
+mod render;
 use model::*;
 use myr::{
     Widget,
@@ -37,6 +40,7 @@ enum Overlay {
     Diagnostics(Box<LogView>),
     Commands(Box<CommandDialog<PageRoute>>),
     Choices(Box<ChoiceDialog<usize>>, Option<Vec<HistoryEntryId>>),
+    Panes(Box<ChoiceDialog<PaneId>>),
 }
 struct App {
     config: Configuration,
@@ -54,6 +58,7 @@ struct App {
     quit: bool,
     overlay_area: Rect,
     filter_area: Rect,
+    terminal_size: myr::ratatui::layout::Size,
 }
 impl App {
     fn new(config: Configuration) -> Result<Self, String> {
@@ -66,6 +71,11 @@ impl App {
             )
         });
         bindings.extend(logs::bindings(CONFIG_ERRORS));
+        bindings.push(
+            Binding::new(vec![Key::char('i')], Action::Insert, "Edit note")
+                .pane(NOTES)
+                .command_scope(myr::keys::CommandScope::Pane),
+        );
         bindings.push(Binding::new(
             vec![Key::char('q')],
             Action::Custom("quit"),
@@ -100,10 +110,12 @@ impl App {
             quit: false,
             overlay_area: Rect::default(),
             filter_area: Rect::default(),
+            terminal_size: Default::default(),
         })
     }
     fn commands(&self) -> Commands {
         let mut commands = vec![
+            pane::panes_action().as_command().unwrap(),
             Command::new("goto", "Open a configured screen", Action::Custom("goto")),
             Command::new("history", "Restore a visit", Action::Custom("history")).aliases(&["h"]),
             Command::new("quit", "Quit example", Action::Custom("quit")).aliases(&["q"]),
@@ -139,7 +151,7 @@ impl App {
             .value;
         let bindings: Vec<_> = self
             .keymap
-            .active(page.focus.context())
+            .active(page.active_focus().context())
             .filter(|b| b.action != Action::Filter || filter_enabled)
             .collect();
         use myr::keys::CommandScope;
@@ -158,7 +170,8 @@ impl App {
                     .collect(),
             )
         });
-        let help = Help::new(&groups);
+        let action = pane::panes_action();
+        let help = Help::new(&groups).with_commands("Screen", action.group, action.as_command());
         #[cfg(feature = "layout-config")]
         if self.reload.is_some() {
             return edit_help(help, "Focused pane", "Screen", "Application");
@@ -200,20 +213,49 @@ impl App {
         let commands = self.commands();
         let catalog = Catalog(&self.config, self.theme);
         let page = &mut self.router.current_mut().state;
+        if page.active_focus().is_focused(NOTES) {
+            let delta = match a {
+                Action::Up => Some(-1),
+                Action::Down => Some(1),
+                Action::HalfUp => Some(-10),
+                Action::HalfDown => Some(10),
+                Action::First => Some(-i32::MAX),
+                Action::Last => Some(i32::MAX),
+                _ => None,
+            };
+            if let Some(delta) = delta {
+                page.note.scroll(delta);
+                return;
+            }
+        }
         match a {
             Action::Custom("quit") => self.quit = true,
             Action::PaneMode => {
-                page.focus.set_mode(Mode::Pane);
+                page.active_focus_mut().set_mode(Mode::Pane);
+            }
+            Action::Custom("panes") => {
+                self.overlay = Some(Overlay::Panes(Box::new(pane::pane_chooser(
+                    &page.layout,
+                    self.terminal_size,
+                    self.theme,
+                ))));
+            }
+            Action::Insert if page.active_focus().is_focused(NOTES) => {
+                page.note.focus_cursor();
+                page.active_focus_mut().set_mode(Mode::Insert);
+            }
+            Action::Escape | Action::Parent if page.access.floating().is_some() => {
+                page.access.close(&mut page.focus);
             }
             Action::NormalMode | Action::Escape => {
-                page.focus.set_mode(Mode::Normal);
+                page.active_focus_mut().set_mode(Mode::Normal);
             }
-            Action::FocusNext => page.focus.cycle(false),
-            Action::FocusPrevious => page.focus.cycle(true),
-            Action::FocusLeft => page.focus.move_to(Direction::Left),
-            Action::FocusRight => page.focus.move_to(Direction::Right),
-            Action::FocusUp => page.focus.move_to(Direction::Up),
-            Action::FocusDown => page.focus.move_to(Direction::Down),
+            Action::FocusNext => page.active_focus_mut().cycle(false),
+            Action::FocusPrevious => page.active_focus_mut().cycle(true),
+            Action::FocusLeft => page.active_focus_mut().move_to(Direction::Left),
+            Action::FocusRight => page.active_focus_mut().move_to(Direction::Right),
+            Action::FocusUp => page.active_focus_mut().move_to(Direction::Up),
+            Action::FocusDown => page.active_focus_mut().move_to(Direction::Down),
             Action::Up => page.picker.rows.move_cursor(Motion::Up(1)),
             Action::Down => page.picker.rows.move_cursor(Motion::Down(1)),
             Action::First => page.picker.rows.move_cursor(Motion::First),
@@ -267,7 +309,7 @@ impl App {
             Action::Help => {
                 self.overlay = Some(Overlay::Help(HelpPane::new(self.help_content())));
             }
-            Action::Filter if page.focus.is_focused(TABLE) => {
+            Action::Filter if page.active_focus().is_focused(TABLE) => {
                 if self
                     .router
                     .current()
@@ -286,7 +328,7 @@ impl App {
                         page.picker.query.value(),
                         page.picker.rows.clone(),
                     ));
-                    page.focus.set_mode(Mode::Filter);
+                    page.active_focus_mut().set_mode(Mode::Filter);
                 }
             }
             _ => {}
@@ -299,6 +341,7 @@ impl Application for App {
         self.filter_area = Rect::default();
         self.error_area = Rect::default();
         let area = frame.area();
+        self.terminal_size = area.as_size();
         let regions = FrameLayout::vertical([
             Constraint::Length(1),
             Constraint::Min(0),
@@ -341,11 +384,13 @@ impl Application for App {
             .filter_placement();
         let mut inputs = InputRegions::new(placement, regions[1]);
         let page = &mut self.router.current_mut().state;
-        let screen = &page.layout;
-        match screen
-            .layout()
-            .arrange(area.as_size(), inputs.screen_content(), &mut page.focus)
-        {
+        page.picker.rows.clear_row_areas();
+        match page.access.arrange(
+            page.layout.layout(),
+            area.as_size(),
+            inputs.screen_content(),
+            &mut page.focus,
+        ) {
             Err(error) => frame.render_widget(
                 Paragraph::new(self.theme.line(error.to_string(), Role::Warning))
                     .wrap(Wrap { trim: false }),
@@ -353,63 +398,38 @@ impl Application for App {
             ),
             Ok(targets) => {
                 for target in targets {
-                    let settings = screen.pane(target.id).unwrap();
-                    let focused = self.overlay.is_none() && page.focus.is_focused(target.id);
-                    let mut pane = Pane::new(&settings.title.value).focused(focused);
-                    if !settings.border.value {
-                        pane = pane.borderless();
-                    }
-                    if target.id == TABLE {
-                        let mut spans = vec![];
-                        if settings
-                            .widget
-                            .get::<TableSettings>()
-                            .unwrap()
-                            .filter_enabled
-                            .value
-                            || !page.picker.query.value().is_empty()
-                        {
-                            if settings
-                                .widget
-                                .get::<TableSettings>()
-                                .unwrap()
-                                .filter_enabled
-                                .value
-                            {
-                                spans.push(self.theme.span("/", Role::Keybind));
-                            }
-                            spans.extend([
-                                self.theme.span(" Filter: ", Role::Muted),
-                                self.theme.span(
-                                    if page.picker.query.value().is_empty() {
-                                        "—"
-                                    } else {
-                                        page.picker.query.value()
-                                    },
-                                    Role::Text,
-                                ),
-                            ]);
-                        }
-                        if let Some(label) = page.table.sort_label(None) {
-                            spans.push(self.theme.span(format!("  Sort: {label}"), Role::Muted));
-                        }
-                        pane = pane.controls(spans.into());
-                    }
-                    let inner = pane.render(frame, target.area, self.theme);
-                    match target.id {
-                    TABLE => {
-                        let inner = if settings.border.value {inputs.bordered_pane_content(&[TABLE],target.area,inner)} else {inputs.pane_content(&[TABLE],inner)};
-                        let row = page.table.render(frame,inner,&mut page.picker.rows,focused,self.theme);
-                        if settings.border.value { pane::row_marker(frame,target.area,row,self.theme); }
-
-                    }
-                    HEADER => frame.render_widget(Paragraph::new(self.theme.line(format!("Fixed header · {} samples", page.picker.rows.ids().len()), Role::Strong)), inner),
-                    NOTES => frame.render_widget(Paragraph::new("Application-provided content\n\nLayout chooses this pane's rectangle. Its data and view state remain in application code.").wrap(Wrap {trim:false}),inner),
-                    SUMMARY => frame.render_widget(Paragraph::new(format!("{} visible samples\n\n{} columns × {} rows",page.picker.rows.ids().len(),area.width,area.height)).wrap(Wrap {trim:false}),inner),
-                    _ => {}
-                }
+                    render::pane(
+                        page,
+                        frame,
+                        target,
+                        area,
+                        self.overlay.is_none()
+                            && page.access.floating().is_none()
+                            && page.active_focus().is_focused(target.id),
+                        self.theme,
+                        &mut inputs,
+                    );
                 }
             }
+        }
+        if let Some(id) = page.access.floating() {
+            let bounds = page.layout.pane(id).unwrap().floating.area(regions[1]);
+            frame.render_widget(myr::ratatui::widgets::Clear, bounds);
+            page.active_focus_mut().set_area(id, bounds);
+            let target = myr::focus::Target {
+                id,
+                kind: page.active_focus().context().kind,
+                area: bounds,
+            };
+            render::pane(
+                page,
+                frame,
+                target,
+                area,
+                self.overlay.is_none(),
+                self.theme,
+                &mut inputs,
+            );
         }
         if let Some(filter) = &self.filter {
             self.filter_area = InputLine {
@@ -442,7 +462,7 @@ impl Application for App {
             ])
         } else {
             self.theme
-                .line(page.focus.context().mode.label(), Role::Muted)
+                .line(page.active_focus().context().mode.label(), Role::Muted)
         };
         frame.render_widget(Paragraph::new(footer), regions[3]);
         if self.config_error.is_some() || self.editor_error.is_some() {
@@ -498,6 +518,11 @@ impl Application for App {
                 }
                 Overlay::Commands(d) => d.render(frame, bounds, self.theme),
                 Overlay::Choices(d, _) => d.render(frame, bounds, self.theme),
+                Overlay::Panes(d) => {
+                    let fresh = pane::pane_chooser(&page.layout, area.as_size(), self.theme);
+                    d.update(fresh.picker, fresh.table);
+                    d.render(frame, bounds, self.theme);
+                }
             }
         }
     }
@@ -546,7 +571,14 @@ impl Application for App {
                     self.theme,
                 ),
                 Some(Overlay::Choices(dialog, _)) => dialog.paste(text),
+                Some(Overlay::Panes(dialog)) => dialog.paste(text),
                 None => {
+                    let page = &mut self.router.current_mut().state;
+                    if page.active_focus().context().pane == NOTES
+                        && page.active_focus().context().mode == Mode::Insert
+                    {
+                        page.note.insert(text);
+                    }
                     if let Some(filter) = &mut self.filter {
                         filter.input.insert(text);
                         let page = &mut self.router.current_mut().state;
@@ -622,7 +654,8 @@ impl Application for App {
                 mode: view.mode(),
             },
             Some(Overlay::Choices(d, _)) => d.context(),
-            _ => self.router.current().state.focus.context(),
+            Some(Overlay::Panes(d)) => d.context(),
+            _ => self.router.current().state.active_focus().context(),
         };
         let dispatch = self.keys.feed(&self.keymap, context, key, Instant::now());
         if let Some(Overlay::Diagnostics(view)) = &mut self.overlay {
@@ -657,6 +690,29 @@ impl Application for App {
                 }
                 _ => {}
             }
+        } else if let Some(Overlay::Panes(dialog)) = &mut self.overlay {
+            let result = match dispatch {
+                Dispatch::Action(a, _) => dialog.action(a),
+                Dispatch::Text(k) => {
+                    dialog.text(k);
+                    ChoiceResult::None
+                }
+                _ => ChoiceResult::None,
+            };
+            match result {
+                ChoiceResult::Close => self.overlay = None,
+                ChoiceResult::Accept(id) => {
+                    let page = &mut self.router.current_mut().state;
+                    page.access.open(
+                        id,
+                        page.layout.layout(),
+                        self.terminal_size,
+                        &mut page.focus,
+                    );
+                    self.overlay = None;
+                }
+                _ => {}
+            }
         } else if let Some(filter) = &mut self.filter {
             let page = &mut self.router.current_mut().state;
             match dispatch {
@@ -668,13 +724,24 @@ impl Application for App {
                 }
                 Dispatch::Action(Action::Accept, _) => {
                     self.filter = None;
-                    page.focus.set_mode(Mode::Normal);
+                    page.active_focus_mut().set_mode(Mode::Normal);
                 }
                 Dispatch::Action(Action::Escape, _) => {
                     let (query, rows) = self.filter.take().unwrap().cancel();
                     page.picker.query = TextInput::new(query);
                     page.picker.rows = rows;
-                    page.focus.set_mode(Mode::Normal);
+                    page.active_focus_mut().set_mode(Mode::Normal);
+                }
+                _ => {}
+            }
+        } else if context.pane == NOTES && context.mode == Mode::Insert {
+            let page = &mut self.router.current_mut().state;
+            match dispatch {
+                Dispatch::Text(key) => {
+                    page.note.edit(key);
+                }
+                Dispatch::Action(Action::Escape | Action::NormalMode, _) => {
+                    page.active_focus_mut().set_mode(Mode::Normal);
                 }
                 _ => {}
             }

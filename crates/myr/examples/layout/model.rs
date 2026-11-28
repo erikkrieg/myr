@@ -1,6 +1,8 @@
 use myr::{
     focus::{Focus, Kind, PaneId},
+    input::TextArea,
     layout::*,
+    pane::PaneAccess,
     picker::{Item, Picker},
     ratatui::layout::Size,
     screen::{Destination, Route, ScreenCatalog, ScreenDefinition, ScreenId},
@@ -9,6 +11,8 @@ use myr::{
 };
 use std::collections::BTreeMap;
 
+pub const INITIAL_NOTE: &str =
+    "Application-provided content\n\nAn editable note retained with this screen.";
 pub const HEADER: PaneId = PaneId("header");
 pub const TABLE: PaneId = PaneId("table");
 pub const NOTES: PaneId = PaneId("notes");
@@ -25,6 +29,16 @@ pub struct Page {
     pub focus: Focus,
     pub picker: Picker<usize>,
     pub table: Table<usize>,
+    pub access: PaneAccess,
+    pub note: TextArea,
+}
+impl Page {
+    pub fn active_focus(&self) -> &Focus {
+        self.access.focus(&self.focus)
+    }
+    pub fn active_focus_mut(&mut self) -> &mut Focus {
+        self.access.focus_mut(&mut self.focus)
+    }
 }
 pub fn table(theme: Theme) -> Table<usize> {
     Table::new(
@@ -72,7 +86,7 @@ pub fn definitions() -> (PaneCatalog, Vec<ScreenSpec>) {
         PaneSpec {
             name: "notes".to_string().into(),
             id: NOTES,
-            kind: Kind::Display,
+            kind: Kind::Input,
             minimum: Size::new(24, 5),
             widget: WidgetSettings::default(),
             defaults: PanePatch::default(),
@@ -178,6 +192,8 @@ impl ScreenCatalog for Catalog<'_> {
             focus,
             picker,
             table,
+            access: PaneAccess::default(),
+            note: TextArea::new(INITIAL_NOTE),
         })
     }
     fn title(&self, _route: &PageRoute, state: &Page) -> String {

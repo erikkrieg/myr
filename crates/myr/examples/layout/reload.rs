@@ -41,7 +41,11 @@ impl App {
             return;
         }
         let page = &self.router.current().state;
-        let Some(pane) = reload.application.panes.by_id(page.focus.context().pane) else {
+        let Some(pane) = reload
+            .application
+            .panes
+            .by_id(page.active_focus().context().pane)
+        else {
             return;
         };
         let Some(scope) = EditScope::from_command(command, page.layout.name(), &pane.name.value)
@@ -104,7 +108,16 @@ impl App {
                 }
             }
         }
-        if self.filter.is_none()
+        if self.router.current().state.access.floating().is_none()
+            && !self
+                .router
+                .current()
+                .state
+                .active_focus()
+                .context()
+                .mode
+                .is_text()
+            && self.filter.is_none()
             && self.overlay.is_none()
             && let Some(config) = reload.pending.take()
         {

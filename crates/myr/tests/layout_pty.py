@@ -31,6 +31,61 @@ def workflow(binary, artifacts, width=120, plain=False):
 
 
 
+def pane_access_workflow(binary, artifacts, width=120, plain=False):
+    import fcntl
+    import os
+    import signal
+    import struct
+    import termios
+
+    def resize(ui, cols):
+        ui.width = cols
+        ui.screen.resize(lines=ui.height, columns=cols)
+        fcntl.ioctl(ui.slave, termios.TIOCSWINSZ, struct.pack("HHHH", ui.height, cols, 0, 0))
+        os.killpg(ui.process.pid, signal.SIGWINCH)
+        ui.settle()
+
+    for origin, args in (("rust", ("--rust-defaults",)), ("embedded", ("--no-user-config",))):
+        ui = Session(binary, width, args, env_overrides={"NO_COLOR": "1" if plain else None})
+        try:
+            ui.wait("Layout playground / Overview")
+            ui.send("/012\r")
+            ui.wait("Filter: 012")
+            resize(ui, 80)
+            ui.send(":panes\r")
+            ui.wait("Omitted · opens floating")
+            ui.screenshot(artifacts, f"panes-chooser-{origin}-{'plain' if plain else 'color'}", scale=2)
+            ui.send("/notes\r\r")
+            ui.wait("Application-provided content")
+            ui.send("iDraft retained. ")
+            ui.wait("Draft retained.")
+            ui.wait("INSERT")
+            resize(ui, 120)
+            ui.wait("Draft retained.")
+            assert ui.text().count("Application-provided content") == 1
+            ui.screenshot(artifacts, f"panes-floating-{origin}-{'plain' if plain else 'color'}", scale=2)
+            ui.send("\x1b")
+            ui.wait("NORMAL")
+            ui.send("\x1b")
+            ui.settle()
+            ui.wait("Filter: 012")
+            assert "Draft retained." in ui.text()
+            resize(ui, 80)
+            assert "Draft retained." not in ui.text()
+            ui.send(":panes\r/notes\r\r")
+            ui.wait("Draft retained.")
+            ui.send("\x1b")
+            ui.settle()
+            ui.send(":history\r")
+            ui.wait("History")
+            ui.settle()
+            assert sum("Overview" in line for line in ui.screen.display) == 2, ui.text()
+            ui.send("\x1b")
+            ui.quit()
+        finally:
+            ui.close()
+
+
 def application_workflow(binary, artifacts, width=120, plain=False):
     import shlex
     import time
@@ -585,6 +640,6 @@ sys.exit(7)
 
 
 if __name__ == "__main__":
-    run_suite("layout", cases("application", application_workflow, ((120,False),(80,True))) + cases("sizing", sizing_workflow, ((120,False),(80,True))) + cases("help", help_workflow, ((120,False),(80,True))) + cases("rust", workflow, ((120,False),(80,True))) + cases("file", configured_workflow, ((120,False),(80,True))) + cases("layers", layered_workflow, ((120,False),)) + cases("mouse", mouse_workflow, ((120,False),)) + cases("live", live_workflow, ((120,False),(80,True))) + cases("manual", manual_reload_workflow, ((120,False),)) + cases("recovery", recovery_workflow, ((120,False),)) + cases("editor", editor_workflow, ((120,False),(80,True))) + cases("neovim-editor", neovim_editor_workflow, ((120,False),)) + cases("floating-editor", floating_editor_workflow, ((120,False),)),
+    run_suite("layout", cases("panes", pane_access_workflow, ((120,False),(80,True))) + cases("application", application_workflow, ((120,False),(80,True))) + cases("sizing", sizing_workflow, ((120,False),(80,True))) + cases("help", help_workflow, ((120,False),(80,True))) + cases("rust", workflow, ((120,False),(80,True))) + cases("file", configured_workflow, ((120,False),(80,True))) + cases("layers", layered_workflow, ((120,False),)) + cases("mouse", mouse_workflow, ((120,False),)) + cases("live", live_workflow, ((120,False),(80,True))) + cases("manual", manual_reload_workflow, ((120,False),)) + cases("recovery", recovery_workflow, ((120,False),)) + cases("editor", editor_workflow, ((120,False),(80,True))) + cases("neovim-editor", neovim_editor_workflow, ((120,False),)) + cases("floating-editor", floating_editor_workflow, ((120,False),)),
               "target/debug/examples/layout",
               ["cargo","build","--locked","-p","myr","--all-features","--example","layout"])

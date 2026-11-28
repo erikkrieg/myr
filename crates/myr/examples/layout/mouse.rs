@@ -30,6 +30,14 @@ impl App {
                         return dialog.scroll(amount);
                     }
                 }
+                Overlay::Panes(dialog) => {
+                    if click {
+                        return dialog.focus_at(position).is_some();
+                    }
+                    if let Some(amount) = wheel {
+                        return dialog.picker.rows.scroll(amount);
+                    }
+                }
                 Overlay::Choices(dialog, _) => {
                     if click {
                         return dialog.focus_at(position).is_some();
@@ -49,21 +57,26 @@ impl App {
             return false;
         }
         let page = &mut self.router.current_mut().state;
-        let Some(target) = page.focus.target_at(position) else {
+        let Some(target) = page.active_focus().target_at(position) else {
             return false;
         };
         if click {
             self.keys.reset();
             if self.filter.take().is_some() {
-                page.focus.set_mode(Mode::Normal);
+                page.active_focus_mut().set_mode(Mode::Normal);
             }
-            page.focus.focus_visible(target);
+            page.active_focus_mut().focus_visible(target);
             if target == TABLE
                 && let Some(id) = page.picker.rows.row_at(position).copied()
             {
                 page.picker.rows.select(&id);
             }
             return true;
+        }
+        if target == NOTES
+            && let Some(amount) = wheel
+        {
+            return page.note.scroll(amount);
         }
         if target == TABLE
             && let Some(amount) = wheel
