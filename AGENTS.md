@@ -18,6 +18,9 @@
 
 ## Documentation
 
+- Keep private issue tracker URLs and identifiers out of committed Markdown.
+  Describe the behavior directly and link to repository documentation for context.
+
 - Follow `docs/documentation-style.md`; use `$readme-skills` for README work and
   `$diataxis-documentation` for guides, reference, and explanations when available.
 
