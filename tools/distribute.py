@@ -46,8 +46,12 @@ def export_plugin(destination, revision):
 
 def identity(revision):
     package = tomllib.loads(git("show", f"{revision}:Cargo.toml").decode())["workspace"]["package"]
+    catalog = git("show", f"{revision}:crates/myr-language/src/catalog.rs").decode()
+    version = re.search(r"^pub const VERSION: u32 = ([0-9]+);$", catalog, re.MULTILINE)
+    if version is None:
+        raise ValueError("Cannot determine the catalog version at the requested revision")
     return {"repository": SOURCE, "revision": revision, "version": package["version"],
-            "catalogVersion": 1, "neovimMinimum": "0.11", "rustMinimum": package["rust-version"]}
+            "catalogVersion": int(version[1]), "neovimMinimum": "0.11", "rustMinimum": package["rust-version"]}
 
 
 def export_tools(destination, revision, server, config, target):

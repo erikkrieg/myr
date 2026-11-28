@@ -16,6 +16,9 @@ class DistributionTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
         (root / "Cargo.toml").write_bytes((distribute.ROOT / "Cargo.toml").read_bytes())
+        fixture_catalog = root / "crates/myr-language/src/catalog.rs"
+        fixture_catalog.parent.mkdir(parents=True)
+        fixture_catalog.write_text("pub const VERSION: u32 = 7;\n")
         for name in distribute.PLUGIN_FILES:
             destination = root / "editors/neovim" / name
             destination.parent.mkdir(parents=True, exist_ok=True)
@@ -37,6 +40,7 @@ class DistributionTests(unittest.TestCase):
             self.assertEqual(paths, set(distribute.PLUGIN_FILES) | {"SOURCE.json"})
             source = json.loads((root / "SOURCE.json").read_text())
             self.assertEqual(source["revision"], distribute.commit("HEAD"))
+            self.assertEqual(source["catalogVersion"], 7)
             for name, digest in source["sha256"].items():
                 self.assertEqual(hashlib.sha256((root / name).read_bytes()).hexdigest(), digest)
             with self.assertRaises(FileExistsError):
@@ -50,7 +54,7 @@ class DistributionTests(unittest.TestCase):
             binaries = []
             for name in ["myr-lsp", "myr-config"]:
                 binary = root / name
-                binary.write_text(f"#!/bin/sh\nprintf '%s\\n' '{name} {version} ({revision}; catalog 1)'\n")
+                binary.write_text(f"#!/bin/sh\nprintf '%s\\n' '{name} {version} ({revision}; catalog 7)'\n")
                 binary.chmod(0o755)
                 binaries.append(binary)
             destination = root / "tools"
