@@ -17,6 +17,7 @@ pub struct Document {
 pub struct Warning {
     pub source: Source,
     pub message: String,
+    pub related: Vec<Source>,
 }
 /// Read declarations without choosing their application or user layer.
 pub fn read(path: impl AsRef<Path>) -> Result<Document, Error> {
@@ -127,6 +128,7 @@ fn parse_document(name: &str, text: &str, recover: bool) -> Recovered {
                         warnings.push(Warning {
                             source: node.source.clone(),
                             message: "Empty pane options have no effect".into(),
+                            related: vec![],
                         });
                     }
                     let patch = pane_patch(node)?;

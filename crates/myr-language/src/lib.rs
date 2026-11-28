@@ -7,6 +7,7 @@ pub mod editing {
 }
 
 pub mod catalog;
+pub mod diagnostics;
 
 pub mod syntax;
 
