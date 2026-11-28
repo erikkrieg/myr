@@ -13,6 +13,8 @@ pub struct Catalog {
     pub version: u32,
     pub application: String,
     pub app: Options,
+    #[serde(default)]
+    pub app_settings: Vec<Setting>,
     pub panes: Vec<Pane>,
     pub screens: Vec<ScreenSpec>,
 }
@@ -56,12 +58,25 @@ pub struct Explanation {
     pub source: Source,
     pub description: Option<String>,
 }
+/// Effective application setting and its winning layer.
+#[derive(Debug, Serialize)]
+pub struct AppExplanation {
+    pub path: Vec<String>,
+    pub value: String,
+    pub layer: Layer,
+    pub source: Source,
+    pub description: Option<String>,
+}
+
+pub const START_SCREEN_HELP: &str = "Initial screen name, or null for the host default. Applies at startup; live reload does not navigate.";
+
 impl Catalog {
     pub fn new(name: impl Into<String>, app: &ApplicationDefinition) -> Self {
         Self {
             version: VERSION,
             application: name.into(),
             app: app.settings.clone(),
+            app_settings: vec![],
             screens: app.screens.clone(),
             panes: app
                 .panes
@@ -115,9 +130,18 @@ impl Catalog {
         if self.application.trim().is_empty() {
             return Err(self.error("Catalog application name must not be empty"));
         }
-        for pane in &self.panes {
+        for setting in &self.app_settings {
+            if setting.path.first().is_some_and(|p| p == "startScreen") {
+                return Err(self.error(
+                    "startScreen is a framework setting; application metadata cannot redefine it",
+                ));
+            }
+        }
+        for settings in
+            std::iter::once(&self.app_settings).chain(self.panes.iter().map(|p| &p.settings))
+        {
             let mut paths = BTreeSet::new();
-            for setting in &pane.settings {
+            for setting in settings {
                 if setting.path.is_empty() || !paths.insert(&setting.path) {
                     return Err(self.error("Empty or duplicate setting path"));
                 }
@@ -135,53 +159,41 @@ impl Catalog {
         Ok(config)
     }
     fn validate_settings(&self, config: &Configuration) -> Result<(), Error> {
+        validate_values(&config.app().custom, &self.app_settings)?;
         for screen in config.screens() {
             for pane in &self.panes {
-                let settings = &screen.pane(&pane.definition.name.value).unwrap().widget;
-                for setting in &pane.settings {
-                    let path: Vec<_> = setting.path.iter().map(String::as_str).collect();
-                    let mut node = settings;
-                    let mut missing = false;
-                    for key in &path {
-                        let fields = node.fields()?;
-                        if let Some(child) = fields.get(*key) {
-                            node = child;
-                        } else {
-                            missing = true;
-                            break;
-                        }
-                    }
-                    if missing {
-                        continue;
-                    }
-                    if let Some(kind) = setting.kind {
-                        let valid = matches!(
-                            (kind, &node.value),
-                            (Kind::Null, Value::Null)
-                                | (Kind::Boolean, Value::Bool(_))
-                                | (Kind::Number, Value::Number(_))
-                                | (Kind::String, Value::String(_))
-                                | (Kind::Array, Value::Array(_))
-                                | (Kind::Object, Value::Object(_))
-                        );
-                        if !valid {
-                            return Err(node.error(format!(
-                                "Expected {kind:?} for {}",
-                                setting.path.join(".")
-                            )));
-                        }
-                    }
-                    if !setting.choices.is_empty()
-                        && !matches!(&node.value, Value::String(v) if setting.choices.contains(v))
-                    {
-                        return Err(
-                            node.error(format!("Expected one of: {}", setting.choices.join(", ")))
-                        );
-                    }
-                }
+                validate_values(
+                    &screen.pane(&pane.definition.name.value).unwrap().widget,
+                    &pane.settings,
+                )?;
             }
         }
         Ok(())
+    }
+    pub fn explain_app(
+        &self,
+        document: &Document,
+        path: &[String],
+    ) -> Result<AppExplanation, Error> {
+        let config = self.resolve(document)?;
+        let options = config.app().options();
+        let keys: Vec<_> = path.iter().map(String::as_str).collect();
+        let node = options.path(&keys)?;
+        let description = if keys == ["startScreen"] {
+            Some(START_SCREEN_HELP.into())
+        } else {
+            self.app_settings
+                .iter()
+                .find(|s| s.path == path)
+                .map(|s| s.description.clone())
+        };
+        Ok(AppExplanation {
+            path: path.to_vec(),
+            value: node.to_json5(),
+            layer: node.layer,
+            source: node.source.clone(),
+            description,
+        })
     }
     pub fn pane(&self, name: &str) -> Option<&Pane> {
         self.panes.iter().find(|p| p.definition.name.value == name)
@@ -253,4 +265,44 @@ fn setting_node<T>(setting: &myr_layout::Setting<T>, value: impl FnOnce(&T) -> V
         source: setting.source.clone(),
         layer: setting.layer,
     }
+}
+
+fn validate_values(settings: &Options, metadata: &[Setting]) -> Result<(), Error> {
+    for setting in metadata {
+        let path: Vec<_> = setting.path.iter().map(String::as_str).collect();
+        let mut node = settings;
+        let mut missing = false;
+        for key in &path {
+            let fields = node.fields()?;
+            if let Some(child) = fields.get(*key) {
+                node = child;
+            } else {
+                missing = true;
+                break;
+            }
+        }
+        if missing {
+            continue;
+        }
+        if let Some(kind) = setting.kind {
+            let valid = matches!(
+                (kind, &node.value),
+                (Kind::Null, Value::Null)
+                    | (Kind::Boolean, Value::Bool(_))
+                    | (Kind::Number, Value::Number(_))
+                    | (Kind::String, Value::String(_))
+                    | (Kind::Array, Value::Array(_))
+                    | (Kind::Object, Value::Object(_))
+            );
+            if !valid {
+                return Err(node.error(format!("Expected {kind:?} for {}", setting.path.join("."))));
+            }
+        }
+        if !setting.choices.is_empty()
+            && !matches!(&node.value, Value::String(v) if setting.choices.contains(v))
+        {
+            return Err(node.error(format!("Expected one of: {}", setting.choices.join(", "))));
+        }
+    }
+    Ok(())
 }

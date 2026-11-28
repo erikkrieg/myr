@@ -108,6 +108,22 @@ token(5, 'cols', 'myrDimension')
 token(5, 'rows', 'json5Key')
 token(5, 'header', 'myrReference')
 
+vim.api.nvim_buf_set_lines(0, 0, -1, false, {
+  'app {',
+  "  startScreen: 'Overview',",
+  "  custom: {banner: 'My workspace', enabled: true, limit: 0x10},",
+  '}',
+  'screen Overview [table]',
+})
+vim.cmd('redraw')
+token(1, 'app', 'myrDeclaration')
+token(2, 'startScreen', 'json5Key')
+token(2, 'Overview', 'json5String')
+token(3, 'custom', 'json5Key')
+token(3, 'true', 'json5Boolean')
+token(3, '0x10', 'json5Number')
+token(5, 'table', 'myrReference')
+
 -- Existing application/example files and temporary scoped buffers share detection.
 local framework = root .. '/crates/myr'
 for _, path in ipairs({

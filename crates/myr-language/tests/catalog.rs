@@ -100,3 +100,65 @@ fn catalog_rejects_declared_constraints_and_structural_errors() {
     bad.panes.push(catalog.panes[0].clone());
     assert!(bad.validate().is_err());
 }
+
+#[test]
+fn app_catalog_metadata_validates_and_explains_effective_values() {
+    let mut catalog = catalog();
+    catalog.app = Options::object([
+        ("startScreen", "home".into()),
+        (
+            "appearance",
+            Options::object([("density", "compact".into())]),
+        ),
+    ]);
+    catalog.app_settings = vec![Setting {
+        path: vec!["appearance".into(), "density".into()],
+        description: "Preferred density".into(),
+        kind: Some(Kind::String),
+        choices: vec!["compact".into(), "relaxed".into()],
+    }];
+    let catalog: Catalog = serde_json::from_str(&catalog.to_json().unwrap()).unwrap();
+    let input = parse(
+        "user.myr",
+        "app {appearance:{density:'relaxed'}, extra:[Infinity,0x10]}",
+    )
+    .unwrap();
+    let value = catalog
+        .explain_app(&input, &["appearance".into(), "density".into()])
+        .unwrap();
+    assert_eq!(value.value, "\"relaxed\"");
+    assert_eq!(value.layer, Layer::User);
+    assert_eq!(value.description.as_deref(), Some("Preferred density"));
+    let start = catalog
+        .explain_app(&input, &["startScreen".into()])
+        .unwrap();
+    assert_eq!(start.layer, Layer::Application);
+    assert!(start.description.unwrap().contains("startup"));
+    for source in [
+        "app {appearance:{density:false}}",
+        "app {appearance:{density:'unknown'}}",
+        "app {startScreen:'missing'}",
+    ] {
+        assert!(
+            catalog
+                .resolve(&parse("user.myr", source).unwrap())
+                .is_err(),
+            "{source}"
+        );
+    }
+    let mut bad = catalog.clone();
+    bad.app_settings.push(bad.app_settings[0].clone());
+    assert!(bad.validate().unwrap_err().message.contains("duplicate"));
+    bad.app_settings = vec![Setting {
+        path: vec!["startScreen".into()],
+        description: String::new(),
+        kind: Some(Kind::Boolean),
+        choices: vec![],
+    }];
+    assert!(
+        bad.validate()
+            .unwrap_err()
+            .message
+            .contains("framework setting")
+    );
+}

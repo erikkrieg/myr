@@ -15,7 +15,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     }
     if matches!(command.as_str(), "" | "--help") {
         println!(
-            "myr-config check FILE [--catalog CATALOG]\nmyr-config format FILE [--check]\nmyr-config explain FILE --catalog CATALOG --screen SCREEN --pane PANE --setting /path/to/key"
+            "myr-config check FILE [--catalog CATALOG]\nmyr-config format FILE [--check]\nmyr-config explain FILE --catalog CATALOG --screen SCREEN --pane PANE --setting /path/to/key\nmyr-config explain FILE --catalog CATALOG --app --setting /path/to/key"
         );
         return Ok(());
     }
@@ -43,7 +43,12 @@ fn run() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
     let (mut catalog, mut screen, mut pane, mut setting) = (None, None, None, None);
+    let mut application = false;
     while let Some(flag) = args.next() {
+        if flag == "--app" {
+            application = true;
+            continue;
+        }
         let value = args.next().ok_or("Expected option value")?;
         match flag.as_str() {
             "--catalog" => catalog = Some(Catalog::read(value)?),
@@ -52,6 +57,9 @@ fn run() -> Result<(), Box<dyn Error>> {
             "--setting" => setting = Some(value),
             _ => return Err(format!("Unknown option {flag}").into()),
         }
+    }
+    if application && (command != "explain" || screen.is_some() || pane.is_some()) {
+        return Err("--app is for explain and cannot be combined with --screen or --pane".into());
     }
     let document = read(&path)?;
     match command.as_str() {
@@ -78,13 +86,20 @@ fn run() -> Result<(), Box<dyn Error>> {
                 .split('/')
                 .map(|s| s.replace("~1", "/").replace("~0", "~"))
                 .collect::<Vec<_>>();
-            let explanation = catalog.explain(
-                &document,
-                &screen.ok_or("explain requires --screen")?,
-                &pane.ok_or("explain requires --pane")?,
-                &keys,
-            )?;
-            println!("{}", serde_json::to_string_pretty(&explanation)?);
+            if application {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&catalog.explain_app(&document, &keys)?)?
+                );
+            } else {
+                let explanation = catalog.explain(
+                    &document,
+                    &screen.ok_or("explain requires --screen or --app")?,
+                    &pane.ok_or("explain requires --pane")?,
+                    &keys,
+                )?;
+                println!("{}", serde_json::to_string_pretty(&explanation)?);
+            }
         }
         _ => return Err(format!("Unknown command {command}").into()),
     }

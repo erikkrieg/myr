@@ -26,6 +26,7 @@ syntax region myrQuotedName start=+'+ skip=+\\.+ end=+'+ contained contains=json
 syntax region myrQuotedReference start=+"+ skip=+\\.+ end=+"+ contained contains=json5Escape
 syntax region myrQuotedReference start=+'+ skip=+\\.+ end=+'+ contained contains=json5Escape
 syntax keyword myrDeclaration pane screen nextgroup=myrName,myrQuotedName,myrNameComment skipwhite skipnl
+syntax keyword myrDeclaration app
 syntax keyword myrDimension cols rows
 syntax match myrBound /\<\d\+\>/
 syntax match myrOperator /[<>]=\=\|&&\|||/

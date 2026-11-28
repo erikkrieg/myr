@@ -77,6 +77,13 @@ impl OpenDocument {
                     .iter()
                     .map(|screen| (screen.name.value.as_str(), &screen.name.source, "screen")),
             )
+            .chain(
+                document
+                    .overrides
+                    .app
+                    .as_ref()
+                    .map(|app| ("app", &app.source, "application")),
+            )
             .collect()
     }
     pub fn formatting(&self) -> Value {
@@ -98,6 +105,9 @@ impl OpenDocument {
         let Some(offset) = byte_offset(&self.text, position) else {
             return json!([]);
         };
+        if let Some((path, value)) = app_completion_context(&self.text[..offset]) {
+            return self.app_completion(&path, value);
+        }
         if grid_sizing_context(&self.text[..offset]) {
             return json!(GRID_FIELDS.iter().map(|(name, description)|
                 json!({"label":name,"kind":10,"documentation":description})
@@ -126,7 +136,7 @@ impl OpenDocument {
         let words: &[&str] = if grid {
             &["empty"]
         } else {
-            &["pane", "screen", "cols", "rows"]
+            &["app", "pane", "screen", "cols", "rows"]
         };
         let mut items = words
             .iter()
@@ -147,6 +157,37 @@ impl OpenDocument {
                 if !items.iter().any(|item| item["label"] == *name) {
                     items.push(json!({"label":name,"kind":6,"detail":"inherited pane","documentation":pane.description,"insertText":serde_json::to_string(name).unwrap()}));
                 }
+            }
+        }
+        json!(items)
+    }
+    fn app_completion(&self, path: &[String], value: bool) -> Value {
+        let mut items = vec![];
+        if value && path == ["startScreen"] {
+            let mut names = std::collections::BTreeSet::new();
+            names.extend(self.parsed.overrides.screens.iter().map(|s| &s.name.value));
+            if let Some(catalog) = &self.catalog {
+                names.extend(catalog.screens.iter().map(|s| &s.name.value));
+            }
+            items.extend(names.into_iter().map(|name| json!({"label":name,"kind":12,"insertText":serde_json::to_string(name).unwrap()})));
+            items.push(json!({"label":"null","kind":12,"documentation":"Use the host's default initial screen"}));
+        } else if value {
+            if let Some(setting) = self
+                .catalog
+                .as_ref()
+                .and_then(|c| c.app_settings.iter().find(|s| s.path == path))
+            {
+                items.extend(setting.choices.iter().map(|choice| json!({"label":choice,"kind":12,"insertText":serde_json::to_string(choice).unwrap()})));
+            }
+        } else {
+            if path.is_empty() {
+                items.push(json!({"label":"startScreen","kind":10,"documentation":layout::catalog::START_SCREEN_HELP}));
+            }
+            if let Some(catalog) = &self.catalog {
+                items.extend(catalog.app_settings.iter().filter(|s| s.path.len() == path.len()+1 && s.path.starts_with(path)).map(|s| {
+                    let key = s.path.last().unwrap();
+                    json!({"label":key,"kind":10,"documentation":s.description,"insertText":serde_json::to_string(key).unwrap()})
+                }));
             }
         }
         json!(items)
@@ -177,6 +218,16 @@ impl OpenDocument {
     fn reference(&self, position: Position) -> Option<(&str, &Source, &str)> {
         let offset = byte_offset(&self.text, position)?;
         let document = &self.parsed;
+        if let Some(start) = document
+            .overrides
+            .app
+            .as_ref()
+            .and_then(|a| a.value.optional("startScreen"))
+            && start.source.bytes.contains(&offset)
+            && let myr_layout::Value::String(name) = &start.value
+        {
+            return Some((name, &start.source, "screen"));
+        }
         for screen in &document.overrides.screens {
             if let Some(layout) = &screen.layout {
                 for grid in std::iter::once(&layout.default)
@@ -225,6 +276,20 @@ impl OpenDocument {
                 }
             }
         }
+        if let Some(offset) = byte_offset(&self.text, position)
+            && let Some(app) = &self.parsed.overrides.app
+            && app.value.source.bytes.contains(&offset)
+        {
+            let path = option_path(&app.value, offset, true);
+            if let Some(catalog) = &self.catalog
+                && let Ok(value) = catalog.explain_app(&self.parsed, &path)
+            {
+                return json!({"contents":{"kind":"plaintext","value":format!("{}\n{} ({:?}, {})", value.description.unwrap_or_default(), value.value, value.layer, value.source)}});
+            }
+            if path == ["startScreen"] {
+                return json!({"contents":{"kind":"plaintext","value":layout::catalog::START_SCREEN_HELP}});
+            }
+        }
         if let Some(catalog) = &self.catalog
             && let Some(offset) = byte_offset(&self.text, position)
             && let Some((pane, path)) = self.setting_context(offset, true)
@@ -265,6 +330,84 @@ impl OpenDocument {
         };
         json!({"contents":{"kind":"plaintext", "value":text}, "range":source_range(&self.text, source)})
     }
+}
+
+// Shared lexer tokens keep completion available while the JSON5 object is unfinished.
+fn app_completion_context(prefix: &str) -> Option<(Vec<String>, bool)> {
+    use layout::syntax::{Kind, tokens};
+    struct Frame {
+        delimiter: char,
+        app: bool,
+        path: Vec<String>,
+        key: Option<String>,
+        value: bool,
+    }
+    let mut stack: Vec<Frame> = vec![];
+    let mut previous = "";
+    for token in tokens(prefix) {
+        let text = token.text(prefix);
+        if token.bytes.end == prefix.len()
+            && matches!(token.kind, Kind::LineComment | Kind::BlockComment)
+        {
+            return None;
+        }
+        if token.trivia() {
+            continue;
+        }
+        match text {
+            "{" | "[" => {
+                let mut path = vec![];
+                let app = if let Some(parent) = stack.last() {
+                    path = parent.path.clone();
+                    if let Some(key) = &parent.key {
+                        path.push(key.clone());
+                    }
+                    text == "{" && parent.app && parent.value && parent.key.is_some()
+                } else {
+                    text == "{" && previous == "app"
+                };
+                stack.push(Frame {
+                    delimiter: text.chars().next().unwrap(),
+                    app,
+                    path,
+                    key: None,
+                    value: false,
+                });
+            }
+            "}" | "]" => {
+                stack.pop();
+            }
+            ":" => {
+                if let Some(frame) = stack.last_mut() {
+                    frame.value = true;
+                }
+            }
+            "," => {
+                if let Some(frame) = stack.last_mut() {
+                    frame.key = None;
+                    frame.value = false;
+                }
+            }
+            _ => {
+                if let Some(frame) = stack.last_mut()
+                    && frame.delimiter == '{'
+                    && !frame.value
+                {
+                    frame.key = token.name(prefix);
+                }
+            }
+        }
+        previous = text;
+    }
+    let frame = stack.pop()?;
+    if !frame.app {
+        return None;
+    }
+    let mut path = frame.path;
+    if frame.value {
+        path.push(frame.key?);
+    }
+    Some((path, frame.value))
 }
 
 const GRID_FIELDS: &[(&str, &str)] = &[
@@ -631,5 +774,107 @@ mod tests {
             document.definition("file:///draft.myr", Position::new(3, 21))["range"]["start"]["line"],
             2
         );
+    }
+    #[test]
+    fn app_settings_have_contextual_completion_hover_symbols_and_validation() {
+        let panes = myr_layout::PaneCatalog::new(vec![myr_layout::PaneSpec {
+            name: "records".to_owned().into(),
+            minimum: myr_layout::Size::new(1, 1),
+            widget: Default::default(),
+            defaults: Default::default(),
+        }])
+        .unwrap();
+        let declarations = layout::parse(
+            "embedded.myr",
+            "app {startScreen:'home', banner:'App', custom:{mode:'compact'}} screen home [records]",
+        )
+        .unwrap();
+        let app =
+            myr_layout::ApplicationDefinition::from_declarations(&panes, &declarations.overrides)
+                .unwrap();
+        let mut catalog = Catalog::new("Synthetic", &app);
+        catalog.app_settings = vec![
+            layout::catalog::Setting {
+                path: vec!["banner".into()],
+                description: "Workspace title".into(),
+                kind: Some(layout::catalog::Kind::String),
+                choices: vec![],
+            },
+            layout::catalog::Setting {
+                path: vec!["custom".into(), "mode".into()],
+                description: "Density".into(),
+                kind: Some(layout::catalog::Kind::String),
+                choices: vec!["compact".into(), "relaxed".into()],
+            },
+        ];
+        let catalog = Arc::new(catalog);
+        for (draft, label) in [
+            ("app { ban", "banner"),
+            ("app {", "startScreen"),
+            ("app {custom: {mo", "mode"),
+            ("app {startScreen: ", "home"),
+            ("app {custom: {mode: ", "relaxed"),
+        ] {
+            let document =
+                OpenDocument::new("user.myr", 1, draft.into()).with_catalog(Some(catalog.clone()));
+            assert!(
+                document
+                    .completion(position(draft, draft.len()))
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|c| c["label"] == label),
+                "{draft}"
+            );
+        }
+        for draft in [
+            "app { // ban",
+            "app { /* ban",
+            "pane custom {banner:",
+            "app {custom: [",
+        ] {
+            assert!(app_completion_context(draft).is_none(), "{draft}");
+        }
+        let text = "app {banner:'Mine', startScreen:'local'}\nscreen local [records]";
+        let document =
+            OpenDocument::new("user.myr", 2, text.into()).with_catalog(Some(catalog.clone()));
+        assert!(document.diagnostics().is_empty());
+        assert!(
+            document
+                .symbols()
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["name"] == "app")
+        );
+        let hover = document.hover(position(text, text.find("Mine").unwrap()));
+        let hover = hover["contents"]["value"].as_str().unwrap();
+        assert!(
+            hover.contains("Workspace title") && hover.contains("User") && hover.contains("Mine"),
+            "{hover}"
+        );
+        assert_eq!(
+            document.definition("user.myr", position(text, text.find("local").unwrap()))["range"]["start"]
+                ["line"],
+            1
+        );
+        let hover = document.hover(position(text, text.find("local").unwrap()));
+        assert!(
+            hover["contents"]["value"]
+                .as_str()
+                .unwrap()
+                .contains("startup")
+        );
+        let bad = OpenDocument::new("user.myr", 3, "app {startScreen:'missing'}".into())
+            .with_catalog(Some(catalog.clone()));
+        assert!(
+            bad.diagnostics()[0]
+                .message
+                .contains("Unknown start screen")
+        );
+        assert_eq!(bad.diagnostics()[0].range.start.character, 17);
+        let bad = OpenDocument::new("user.myr", 4, "app {banner:false}".into())
+            .with_catalog(Some(catalog));
+        assert!(bad.diagnostics()[0].message.contains("String"));
     }
 }
