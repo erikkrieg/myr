@@ -481,7 +481,7 @@ screen 'My screen' {panes: {a: {columns: ['Amount', 'Name'],},},} [
             "pane 'pane' {}",
             "screen Foo {panes: []}",
             "screen Foo {surprise: true}",
-            "app {}",
+            "app",
             "pane a {filter: {enable: true} input: 'reserved'}",
             "screen Foo [a, b]",
             "screen Foo ['a''b']",
