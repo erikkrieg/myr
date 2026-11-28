@@ -79,6 +79,10 @@ The CLI and LSP both use `myr-language::diagnostics::warnings` for advisory name
 checks. Clients format locations and severity; they do not reinterpret or merge
 case-sensitive identities.
 
+The [composition investigation](design/layout-composition.md) compares flat grids
+with example-only nested groups and records the proposed shared-model boundaries.
+The public layout model remains flat.
+
 ## Editor distributions
 
 The standalone Neovim plugin exports only runtime files from `editors/neovim`.
