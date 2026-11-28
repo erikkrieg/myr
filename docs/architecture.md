@@ -79,9 +79,15 @@ The CLI and LSP both use `myr-language::diagnostics::warnings` for advisory name
 checks. Clients format locations and severity; they do not reinterpret or merge
 case-sensitive identities.
 
-The [composition investigation](design/layout-composition.md) compares flat grids
-with example-only nested groups and records the proposed shared-model boundaries.
-The public layout model remains flat.
+Rust layouts can contain explicit, layout-only groups. `myr-layout` validates the
+whole tree and its union of leaf membership; `myr` recursively allocates rectangles
+with the existing track rules. Only leaf panes bind to widgets and focus targets.
+Root variants use terminal size; child variants use their allocated rectangle.
+
+The `.myr` grammar remains flat. Catalog version 5 carries the complete Rust tree;
+source editors must reject scopes they cannot represent rather than drop groups.
+See [Rust grid groups](../crates/myr/docs/recipes/grid-groups.md) and the
+[composition evidence](design/layout-composition.md).
 
 ## Editor distributions
 

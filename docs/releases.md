@@ -110,3 +110,26 @@ empty list unless the application supplies one.
 with case-mismatch analysis. `Document::warnings` remains the parser-only list.
 `Warning` now includes `related: Vec<Source>`; callers constructing warnings must
 supply it. The catalog format and case-sensitive layout identity are unchanged.
+
+## Rust grid groups
+
+The shared model and runtime support [layout-only groups](../crates/myr/docs/recipes/grid-groups.md).
+Existing flat builders and geometry keep their behavior; `.myr` syntax is unchanged.
+
+| Surface | Migration |
+| --- | --- |
+| `GridSpec` struct literals | Add `groups: vec![]`; `GridSpec::rows` needs no change |
+| Construct a child grid | Attach `GroupSpec::new(name, layout)` with `with_group` |
+| Shared validated `Grid` traversal | Use `nodes()` for ordered pane/group nodes; `regions()` still returns direct pane regions only |
+| Leaf membership | `Layout::panes()` traverses descendants and variants; runtime membership also includes optional floats |
+| `ArrangeError` exhaustive matches | Handle `Group { path, source, area, cause }` |
+| Nested hosts with screen chrome | Pass the same content rectangle to `availability_in`, `pane_chooser_in`, and `PaneHost::open_in` as to `arrange` |
+| Catalog export | Version **5** preserves the complete tree; current tools also accept flat version 4 |
+| Scoped source editing | Application/pane scopes work; screen/file scopes reject effective nested layouts until source syntax exists |
+
+Group names cannot shadow catalog panes. Sibling groups reserve all their possible
+leaves, so sharing a pane across sibling variants is rejected even if the app
+considers their conditions mutually exclusive. Reuse is allowed within alternatives
+of one layout. The existing settings cascade and whole-layout replacement rules
+are unchanged. These Rust API changes require a minor version bump before the next
+tagged release.

@@ -864,6 +864,65 @@ mod tests {
         );
     }
     #[test]
+    fn nested_catalog_keeps_inherited_leaves_available_without_exposing_groups_as_panes() {
+        use myr_layout::*;
+        let app = ApplicationDefinition::new(
+            PaneCatalog::new(vec![PaneSpec {
+                name: "records".to_owned().into(),
+                minimum: Size::new(1, 1),
+                widget: Default::default(),
+                defaults: Default::default(),
+            }])
+            .unwrap(),
+            vec![ScreenSpec::new(
+                "home",
+                LayoutSpec::new(GridSpec::rows(&[&["work"]]).with_group(GroupSpec::new(
+                    "work",
+                    LayoutSpec::new(GridSpec::rows(&[&["records"]])),
+                ))),
+            )],
+        );
+        let json = Catalog::new("Synthetic", &app).to_json().unwrap();
+        let decoded: Catalog = serde_json::from_str(&json).unwrap();
+        decoded.validate().unwrap();
+        let catalog = Arc::new(decoded);
+        let text = "screen home {panes:{records:{title:'Mine'}}}";
+        let document =
+            OpenDocument::new("user.myr", 1, text.into()).with_catalog(Some(catalog.clone()));
+        assert!(document.diagnostics().is_empty());
+        let draft = "screen home [";
+        let completions =
+            OpenDocument::new("user.myr", 1, draft.into()).with_catalog(Some(catalog.clone()));
+        let completion = completions.completion(position(draft, draft.len()));
+        let items = completion.as_array().unwrap();
+        assert!(items.iter().any(|c| c["label"] == "records"));
+        assert!(!items.iter().any(|c| c["label"] == "work"));
+        let hover = document.hover(position(text, text.find("Mine").unwrap()));
+        assert!(
+            hover["contents"]["value"]
+                .as_str()
+                .unwrap()
+                .contains("UserScreen")
+        );
+        let duplicate =
+            OpenDocument::new("user.myr", 2, "screen home {floating:['records']}".into())
+                .with_catalog(Some(catalog.clone()));
+        assert!(
+            duplicate
+                .diagnostics()
+                .iter()
+                .any(|d| d.message.contains("both grid and floating"))
+        );
+        let unknown = OpenDocument::new("user.myr", 3, "screen home [work]".into())
+            .with_catalog(Some(catalog));
+        assert!(
+            unknown
+                .diagnostics()
+                .iter()
+                .any(|d| d.message.contains("Unknown pane"))
+        );
+    }
+    #[test]
     fn explicit_catalog_completes_inherited_panes_and_explains_declared_settings() {
         use myr_layout::*;
         let app = ApplicationDefinition {

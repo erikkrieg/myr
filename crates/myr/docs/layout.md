@@ -99,6 +99,10 @@ without becoming a focus target; its cells need not form a rectangle.
 | At least one real pane | A grid containing only `empty` |
 | Names registered in the pane catalog | An unknown pane implementation |
 
+Rust apps can compose [independent child grids](recipes/grid-groups.md). There is
+no nested `.myr` syntax yet: settings-only overrides inherit that Rust layout,
+while a supplied grid replaces the complete tree.
+
 ### Size tracks and add gaps
 
 Put an optional JSON5 sizing block **first inside each grid**:

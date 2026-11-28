@@ -2,13 +2,13 @@
 
 [Contributing](../contributing.md) / [Workspace architecture](../architecture.md) / Design
 
-**Recommendation: add a bounded group-of-grids model in Rust before designing
-nested `.myr` syntax.** Flat grids remain the right default for shared edges.
-Independent groups become awkward when their boundaries change order on resize.
+**Independent groups are useful when their boundaries change order on resize.**
+Flat grids remain the right default for shared edges. This comparison supplied the
+evidence for the shared Rust group model.
 
 > [!NOTE]
-> This is an investigation and proposal. The public model and `.myr` grammar still
-> support flat grids. The nested tree below exists only in the comparison example.
+> The comparison now uses public `GroupSpec` types and the shared runtime allocator.
+> The `.myr` grammar remains flat. See the [Rust usage guide](../../crates/myr/docs/recipes/grid-groups.md).
 
 <details>
 <summary>Table of contents</summary>
@@ -16,8 +16,8 @@ Independent groups become awkward when their boundaries change order on resize.
 - [The case](#the-case)
 - [Compare the results](#compare-the-results)
 - [Why the flat workaround grows](#why-the-flat-workaround-grows)
-- [Proposed boundaries](#proposed-boundaries)
-- [Scope the next change](#scope-the-next-change)
+- [Implemented boundaries](#implemented-boundaries)
+- [Language boundary](#language-boundary)
 - [Run the experiment](#run-the-experiment)
 
 </details>
@@ -42,10 +42,9 @@ Each leaf needs at least **24 × 4 outer cells**, including borders. The sidebar
 switches between 28 and 40 columns. Only pane geometry changes; the app retains
 its table selection, text scroll positions, and active pane.
 
-The prototype recursively composes existing `Layout`/`Grid::targets` allocations.
-It adds no allocation algorithm. Internal slots pass rectangles to child grids;
-only leaf panes reach the app's widget and focus handling. It does not nest widgets
-or create router visits.
+`GroupSpec` recursively composes `Layout`/`Grid::targets` allocations using the
+same track allocator. Only leaf panes reach the app's widget and focus handling;
+groups do not nest widgets or create router visits.
 
 ## Compare the results
 
@@ -99,16 +98,16 @@ Other choices have narrower uses:
 | Compute flat tracks in app code | An app needs complete control today | User configuration cannot independently arrange those groups |
 | Put both views inside one custom widget | The views form one inseparable interaction | Removes their independent pane placement and focus surfaces |
 
-## Proposed boundaries
+## Implemented boundaries
 
-These are constraints for a future extension, **not additional behavior proved by
-this prototype**. The experiment exercises sizing, retained views and geometry;
-it does not implement nested configuration, settings inheritance, or reload.
+The shared model and runtime now enforce these boundaries. The comparison covers
+geometry and terminal behavior; focused model/runtime tests also cover validation,
+local variants, atomic failure, inherited settings, and omitted/floating leaves.
 
-| Concern | Proposed rule |
+| Concern | Rule |
 | --- | --- |
 | Model ownership | `myr-layout` owns validated grids containing pane leaves or layout-only child groups. The runtime binds leaves to existing targets. |
-| Identity | Pane names remain case-sensitive catalog identities. Group names are screen-local diagnostic paths, not pane IDs, widgets, or destinations. A pane may appear once per selected tree; mutually exclusive variants may reuse it. |
+| Identity | Pane names remain case-sensitive catalog identities. Group names are screen-local diagnostic paths, not pane IDs, widgets, or destinations. Alternatives within one layout may reuse a pane; sibling regions reserve the union of their descendant leaves. |
 | Focus | Flatten leaves in first-appearance, depth-first order; groups add no focus stops. Preserve the active pane when it remains visible, otherwise use the first visible leaf. Hosts may retain an explicit traversal order, as this comparison does. |
 | Settings | Keep framework → app pane → app screen → user pane → user screen precedence. Groups configure geometry only and introduce no settings cascade. Moving a pane into a group does not change its resolved settings. |
 | Responsive conditions | Existing root conditions continue to use terminal size. A group's ordered conditions use its allocated rectangle before arranging children; first match wins. They cannot query siblings or widget data. |
@@ -118,29 +117,21 @@ it does not implement nested configuration, settings inheritance, or reload.
 | History and data | Resizing, regrouping, and opening an omitted pane create no visits, models, or data requests. |
 | Validation | Reject unknown leaves, duplicate active leaves, invalid spans/tracks, and invalid groups before publishing. Bound depth/node count so configurations cannot exhaust recursion. |
 
-The example uses synthetic layout slots to reuse today's leaf-only binder. They
-are an adapter for this experiment, **not** the proposed public group API. Groups
-must become explicit model entities rather than fake entries in the pane catalog.
+The example's private `Node` and fake catalog slots have been removed. The shared
+model limits a tree to 16 child-group levels, 4096 regions and 65536 cells, including
+all variants. Flat construction through builders and its resulting geometry are
+unchanged; [upgrade notes](../releases.md#rust-grid-groups) cover struct literals.
 
-## Scope the next change
+## Language boundary
 
-Start with a **Rust-only shared-model and runtime extension**:
-
-1. Add explicit child-grid composition, validation, source paths, and flattening.
-2. Reuse allocation and pane hosting; preserve the flat layout API and its results.
-3. Test local responsive selection, atomic failure, retained focus, hidden/floating
-   membership, and unchanged settings resolution.
-4. Replace this example's private `Node` with the shared API and rerun the comparison.
-
-Keep the current absence-means-inherit and supplied-layout-replaces-all-variants
-rules. Any serializable/catalog representation must version an incompatible
-shape; older tools must reject unsupported nested catalogs rather than drop groups.
-Resolve that distribution boundary before exposing nested catalogs to editors.
+Absence means inherit; a supplied layout replaces the whole tree and its variants.
+Catalog version 5 carries the complete tree, and older clients reject that version.
+Current tools also read flat version-4 catalogs. Scoped editors reject screen/file
+buffers containing nested layouts; application and pane-settings scopes still work.
 
 A later language/tooling change can decide syntax and update parsing, formatting,
-scoped editing, catalogs, and the LSP together. This investigation chooses no
-syntax, group-settings inheritance, scripting, reusable cross-screen templates,
-or draggable splitter API.
+scoped editing, and the LSP together. This change adds no group-settings
+inheritance, scripting, reusable cross-screen templates, or draggable splitters.
 
 ## Run the experiment
 
