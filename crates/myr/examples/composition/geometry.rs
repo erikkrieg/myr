@@ -1,7 +1,7 @@
 use myr::{
     focus::{Kind, PaneId, Target},
     layout::{
-        self, Comparison, Condition, Dimension, GridSpec, Layout, LayoutSpec, Overrides,
+        self, Comparison, Condition, Dimension, GridSpec, GroupSpec, Layout, LayoutSpec, Overrides,
         PaneCatalog, PaneSpec, ScreenSpec, Track,
     },
     ratatui::layout::{Rect, Size},
@@ -11,8 +11,6 @@ pub const RECORDS: PaneId = PaneId("records");
 pub const DETAILS: PaneId = PaneId("details");
 pub const SUMMARY: PaneId = PaneId("summary");
 pub const ACTIVITY: PaneId = PaneId("activity");
-const WORK: PaneId = PaneId("work");
-const SIDE: PaneId = PaneId("side");
 pub const PANES: [PaneId; 4] = [RECORDS, DETAILS, SUMMARY, ACTIVITY];
 pub const CHROME_ROWS: u16 = 3;
 
@@ -33,50 +31,6 @@ impl Strategy {
     }
 }
 
-// These slots allocate rectangles only; groups never enter the focus or widget registry.
-enum Node {
-    Pane(PaneId),
-    Group {
-        name: &'static str,
-        layout: Layout,
-        children: Vec<(PaneId, Node)>,
-    },
-}
-impl Node {
-    fn targets(&self, area: Rect) -> Result<Vec<Target>, String> {
-        match self {
-            Self::Pane(id) => Ok(vec![Target {
-                area,
-                ..target(*id)
-            }]),
-            Self::Group {
-                name,
-                layout,
-                children,
-            } => {
-                let slots = layout
-                    .select(area.as_size())
-                    .targets(area)
-                    .map_err(|e| format!("{name}: {e}"))?;
-                let mut leaves = Vec::new();
-                for slot in slots {
-                    let child = &children
-                        .iter()
-                        .find(|(id, _)| *id == slot.id)
-                        .expect("Prototype slot has a child")
-                        .1;
-                    leaves.extend(
-                        child
-                            .targets(slot.area)
-                            .map_err(|e| format!("{name}/{e}"))?,
-                    );
-                }
-                Ok(leaves)
-            }
-        }
-    }
-}
-
 pub fn target(id: PaneId) -> Target {
     Target::new(
         id,
@@ -91,16 +45,11 @@ fn bind(spec: LayoutSpec) -> Layout {
     let catalog = PaneCatalog::new(
         PANES
             .into_iter()
-            .chain([WORK, SIDE])
             .map(|id| PaneSpec {
                 name: id.0.to_owned().into(),
                 id,
                 kind: target(id).kind,
-                minimum: if PANES.contains(&id) {
-                    Size::new(24, 4)
-                } else {
-                    Size::new(1, 1)
-                },
+                minimum: Size::new(24, 4),
                 widget: Default::default(),
                 defaults: Default::default(),
             })
@@ -190,51 +139,32 @@ fn refined(sidebar: u16) -> LayoutSpec {
     }
     spec
 }
-fn group(name: &'static str, grid: GridSpec, children: Vec<(PaneId, Node)>) -> Node {
-    Node::Group {
-        name,
-        layout: bind(LayoutSpec::new(grid)),
-        children,
-    }
-}
-fn nested(sidebar: u16) -> Node {
-    group(
-        "root",
-        columns(GridSpec::rows(&[&["work", "side"]]), sidebar).with_gaps(2, 0),
-        vec![
-            (
-                WORK,
-                group(
-                    "work",
+fn nested(sidebar: u16) -> Layout {
+    bind(LayoutSpec::new(
+        columns(GridSpec::rows(&[&["work", "side"]]), sidebar)
+            .with_gaps(2, 0)
+            .with_group(GroupSpec::new(
+                "work",
+                LayoutSpec::new(
                     GridSpec::rows(&[&["records"], &["details"]])
                         .with_rows(&[Track::Fixed(8), Track::Flex(1)])
                         .with_gaps(0, 1),
-                    vec![
-                        (RECORDS, Node::Pane(RECORDS)),
-                        (DETAILS, Node::Pane(DETAILS)),
-                    ],
                 ),
-            ),
-            (
-                SIDE,
-                group(
-                    "side",
+            ))
+            .with_group(GroupSpec::new(
+                "side",
+                LayoutSpec::new(
                     GridSpec::rows(&[&["summary"], &["activity"]])
                         .with_rows(&[Track::Flex(1), Track::Fixed(6)])
                         .with_gaps(0, 1),
-                    vec![
-                        (SUMMARY, Node::Pane(SUMMARY)),
-                        (ACTIVITY, Node::Pane(ACTIVITY)),
-                    ],
                 ),
-            ),
-        ],
-    )
+            )),
+    ))
 }
 pub struct ComparisonLayouts {
     flat: Layout,
     refined: Layout,
-    nested: Node,
+    nested: Layout,
 }
 impl ComparisonLayouts {
     pub fn new(sidebar: u16) -> Self {
@@ -251,7 +181,11 @@ impl ComparisonLayouts {
         area: Rect,
     ) -> Result<Vec<Target>, String> {
         match strategy {
-            Strategy::Nested => self.nested.targets(area),
+            Strategy::Nested => self
+                .nested
+                .select(terminal)
+                .targets(area)
+                .map_err(|e| e.to_string()),
             Strategy::Flat | Strategy::Refined => {
                 let layout = if matches!(strategy, Strategy::Flat) {
                     &self.flat
