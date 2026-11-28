@@ -54,7 +54,8 @@ The declared target must match the machine that built and tested the executable.
 
 ## Upgrading this development line
 
-Existing `.myr` syntax and user overrides remain accepted. Catalog v2 is optional;
+Existing pane/screen overrides remain accepted except for the newly reserved
+name `app` described below. A current application catalog is optional;
 without it the LSP offers syntax/document services and the CLI labels checks as
 syntax-only. Formatting is explicit. Durable drafts are opt-in for other apps;
 The layout playground enables them. Before upgrading with an editor
@@ -70,6 +71,23 @@ now return `ArrangeError`: `Grid` reports fixed-track/gap overflow and `Pane`
 wraps the existing `TooSmall` minimum-size error.
 
 Re-export application catalogs with the updated app and use matching language
-tools: catalog version 2 carries the new grid representation. Existing `.myr`
+tools: catalog version 2 introduced the new grid representation. Existing `.myr`
 grids keep their equal sizing and zero gaps. These Rust API changes require a
 minor version bump before the next tagged release.
+
+### Application settings
+
+| Surface | Migration |
+| --- | --- |
+| Rust `ApplicationDefinition` | Prefer `new(panes, screens)`; struct literals need `settings` |
+| Rust `Overrides` | Add `app: None` or use `..Default::default()` |
+| Typed settings | `SettingsContract` / `ResolvedSettings` are shared by apps and widgets; old widget names remain aliases |
+| Scoped editors | Handle the new `EditScope::Application` variant and `editAppConfig` command |
+| `.myr` names | `app` is now reserved, case-insensitively, for the unnamed application block |
+| Tooling catalog | Version **3** carries app defaults and `app_settings`; re-export with matching tools |
+
+Use `with_app_settings` to register app defaults and a custom decoder. Embedded
+values override contract defaults; user values override both. `startScreen` is
+validated by Myr and excluded from custom decoding. Consume it only at startup;
+configuration reload must preserve the current route and history. These Rust and
+reserved-name changes require a minor version bump before the next tagged release.

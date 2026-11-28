@@ -43,12 +43,12 @@ or prebuilt cross-platform release is currently promised.
 | Feature | What you get |
 | --- | --- |
 | Diagnostics | Parse errors and warnings on open/change; clear on close |
-| Symbols | Pane and screen declarations |
-| Completion | Keywords and local pane names |
-| Go to definition | Grid references to local pane declarations |
+| Symbols | Application, pane, and screen declarations |
+| Completion | Keywords, local pane names, and `app` settings |
+| Go to definition | Grid references to local panes; `startScreen` to local screens |
 | Hover | Language descriptions |
 | Formatting | Whole-document edits for valid source |
-| Optional app catalog | Inherited pane completion, merged validation, setting descriptions/constraints |
+| Optional app catalog | Startup screen choices, inherited panes, app/widget settings, merged validation and provenance |
 
 Incomplete edits retain valid declarations, symbols, and local completions. Recovery
 skips malformed declarations and stops after 128 parse errors. Runtime configuration

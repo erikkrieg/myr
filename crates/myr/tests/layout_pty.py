@@ -31,6 +31,59 @@ def workflow(binary, artifacts, width=120, plain=False):
 
 
 
+def application_workflow(binary, artifacts, width=120, plain=False):
+    import shlex
+    import time
+    with TemporaryDirectory(prefix="layout-app-") as directory:
+        root = Path(directory)
+        config = root / "user.myr"
+        sibling = "\n// unchanged pane override\npane table {title:'my records'}\n"
+        config.write_text("app {startScreen:'Sizing', banner:'Initial workspace'}" + sibling)
+        editor = root / "editor.py"
+        editor.write_text("""from pathlib import Path
+import sys
+buffer = Path(sys.argv[-1])
+text = buffer.read_text()
+assert 'app {' in text and 'screen ' not in text and 'pane ' not in text
+buffer.write_text(text.replace('Live workspace', 'Edited workspace'))
+""")
+        env = {"NO_COLOR": "1" if plain else None, "TUI_EDITOR_MODE": "suspend",
+               "EDITOR": shlex.join([sys.executable, str(editor)])}
+        ui = Session(binary, width, ("--user-config", str(config)), env_overrides=env)
+        try:
+            ui.wait("Initial workspace / Sizing")
+            ui.send("/012\r")
+            ui.wait("Filter: 012")
+            config.write_text("app {startScreen:'Table only', banner:'Live workspace'}" + sibling)
+            ui.wait("Live workspace / Sizing")
+            ui.wait("Filter: 012")
+            for invalid in ("app {startScreen:'missing', banner:'Wrong'}", "app {banner:42}"):
+                config.write_text(invalid + sibling)
+                ui.wait("Configuration error")
+                assert "Live workspace / Sizing" in ui.text()
+                assert "Filter: 012" in ui.text()
+                config.write_text("app {startScreen:'Table only', banner:'Live workspace'}" + sibling)
+                deadline = time.monotonic() + 5
+                while "Configuration error" in ui.text():
+                    assert time.monotonic() < deadline, ui.text()
+                    ui.pump()
+            ui.send(":editAppConfig\r")
+            ui.wait("Edited workspace / Sizing")
+            ui.wait("Filter: 012")
+            assert config.read_text().endswith(sibling)
+            ui.screenshot(artifacts, f"layout-app-{width}", scale=2)
+            ui.quit()
+        finally:
+            ui.close()
+        ui = Session(binary, width, ("--user-config", str(config)), env_overrides=env)
+        try:
+            ui.wait("Edited workspace / Table only")
+            ui.wait("Sort: Name ↓")
+            ui.quit()
+        finally:
+            ui.close()
+
+
 def sizing_workflow(binary, artifacts, width=120, plain=False):
     import fcntl
     import os
@@ -532,6 +585,6 @@ sys.exit(7)
 
 
 if __name__ == "__main__":
-    run_suite("layout", cases("sizing", sizing_workflow, ((120,False),(80,True))) + cases("help", help_workflow, ((120,False),(80,True))) + cases("rust", workflow, ((120,False),(80,True))) + cases("file", configured_workflow, ((120,False),(80,True))) + cases("layers", layered_workflow, ((120,False),)) + cases("mouse", mouse_workflow, ((120,False),)) + cases("live", live_workflow, ((120,False),(80,True))) + cases("manual", manual_reload_workflow, ((120,False),)) + cases("recovery", recovery_workflow, ((120,False),)) + cases("editor", editor_workflow, ((120,False),(80,True))) + cases("neovim-editor", neovim_editor_workflow, ((120,False),)) + cases("floating-editor", floating_editor_workflow, ((120,False),)),
+    run_suite("layout", cases("application", application_workflow, ((120,False),(80,True))) + cases("sizing", sizing_workflow, ((120,False),(80,True))) + cases("help", help_workflow, ((120,False),(80,True))) + cases("rust", workflow, ((120,False),(80,True))) + cases("file", configured_workflow, ((120,False),(80,True))) + cases("layers", layered_workflow, ((120,False),)) + cases("mouse", mouse_workflow, ((120,False),)) + cases("live", live_workflow, ((120,False),(80,True))) + cases("manual", manual_reload_workflow, ((120,False),)) + cases("recovery", recovery_workflow, ((120,False),)) + cases("editor", editor_workflow, ((120,False),(80,True))) + cases("neovim-editor", neovim_editor_workflow, ((120,False),)) + cases("floating-editor", floating_editor_workflow, ((120,False),)),
               "target/debug/examples/layout",
               ["cargo","build","--locked","-p","myr","--all-features","--example","layout"])

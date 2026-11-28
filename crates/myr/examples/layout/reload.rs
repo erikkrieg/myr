@@ -198,9 +198,9 @@ mod tests {
     use myr::ratatui::{Terminal, backend::TestBackend};
     fn config(source: &str) -> Configuration {
         let (panes, screens) = definitions();
-        parse("test.myr", source)
-            .unwrap()
-            .resolve(&panes, &screens)
+        ApplicationDefinition::new(panes, screens)
+            .with_app_settings(options::app_settings())
+            .resolve(&parse("user.myr", source).unwrap().overrides)
             .unwrap()
     }
     fn draw(app: &mut App) {
@@ -328,5 +328,30 @@ mod tests {
             a.router.current().state.layout.title().value == "Recovered"
         });
         assert!(app.config_error.is_none());
+    }
+    #[test]
+    fn start_screen_is_startup_only_and_app_settings_update_without_losing_view_state() {
+        let mut app = App::new(config("app {startScreen:'Sizing', banner:'Initial'}")).unwrap();
+        assert_eq!(app.router.current().route().0, "Sizing");
+        let visit = app.router.current_id();
+        app.router.current_mut().state.picker.query = TextInput::new("012");
+        app.router.current_mut().state.picker.refresh();
+        app.apply_config(config("app {startScreen:'Table only', banner:'Live'}"))
+            .unwrap();
+        assert_eq!(app.router.current_id(), visit);
+        assert_eq!(app.router.current().route().0, "Sizing");
+        assert_eq!(app.router.current().state.picker.query.value(), "012");
+        assert_eq!(
+            app.config
+                .app()
+                .custom
+                .get::<options::Preferences>()
+                .unwrap()
+                .banner,
+            "Live"
+        );
+        draw(&mut app);
+        let restarted = App::new(app.config.clone()).unwrap();
+        assert_eq!(restarted.router.current().route().0, "Table only");
     }
 }

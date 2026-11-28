@@ -21,14 +21,15 @@ wall of commented-out defaults.
 
 | Command | Buffer contains | Changes apply to |
 | --- | --- | --- |
-| `:editConfig` | Registered panes and screens | The user configuration as a whole |
+| `:editConfig` | Application settings, registered panes, and screens | The user configuration as a whole |
+| `:editAppConfig` | Effective `app` block | Application settings only |
 | `:editPaneConfig` | Focused pane defaults | That pane across screens |
 | `:editScreenConfig` | Current screen settings, grid, and variants | That screen |
 | `:editScreenPaneConfig` | Focused pane's effective settings on this screen | That pane on this screen |
 | `:discardConfig` | No editor; discard a retained failed draft | Only the unsynchronized draft |
 
 Apps register these commands using the integration below; the layout demo includes
-them. The language has pane and screen declarations; there is no `app {}` block.
+them. Application buffers contain the merged `app` block, including custom keys.
 Pane-wide buffers exclude screen-specific layers. Screen-pane buffers include them.
 
 ## See what a save writes
@@ -131,8 +132,8 @@ Live buffers are checked every 250 ms and require two stable checks. Both floati
 and suspended modes perform a final sync, even on a nonzero editor exit. Report the
 editor failure separately; do not undo valid saves already synchronized.
 
-`EditScope` supports File, Pane, Screen, and ScreenPane. `prepare_buffer` creates the
-active draft; `sync` computes/publishes changes. Legacy `prepare_edit` directly targets
+`EditScope` supports File, Application, Pane, Screen, and ScreenPane.
+`prepare_buffer` creates the active draft; `sync` computes/publishes changes. Legacy `prepare_edit` directly targets
 a file and is not the interactive buffer workflow.
 
 For crash recovery, opt into `ConfigEditor::with_recovery` at a private app-chosen

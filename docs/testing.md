@@ -10,6 +10,7 @@ commands serially, and do not repeat passing checks without a relevant change.
 - `just test-syntax`: headless token assertions and one real Neovim terminal.
 - `just test-lsp`: stdio protocol regression and Neovim client integration;
   build `myr-lsp` first with `just build`.
+- `just test-ui-layout --workflow application`: startup choice, live settings, invalid reload, and scoped sync-back.
 - `just test-ui-layout --workflow sizing`: Rust/file grid sizing and live terminal resize.
 - `just test-ui-layout --workflow neovim-editor --width 120`: config-editing flow.
 - The playground/background/shared-data/layout runners accept `--list`, `--workflow`, `--width`,

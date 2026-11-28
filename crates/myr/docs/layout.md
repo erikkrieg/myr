@@ -6,6 +6,7 @@
 <summary>Table of contents</summary>
 
 - [Read your first layout](#read-your-first-layout)
+- [Application settings](#application-settings)
 - [Grids](#grids)
   - [Size tracks and add gaps](#size-tracks-and-add-gaps)
   - [Adapt to terminal size](#adapt-to-terminal-size)
@@ -49,6 +50,41 @@ The grid                         The arrangement
 
 The repeated `documents` cells form one tall pane. You are arranging existing
 widgets; the file does not define their Rust behavior or load their data.
+
+## Application settings
+
+Use one unnamed `app` block per file:
+
+```text
+app {
+  startScreen: 'home',
+  banner: 'My workspace',
+}
+```
+
+| Key | Owner | Meaning |
+| --- | --- | --- |
+| `startScreen` | Myr | Exact screen name, or `null` to use the host's startup choice |
+| All other keys | Application | Arbitrary JSON5, validated by the app's settings contract |
+
+`banner` is an example of an app-defined key, not a built-in Myr option. Application
+settings do not become pane or widget defaults.
+
+**Priority:** Rust contract defaults → embedded `app` block → user `app` block.
+Objects merge recursively; arrays and scalars replace. Omission inherits. A missing
+`startScreen` defaults to `null`; an explicit `null` clears an inherited screen
+choice. Names are checked against the complete resolved screen catalog, including
+user-defined screens. Unknown names reject the configuration.
+
+| When a setting changes | Effect |
+| --- | --- |
+| `startScreen` | Used when the host creates its first visit; reload never navigates |
+| Custom app setting | The host decides whether to apply it live or on the next launch |
+| Invalid app or widget setting | Reject the whole candidate; retain the last good configuration |
+
+Use [`:editAppConfig`](recipes/editing-config.md) to edit only application settings.
+[`SettingsContract`](recipes/configuration.md#expose-application-settings) connects
+these values to Rust types without giving configuration ownership of app data.
 
 ## Grids
 
@@ -243,8 +279,10 @@ sorting exposes neither choices nor a default control.
 ## Errors and limits
 
 Unknown pane names, malformed grids, duplicate declarations/options, and unknown
-screen options are errors. Widget decoders validate widget keys. Errors retain
-source paths and positions, including nested settings and array items.
+screen options are errors. `app`, `pane`, `screen`, and `empty` are reserved names,
+case-insensitively, even when quoted. App and widget decoders validate their own
+keys. Errors retain source paths and positions, including nested settings and
+array items.
 
 Parsing is bounded to 1 MiB and 64 levels of nesting. Source positions use UTF-8
 byte ranges and one-based line/character locations. Failed candidates do not

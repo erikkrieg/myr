@@ -4,8 +4,9 @@ Tools never launch an application or load domain data to discover its settings.
 An application explicitly exports a versioned, data-only catalog from its compiled
 definitions with `ApplicationDefinition::tooling_catalog(name)?.to_json()`.
 The schema records the shared model, defaults, source provenance and optional
-per-pane documentation. Export is opt-in; the file can contain app defaults, so
-choose its destination explicitly and exclude personal data from those defaults.
+application and per-pane documentation. Export is opt-in; the file can contain
+app defaults, so choose its destination explicitly and exclude personal data from
+those defaults.
 
 ## Export from your app
 
@@ -13,7 +14,7 @@ After constructing your `ApplicationDefinition`, export it from an explicit app
 command. This fragment assumes `definition` is that compiled definition:
 
 ```rust
-let catalog = definition.tooling_catalog("My app")?;
+let mut catalog = definition.tooling_catalog("My app")?;
 std::fs::write("my-app.catalog.json", catalog.to_json()?)?;
 ```
 
@@ -35,6 +36,31 @@ help text, a value kind and string choices. They constrain only declared paths;
 other arbitrary JSON5 values remain accepted. Catalogs do not execute widget
 callbacks. Custom business validation still belongs to the running application.
 
+## Describe application settings
+
+`startScreen` is described and validated by Myr. Add metadata for your custom
+keys to `catalog.app_settings`; do not redefine the framework key:
+
+```rust
+catalog.app_settings.push(myr::layout::catalog::Setting {
+    path: vec!["banner".into()],
+    description: "Workspace heading; updates live".into(),
+    kind: Some(myr::layout::catalog::Kind::String),
+    choices: vec![],
+});
+```
+
+Add descriptors before calling `to_json()` so they are included in the export.
+
+Explain an application value without a screen or pane:
+
+```sh
+myr-config explain ui.myr --catalog my-app.catalog.json --app --setting /banner
+```
+
+The result includes its JSON5 value, winning `Application` or `User` layer, source,
+and description. `--app` cannot be combined with `--screen` or `--pane`.
+
 ## Connect an editor
 
 The server loads a catalog only when explicitly configured:
@@ -49,9 +75,9 @@ Catalogs are read at startup; re-export and restart the LSP after application
 defaults change. They have a version and 4 MiB limit. Unknown versions and malformed
 catalogs fail with diagnostics. Do not commit generated catalogs with personal data.
 
-With a catalog, the LSP completes inherited pane names and declared widget
-settings, validates merged layout structure and described value constraints, and
-shows setting provenance when hovering a value. Global pane overrides may affect
+With a catalog, the LSP completes startup screen names, inherited pane names, and
+declared application/widget settings, validates merged layout structure and
+described value constraints, and shows setting provenance when hovering a value. Global pane overrides may affect
 several screens, so hover labels each screen's effective value. Without a catalog,
 syntax validation remains available and inherited pane references are not guessed
 or rejected. `myr-config check` labels that distinction explicitly.

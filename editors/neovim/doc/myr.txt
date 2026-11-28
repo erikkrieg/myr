@@ -70,6 +70,15 @@ Numbers fix a track's cell count; 'Nfr' weights the remaining space. Omitted
 tracks are equally flexible. Gaps default to zero. Each responsive grid owns its
 sizing. The LSP offers sizing keys, hover help and source-located diagnostics.
 
+Application settings ~
+One unnamed block holds application-wide settings: >
+    app {startScreen: 'home', banner: 'My workspace'}
+<
+Myr owns startScreen (screen name or null); other keys belong to the app contract.
+Startup selection does not navigate during live reload. With an app catalog, the
+LSP completes declared keys and screen choices and explains effective values.
+Use :editAppConfig in supporting apps for a scoped, active-value editing buffer.
+
 SOURCE                                                        *myr-source*
 
 This runtime is generated from https://github.com/erikkrieg/myr/tree/main/editors/neovim.

@@ -72,7 +72,8 @@ impl App {
             "Quit example",
         ));
         let initial = config
-            .screen("Overview")
+            .start_screen()
+            .or_else(|| config.screen("Overview"))
             .or_else(|| config.screens().next())
             .ok_or("Configuration needs at least one screen")?
             .name()
@@ -252,6 +253,7 @@ impl App {
             #[cfg(feature = "layout-config")]
             Action::Custom(
                 command @ ("editConfig"
+                | "editAppConfig"
                 | "editPaneConfig"
                 | "editScreenConfig"
                 | "editScreenPaneConfig"
@@ -318,7 +320,8 @@ impl Application for App {
         frame.render_widget(
             Paragraph::new(self.theme.line(
                 format!(
-                    "Layout playground / {}{}",
+                    "{} / {}{}",
+                    self.config.app().custom.get::<options::Preferences>().unwrap().banner,
                     screen.title().value,
                     if removed {
                         " (removed from config)"
@@ -724,7 +727,7 @@ mod tests {
         let (screen, application) = rest.split_once("\nApplication\n").unwrap();
         assert!(pane.contains(":editScreenPaneConfig") && pane.contains(":editPaneConfig"));
         assert!(screen.contains(":editScreenConfig"));
-        assert!(application.contains(":editConfig"));
+        assert!(application.contains(":editConfig") && application.contains(":editAppConfig"));
         app.action(Action::Help);
         for width in [80, 120] {
             let mut terminal = Terminal::new(TestBackend::new(width, 34)).unwrap();
@@ -756,7 +759,13 @@ mod tests {
     #[test]
     fn rust_layout_renders_resizes_and_retains_independent_visits() {
         let (panes, screens) = definitions();
-        let mut app = App::new(resolve(&panes, &screens, &Overrides::default()).unwrap()).unwrap();
+        let mut app = App::new(
+            ApplicationDefinition::new(panes, screens)
+                .with_app_settings(options::app_settings())
+                .resolve(&Overrides::default())
+                .unwrap(),
+        )
+        .unwrap();
         for width in [120, 80] {
             let mut terminal = Terminal::new(TestBackend::new(width, 34)).unwrap();
             terminal.draw(|f| app.draw(f)).unwrap();

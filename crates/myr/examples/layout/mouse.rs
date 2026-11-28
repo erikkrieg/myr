@@ -89,7 +89,13 @@ mod tests {
     #[test]
     fn clicks_focus_panes_and_rows_without_crossing_overlay_scopes() {
         let (panes, screens) = definitions();
-        let mut app = App::new(resolve(&panes, &screens, &Overrides::default()).unwrap()).unwrap();
+        let mut app = App::new(
+            ApplicationDefinition::new(panes, screens)
+                .with_app_settings(options::app_settings())
+                .resolve(&Overrides::default())
+                .unwrap(),
+        )
+        .unwrap();
         let mut terminal = Terminal::new(TestBackend::new(120, 34)).unwrap();
         terminal.draw(|f| app.draw(f)).unwrap();
         assert!(app.capture_mouse());

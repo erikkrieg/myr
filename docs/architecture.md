@@ -40,7 +40,7 @@ flowchart TB
 
 | Package / directory | Owns | Does not own |
 | --- | --- | --- |
-| [`myr-layout`](../crates/myr-layout) | Screens, pane references, grids, conditions, JSON5 values, provenance, layer resolution | Widgets, terminal rendering, callbacks, I/O |
+| [`myr-layout`](../crates/myr-layout) | Application settings, screens, pane references, grids, conditions, JSON5 values, provenance, layer resolution | Widgets, terminal rendering, callbacks, I/O |
 | [`myr-language`](../crates/myr-language) | Parsing, source ranges, diagnostics, formatting, source edits, config CLI | App persistence or a second layout resolver |
 | [`myr`](../crates/myr) | Widget binding, typed settings, geometry, focus, terminal runtime | Domain models or database queries |
 | [`myr-lsp`](../crates/myr-lsp) | Standard editor protocol backed by the language crate | Terminal framework or app execution |
@@ -52,17 +52,22 @@ flowchart TB
 
 1. **Parse:** `myr-language::Document` retains source text and ranges.
 2. **Resolve:** its overrides use the same `myr-layout` types that Rust callers construct.
-3. **Bind:** `myr` decodes the resolved settings using the registered widget contracts.
+3. **Bind:** `myr` decodes the resolved settings using the registered app and widget contracts.
 4. **Publish:** the host applies the complete configuration only after every binding succeeds.
 
 > [!IMPORTANT]
 > Layer order and layout replacement are implemented once, in `myr-layout`.
-> A failed widget decode rejects the complete runtime configuration. Keep the last
+> A failed app or widget decode rejects the complete runtime configuration. Keep the last
 > good configuration active; never apply half a candidate.
 
 `PaneCatalog::model` exposes the renderer-independent catalog. A tooling catalog
 adds explicit setting descriptions, types, and choices to that model. It is a
-versioned data snapshot, with no widget callbacks. Undescribed JSON5 keys remain open.
+versioned data snapshot, with no callbacks. Undescribed JSON5 keys remain open.
+
+`app { ... }` has its own defaults → user precedence. Myr owns `startScreen`;
+the runtime exposes custom values through a `SettingsContract`. The host chooses
+when to apply custom settings and consumes the initial screen only at startup.
+Neither the resolver nor the watcher navigates or owns application data.
 
 ## Editor distributions
 

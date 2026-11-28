@@ -2,6 +2,25 @@ use super::{App, definitions};
 use myr::layout::*;
 use std::{io, path::PathBuf};
 
+#[derive(Debug)]
+pub struct Preferences {
+    pub banner: String,
+}
+
+pub fn app_settings() -> SettingsContract {
+    SettingsContract::new(
+        myr::layout::Options::object([
+            ("startScreen", "Overview".into()),
+            ("banner", "Layout playground".into()),
+        ]),
+        |values| {
+            Ok(Preferences {
+                banner: values.get("banner")?.string()?.value,
+            })
+        },
+    )
+}
+
 #[derive(Default)]
 pub struct Options {
     user_config: Option<PathBuf>,
@@ -41,14 +60,16 @@ impl Options {
         }
         Ok(options)
     }
-    #[cfg(feature = "layout-config")]
     pub fn definition(&self) -> Result<ApplicationDefinition, Error> {
         let (panes, screens) = definitions();
-        if self.rust_defaults {
-            Ok(ApplicationDefinition::new(panes, screens))
+        let application = ApplicationDefinition::new(panes, screens);
+        #[cfg(feature = "layout-config")]
+        let application = if self.rust_defaults {
+            application
         } else {
-            parse("embedded app.myr", include_str!("app.myr"))?.application(&panes)
-        }
+            parse("embedded app.myr", include_str!("app.myr"))?.application(&application.panes)?
+        };
+        Ok(application.with_app_settings(app_settings()))
     }
     #[cfg(feature = "layout-config")]
     pub fn user_path(&self) -> Option<PathBuf> {
@@ -80,8 +101,9 @@ impl Options {
                     "Build with --features layout-config to load files",
                 ));
             }
-            let (panes, screens) = definitions();
-            resolve(&panes, &screens, &Overrides::default()).map_err(io::Error::other)
+            self.definition()
+                .and_then(|app| app.resolve(&Overrides::default()))
+                .map_err(io::Error::other)
         }
     }
     pub fn check_file(&self) -> io::Result<()> {
@@ -119,8 +141,9 @@ User config: myr-demo.myr in the current working directory
 
 Application defaults are embedded in the binary. Rebuild after editing app.myr.
 The user file reloads live after edits; no recompilation is needed.
+app.banner updates live; app.startScreen selects the initial screen on the next launch.
 --no-watch disables automatic reload; :reloadConfig reloads explicitly.
-Use :editConfig, :editPaneConfig, :editScreenPaneConfig or :editScreenConfig
+Use :editConfig, :editAppConfig, :editPaneConfig, :editScreenPaneConfig or :editScreenConfig
 to edit active settings in EDITOR. Valid saves update user overrides, including with --no-watch.
 --config is an alias for --user-config.
 --rust-defaults uses the Rust example without either default file.

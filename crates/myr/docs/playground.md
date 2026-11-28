@@ -171,7 +171,7 @@ See [how the app owns shared queries](concepts/background-work.md#share-a-query-
 
 | Example | Run | Try |
 | --- | --- | --- |
-| Live layout | `nix run "$MYR_FLAKE#demo-layout"` | `:editScreenConfig`, `:reloadConfig`, `:configErrors` |
+| Live layout | `nix run "$MYR_FLAKE#demo-layout"` | `:editAppConfig`, `:editScreenConfig`, `:reloadConfig`, `:configErrors` |
 | Period picker | `nix run "$MYR_FLAKE#demo-playground"` | `:period`; presets use the shared select |
 | Large table | `nix run "$MYR_FLAKE#demo-playground" -- --rows 10000` | Scroll and filter cached rows |
 | Empty table | `nix run "$MYR_FLAKE#demo-playground" -- --rows 0` | Empty state and controls |

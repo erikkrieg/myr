@@ -7,6 +7,7 @@
 
 - [Start with the runnable example](#start-with-the-runnable-example)
 - [Register the available panes](#register-the-available-panes)
+- [Expose application settings](#expose-application-settings)
 - [Resolve before rendering](#resolve-before-rendering)
 - [Route user-defined screens](#route-user-defined-screens)
 - [Reload without losing a draft](#reload-without-losing-a-draft)
@@ -74,13 +75,64 @@ A `PaneCatalog` connects a stable name to a real widget contract:
 | Widget settings | Defaults and a decoder for the final merged JSON5 |
 | Pane defaults | Appearance such as title and border |
 
-Names must be nonempty; `pane`, `screen`, and `empty` are reserved case-insensitively.
+Names must be nonempty; `app`, `pane`, `screen`, and `empty` are reserved case-insensitively.
 Register hidden and floating panes too. Widget validators are pure/thread-safe and
 run for resolved settings even when a pane is absent from the current grid.
 
 Use `WidgetSettings::for_widget::<W>()` for a widget's typed contract, a Serde
 decoder for another Rust type, or a custom decoder. `ResolvedWidgetSettings` retains
 the decoded value and source options; call `configure` on the retained widget.
+
+## Expose application settings
+
+Add an `app` block to your embedded `app.myr`:
+
+```text
+app { startScreen: 'home', banner: 'My workspace' }
+```
+
+After registering the pane `catalog`, attach a contract for your custom keys.
+This fragment uses a small Rust type and a decoder; it needs no Serde derive:
+
+```rust
+use myr::layout::{self, Options, SettingsContract};
+
+struct Preferences { banner: String }
+
+let definition = layout::parse("app.myr", include_str!("app.myr"))?
+    .application(&catalog)?
+    .with_app_settings(SettingsContract::new(
+        Options::object([("banner", "My app".into())]),
+        |values| Ok(Preferences {
+            banner: values.get("banner")?.string()?.value,
+        }),
+    ));
+```
+
+Contract defaults sit below embedded values. The decoder receives only custom keys;
+Myr validates and removes `startScreen` first. Use `SettingsContract::typed::<T>` for
+a Serde contract instead, or `SettingsContract::open` to retain untyped JSON5.
+Without registration, application settings remain open. Existing widget contracts
+use the same machinery through the `WidgetSettings` alias.
+
+After resolving, read `configuration.app().custom.get::<Preferences>()` to obtain
+the typed settings. All app and widget decoding succeeds before a candidate is
+returned. Decoders must be pure and thread-safe; models and I/O remain in the host.
+
+At startup, use `configuration.start_screen()` to choose the initial route, with
+your usual fallback when it returns `None`. Do this only when creating the first
+visit. A live reload may update stored `startScreen` without moving the current
+screen or altering history.
+
+**Try both policies in the layout demo:**
+
+```text
+app { startScreen: 'Sizing', banner: 'My workspace' }
+```
+
+Launch with this user override to open **Sizing**. While it runs, change `banner`:
+the heading updates live. Changing `startScreen` to `'Table only'` takes effect on
+the next launch. Filters, selection, and retained visits survive a valid reload.
 
 ## Resolve before rendering
 
@@ -153,6 +205,8 @@ configuration. The watcher never owns models, drafts, widgets, or the router.
 | Change | Example policy |
 | --- | --- |
 | Move/resize pane | Preserve filter, selected ID, marks, focus, and scroll; clamp geometry |
+| Change `app.banner` | Update the heading live |
+| Change `app.startScreen` | Keep the current visit; use the new screen on next launch |
 | Change configured sort | Reorder while retaining selected identity |
 | Hide then restore pane | Retain and restore widget state |
 | Remove user-defined screen | Remove new goto destination; keep existing history visits with last layout |
@@ -192,7 +246,7 @@ any other pane. `render_content` avoids a second border when the host draws the 
 nix run "$MYR_FLAKE#demo-layout" -- --check --user-config "$PWD/ui.myr"
 ```
 
-`ApplicationDefinition::validate_file` uses the same catalog, merge rules, and widget
+`ApplicationDefinition::validate_file` uses the same catalog, merge rules, and app/widget
 decoders as reload. It returns the document, warnings, and resolved configuration.
 It reads no domain models and writes no files. An explicitly requested missing
 file fails; warnings alone do not fail validation.
