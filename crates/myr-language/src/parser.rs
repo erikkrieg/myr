@@ -392,6 +392,19 @@ fn screen_patch(node: Options) -> Result<ScreenPatch, Error> {
     for (key, node) in fields(node)? {
         match key.as_str() {
             "title" => patch.title = Some(located(node.string()?)),
+            "floating" => {
+                let source = node.source.clone();
+                let Value::Array(items) = node.value else {
+                    return Err(node.error("Expected an array of floating pane names"));
+                };
+                patch.floating = Some(Located::at(
+                    items
+                        .into_iter()
+                        .map(|item| item.string().map(located))
+                        .collect::<Result<_, _>>()?,
+                    source,
+                ));
+            }
             "panes" => {
                 for (name, node) in fields(node)? {
                     patch.panes.insert(name, pane_patch(node)?);

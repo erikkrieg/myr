@@ -102,6 +102,12 @@ pub fn pane_chooser(screen: &ResolvedScreen, terminal: Size, theme: Theme) -> Ch
                 .clone();
             let status = if pane.in_grid {
                 "In layout"
+            } else if screen
+                .layout()
+                .floating()
+                .any(|target| target.id == pane.target.id)
+            {
+                "Floating"
             } else {
                 "Omitted · opens floating"
             };

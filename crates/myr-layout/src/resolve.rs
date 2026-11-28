@@ -49,6 +49,8 @@ impl PaneCatalog {
 pub struct ScreenPatch {
     pub title: Option<Located<String>>,
     pub panes: BTreeMap<String, PanePatch>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub floating: Option<Located<Vec<Located<String>>>>,
 }
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -60,6 +62,16 @@ pub struct ScreenSpec {
     pub customizable: bool,
 }
 impl ScreenSpec {
+    pub fn with_floating(mut self, panes: &[&str]) -> Self {
+        self.settings.floating = Some(
+            panes
+                .iter()
+                .map(|name| (*name).to_owned().into())
+                .collect::<Vec<_>>()
+                .into(),
+        );
+        self
+    }
     pub fn new(name: impl Into<String>, layout: LayoutSpec) -> Self {
         Self {
             name: name.into().into(),
@@ -148,6 +160,7 @@ pub struct ResolvedScreen {
     title: Setting<String>,
     layout: Layout,
     layout_source: Source,
+    floating: Setting<Vec<String>>,
     panes: BTreeMap<String, PaneSettings>,
 }
 impl ResolvedScreen {
@@ -162,6 +175,9 @@ impl ResolvedScreen {
     }
     pub fn layout_source(&self) -> &Source {
         &self.layout_source
+    }
+    pub fn floating(&self) -> &Setting<Vec<String>> {
+        &self.floating
     }
     pub fn pane(&self, name: &str) -> Option<&PaneSettings> {
         self.panes.get(name)
@@ -245,6 +261,25 @@ pub fn resolve_with_settings(
             .or_else(|| app.map(|s| &s.layout))
             .ok_or_else(|| Error::new(source, "New screens require a layout"))?;
         let layout = Layout::validate(spec, catalog)?;
+        let mut floating = Setting::default(vec![]);
+        for (settings, layer) in [
+            (app.map(|s| &s.settings), Layer::ApplicationScreen),
+            (over.map(|s| &s.settings), Layer::UserScreen),
+        ] {
+            if let Some(names) = settings.and_then(|s| s.floating.as_ref()) {
+                floating = Setting {
+                    value: names.value.clone(),
+                    source: names.source.clone(),
+                    layer,
+                };
+            }
+        }
+        let names = validate_floating(&floating.value, spec, catalog)?;
+        let floating = Setting {
+            value: names,
+            source: floating.source,
+            layer: floating.layer,
+        };
         let mut title = Setting {
             value: name.to_string(),
             layer: Layer::Framework,
@@ -333,6 +368,7 @@ pub fn resolve_with_settings(
                 title,
                 layout,
                 layout_source: spec.default.source.clone(),
+                floating,
                 panes,
             },
         );
@@ -349,4 +385,50 @@ pub fn resolve_with_settings(
         screens,
         app: app_settings,
     })
+}
+
+fn validate_floating(
+    names: &[Located<String>],
+    layout: &LayoutSpec,
+    catalog: &PaneCatalog,
+) -> Result<Vec<String>, Error> {
+    let mut seen = BTreeMap::new();
+    for name in names {
+        if catalog.get(&name.value).is_none() {
+            return Err(Error::new(
+                &name.source,
+                format!("Unknown floating pane {:?}", name.value),
+            ));
+        }
+        if let Some(previous) = seen.insert(&name.value, &name.source) {
+            let mut error = Error::new(
+                &name.source,
+                format!("Duplicate floating pane {:?}", name.value),
+            );
+            error.related.push(previous.clone());
+            return Err(error);
+        }
+        for grid in
+            std::iter::once(&layout.default).chain(layout.variants.iter().map(|(_, grid)| grid))
+        {
+            if let Some(cell) = grid
+                .value
+                .cells
+                .iter()
+                .flatten()
+                .find(|cell| cell.value == name.value)
+            {
+                let mut error = Error::new(
+                    &name.source,
+                    format!(
+                        "Pane {:?} cannot be both grid and floating on the same screen",
+                        name.value
+                    ),
+                );
+                error.related.push(cell.source.clone());
+                return Err(error);
+            }
+        }
+    }
+    Ok(names.iter().map(|name| name.value.clone()).collect())
 }

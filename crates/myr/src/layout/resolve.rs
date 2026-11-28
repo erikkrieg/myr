@@ -233,7 +233,7 @@ fn resolve_with_settings(
             ResolvedScreen {
                 name: screen.name().to_owned(),
                 title: screen.title().clone(),
-                layout: Layout::bind(screen.layout(), catalog),
+                layout: Layout::bind(screen.layout(), &screen.floating().value, catalog),
                 layout_source: screen.layout_source().clone(),
                 panes,
             },

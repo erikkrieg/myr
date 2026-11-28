@@ -204,3 +204,67 @@ fn pane_access_recovers_when_return_pane_is_omitted_and_focuses_visible_choices(
         .unwrap();
     assert_eq!(focus.context().pane, TABLE);
 }
+
+#[test]
+fn configured_floating_panes_start_closed_and_share_the_existing_host() {
+    let catalog = PaneCatalog::new(
+        [TABLE, NOTE, SUMMARY]
+            .into_iter()
+            .map(|id| PaneSpec {
+                name: id.0.to_owned().into(),
+                id,
+                kind: Kind::Input,
+                minimum: Size::new(1, 1),
+                widget: WidgetSettings::default(),
+                defaults: PanePatch::default(),
+            })
+            .collect(),
+    )
+    .unwrap();
+    let config = resolve(
+        &catalog,
+        &[
+            ScreenSpec::new("main", LayoutSpec::new(GridSpec::rows(&[&["table"]])))
+                .with_floating(&["note", "summary"]),
+        ],
+        &Overrides::default(),
+    )
+    .unwrap();
+    let screen = config.screen("main").unwrap();
+    let layout = screen.layout();
+    assert_eq!(
+        layout.floating().map(|p| p.id).collect::<Vec<_>>(),
+        vec![NOTE, SUMMARY]
+    );
+    let mut focus = Focus::new(layout.panes(), TABLE).unwrap();
+    let mut host = PaneHost::<()>::default();
+    let fixed = host
+        .arrange(
+            layout,
+            Size::new(80, 20),
+            Rect::new(0, 0, 80, 20),
+            &mut focus,
+        )
+        .unwrap();
+    assert_eq!(fixed.iter().map(|p| p.id).collect::<Vec<_>>(), vec![TABLE]);
+    assert!(host.floating().is_none());
+    assert!(host.open(NOTE, layout, Size::new(80, 20), &mut focus));
+    assert_eq!(host.focus(&focus).context().pane, NOTE);
+    assert!(host.open(SUMMARY, layout, Size::new(80, 20), &mut focus));
+    assert_eq!(host.floating(), Some(SUMMARY));
+    host.close(&mut focus);
+    assert!(focus.is_focused(TABLE));
+    let mut chooser = pane_chooser(screen, Size::new(80, 20), Theme::new(false));
+    let mut terminal = Terminal::new(TestBackend::new(70, 12)).unwrap();
+    terminal
+        .draw(|f| chooser.render(f, f.area(), Theme::new(false)))
+        .unwrap();
+    let text: String = terminal
+        .backend()
+        .buffer()
+        .content()
+        .iter()
+        .map(|c| c.symbol())
+        .collect();
+    assert_eq!(text.matches("Floating").count(), 2);
+}

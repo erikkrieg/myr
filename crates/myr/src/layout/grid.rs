@@ -30,6 +30,7 @@ pub struct PaneAvailability {
 pub struct Layout {
     default: Grid,
     variants: Vec<(Condition, Grid)>,
+    floating: Vec<Target>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TooSmall {
@@ -116,9 +117,20 @@ impl Grid {
     }
 }
 impl Layout {
-    pub(super) fn bind(layout: &myr_layout::Layout, catalog: &PaneCatalog) -> Self {
+    pub(super) fn bind(
+        layout: &myr_layout::Layout,
+        floating: &[String],
+        catalog: &PaneCatalog,
+    ) -> Self {
         Self {
             default: Grid::bind(layout.default_grid(), catalog),
+            floating: floating
+                .iter()
+                .map(|name| {
+                    let pane = catalog.get(name).expect("Validated floating pane");
+                    Target::new(pane.id, pane.kind)
+                })
+                .collect(),
             variants: layout
                 .variants()
                 .iter()
@@ -135,6 +147,10 @@ impl Layout {
             })
             .map_or(&self.default, |(_, grid)| grid)
     }
+    /// Optional screen floats start closed; the host opens them in response to an action.
+    pub fn floating(&self) -> impl Iterator<Item = Target> + '_ {
+        self.floating.iter().copied()
+    }
     pub fn panes(&self) -> Vec<Target> {
         let mut targets = vec![];
         for grid in std::iter::once(&self.default).chain(self.variants.iter().map(|(_, g)| g)) {
@@ -144,9 +160,10 @@ impl Layout {
                 }
             }
         }
+        targets.extend(self.floating());
         targets
     }
-    /// Only panes used by this screen's default grid or variants are included.
+    /// Includes panes used by any grid variant and explicitly configured screen floats.
     pub fn availability(&self, terminal: Size) -> Vec<PaneAvailability> {
         let grid = self.select(terminal);
         self.panes()
