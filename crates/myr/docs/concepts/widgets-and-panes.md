@@ -110,6 +110,9 @@ the same pane using its floating defaults.
 | A detail/editor pane has no required record context yet | Show an empty state |
 | Floating task closes | Restore the previous focus scope |
 
+For responsive layouts, `PaneHost` and the shared `:panes` chooser make panes
+omitted by the active variant reachable. [Wire up temporary pane access →](../recipes/omitted-panes.md)
+
 Use `PaneHost<W>` when one event-loop slot serves multiple retained panes:
 
 | Operation | Effect |

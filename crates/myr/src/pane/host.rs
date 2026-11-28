@@ -1,18 +1,21 @@
 use crate::focus::{Focus, PaneId};
 use std::collections::BTreeMap;
 
-/// Retains inactive panes while an application lends the active pane to its event loop.
+/// Retains inactive panes and coordinates temporary access to omitted screen panes.
+/// Use `PaneHost<()>` when widgets are retained in ordinary application fields.
 /// The same widget can be resumed at a fixed or floating placement without reconstruction.
 /// No screen routing, model loading or navigation history is involved.
-pub struct PaneHost<W> {
+pub struct PaneHost<W = ()> {
     pub retained: BTreeMap<PaneId, W>,
     return_focus: Option<PaneId>,
+    pub(super) floating: Option<Focus>,
 }
 impl<W> Default for PaneHost<W> {
     fn default() -> Self {
         Self {
             retained: BTreeMap::new(),
             return_focus: None,
+            floating: None,
         }
     }
 }

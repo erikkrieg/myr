@@ -5,7 +5,7 @@ use myr::{
     input::TextInput,
     keys::Action,
     layout::*,
-    pane::{PaneAccess, PaneHost, pane_chooser, panes_action},
+    pane::{PaneHost, pane_chooser, panes_action},
     ratatui::{
         Terminal,
         backend::TestBackend,
@@ -100,9 +100,10 @@ fn pane_access_preserves_draft_and_float_focus_across_resize_and_repeated_open_c
     let config = configuration();
     let layout = config.screen("main").unwrap().layout();
     let mut focus = Focus::new(layout.panes(), TABLE).unwrap();
-    let mut access = PaneAccess::default();
-    let mut host = PaneHost::default();
-    host.retained.insert(NOTE, TextInput::new("unsaved draft"));
+    let mut access = PaneHost::default();
+    access
+        .retained
+        .insert(NOTE, TextInput::new("unsaved draft"));
     let mut active = None;
     for _ in 0..3 {
         access
@@ -114,7 +115,7 @@ fn pane_access_preserves_draft_and_float_focus_across_resize_and_repeated_open_c
             )
             .unwrap();
         assert!(access.open(NOTE, layout, Size::new(80, 20), &mut focus));
-        assert!(host.resume(NOTE, &mut active));
+        assert!(access.resume(NOTE, &mut active));
         assert_eq!(active.as_ref().unwrap().value(), "unsaved draft");
         assert!(access.focus_mut(&mut focus).set_mode(Mode::Insert));
         assert!(access.open(NOTE, layout, Size::new(120, 20), &mut focus));
@@ -132,7 +133,7 @@ fn pane_access_preserves_draft_and_float_focus_across_resize_and_repeated_open_c
             assert_eq!(access.focus(&focus).context().pane, NOTE);
             assert_eq!(access.focus(&focus).context().mode, Mode::Insert);
         }
-        host.stash(NOTE, &mut active);
+        access.stash(NOTE, &mut active);
         assert!(access.close(&mut focus));
         assert_eq!(focus.context().pane, TABLE);
         assert!(!access.close(&mut focus));
@@ -153,7 +154,7 @@ fn pane_access_recovers_when_return_pane_is_omitted_and_focuses_visible_choices(
     let config = configuration();
     let layout = config.screen("main").unwrap().layout();
     let mut focus = Focus::new(layout.panes(), TABLE).unwrap();
-    let mut access = PaneAccess::default();
+    let mut access = PaneHost::<()>::default();
     access
         .arrange(
             layout,

@@ -171,7 +171,7 @@ See [how the app owns shared queries](concepts/background-work.md#share-a-query-
 
 | Example | Run | Try |
 | --- | --- | --- |
-| Live layout | `nix run "$MYR_FLAKE#demo-layout"` | `:editAppConfig`, `:editScreenConfig`, `:reloadConfig`, `:configErrors` |
+| Live layout | `nix run "$MYR_FLAKE#demo-layout"` | `:panes`, `:editAppConfig`, `:editScreenConfig`, `:reloadConfig`, `:configErrors` |
 | Period picker | `nix run "$MYR_FLAKE#demo-playground"` | `:period`; presets use the shared select |
 | Large table | `nix run "$MYR_FLAKE#demo-playground" -- --rows 10000` | Scroll and filter cached rows |
 | Empty table | `nix run "$MYR_FLAKE#demo-playground" -- --rows 0` | Empty state and controls |
@@ -179,6 +179,11 @@ See [how the app owns shared queries](concepts/background-work.md#share-a-query-
 
 The layout demo reads `myr-demo.myr` in your working directory; use
 `--user-config /path/to/ui.myr` for another location. App defaults are embedded.
+
+Narrow the layout demo below 100 columns, then run `:panes` to open **notes**.
+Press `i` to edit; Escape leaves Insert mode, and another Escape closes the float.
+The draft survives resizing and reopening, with no new history visit.
+[Add the same interaction to your app →](recipes/omitted-panes.md)
 
 The period demo uses a fixed calendar reference of 2026-09-18. Apply or `:wq` saves
 and closes; `:w` applies while keeping the picker open.

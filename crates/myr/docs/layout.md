@@ -178,6 +178,9 @@ The first matching conditional variant wins; otherwise use the default grid.
 Conditions inspect terminal `cols` and `rows`, even when content has a smaller area.
 Use comparisons, parentheses, `&&`, and `||`; `&&` binds more tightly than `||`.
 
+A variant can omit panes. Hosts can offer `:panes` to open an omitted pane temporarily
+without losing its state. See [temporary pane access](recipes/omitted-panes.md).
+
 > [!NOTE]
 > Grid brackets are **not JSON arrays**. Use spaces and newlines between pane names,
 > not commas. The `{ ... }` settings blocks are JSON5.

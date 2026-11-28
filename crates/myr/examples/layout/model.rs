@@ -2,7 +2,7 @@ use myr::{
     focus::{Focus, Kind, PaneId},
     input::TextArea,
     layout::*,
-    pane::PaneAccess,
+    pane::PaneHost,
     picker::{Item, Picker},
     ratatui::layout::Size,
     screen::{Destination, Route, ScreenCatalog, ScreenDefinition, ScreenId},
@@ -29,7 +29,7 @@ pub struct Page {
     pub focus: Focus,
     pub picker: Picker<usize>,
     pub table: Table<usize>,
-    pub access: PaneAccess,
+    pub access: PaneHost<()>,
     pub note: TextArea,
 }
 impl Page {
@@ -192,7 +192,7 @@ impl ScreenCatalog for Catalog<'_> {
             focus,
             picker,
             table,
-            access: PaneAccess::default(),
+            access: PaneHost::default(),
             note: TextArea::new(INITIAL_NOTE),
         })
     }

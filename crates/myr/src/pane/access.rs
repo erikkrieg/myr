@@ -1,3 +1,4 @@
+use super::PaneHost;
 use crate::{
     actions::ActionDefinition,
     choice::ChoiceDialog,
@@ -10,13 +11,7 @@ use crate::{
 };
 use ratatui::layout::{Rect, Size};
 
-/// Temporary presentation of a retained pane. Widgets and domain state stay in the host.
-/// Use the returned fixed targets and `floating()` to render each widget exactly once.
-#[derive(Default)]
-pub struct PaneAccess {
-    floating: Option<Focus>,
-}
-impl PaneAccess {
+impl<W> PaneHost<W> {
     pub fn floating(&self) -> Option<PaneId> {
         self.floating.as_ref().map(|focus| focus.context().pane)
     }
@@ -92,7 +87,7 @@ pub fn panes_action() -> ActionDefinition {
     .command("panes")
 }
 
-/// The host handles the accepted ID with `PaneAccess::open` and supplies the retained widget.
+/// The host handles the accepted ID with `PaneHost::open` and supplies the retained widget.
 pub fn pane_chooser(screen: &ResolvedScreen, terminal: Size, theme: Theme) -> ChoiceDialog<PaneId> {
     let entries: Vec<_> = screen
         .layout()

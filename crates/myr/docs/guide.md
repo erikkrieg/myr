@@ -38,6 +38,7 @@ choose the concepts and interactions you need.
 | Customize an embedded `.myr` file | [Pane configuration](recipes/first-layout.md) |
 | Understand grids, settings, and override priority | [The `.myr` language](layout.md) |
 | Register panes and apply user edits live | [Configuration integration](recipes/configuration.md) |
+| Reach panes hidden by a narrow layout | [Temporary pane access](recipes/omitted-panes.md) |
 | Edit one pane, one screen, or the whole config | [Scoped editing](recipes/editing-config.md) |
 | Validate or format a file; connect Neovim | [Editor tools](../../../docs/neovim.md) · [LSP capabilities](../../../docs/lsp.md) |
 | Provide app-aware completion and validation | [Application catalogs](../../../docs/catalogs.md) |
