@@ -14,6 +14,7 @@ use std::{
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EditScope {
     File,
+    Application,
     Pane(String),
     Screen(String),
     ScreenPane { screen: String, pane: String },
@@ -22,6 +23,7 @@ impl EditScope {
     pub fn from_command(command: &str, screen: &str, pane: &str) -> Option<Self> {
         Some(match command {
             "editConfig" => Self::File,
+            "editAppConfig" => Self::Application,
             "editPaneConfig" => Self::Pane(pane.into()),
             "editScreenConfig" => Self::Screen(screen.into()),
             "editScreenPaneConfig" => Self::ScreenPane {
@@ -35,11 +37,8 @@ impl EditScope {
 fn scoped_edit_commands() -> Vec<(crate::keys::CommandScope, crate::commands::Command)> {
     use crate::keys::CommandScope::{Application, Pane, Screen};
     [
-        (
-            Application,
-            "editConfig",
-            "Edit application-wide configuration overrides",
-        ),
+        (Application, "editConfig", "Edit all configuration scopes"),
+        (Application, "editAppConfig", "Edit application settings"),
         (
             Application,
             "discardConfig",
@@ -207,6 +206,7 @@ impl Document {
     fn edit_location(&self, scope: &EditScope) -> Option<Source> {
         match scope {
             EditScope::File => Some(Source::rust(&self.source)),
+            EditScope::Application => self.overrides.app.as_ref().map(|a| a.source.clone()),
             EditScope::Pane(name) => self.overrides.panes.get(name).map(|p| p.source.clone()),
             EditScope::Screen(name) => self
                 .overrides
@@ -236,6 +236,7 @@ impl Document {
         };
         let block = match scope {
             EditScope::File => unreachable!(),
+            EditScope::Application => "app {\n}\n".into(),
             EditScope::Pane(name) => format!("pane {} {{\n}}\n", quoted(name)?),
             EditScope::Screen(name) => format!("screen {} {{\n}}\n", quoted(name)?),
             EditScope::ScreenPane { screen, pane } => {
@@ -322,7 +323,7 @@ mod tests {
         for (section, expected) in [
             (pane, vec![":editPaneConfig", ":editScreenPaneConfig"]),
             (screen, vec![":editScreenConfig"]),
-            (app, vec![":editConfig", ":discardConfig"]),
+            (app, vec![":editConfig", ":editAppConfig", ":discardConfig"]),
         ] {
             for command in edit_commands() {
                 assert_eq!(

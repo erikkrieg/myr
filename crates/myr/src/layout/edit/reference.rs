@@ -243,6 +243,14 @@ pub(super) fn options(
     scope: &EditScope,
 ) -> Result<Options, Error> {
     match scope {
+        EditScope::Application => Ok(myr_layout::resolve_with_settings(
+            &app.panes.model()?,
+            &app.screens,
+            &app.settings.defaults,
+            user,
+        )?
+        .app()
+        .options()),
         EditScope::Pane(name) => pane_options(app, user, name, None),
         EditScope::Screen(name) => screen_options(app, user, name),
         EditScope::ScreenPane { screen, pane } => Ok(Options::object([(
@@ -309,14 +317,16 @@ pub(super) fn render(
 ) -> Result<String, Error> {
     app.resolve(&user.overrides)?;
     let mut scopes = match scope {
-        EditScope::File => app
-            .panes
-            .iter()
-            .map(|p| EditScope::Pane(p.name.value.clone()))
+        EditScope::File => std::iter::once(EditScope::Application)
             .chain(
-                app.screens
+                app.panes
                     .iter()
-                    .map(|s| EditScope::Screen(s.name.value.clone())),
+                    .map(|p| EditScope::Pane(p.name.value.clone()))
+                    .chain(
+                        app.screens
+                            .iter()
+                            .map(|s| EditScope::Screen(s.name.value.clone())),
+                    ),
             )
             .collect::<Vec<_>>(),
         _ => vec![scope.clone()],
@@ -334,19 +344,14 @@ pub(super) fn render(
         body.push_str(&format!("// These are pane defaults across screens. Use :editScreenPaneConfig for overrides on {}.\n\n", quote(screen)));
     }
     for scope in scopes {
-        let (kind, name) = match &scope {
-            EditScope::Pane(name) => ("pane", name),
-            EditScope::Screen(name) | EditScope::ScreenPane { screen: name, .. } => {
-                ("screen", name)
-            }
-            EditScope::File => unreachable!(),
-        };
-        if kind == "screen" && effective_layout(app, &user.overrides, name).is_none() {
+        if let EditScope::Screen(name) | EditScope::ScreenPane { screen: name, .. } = &scope
+            && effective_layout(app, &user.overrides, name).is_none()
+        {
             return Err(Error::new(&Source::rust(name), "Unknown screen"));
         }
         body.push_str(&format!(
-            "{kind} {} {}",
-            quote(name),
+            "{} {}",
+            splice::heading(&scope),
             pretty(&options(app, &user.overrides, &scope)?, 0)
         ));
         if let EditScope::Screen(name) = &scope {

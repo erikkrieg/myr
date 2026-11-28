@@ -105,6 +105,7 @@ fn screen<'a>(doc: &'a Document, name: &str) -> Option<&'a ScreenOverride> {
 }
 fn object(doc: &Document, scope: &EditScope) -> Result<Options, Error> {
     let name = match scope {
+        EditScope::Application => doc.overrides.app.as_ref().map(|a| &a.source),
         EditScope::Pane(name) => doc.overrides.panes.get(name).map(|p| &p.source),
         EditScope::Screen(name) | EditScope::ScreenPane { screen: name, .. } => {
             screen(doc, name).map(|s| &s.name.source)
@@ -147,6 +148,7 @@ fn inherited(
 ) -> Result<Options, Error> {
     let mut overrides = user.overrides.clone();
     match scope {
+        EditScope::Application => overrides.app = None,
         EditScope::Pane(name) => {
             overrides.panes.remove(name);
         }
@@ -265,18 +267,11 @@ fn update(
             ));
         }
     } else if !options.fields()?.is_empty() || next_layout.is_some() {
-        let (kind, name) = match scope {
-            EditScope::Pane(name) => ("pane", name),
-            EditScope::Screen(name) | EditScope::ScreenPane { screen: name, .. } => {
-                ("screen", name)
-            }
-            EditScope::File => unreachable!(),
-        };
         edits.push((
             doc.text.len()..doc.text.len(),
             format!(
-                "\n{kind} {} {}{}\n",
-                splice::quote(name),
+                "\n{} {}{}\n",
+                splice::heading(scope),
                 reference::pretty(options, 0),
                 next_layout
                     .map(|l| format!(" {}", reference::layout(l)))
@@ -326,13 +321,16 @@ pub(super) fn merge(
             .chain(&after.overrides.screens)
             .map(|s| &s.name.value)
             .collect::<BTreeSet<_>>();
-        panes
-            .into_iter()
-            .map(|name| EditScope::Pane(name.clone()))
+        std::iter::once(EditScope::Application)
             .chain(
-                screens
+                panes
                     .into_iter()
-                    .map(|name| EditScope::Screen(name.clone())),
+                    .map(|name| EditScope::Pane(name.clone()))
+                    .chain(
+                        screens
+                            .into_iter()
+                            .map(|name| EditScope::Screen(name.clone())),
+                    ),
             )
             .collect()
     } else {

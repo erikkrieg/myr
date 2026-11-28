@@ -2,6 +2,7 @@ use super::*;
 
 pub(super) fn declaration<'a>(document: &'a Document, scope: &EditScope) -> Option<&'a Source> {
     let name = match scope {
+        EditScope::Application => &document.overrides.app.as_ref()?.source,
         EditScope::Pane(name) => &document.overrides.panes.get(name)?.source,
         EditScope::Screen(name) | EditScope::ScreenPane { screen: name, .. } => {
             &document
@@ -22,12 +23,17 @@ pub(super) fn declaration<'a>(document: &'a Document, scope: &EditScope) -> Opti
 pub(super) fn check_scope(document: &Document, scope: &EditScope) -> Result<(), Error> {
     let allowed = match scope {
         EditScope::File => true,
+        EditScope::Application => {
+            document.overrides.panes.is_empty() && document.overrides.screens.is_empty()
+        }
         EditScope::Pane(name) => {
-            document.overrides.screens.is_empty()
+            document.overrides.app.is_none()
+                && document.overrides.screens.is_empty()
                 && document.overrides.panes.keys().all(|n| n == name)
         }
         EditScope::Screen(name) => {
-            document.overrides.panes.is_empty()
+            document.overrides.app.is_none()
+                && document.overrides.panes.is_empty()
                 && document
                     .overrides
                     .screens
@@ -35,7 +41,8 @@ pub(super) fn check_scope(document: &Document, scope: &EditScope) -> Result<(), 
                     .all(|s| &s.name.value == name)
         }
         EditScope::ScreenPane { screen, pane } => {
-            document.overrides.panes.is_empty()
+            document.overrides.app.is_none()
+                && document.overrides.panes.is_empty()
                 && document.overrides.screens.iter().all(|s| {
                     &s.name.value == screen
                         && s.layout.is_none()
@@ -55,4 +62,15 @@ pub(super) fn check_scope(document: &Document, scope: &EditScope) -> Result<(), 
 }
 pub(super) fn quote(name: &str) -> String {
     serde_json::to_string(name).expect("String serialization cannot fail")
+}
+
+pub(super) fn heading(scope: &EditScope) -> String {
+    match scope {
+        EditScope::Application => "app".into(),
+        EditScope::Pane(name) => format!("pane {}", quote(name)),
+        EditScope::Screen(name) | EditScope::ScreenPane { screen: name, .. } => {
+            format!("screen {}", quote(name))
+        }
+        EditScope::File => unreachable!(),
+    }
 }

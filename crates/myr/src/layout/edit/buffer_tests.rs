@@ -715,3 +715,140 @@ fn sizing_survives_scoped_edits_and_only_deliberate_grid_changes_are_pinned() {
             .is_none()
     );
 }
+
+#[test]
+fn application_buffer_edits_only_changed_leaves_and_restores_inheritance() {
+    let mut app = application();
+    app.settings = SettingsContract::open(Options::object([
+        ("startScreen", "Overview".into()),
+        (
+            "custom",
+            Options::object([("banner", "App".into()), ("enabled", true.into())]),
+        ),
+    ]));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    let sibling = "// preserve me\npane table {title:'My table'}\n";
+    fs::write(&path, sibling).unwrap();
+    let mut buffer = app
+        .prepare_buffer(&path, EditScope::Application, None)
+        .unwrap();
+    let text = fs::read_to_string(buffer.path()).unwrap();
+    assert!(text.contains("\n    \"banner\": \"App\","));
+    assert!(parse("buffer", &text).unwrap().overrides.screens.is_empty());
+    assert!(!buffer.sync(&app).unwrap());
+    assert_eq!(fs::read_to_string(&path).unwrap(), sibling);
+    write(&buffer, &text.replace("\"App\"", "\"Mine\""));
+    assert!(buffer.sync(&app).unwrap());
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(saved.starts_with(sibling));
+    assert!(!saved.contains("startScreen"));
+    assert!(!saved.contains("enabled"));
+    assert_eq!(
+        app.validate_file(&path)
+            .unwrap()
+            .configuration
+            .app()
+            .custom
+            .values
+            .path(&["custom", "banner"])
+            .unwrap()
+            .string()
+            .unwrap()
+            .value,
+        "Mine"
+    );
+    write(
+        &buffer,
+        "app {custom:{enabled:true}, startScreen:'Overview'}",
+    );
+    assert!(buffer.sync(&app).unwrap());
+    assert_eq!(
+        app.validate_file(&path)
+            .unwrap()
+            .configuration
+            .app()
+            .custom
+            .values
+            .path(&["custom", "banner"])
+            .unwrap()
+            .string()
+            .unwrap()
+            .value,
+        "App"
+    );
+    let saved = fs::read_to_string(&path).unwrap();
+    for invalid in [
+        "app {startScreen:'missing'}",
+        "app {} pane table {title:'Outside'}",
+    ] {
+        write(&buffer, invalid);
+        assert!(buffer.sync(&app).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), saved);
+    }
+}
+
+#[test]
+fn file_buffer_includes_app_and_pane_buffers_cannot_change_it() {
+    let mut app = application();
+    app.settings = SettingsContract::open(Options::object([("banner", "App".into())]));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    let mut buffer = app.prepare_buffer(&path, EditScope::File, None).unwrap();
+    let text = fs::read_to_string(buffer.path()).unwrap();
+    assert!(text.contains("app {"));
+    write(
+        &buffer,
+        &text.replace("\"banner\": \"App\"", "\"banner\": \"Changed\""),
+    );
+    assert!(buffer.sync(&app).unwrap());
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(!saved.contains("screen"));
+    assert!(!saved.contains("pane"));
+    let mut pane = app
+        .prepare_buffer(&path, EditScope::Pane("table".into()), None)
+        .unwrap();
+    write(&pane, "app {banner:'Outside'}");
+    assert!(pane.sync(&app).is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), saved);
+    write(&buffer, "");
+    assert!(buffer.sync(&app).unwrap());
+    assert!(
+        parse("user.myr", &fs::read_to_string(&path).unwrap())
+            .unwrap()
+            .overrides
+            .app
+            .is_none()
+    );
+}
+
+#[test]
+fn application_draft_survives_editor_restart() {
+    let app = application();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    let recovery = dir.path().join("recovery");
+    let buffer = app
+        .prepare_recoverable_buffer(&path, EditScope::Application, None, &recovery)
+        .unwrap();
+    let draft_path = buffer.path();
+    write(&buffer, "app {startScreen:");
+    drop(buffer);
+    let mut reopened = app
+        .prepare_recoverable_buffer(&path, EditScope::Application, None, &recovery)
+        .unwrap();
+    assert_eq!(reopened.path(), draft_path);
+    assert!(reopened.sync(&app).is_err());
+    assert!(!path.exists());
+    write(&reopened, "app {startScreen:'Overview'}");
+    assert!(reopened.sync(&app).unwrap());
+    assert_eq!(
+        app.validate_file(&path)
+            .unwrap()
+            .configuration
+            .start_screen()
+            .unwrap()
+            .name(),
+        "Overview"
+    );
+}
