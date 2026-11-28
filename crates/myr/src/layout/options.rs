@@ -6,20 +6,20 @@ pub type DecodedSettings = Arc<dyn Any + Send + Sync>;
 type Decode =
     dyn Fn(&Options) -> Result<DecodedSettings, Error> + Send + Sync + std::panic::RefUnwindSafe;
 
-/// The application chooses the widget's public settings contract independently of its implementation.
+/// Explicit defaults and typed validation for application or widget settings.
 #[derive(Clone)]
-pub struct WidgetSettings {
+pub struct SettingsContract {
     pub defaults: Options,
     decode: Arc<Decode>,
 }
-impl fmt::Debug for WidgetSettings {
+impl fmt::Debug for SettingsContract {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("WidgetSettings")
+        f.debug_struct("SettingsContract")
             .field("defaults", &self.defaults)
             .finish_non_exhaustive()
     }
 }
-impl Default for WidgetSettings {
+impl Default for SettingsContract {
     fn default() -> Self {
         Self::new(Options::default(), |values| {
             values.only(&[])?;
@@ -27,7 +27,14 @@ impl Default for WidgetSettings {
         })
     }
 }
-impl WidgetSettings {
+pub type WidgetSettings = SettingsContract;
+pub type ResolvedWidgetSettings = ResolvedSettings;
+impl SettingsContract {
+    /// Keep application-defined JSON5 open when no typed decoder is registered.
+    pub fn open(defaults: Options) -> Self {
+        Self::new(defaults, |values| Ok(values.clone()))
+    }
+
     pub fn new<T: Any + Send + Sync>(
         defaults: Options,
         decode: impl Fn(&Options) -> Result<T, Error>
@@ -54,24 +61,24 @@ impl WidgetSettings {
     {
         Self::typed::<W::Settings>(defaults)
     }
-    pub(crate) fn resolve(&self, values: Options) -> Result<ResolvedWidgetSettings, Error> {
+    pub(crate) fn resolve(&self, values: Options) -> Result<ResolvedSettings, Error> {
         let decoded = (self.decode)(&values)?;
-        Ok(ResolvedWidgetSettings { values, decoded })
+        Ok(ResolvedSettings { values, decoded })
     }
 }
 #[derive(Clone)]
-pub struct ResolvedWidgetSettings {
+pub struct ResolvedSettings {
     pub values: Options,
     decoded: DecodedSettings,
 }
-impl fmt::Debug for ResolvedWidgetSettings {
+impl fmt::Debug for ResolvedSettings {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ResolvedWidgetSettings")
+        f.debug_struct("ResolvedSettings")
             .field("values", &self.values)
             .finish_non_exhaustive()
     }
 }
-impl ResolvedWidgetSettings {
+impl ResolvedSettings {
     pub fn get<T: Any>(&self) -> Option<&T> {
         self.decoded.downcast_ref()
     }

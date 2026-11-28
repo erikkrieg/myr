@@ -6,12 +6,13 @@ use myr_layout::{
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, io::Read, path::Path};
 
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Catalog {
     pub version: u32,
     pub application: String,
+    pub app: Options,
     pub panes: Vec<Pane>,
     pub screens: Vec<ScreenSpec>,
 }
@@ -60,6 +61,7 @@ impl Catalog {
         Self {
             version: VERSION,
             application: name.into(),
+            app: app.settings.clone(),
             screens: app.screens.clone(),
             panes: app
                 .panes
@@ -104,6 +106,7 @@ impl Catalog {
             )));
         }
         Ok(ApplicationDefinition {
+            settings: self.app.clone(),
             panes: PaneCatalog::new(self.panes.iter().map(|p| p.definition.clone()).collect())?,
             screens: self.screens.clone(),
         })

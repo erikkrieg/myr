@@ -1,0 +1,121 @@
+use myr_language::{format, parse, parse_recovering};
+use myr_layout::*;
+
+fn application() -> ApplicationDefinition {
+    let panes = PaneCatalog::new(vec![PaneSpec {
+        name: "records".to_owned().into(),
+        minimum: Size::new(1, 1),
+        widget: Options::default(),
+        defaults: PanePatch::default(),
+    }])
+    .unwrap();
+    ApplicationDefinition::from_declarations(
+        &panes,
+        &parse(
+            "app.myr",
+            r#"
+        app { startScreen: 'home', custom: {enabled: true, names: ['old']}, limit: Infinity }
+        screen home [records]
+        screen other [records]
+    "#,
+        )
+        .unwrap()
+        .overrides,
+    )
+    .unwrap()
+}
+
+#[test]
+fn app_settings_merge_recursively_with_leaf_provenance_and_explicit_reset() {
+    let source = "app { startScreen: 'other', custom: {names: ['new']}, limit: null }";
+    let config = application()
+        .resolve(&parse("user.myr", source).unwrap().overrides)
+        .unwrap();
+    assert_eq!(config.app().start_screen.value.as_deref(), Some("other"));
+    assert_eq!(config.app().start_screen.layer, Layer::User);
+    assert_eq!(
+        &source[config.app().start_screen.source.bytes.clone()],
+        "'other'"
+    );
+    let custom = &config.app().custom;
+    assert_eq!(
+        custom.path(&["custom", "enabled"]).unwrap().layer,
+        Layer::Application
+    );
+    assert_eq!(
+        custom
+            .path(&["custom", "names"])
+            .unwrap()
+            .strings()
+            .unwrap()
+            .value,
+        vec!["new"]
+    );
+    assert!(matches!(custom.get("limit").unwrap().value, Value::Null));
+    let cleared = application()
+        .resolve(
+            &parse("user.myr", "app {startScreen:null}")
+                .unwrap()
+                .overrides,
+        )
+        .unwrap();
+    assert_eq!(cleared.app().start_screen.value, None);
+    let restored = application().resolve(&Overrides::default()).unwrap();
+    assert_eq!(restored.app().start_screen.value.as_deref(), Some("home"));
+    assert_eq!(restored.app().start_screen.layer, Layer::Application);
+}
+
+#[test]
+fn start_screen_validates_against_final_screens_and_reports_the_value() {
+    let source = "app {startScreen:'missing'}";
+    let error = application()
+        .resolve(&parse("user.myr", source).unwrap().overrides)
+        .unwrap_err();
+    assert_eq!(&source[error.source.bytes], "'missing'");
+    assert!(error.message.contains("Unknown start screen"));
+    let config = application()
+        .resolve(
+            &parse(
+                "user.myr",
+                "app {startScreen:'custom'} screen custom [records]",
+            )
+            .unwrap()
+            .overrides,
+        )
+        .unwrap();
+    assert_eq!(config.app().start_screen.value.as_deref(), Some("custom"));
+    let mut app = application();
+    app.settings = Options::object([("startScreen", false.into())]);
+    assert!(app.resolve(&Overrides::default()).is_err());
+}
+
+#[test]
+fn app_syntax_rejects_duplicate_named_and_invalid_declarations() {
+    for source in [
+        "app {} app {}",
+        "app named {}",
+        "app {startScreen:42}",
+        "pane app {}",
+        "screen 'APP' [records]",
+        "'app' {}",
+    ] {
+        assert!(parse("bad.myr", source).is_err(), "{source}");
+    }
+    let recovered = parse_recovering(
+        "draft.myr",
+        "app {startScreen: }
+screen home [records]
+app {startScreen:'home'}",
+    );
+    assert!(!recovered.errors.is_empty());
+    assert_eq!(recovered.document.overrides.screens.len(), 1);
+    assert!(recovered.document.overrides.app.is_some());
+}
+
+#[test]
+fn app_formatting_preserves_comments_and_json5_literals() {
+    let output = format("app.myr", "// default\napp {startScreen:'home', nested:{limit:0x10,/* reason */ list:['a','b']}} screen home [records]").unwrap();
+    assert!(output.contains("  nested: {\n    limit: 0x10,"));
+    assert!(output.contains("/* reason */"));
+    assert_eq!(format("app.myr", &output).unwrap(), output);
+}

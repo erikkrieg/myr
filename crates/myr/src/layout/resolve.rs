@@ -56,10 +56,27 @@ pub use myr_layout::{Overrides, ScreenOverride, ScreenPatch, ScreenSpec};
 /// Screens here are complete definitions; settings-only inheritance belongs to user overrides.
 #[derive(Clone, Debug)]
 pub struct ApplicationDefinition {
+    pub settings: SettingsContract,
     pub panes: PaneCatalog,
     pub screens: Vec<ScreenSpec>,
 }
 impl ApplicationDefinition {
+    pub fn new(panes: PaneCatalog, screens: Vec<ScreenSpec>) -> Self {
+        Self {
+            panes,
+            screens,
+            settings: SettingsContract::open(Options::default()),
+        }
+    }
+    /// Contract defaults precede embedded application declarations.
+    pub fn with_app_settings(mut self, mut contract: SettingsContract) -> Self {
+        contract
+            .defaults
+            .overlay(&self.settings.defaults, Layer::Application);
+        self.settings = contract;
+        self
+    }
+
     pub fn from_declarations(
         catalog: &PaneCatalog,
         declarations: &Overrides,
@@ -71,7 +88,11 @@ impl ApplicationDefinition {
             pane.defaults = model.panes.get(&pane.name.value).unwrap().defaults.clone();
         }
         let screens = model.screens;
-        Ok(Self { panes, screens })
+        Ok(Self {
+            panes,
+            screens,
+            settings: SettingsContract::open(model.settings),
+        })
     }
     /// Export data-only defaults for language tools. This never invokes widget decoders or host I/O.
     #[cfg(feature = "layout-config")]
@@ -82,13 +103,14 @@ impl ApplicationDefinition {
         Ok(myr_language::catalog::Catalog::new(
             name,
             &myr_layout::ApplicationDefinition {
+                settings: self.settings.defaults.clone(),
                 panes: self.panes.model()?,
                 screens: self.screens.clone(),
             },
         ))
     }
     pub fn resolve(&self, user: &Overrides) -> Result<Configuration, Error> {
-        resolve(&self.panes, &self.screens, user)
+        resolve_with_settings(&self.panes, &self.screens, &self.settings, user)
     }
 }
 
@@ -118,10 +140,28 @@ impl ResolvedScreen {
     }
 }
 #[derive(Clone, Debug)]
+pub struct AppSettings {
+    pub start_screen: Setting<Option<String>>,
+    pub custom: ResolvedSettings,
+}
+#[derive(Clone, Debug)]
 pub struct Configuration {
+    app: AppSettings,
     screens: BTreeMap<String, ResolvedScreen>,
 }
 impl Configuration {
+    pub fn app(&self) -> &AppSettings {
+        &self.app
+    }
+    /// Select only when creating the first visit; reloading must not navigate.
+    pub fn start_screen(&self) -> Option<&ResolvedScreen> {
+        self.app
+            .start_screen
+            .value
+            .as_deref()
+            .and_then(|name| self.screen(name))
+    }
+
     pub fn screen(&self, name: &str) -> Option<&ResolvedScreen> {
         self.screens.get(name)
     }
@@ -150,7 +190,29 @@ pub fn resolve(
     applications: &[ScreenSpec],
     user: &Overrides,
 ) -> Result<Configuration, Error> {
-    let model = myr_layout::resolve(&catalog.model()?, applications, user)?;
+    resolve_with_settings(
+        catalog,
+        applications,
+        &SettingsContract::open(Options::default()),
+        user,
+    )
+}
+fn resolve_with_settings(
+    catalog: &PaneCatalog,
+    applications: &[ScreenSpec],
+    contract: &SettingsContract,
+    user: &Overrides,
+) -> Result<Configuration, Error> {
+    let model = myr_layout::resolve_with_settings(
+        &catalog.model()?,
+        applications,
+        &contract.defaults,
+        user,
+    )?;
+    let app = AppSettings {
+        start_screen: model.app().start_screen.clone(),
+        custom: contract.resolve(model.app().custom.clone())?,
+    };
     let mut screens = BTreeMap::new();
     for screen in model.screens() {
         let mut panes = BTreeMap::new();
@@ -177,5 +239,5 @@ pub fn resolve(
             },
         );
     }
-    Ok(Configuration { screens })
+    Ok(Configuration { screens, app })
 }

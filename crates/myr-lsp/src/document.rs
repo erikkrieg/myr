@@ -553,6 +553,7 @@ mod tests {
     fn explicit_catalog_completes_inherited_panes_and_explains_declared_settings() {
         use myr_layout::*;
         let app = ApplicationDefinition {
+            settings: Default::default(),
             panes: PaneCatalog::new(vec![PaneSpec {
                 name: "records".to_owned().into(),
                 minimum: Size::new(1, 1),

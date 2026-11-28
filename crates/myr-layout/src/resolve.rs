@@ -79,6 +79,7 @@ pub struct ScreenOverride {
 #[derive(Clone, Debug, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Overrides {
+    pub app: Option<Located<Options>>,
     pub panes: BTreeMap<String, Located<PanePatch>>,
     pub screens: Vec<ScreenOverride>,
 }
@@ -86,10 +87,19 @@ pub struct Overrides {
 /// Screens here are complete definitions; settings-only inheritance belongs to user overrides.
 #[derive(Clone, Debug)]
 pub struct ApplicationDefinition {
+    pub settings: Options,
     pub panes: PaneCatalog,
     pub screens: Vec<ScreenSpec>,
 }
 impl ApplicationDefinition {
+    pub fn new(panes: PaneCatalog, screens: Vec<ScreenSpec>) -> Self {
+        Self {
+            panes,
+            screens,
+            settings: Options::default(),
+        }
+    }
+
     pub fn from_declarations(
         catalog: &PaneCatalog,
         declarations: &Overrides,
@@ -117,10 +127,18 @@ impl ApplicationDefinition {
                 })
             })
             .collect::<Result<Vec<_>, Error>>()?;
-        Ok(Self { panes, screens })
+        Ok(Self {
+            panes,
+            screens,
+            settings: declarations
+                .app
+                .as_ref()
+                .map(|a| a.value.clone())
+                .unwrap_or_default(),
+        })
     }
     pub fn resolve(&self, user: &Overrides) -> Result<Configuration, Error> {
-        resolve(&self.panes, &self.screens, user)
+        resolve_with_settings(&self.panes, &self.screens, &self.settings, user)
     }
 }
 
@@ -151,9 +169,13 @@ impl ResolvedScreen {
 }
 #[derive(Clone, Debug)]
 pub struct Configuration {
+    app: AppSettings,
     screens: BTreeMap<String, ResolvedScreen>,
 }
 impl Configuration {
+    pub fn app(&self) -> &AppSettings {
+        &self.app
+    }
     pub fn screen(&self, name: &str) -> Option<&ResolvedScreen> {
         self.screens.get(name)
     }
@@ -169,6 +191,15 @@ pub fn resolve(
     applications: &[ScreenSpec],
     user: &Overrides,
 ) -> Result<Configuration, Error> {
+    resolve_with_settings(catalog, applications, &Options::default(), user)
+}
+pub fn resolve_with_settings(
+    catalog: &PaneCatalog,
+    applications: &[ScreenSpec],
+    defaults: &Options,
+    user: &Overrides,
+) -> Result<Configuration, Error> {
+    let app_settings = AppSettings::resolve(defaults, user.app.as_ref().map(|a| &a.value))?;
     for (name, patch) in &user.panes {
         if catalog.get(name).is_none() {
             return Err(Error::new(&patch.source, format!("Unknown pane {name:?}")));
@@ -306,5 +337,16 @@ pub fn resolve(
             },
         );
     }
-    Ok(Configuration { screens })
+    if let Some(name) = &app_settings.start_screen.value
+        && !screens.contains_key(name)
+    {
+        return Err(Error::new(
+            &app_settings.start_screen.source,
+            format!("Unknown start screen {name:?}"),
+        ));
+    }
+    Ok(Configuration {
+        screens,
+        app: app_settings,
+    })
 }

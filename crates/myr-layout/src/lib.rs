@@ -1,6 +1,8 @@
 //! Declarative layout definitions, provenance and validation shared by hosts and tools.
+mod app;
 #[cfg(feature = "serde")]
 mod de;
+pub use app::*;
 mod grid;
 mod sizing;
 pub use sizing::*;
@@ -89,7 +91,7 @@ pub fn valid_name(name: &Located<String>) -> Result<(), Error> {
     if name.value.trim().is_empty()
         || name.value.trim() != name.value
         || name.value.chars().any(char::is_control)
-        || ["pane", "screen", "empty"]
+        || ["app", "pane", "screen", "empty"]
             .iter()
             .any(|s| name.value.eq_ignore_ascii_case(s))
     {

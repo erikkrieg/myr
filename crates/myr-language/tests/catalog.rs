@@ -5,6 +5,7 @@ use myr_language::{
 use myr_layout::*;
 fn catalog() -> Catalog {
     let app = ApplicationDefinition {
+        settings: Default::default(),
         panes: PaneCatalog::new(vec![PaneSpec {
             name: "records".to_owned().into(),
             minimum: Size::new(10, 3),

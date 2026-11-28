@@ -4,6 +4,8 @@ use super::{Error, Located, Options, Source};
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Layer {
     Framework,
+    Application,
+    User,
     ApplicationPane,
     ApplicationScreen,
     UserPane,

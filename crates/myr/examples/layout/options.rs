@@ -45,7 +45,7 @@ impl Options {
     pub fn definition(&self) -> Result<ApplicationDefinition, Error> {
         let (panes, screens) = definitions();
         if self.rust_defaults {
-            Ok(ApplicationDefinition { panes, screens })
+            Ok(ApplicationDefinition::new(panes, screens))
         } else {
             parse("embedded app.myr", include_str!("app.myr"))?.application(&panes)
         }

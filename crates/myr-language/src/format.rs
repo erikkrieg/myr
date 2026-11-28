@@ -12,6 +12,12 @@ use unicode_width::UnicodeWidthStr;
 pub fn format(name: &str, text: &str) -> Result<String, Error> {
     let document = parse(name, text)?;
     let mut edits = vec![];
+    if let Some(app) = &document.overrides.app {
+        edits.push((
+            app.value.source.bytes.clone(),
+            object(&text[app.value.source.bytes.clone()]),
+        ));
+    }
     for pane in document.overrides.panes.values() {
         if let Some(options) = options_after(&document, &pane.source)? {
             edits.push((

@@ -110,12 +110,16 @@ pub(crate) fn declaration_starts(source: &str) -> Vec<usize> {
         previous_end = token.bytes.end;
         let at_line_start = source[line_start..token.bytes.start].trim().is_empty();
         if token.kind == Kind::Word
-            && matches!(text, "pane" | "screen")
+            && matches!(text, "app" | "pane" | "screen")
             && (depth == 0 || at_line_start)
-            && tokens.get(i + 1).and_then(|t| t.name(source)).is_some()
-            && tokens
-                .get(i + 2)
-                .is_none_or(|t| matches!(t.text(source), "{" | "[" | "pane" | "screen"))
+            && (if text == "app" {
+                tokens.get(i + 1).is_none_or(|t| t.text(source) == "{")
+            } else {
+                tokens.get(i + 1).and_then(|t| t.name(source)).is_some()
+                    && tokens.get(i + 2).is_none_or(|t| {
+                        matches!(t.text(source), "{" | "[" | "app" | "pane" | "screen")
+                    })
+            })
         {
             starts.push(token.bytes.start);
         }

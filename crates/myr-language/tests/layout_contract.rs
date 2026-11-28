@@ -22,6 +22,7 @@ fn rust_and_language_feed_the_same_layout_contract() {
     let from_file =
         ApplicationDefinition::from_declarations(&catalog(), &document.overrides).unwrap();
     let from_rust = ApplicationDefinition {
+        settings: Default::default(),
         panes: catalog(),
         screens: vec![ScreenSpec::new(
             "home",
@@ -153,7 +154,7 @@ fn sized_grids_match_rust_inherit_and_replace_as_a_unit() {
     let snapshot = myr_language::catalog::Catalog::new("sized", &app);
     let decoded: myr_language::catalog::Catalog =
         serde_json::from_str(&snapshot.to_json().unwrap()).unwrap();
-    assert_eq!(decoded.version, 2);
+    assert_eq!(decoded.version, myr_language::catalog::VERSION);
     assert_eq!(
         decoded
             .application()

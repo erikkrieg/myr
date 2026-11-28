@@ -1,0 +1,59 @@
+use crate::{Error, Layer, Options, Setting, Value};
+
+#[derive(Clone, Debug)]
+pub struct AppSettings {
+    /// Validated screen name, consumed at startup; reload does not navigate.
+    pub start_screen: Setting<Option<String>>,
+    pub custom: Options,
+}
+impl AppSettings {
+    pub(crate) fn resolve(defaults: &Options, user: Option<&Options>) -> Result<Self, Error> {
+        defaults.fields()?;
+        let mut custom = Options::default();
+        custom.overlay(defaults, Layer::Application);
+        if let Some(user) = user {
+            user.fields()?;
+            custom.overlay(user, Layer::User);
+        }
+        let Value::Object(fields) = &mut custom.value else {
+            unreachable!()
+        };
+        let start_screen = if let Some(node) = fields.remove("startScreen") {
+            let value = match &node.value {
+                Value::Null => None,
+                _ => Some(node.string()?.value),
+            };
+            Setting {
+                value,
+                source: node.source,
+                layer: node.layer,
+            }
+        } else {
+            Setting::default(None)
+        };
+        Ok(Self {
+            start_screen,
+            custom,
+        })
+    }
+    pub fn options(&self) -> Options {
+        let mut fields = self
+            .custom
+            .fields()
+            .expect("Resolved application settings")
+            .clone();
+        fields.insert(
+            "startScreen".into(),
+            Options {
+                value: self
+                    .start_screen
+                    .value
+                    .clone()
+                    .map_or(Value::Null, Value::String),
+                source: self.start_screen.source.clone(),
+                layer: self.start_screen.layer,
+            },
+        );
+        Options::object(fields)
+    }
+}

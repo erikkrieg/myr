@@ -174,3 +174,47 @@ fn typed_errors_point_to_the_invalid_nested_value() {
     let error = application().resolve(&doc.overrides).unwrap_err();
     assert_eq!(&source[error.source.bytes], "42");
 }
+
+#[test]
+fn app_contract_combines_rust_embedded_and_user_defaults_without_framework_keys() {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Preferences {
+        banner: String,
+        enabled: bool,
+    }
+    let mut app = application();
+    app.settings = SettingsContract::open(Options::object([
+        ("startScreen", "main".into()),
+        ("banner", "Embedded".into()),
+    ]));
+    let app = app.with_app_settings(SettingsContract::typed::<Preferences>(Options::object([
+        ("banner", "Rust".into()),
+        ("enabled", true.into()),
+    ])));
+    let initial = app.resolve(&Overrides::default()).unwrap();
+    assert_eq!(initial.start_screen().unwrap().name(), "main");
+    assert_eq!(
+        initial.app().custom.get::<Preferences>().unwrap().banner,
+        "Embedded"
+    );
+    let user = parse("user.myr", "app {banner:'User', enabled:false}").unwrap();
+    let config = app.resolve(&user.overrides).unwrap();
+    let settings = config.app().custom.get::<Preferences>().unwrap();
+    assert_eq!(settings.banner, "User");
+    assert!(!settings.enabled);
+    for source in [
+        "app {enabled:42}",
+        "app {unknown:true}",
+        "app {startScreen:'missing'}",
+    ] {
+        assert!(
+            app.resolve(&parse("user.myr", source).unwrap().overrides)
+                .is_err()
+        );
+    }
+    assert_eq!(
+        config.app().custom.get::<Preferences>().unwrap().banner,
+        "User"
+    );
+}

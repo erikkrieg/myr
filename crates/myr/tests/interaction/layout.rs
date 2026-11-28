@@ -189,6 +189,7 @@ fn precedence_merges_leaves_and_preserves_origins() {
     );
     let source = Source::rust("user preferences");
     let user = Overrides {
+        app: None,
         panes: BTreeMap::from([(
             "a".into(),
             Located::at(
@@ -803,6 +804,7 @@ mod reload {
         let path = directory.path().join("user.myr");
         std::fs::write(&path, "screen Overview {title:'First'}").unwrap();
         let application = ApplicationDefinition {
+            settings: Default::default(),
             panes: catalog(),
             screens: vec![app()],
         };
@@ -844,6 +846,7 @@ mod reload {
         let mut watcher = ConfigWatcher::spawn(
             &path,
             ApplicationDefinition {
+                settings: Default::default(),
                 panes: catalog(),
                 screens: vec![app()],
             },
@@ -875,6 +878,7 @@ mod reload {
         let path = directory.path().join("user.myr");
         std::fs::write(&path, "").unwrap();
         let application = ApplicationDefinition {
+            settings: Default::default(),
             panes: catalog(),
             screens: vec![app()],
         };

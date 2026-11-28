@@ -102,8 +102,21 @@ fn parse_document(name: &str, text: &str, recover: bool) -> Recovered {
             if text[keyword.source.bytes.clone()] != keyword.value {
                 return Err(Error::new(
                     &keyword.source,
-                    "Declaration keywords must be bare pane or screen",
+                    "Declaration keywords must be bare app, pane or screen",
                 ));
+            }
+            if keyword.value == "app" {
+                let options = parser.object(0)?;
+                if overrides.app.is_some() {
+                    return Err(Error::new(&keyword.source, "Duplicate app declaration"));
+                }
+                if let Some(start) = options.optional("startScreen")
+                    && !matches!(start.value, Value::Null)
+                {
+                    start.string()?;
+                }
+                overrides.app = Some(Located::at(options, keyword.source));
+                return Ok(());
             }
             let name = parser.name()?;
             valid_name(&name)?;
@@ -163,7 +176,7 @@ fn parse_document(name: &str, text: &str, recover: bool) -> Recovered {
                 _ => {
                     return Err(Error::new(
                         &keyword.source,
-                        "Expected pane or screen declaration",
+                        "Expected app, pane or screen declaration",
                     ));
                 }
             }
