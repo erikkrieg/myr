@@ -1,3 +1,5 @@
+mod access;
+pub use access::{PaneAccess, pane_chooser, panes_action};
 mod host;
 pub use host::PaneHost;
 

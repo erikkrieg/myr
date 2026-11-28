@@ -20,6 +20,12 @@ pub struct Grid {
     row_gap: u16,
     regions: Vec<Region>,
 }
+/// Membership in the selected grid, independent of whether geometry fits the terminal.
+#[derive(Clone, Copy, Debug)]
+pub struct PaneAvailability {
+    pub target: Target,
+    pub in_grid: bool,
+}
 #[derive(Clone, Debug)]
 pub struct Layout {
     default: Grid,
@@ -68,6 +74,9 @@ impl Grid {
                 })
                 .collect(),
         }
+    }
+    pub fn panes(&self) -> impl Iterator<Item = Target> + '_ {
+        self.regions.iter().map(|region| region.target)
     }
     pub fn targets(&self, area: Rect) -> Result<Vec<Target>, ArrangeError> {
         let required = Size::new(
@@ -136,6 +145,17 @@ impl Layout {
             }
         }
         targets
+    }
+    /// Only panes used by this screen's default grid or variants are included.
+    pub fn availability(&self, terminal: Size) -> Vec<PaneAvailability> {
+        let grid = self.select(terminal);
+        self.panes()
+            .into_iter()
+            .map(|target| PaneAvailability {
+                in_grid: grid.panes().any(|visible| visible.id == target.id),
+                target,
+            })
+            .collect()
     }
     /// Update visibility without destroying hidden panes' application-owned state.
     pub fn arrange(

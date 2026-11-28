@@ -1,3 +1,6 @@
+#[path = "interaction/pane_access.rs"]
+mod pane_access;
+
 #[path = "interaction/actions.rs"]
 mod actions;
 
