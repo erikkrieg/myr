@@ -16,6 +16,15 @@ assert(vim.wait(5000, function() return #vim.diagnostic.get(0) == 0 end, 20), 'D
 local client = assert(vim.lsp.get_clients({ bufnr = 0, name = 'myr' })[1])
 local result = assert(client:request_sync('textDocument/documentSymbol', { textDocument = { uri = vim.uri_from_bufnr(0) } }, 2000, 0))
 assert(#result.result == 2)
+vim.api.nvim_buf_set_lines(0, -1, -1, false, { 'screen main [records]' })
+assert(vim.wait(5000, function()
+  return #vim.diagnostic.get(0, { severity = vim.diagnostic.severity.WARN }) == 1
+end, 20), 'Myr LSP did not publish the case warning')
+local warning = vim.diagnostic.get(0, { severity = vim.diagnostic.severity.WARN })[1]
+assert(warning.message:find('use "Main"', 1, true))
+assert(warning.user_data.lsp.relatedInformation[1].location.range.start.line == 1)
+vim.api.nvim_buf_set_lines(0, 2, 3, false, {})
+assert(vim.wait(5000, function() return #vim.diagnostic.get(0) == 0 end, 20), 'Case warning did not clear')
 client:stop()
 assert(vim.wait(5000, function() return #vim.lsp.get_clients({ name = 'myr' }) == 0 end, 20), 'LSP did not stop')
 vim.fn.delete(path)

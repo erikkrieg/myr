@@ -1,0 +1,87 @@
+use myr_language::{catalog::Catalog, diagnostics::warnings, parse};
+use myr_layout::*;
+use std::{
+    fs,
+    path::Path,
+    process::{Command, Output},
+};
+
+fn check(path: &Path, catalog: Option<&Path>) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_myr-config"));
+    command.arg("check").arg(path);
+    if let Some(catalog) = catalog {
+        command.arg("--catalog").arg(catalog);
+    }
+    command.output().unwrap()
+}
+fn catalog() -> Catalog {
+    Catalog::new(
+        "Synthetic",
+        &ApplicationDefinition::new(
+            PaneCatalog::new(vec![PaneSpec {
+                name: "Records".to_owned().into(),
+                minimum: Size::new(1, 1),
+                widget: Options::default(),
+                defaults: PanePatch::default(),
+            }])
+            .unwrap(),
+            vec![ScreenSpec::new(
+                "Issues",
+                LayoutSpec::new(GridSpec::rows(&[&["Records"]])),
+            )],
+        ),
+    )
+}
+#[test]
+fn check_warns_without_a_catalog_and_does_not_rewrite_the_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    let source = "pane Records {title:'a'} pane records {title:'b'} screen Issues [Records Records] screen issues [records]";
+    fs::write(&path, source).unwrap();
+    let result = check(&path, None);
+    assert!(result.status.success());
+    let stderr = String::from_utf8(result.stderr).unwrap();
+    assert_eq!(stderr.matches("warning:").count(), 2);
+    assert!(stderr.contains("related declaration:"));
+    assert!(
+        String::from_utf8(result.stdout)
+            .unwrap()
+            .contains("Valid syntax")
+    );
+    assert_eq!(fs::read_to_string(path).unwrap(), source);
+}
+#[test]
+fn catalog_warnings_match_the_shared_analysis_and_do_not_hide_hard_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    let catalog_path = dir.path().join("app.json");
+    let catalog = catalog();
+    fs::write(&catalog_path, catalog.to_json().unwrap()).unwrap();
+    for (source, success) in [
+        ("screen issues [Records]", true),
+        ("pane records {title:'typo'}", false),
+    ] {
+        fs::write(&path, source).unwrap();
+        let document = parse(&path.display().to_string(), source).unwrap();
+        let expected = warnings(&document, Some(&catalog));
+        assert_eq!(expected.len(), 1);
+        let result = check(&path, Some(&catalog_path));
+        assert_eq!(result.status.success(), success);
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(stderr.contains(&expected[0].to_string()), "{stderr}");
+        assert!(stderr.contains("application catalog \"Synthetic\""));
+        if !success {
+            assert!(stderr.contains("Unknown pane"));
+            assert!(result.stdout.is_empty());
+        }
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
+    }
+    fs::write(
+        &path,
+        "pane Records {title:'correct'} screen Issues {title:'correct'}",
+    )
+    .unwrap();
+    let result = check(&path, Some(&catalog_path));
+    assert!(result.status.success());
+    assert!(result.stderr.is_empty());
+}

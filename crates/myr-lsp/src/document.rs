@@ -40,10 +40,9 @@ impl OpenDocument {
             .map(|e| diagnostic(&e.source, &e.message, DiagnosticSeverity::ERROR))
             .collect();
         diagnostics.extend(
-            document
-                .warnings
+            layout::diagnostics::warnings(document, self.catalog.as_deref())
                 .iter()
-                .map(|w| diagnostic(&w.source, &w.message, DiagnosticSeverity::WARNING)),
+                .map(|warning| crate::diagnostics::warning(document, warning)),
         );
         if self.parse_errors.is_empty()
             && let Some(catalog) = &self.catalog
@@ -612,6 +611,50 @@ fn option_path(node: &myr_layout::Options, offset: usize, value: bool) -> Vec<St
 mod tests {
     use super::*;
 
+    #[test]
+    fn case_warnings_use_shared_catalog_analysis_and_clear_after_exact_override() {
+        use myr_layout::*;
+        let app = ApplicationDefinition::new(
+            PaneCatalog::new(vec![PaneSpec {
+                name: "records".to_owned().into(),
+                minimum: Size::new(1, 1),
+                widget: Options::default(),
+                defaults: PanePatch::default(),
+            }])
+            .unwrap(),
+            vec![ScreenSpec::new(
+                "Issues",
+                LayoutSpec::new(GridSpec::rows(&[&["records"]])),
+            )],
+        );
+        let catalog = Arc::new(Catalog::new("Synthetic", &app));
+        let text = "screen issues [records]";
+        let parsed = layout::parse("file:///user.myr", text).unwrap();
+        let shared = layout::diagnostics::warnings(&parsed, Some(&catalog));
+        let doc = OpenDocument::new("file:///user.myr", 1, text.into())
+            .with_catalog(Some(catalog.clone()));
+        let diagnostics = doc.diagnostics();
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].severity, Some(DiagnosticSeverity::WARNING));
+        assert!(diagnostics[0].message.starts_with(&shared[0].message));
+        assert_eq!(diagnostics[0].range, source_range(text, &shared[0].source));
+        assert!(
+            diagnostics[0]
+                .message
+                .contains("application catalog \"Synthetic\"")
+        );
+        let repaired =
+            OpenDocument::new("file:///user.myr", 2, "screen Issues {title:'Mine'}".into())
+                .with_catalog(Some(catalog.clone()));
+        assert!(repaired.diagnostics().is_empty());
+        let invalid =
+            OpenDocument::new("file:///user.myr", 3, "pane Records {title:'typo'}".into())
+                .with_catalog(Some(catalog));
+        let diagnostics = invalid.diagnostics();
+        assert_eq!(diagnostics.len(), 2);
+        assert_eq!(diagnostics[0].severity, Some(DiagnosticSeverity::WARNING));
+        assert_eq!(diagnostics[1].severity, Some(DiagnosticSeverity::ERROR));
+    }
     #[test]
     fn floating_completion_references_and_diagnostics_share_screen_membership() {
         use myr_layout::*;

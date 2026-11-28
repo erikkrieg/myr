@@ -58,6 +58,17 @@ try:
     assert receive()['result'] == []
     send('textDocument/didChange', dict(textDocument=dict(uri=uri,version=3),contentChanges=[dict(text=valid)]))
     assert receive()['params']['diagnostics'] == []
+    collision = valid + "\nscreen main ['café 😀']"
+    send('textDocument/didChange', dict(textDocument=dict(uri=uri,version=4),contentChanges=[dict(text=collision)]))
+    warnings = receive()['params']['diagnostics']
+    assert len(warnings) == 1 and warnings[0]['severity'] == 2
+    assert 'use "Main"' in warnings[0]['message']
+    assert warnings[0]['range']['start'] == dict(line=2, character=7)
+    related = warnings[0]['relatedInformation'][0]['location']
+    assert related['uri'] == uri
+    assert related['range']['start'] == dict(line=1, character=7)
+    send('textDocument/didChange', dict(textDocument=dict(uri=uri,version=5),contentChanges=[dict(text=valid)]))
+    assert receive()['params']['diagnostics'] == []
     send('textDocument/didChange', dict(textDocument=dict(uri=uri,version=2),contentChanges=[dict(text='bad')]))
     send('textDocument/documentSymbol', dict(textDocument=dict(uri=uri)), 6)
     assert receive()['id'] == 6

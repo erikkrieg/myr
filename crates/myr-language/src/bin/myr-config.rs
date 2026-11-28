@@ -1,4 +1,4 @@
-use myr_language::{catalog::Catalog, read};
+use myr_language::{catalog::Catalog, diagnostics, read};
 use std::error::Error;
 fn main() {
     if let Err(e) = run() {
@@ -64,6 +64,9 @@ fn run() -> Result<(), Box<dyn Error>> {
     let document = read(&path)?;
     match command.as_str() {
         "check" => {
+            for warning in diagnostics::warnings(&document, catalog.as_ref()) {
+                eprintln!("{warning}");
+            }
             if let Some(catalog) = catalog {
                 catalog.resolve(&document)?;
                 println!(
@@ -72,9 +75,6 @@ fn run() -> Result<(), Box<dyn Error>> {
                 );
             } else {
                 println!("Valid syntax (no application catalog supplied)");
-            }
-            for warning in document.warnings {
-                eprintln!("{}: {}", warning.source, warning.message);
             }
         }
         "explain" => {

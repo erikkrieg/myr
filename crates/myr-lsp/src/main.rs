@@ -1,3 +1,4 @@
+mod diagnostics;
 mod document;
 use document::OpenDocument;
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, Response};
