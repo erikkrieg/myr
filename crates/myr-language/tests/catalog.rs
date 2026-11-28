@@ -162,3 +162,26 @@ fn app_catalog_metadata_validates_and_explains_effective_values() {
             .contains("framework setting")
     );
 }
+
+#[test]
+fn floating_catalog_round_trip_retains_presentation_and_rejects_older_versions() {
+    let mut catalog = catalog();
+    let mut notes = catalog.panes[0].clone();
+    notes.definition.name = "notes".to_owned().into();
+    catalog.panes.push(notes);
+    catalog.screens[0] = catalog.screens[0].clone().with_floating(&["notes"]);
+    let decoded: Catalog = serde_json::from_str(&catalog.to_json().unwrap()).unwrap();
+    let config = decoded.resolve(&parse("user.myr", "").unwrap()).unwrap();
+    assert_eq!(
+        config.screen("home").unwrap().floating().value,
+        vec!["notes"]
+    );
+    assert!(
+        decoded
+            .resolve(&parse("user.myr", "screen home {floating:['records']}").unwrap())
+            .is_err()
+    );
+    let mut older = decoded;
+    older.version = 3;
+    assert!(older.validate().unwrap_err().message.contains("version"));
+}

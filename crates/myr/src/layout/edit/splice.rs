@@ -47,6 +47,7 @@ pub(super) fn check_scope(document: &Document, scope: &EditScope) -> Result<(), 
                     &s.name.value == screen
                         && s.layout.is_none()
                         && s.settings.title.is_none()
+                        && s.settings.floating.is_none()
                         && s.settings.panes.keys().all(|p| p == pane)
                 })
         }

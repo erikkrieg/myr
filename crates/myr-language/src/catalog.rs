@@ -6,7 +6,7 @@ use myr_layout::{
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, io::Read, path::Path};
 
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Catalog {

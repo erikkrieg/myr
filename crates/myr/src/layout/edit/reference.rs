@@ -213,6 +213,28 @@ fn screen_options(
             }
         }
     }
+    let mut floating = Options::array([]);
+    for (settings, layer) in [
+        (screen.map(|s| &s.settings), Layer::ApplicationScreen),
+        (
+            user.screens
+                .iter()
+                .find(|s| s.name.value == name)
+                .map(|s| &s.settings),
+            Layer::UserScreen,
+        ),
+    ] {
+        if let Some(value) = settings.and_then(|s| s.floating.as_ref()) {
+            floating = Options::array(value.value.iter().map(|name| {
+                let mut item = Options::from(name.value.clone()).at(name.source.clone());
+                item.layer = layer;
+                item
+            }))
+            .at(value.source.clone());
+            floating.layer = layer;
+        }
+    }
+    names.extend(floating.strings()?.value);
     let panes = names
         .into_iter()
         .map(|p| pane_options(app, user, &p, Some(name)).map(|options| (p, options)))
@@ -234,6 +256,7 @@ fn screen_options(
     }
     Ok(Options::object([
         ("title", title),
+        ("floating", floating),
         ("panes", Options::object(panes)),
     ]))
 }

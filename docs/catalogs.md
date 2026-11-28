@@ -75,7 +75,8 @@ Catalogs are read at startup; re-export and restart the LSP after application
 defaults change. They have a version and 4 MiB limit. Unknown versions and malformed
 catalogs fail with diagnostics. Do not commit generated catalogs with personal data.
 
-With a catalog, the LSP completes startup screen names, inherited pane names, and
+With a catalog, the LSP completes startup screen names, inherited pane names
+(including the screen `floating` list), and
 declared application/widget settings, validates merged layout structure and
 described value constraints, and shows setting provenance when hovering a value. Global pane overrides may affect
 several screens, so hover labels each screen's effective value. Without a catalog,

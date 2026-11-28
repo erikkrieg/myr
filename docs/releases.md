@@ -91,3 +91,15 @@ values override contract defaults; user values override both. `startScreen` is
 validated by Myr and excluded from custom decoding. Consume it only at startup;
 configuration reload must preserve the current route and history. These Rust and
 reserved-name changes require a minor version bump before the next tagged release.
+
+## Screen floating panes
+
+`ScreenPatch` gains `floating`; struct literals should use `..Default::default()`
+or supply the field. `ScreenSpec::with_floating(&["notes"])` declares optional
+panes outside the grid. Runtime `Layout::panes()` now includes these targets;
+use `PaneHost::arrange` for visible fixed targets.
+
+Catalog version **4** records this presentation. Re-export catalogs and update
+the LSP/config CLI together; older tools cannot interpret the new membership.
+Existing `.myr` files keep their behavior. Screens without `floating` inherit an
+empty list unless the application supplies one.

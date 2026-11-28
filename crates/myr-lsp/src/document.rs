@@ -105,8 +105,36 @@ impl OpenDocument {
         let Some(offset) = byte_offset(&self.text, position) else {
             return json!([]);
         };
-        if let Some((path, value)) = app_completion_context(&self.text[..offset]) {
+        if let Some((path, value)) = declaration_completion_context(&self.text[..offset], "app") {
             return self.app_completion(&path, value);
+        }
+        if let Some((path, value)) = declaration_completion_context(&self.text[..offset], "screen")
+        {
+            if path.is_empty() && !value {
+                return json!([
+                    {"label":"title","kind":10},
+                    {"label":"panes","kind":10},
+                    {"label":"floating","kind":10,"documentation":FLOATING_HELP},
+                ]);
+            }
+            if path == ["floating"] && value {
+                let mut names = std::collections::BTreeSet::new();
+                names.extend(
+                    self.names()
+                        .into_iter()
+                        .filter(|(_, _, kind)| *kind == "pane")
+                        .map(|(name, _, _)| name),
+                );
+                if let Some(catalog) = &self.catalog {
+                    names.extend(
+                        catalog
+                            .panes
+                            .iter()
+                            .map(|p| p.definition.name.value.as_str()),
+                    );
+                }
+                return json!(names.into_iter().map(|name| json!({"label":name,"kind":6,"insertText":serde_json::to_string(name).unwrap()})).collect::<Vec<_>>());
+            }
         }
         if grid_sizing_context(&self.text[..offset]) {
             return json!(GRID_FIELDS.iter().map(|(name, description)|
@@ -229,6 +257,13 @@ impl OpenDocument {
             return Some((name, &start.source, "screen"));
         }
         for screen in &document.overrides.screens {
+            if let Some(names) = &screen.settings.floating {
+                for name in &names.value {
+                    if name.source.bytes.contains(&offset) {
+                        return Some((&name.value, &name.source, "pane"));
+                    }
+                }
+            }
             if let Some(layout) = &screen.layout {
                 for grid in std::iter::once(&layout.default)
                     .chain(layout.variants.iter().map(|(_, grid)| grid))
@@ -333,17 +368,18 @@ impl OpenDocument {
 }
 
 // Shared lexer tokens keep completion available while the JSON5 object is unfinished.
-fn app_completion_context(prefix: &str) -> Option<(Vec<String>, bool)> {
+fn declaration_completion_context(prefix: &str, declaration: &str) -> Option<(Vec<String>, bool)> {
     use layout::syntax::{Kind, tokens};
     struct Frame {
         delimiter: char,
-        app: bool,
+        settings: bool,
         path: Vec<String>,
         key: Option<String>,
         value: bool,
     }
     let mut stack: Vec<Frame> = vec![];
     let mut previous = "";
+    let mut before_previous = "";
     for token in tokens(prefix) {
         let text = token.text(prefix);
         if token.bytes.end == prefix.len()
@@ -357,18 +393,26 @@ fn app_completion_context(prefix: &str) -> Option<(Vec<String>, bool)> {
         match text {
             "{" | "[" => {
                 let mut path = vec![];
-                let app = if let Some(parent) = stack.last() {
+                let settings = if let Some(parent) = stack.last() {
                     path = parent.path.clone();
                     if let Some(key) = &parent.key {
                         path.push(key.clone());
                     }
-                    text == "{" && parent.app && parent.value && parent.key.is_some()
+                    parent.settings
+                        && parent.value
+                        && parent.key.is_some()
+                        && (text == "{" || (declaration == "screen" && path == ["floating"]))
                 } else {
-                    text == "{" && previous == "app"
+                    text == "{"
+                        && if declaration == "app" {
+                            previous == "app"
+                        } else {
+                            before_previous == "screen"
+                        }
                 };
                 stack.push(Frame {
                     delimiter: text.chars().next().unwrap(),
-                    app,
+                    settings,
                     path,
                     key: None,
                     value: false,
@@ -397,18 +441,21 @@ fn app_completion_context(prefix: &str) -> Option<(Vec<String>, bool)> {
                 }
             }
         }
+        before_previous = previous;
         previous = text;
     }
     let frame = stack.pop()?;
-    if !frame.app {
+    if !frame.settings {
         return None;
     }
     let mut path = frame.path;
     if frame.value {
         path.push(frame.key?);
     }
-    Some((path, frame.value))
+    Some((path, frame.value || frame.delimiter == '['))
 }
+
+const FLOATING_HELP: &str = "Optional panes, initially closed. Open through :panes or an application action. Inherits when omitted; [] clears. Must not also appear in a grid variant.";
 
 const GRID_FIELDS: &[(&str, &str)] = &[
     (
@@ -565,6 +612,87 @@ fn option_path(node: &myr_layout::Options, offset: usize, value: bool) -> Vec<St
 mod tests {
     use super::*;
 
+    #[test]
+    fn floating_completion_references_and_diagnostics_share_screen_membership() {
+        use myr_layout::*;
+        let panes = PaneCatalog::new(
+            ["records", "notes"]
+                .map(|name| PaneSpec {
+                    name: name.to_owned().into(),
+                    minimum: Size::new(1, 1),
+                    widget: Options::default(),
+                    defaults: PanePatch::default(),
+                })
+                .into(),
+        )
+        .unwrap();
+        let app = ApplicationDefinition::new(
+            panes,
+            vec![ScreenSpec::new(
+                "home",
+                LayoutSpec::new(GridSpec::rows(&[&["records"]])),
+            )],
+        );
+        let catalog = Arc::new(Catalog::new("Synthetic", &app));
+        for (text, expected) in [
+            ("screen home {flo", "floating"),
+            ("screen home {floating:[", "notes"),
+            ("screen 'home' {floating:['no", "notes"),
+            ("screen home {floating:['records', ", "notes"),
+        ] {
+            let doc =
+                OpenDocument::new("user.myr", 1, text.into()).with_catalog(Some(catalog.clone()));
+            assert!(
+                doc.completion(position(text, text.len()))
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|c| c["label"] == expected),
+                "{text}"
+            );
+        }
+        for text in [
+            "screen home {floating:[ // comment",
+            "pane notes {floating:[",
+            "screen home {panes:{notes:{custom:[",
+        ] {
+            let doc =
+                OpenDocument::new("user.myr", 1, text.into()).with_catalog(Some(catalog.clone()));
+            assert!(
+                !doc.completion(position(text, text.len()))
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|c| c["label"] == "notes"),
+                "{text}"
+            );
+        }
+        let text = "pane notes {title:'notes'}\nscreen home {floating:['notes']}";
+        let doc = OpenDocument::new("user.myr", 1, text.into()).with_catalog(Some(catalog.clone()));
+        assert!(doc.diagnostics().is_empty());
+        let at = position(text, text.rfind("notes").unwrap());
+        assert_eq!(doc.definition("user.myr", at)["range"]["start"]["line"], 0);
+        assert!(
+            doc.hover(at)["contents"]["value"]
+                .as_str()
+                .unwrap()
+                .contains("pane notes")
+        );
+        for (name, message) in [
+            ("records", "both grid and floating"),
+            ("missing", "Unknown floating pane"),
+        ] {
+            let text = format!("screen home {{floating:['{name}']}}");
+            let doc =
+                OpenDocument::new("user.myr", 2, text.clone()).with_catalog(Some(catalog.clone()));
+            let diagnostic = &doc.diagnostics()[0];
+            assert!(diagnostic.message.contains(message));
+            assert_eq!(
+                diagnostic.range.start,
+                position(&text, text.find('\'').unwrap())
+            );
+        }
+    }
     #[test]
     fn sizing_completion_hover_diagnostics_and_references_share_the_parser() {
         let draft = "screen home [ { col";
@@ -833,7 +961,10 @@ mod tests {
             "pane custom {banner:",
             "app {custom: [",
         ] {
-            assert!(app_completion_context(draft).is_none(), "{draft}");
+            assert!(
+                declaration_completion_context(draft, "app").is_none(),
+                "{draft}"
+            );
         }
         let text = "app {banner:'Mine', startScreen:'local'}\nscreen local [records]";
         let document =

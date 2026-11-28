@@ -852,3 +852,74 @@ fn application_draft_survives_editor_restart() {
         "Overview"
     );
 }
+
+#[test]
+fn floating_screen_buffers_show_active_membership_and_sync_sparse_overrides() {
+    let mut app = application();
+    app.screens[0].layout = LayoutSpec::new(GridSpec::rows(&[&["table"]]));
+    app.screens[0] = app.screens[0].clone().with_floating(&["notes"]);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    let sibling = "// retain sibling\npane café {title:'Coffee'}\n";
+    fs::write(&path, sibling).unwrap();
+    let mut buffer = app
+        .prepare_buffer(&path, EditScope::Screen("Overview".into()), None)
+        .unwrap();
+    let active = fs::read_to_string(buffer.path()).unwrap();
+    let parsed = parse("draft", &active).unwrap();
+    let screen = &parsed.overrides.screens[0];
+    assert_eq!(
+        screen.settings.floating.as_ref().unwrap().value[0].value,
+        "notes"
+    );
+    assert!(screen.settings.panes.contains_key("notes"));
+    assert!(!buffer.sync(&app).unwrap());
+    assert_eq!(fs::read_to_string(&path).unwrap(), sibling);
+    write(&buffer, "screen Overview {floating:['café']}");
+    assert!(buffer.sync(&app).unwrap());
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(saved.starts_with(sibling));
+    let parsed = parse("user", &saved).unwrap();
+    assert!(parsed.overrides.screens[0].layout.is_none());
+    assert!(parsed.overrides.screens[0].settings.panes.is_empty());
+    write(&buffer, "screen Overview {floating:[]}");
+    assert!(buffer.sync(&app).unwrap());
+    assert!(
+        app.validate_file(&path)
+            .unwrap()
+            .configuration
+            .screen("Overview")
+            .unwrap()
+            .layout()
+            .floating()
+            .next()
+            .is_none()
+    );
+    write(&buffer, "screen Overview {floating:['notes']}");
+    assert!(buffer.sync(&app).unwrap());
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(!saved.contains("floating"));
+    assert!(saved.starts_with(sibling));
+    write(&buffer, "screen Overview {floating:['table']}");
+    assert!(buffer.sync(&app).is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), saved);
+}
+#[test]
+fn floating_declarations_cannot_escape_screen_pane_edit_scope() {
+    let app = application();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    let mut buffer = app.prepare_buffer(&path, screen_pane(), None).unwrap();
+    write(
+        &buffer,
+        "screen Overview {floating:['café'],panes:{table:{title:'Changed'}}}",
+    );
+    assert!(
+        buffer
+            .sync(&app)
+            .unwrap_err()
+            .message
+            .contains("outside its edit scope")
+    );
+    assert!(!path.exists());
+}
