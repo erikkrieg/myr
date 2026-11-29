@@ -8,7 +8,8 @@ evidence for the shared Rust group model.
 
 > [!NOTE]
 > The comparison now uses public `GroupSpec` types and the shared runtime allocator.
-> The `.myr` grammar remains flat. See the [Rust usage guide](../../crates/myr/docs/recipes/grid-groups.md).
+> The same model is available through [Rust](../../crates/myr/docs/recipes/grid-groups.md)
+> and [`.myr` declarations](../../crates/myr/docs/layout.md#nest-independent-grids).
 
 <details>
 <summary>Table of contents</summary>
@@ -107,7 +108,7 @@ local variants, atomic failure, inherited settings, and omitted/floating leaves.
 | Concern | Rule |
 | --- | --- |
 | Model ownership | `myr-layout` owns validated grids containing pane leaves or layout-only child groups. The runtime binds leaves to existing targets. |
-| Identity | Pane names remain case-sensitive catalog identities. Group names are screen-local diagnostic paths, not pane IDs, widgets, or destinations. Alternatives within one layout may reuse a pane; sibling regions reserve the union of their descendant leaves. |
+| Identity | Pane names remain case-sensitive catalog identities. Group names are grid-local diagnostic paths, not pane IDs, widgets, or destinations. Alternatives within one layout may reuse a pane; sibling regions reserve the union of their descendant leaves. |
 | Focus | Flatten leaves in first-appearance, depth-first order; groups add no focus stops. Preserve the active pane when it remains visible, otherwise use the first visible leaf. Hosts may retain an explicit traversal order, as this comparison does. |
 | Settings | Keep framework → app pane → app screen → user pane → user screen precedence. Groups configure geometry only and introduce no settings cascade. Moving a pane into a group does not change its resolved settings. |
 | Responsive conditions | Existing root conditions continue to use terminal size. A group's ordered conditions use its allocated rectangle before arranging children; first match wins. They cannot query siblings or widget data. |
@@ -126,12 +127,10 @@ unchanged; [upgrade notes](../releases.md#rust-grid-groups) cover struct literal
 
 Absence means inherit; a supplied layout replaces the whole tree and its variants.
 Catalog version 5 carries the complete tree, and older clients reject that version.
-Current tools also read flat version-4 catalogs. Scoped editors reject screen/file
-buffers containing nested layouts; application and pane-settings scopes still work.
-
-A later language/tooling change can decide syntax and update parsing, formatting,
-scoped editing, and the LSP together. This change adds no group-settings
-inheritance, scripting, reusable cross-screen templates, or draggable splitters.
+Current tools also read flat version-4 catalogs. The parser maps grid-local
+`group NAME [...]` declarations into the shared tree. Formatting, scoped editing,
+and LSP navigation retain nested layouts and local variants. Groups add no
+settings inheritance, scripting, reusable cross-screen templates, or draggable splitters.
 
 ## Run the experiment
 

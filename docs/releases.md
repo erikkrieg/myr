@@ -114,7 +114,7 @@ supply it. The catalog format and case-sensitive layout identity are unchanged.
 ## Rust grid groups
 
 The shared model and runtime support [layout-only groups](../crates/myr/docs/recipes/grid-groups.md).
-Existing flat builders and geometry keep their behavior; `.myr` syntax is unchanged.
+Existing flat builders and geometry keep their behavior.
 
 | Surface | Migration |
 | --- | --- |
@@ -125,7 +125,7 @@ Existing flat builders and geometry keep their behavior; `.myr` syntax is unchan
 | `ArrangeError` exhaustive matches | Handle `Group { path, source, area, cause }` |
 | Nested hosts with screen chrome | Pass the same content rectangle to `availability_in`, `pane_chooser_in`, and `PaneHost::open_in` as to `arrange` |
 | Catalog export | Version **5** preserves the complete tree; current tools also accept flat version 4 |
-| Scoped source editing | Application/pane scopes work; screen/file scopes reject effective nested layouts until source syntax exists |
+| Scoped source editing | Screen/file buffers serialize nested groups; unchanged geometry stays inherited |
 
 Group names cannot shadow catalog panes. Sibling groups reserve all their possible
 leaves, so sharing a pane across sibling variants is rejected even if the app
@@ -133,3 +133,22 @@ considers their conditions mutually exclusive. Reuse is allowed within alternati
 of one layout. The existing settings cascade and whole-layout replacement rules
 are unchanged. These Rust API changes require a minor version bump before the next
 tagged release.
+
+## Nested groups in `.myr`
+
+[Grid-local declarations](../crates/myr/docs/layout.md#nest-independent-grids) map
+to the existing `GroupSpec` model. Update the CLI, LSP and Neovim runtime together
+to edit this syntax. Existing flat files need no migration: `group` remains legal
+as a pane name or ordinary cell. Catalog version **5** is unchanged.
+
+| Surface | New behavior |
+| --- | --- |
+| Parser and formatter | Recursive grids, child sizing and variants, retained comments and source locations |
+| Scoped editing | Active nested screen/file buffers; only changed geometry becomes a full layout override |
+| LSP | Local group completion, nested symbols, hover, definitions and same-file references |
+| Neovim | Recursive grid highlighting, contextual group declarations and embedded JSON5 |
+
+Group definitions follow their containing grid's rows. Group names are local to
+that grid and cannot shadow catalog panes. No group-level settings cascade or
+cross-grid references are introduced. Invalid saves and external-file conflicts
+retain the last good user file.

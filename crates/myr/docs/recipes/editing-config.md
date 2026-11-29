@@ -32,11 +32,10 @@ Apps register these commands using the integration below; the layout demo includ
 them. Application buffers contain the merged `app` block, including custom keys.
 Pane-wide buffers exclude screen-specific layers. Screen-pane buffers include them.
 
-> [!NOTE]
-> [Rust nested grids](grid-groups.md) cannot yet be represented in `.myr`.
-> `:editScreenConfig` rejects a nested effective screen; `:editConfig` rejects a
-> buffer containing one. Application and pane-settings scopes still work. No user
-> file is modified by a rejected request.
+[Nested grids](../layout.md#nest-independent-grids) appear as active `group`
+declarations, with child sizing and responsive variants. A title-only edit leaves
+the tree inherited. Geometry edits replace the whole layout; restoring the
+inherited tree removes its override. Unrelated blocks and comments remain intact.
 
 ## See what a save writes
 

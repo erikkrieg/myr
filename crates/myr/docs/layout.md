@@ -10,6 +10,7 @@
 - [Grids](#grids)
   - [Size tracks and add gaps](#size-tracks-and-add-gaps)
   - [Adapt to terminal size](#adapt-to-terminal-size)
+  - [Nest independent grids](#nest-independent-grids)
 - [Optional floating panes](#optional-floating-panes)
 - [Settings](#settings)
 - [Override priority](#override-priority)
@@ -99,9 +100,8 @@ without becoming a focus target; its cells need not form a rectangle.
 | At least one real pane | A grid containing only `empty` |
 | Names registered in the pane catalog | An unknown pane implementation |
 
-Rust apps can compose [independent child grids](recipes/grid-groups.md). There is
-no nested `.myr` syntax yet: settings-only overrides inherit that Rust layout,
-while a supplied grid replaces the complete tree.
+Cells can also reference a [local group](#nest-independent-grids), giving that
+rectangle its own grid. Groups share the same model as Rust `GroupSpec` values.
 
 ### Size tracks and add gaps
 
@@ -189,6 +189,59 @@ without losing its state. See [temporary pane access](recipes/omitted-panes.md).
 > [!NOTE]
 > Grid brackets are **not JSON arrays**. Use spaces and newlines between pane names,
 > not commas. The `{ ... }` settings blocks are JSON5.
+
+### Nest independent grids
+
+Declare a `group` **inside its containing grid, after all cell rows**. Reference
+its name in those rows, just as you would place a pane:
+
+```text
+screen workspace [
+  { columns: ['1fr', 28], columnGap: 2 }
+  work side
+
+  group work [
+    { rows: [8, '1fr'], rowGap: 1 }
+    records
+    details
+  ] rows < 13 [records]
+
+  group side [
+    { rows: ['1fr', 6], rowGap: 1 }
+    summary
+    activity
+  ] rows < 11 [summary]
+]
+```
+
+Register the four leaf panes in the app. `work` and `side` are geometry-only names;
+they add no widgets, focus stops, or settings layers. The left and right columns
+now divide their height independently.
+
+| Rule | Behavior |
+| --- | --- |
+| Scope | A group is visible only to cells of the grid containing its definition |
+| Identity | Names are case-sensitive, unique in that grid, and cannot shadow a catalog pane |
+| Placement | Every group must be placed; repeated cells must form a filled rectangle |
+| Child variants | Test the rectangle allocated to that group; first match wins |
+| Sibling membership | A pane cannot appear in two sibling regions, including their alternatives |
+| Settings | Size each child with the JSON5 block inside its grid; groups have no settings block |
+
+Groups can contain further groups. Separate grids, including responsive variants,
+may define the same group name independently. There are no references to a group
+in another grid. To reuse a pane in different arrangements, put those alternatives
+in one layout rather than two siblings.
+
+`group` is contextual: it starts a declaration only when followed by a name and
+`[`. Existing flat cells such as `[group rows]` remain valid. Names may be quoted;
+comments and whitespace can separate declaration tokens.
+
+The formatter indents child grids and preserves comments. The LSP offers local
+group completion, symbols, hover, definition and references; Neovim highlights
+the same syntax. [Scoped editing](recipes/editing-config.md) shows the active tree.
+An unchanged save inherits; a geometry edit replaces the whole tree and its variants.
+
+See [the equivalent Rust API and host integration](recipes/grid-groups.md).
 
 ## Optional floating panes
 
@@ -328,7 +381,8 @@ array items.
 such as `Issues` and `issues` in the same namespace. These warnings are advisory;
 intentionally distinct spellings stay legal and exact-name overrides add no warning.
 
-Parsing is bounded to 1 MiB and 64 levels of nesting. Source positions use UTF-8
+Files are bounded to 1 MiB. JSON5 allows 64 nesting levels; layouts allow 16 child
+group levels, 4096 regions and 65536 cells across all variants. Source positions use UTF-8
 byte ranges and one-based line/character locations. Failed candidates do not
 partially replace an active layout.
 

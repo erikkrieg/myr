@@ -85,10 +85,11 @@ or rejected. `myr-config check` labels that distinction explicitly.
 
 ## Nested layouts and compatibility
 
-Catalog version **5** records Rust `GroupSpec` trees, including local variants,
-sizing, and source information. Export never flattens or omits groups. The CLI and
-LSP use the shared validator for inherited layouts; completion lists pane names,
-not group identities. The `.myr` grammar and syntax highlighter are unchanged.
+Catalog version **5** records `GroupSpec` trees, including local variants, sizing,
+and source information. Export never flattens or omits groups. The CLI and LSP
+use the shared validator for both inherited trees and `.myr` group declarations.
+Catalog panes remain globally available; local group completion comes from the
+source grid containing the cursor.
 
 | Catalog | Current tools | Older tools |
 | --- | --- | --- |
@@ -96,6 +97,7 @@ not group identities. The `.myr` grammar and syntax highlighter are unchanged.
 | Version 4, flat | Supported | Supported by version-4 readers |
 | Version 4 containing groups | Rejected: nested grids require version 5 | Do not send nested data to these readers |
 
-Re-export and update the CLI/LSP together when adopting groups. Full-screen scoped
-buffers cannot serialize an inherited nested tree yet; use
-[application or pane-settings scopes](../crates/myr/docs/recipes/editing-config.md).
+Re-export and update the CLI/LSP together when adopting groups. Nested `.myr`
+syntax uses the existing version-5 model; it introduces no new catalog version.
+[Screen and file scoped buffers](../crates/myr/docs/recipes/editing-config.md)
+serialize the full active tree and keep unchanged geometry inherited.

@@ -22,7 +22,7 @@ directory on PATH. Neovim 0.11+ uses the standard LSP config: >lua
   require('myr').setup({ cmd = { '/absolute/path/to/myr-lsp' } })
 <
 Use the normal |vim.lsp| and |vim.diagnostic| commands for symbols, definitions,
-hover, completion and errors. No mappings or format-on-save hooks are installed.
+references, hover, completion and errors. No mappings or format-on-save hooks are installed.
 The server reports its available capabilities. Widget settings belong to the
 application; the plugin does not guess their schema.
 
@@ -69,6 +69,21 @@ Each grid may start with a JSON5 options object: >
 Numbers fix a track's cell count; 'Nfr' weights the remaining space. Omitted
 tracks are equally flexible. Gaps default to zero. Each responsive grid owns its
 sizing. The LSP offers sizing keys, hover help and source-located diagnostics.
+
+Nested grids ~
+Define groups after the rows of their containing grid: >
+    screen home [
+      work side
+      group work [records details] cols < 60 [records]
+      group side [notes]
+    ]
+<
+Group names resolve only inside that grid. Each child has its own sizing and
+ordered variants, tested against the rectangle allocated by its parent. Groups
+add no widgets or settings layers. Existing flat cells named group still work.
+Syntax highlights declarations, local variants and JSON5 sizing. The LSP provides
+local completion, symbols, hover, definition and same-file references. Formatting
+and scoped screen/file editing preserve the complete tree.
 
 Application settings ~
 One unnamed block holds application-wide settings: >

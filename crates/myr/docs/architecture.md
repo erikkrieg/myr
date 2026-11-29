@@ -95,9 +95,9 @@ Screen
 └── help pane      → HelpPane widget (fixed or floating)
 ```
 
-Rust layouts can also put panes in [independent grid groups](recipes/grid-groups.md).
+Rust and `.myr` layouts can put panes in [independent grid groups](recipes/grid-groups.md).
 A group owns geometry only: it adds no widget, focus stop, settings layer, or
-history visit. The `.myr` grammar remains flat.
+history visit. Each child grid has its own tracks and local responsive variants.
 
 `.myr` settings configure the contract the app exposes. Using a `Table` inside a
 custom widget does **not** automatically expose column configuration.

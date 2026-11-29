@@ -185,6 +185,13 @@ Press `i` to edit; Escape leaves Insert mode, and another Escape closes the floa
 The draft survives resizing and reopening, with no new history visit.
 [Add the same interaction to your app →](recipes/omitted-panes.md)
 
+For independent row sizing, open `:goto Groups` in the layout demo. Its left column
+has a fixed status pane above the table; the right column has notes above a fixed
+summary. `:editScreenConfig` opens their active `.myr` group definitions. Edit a
+child track or condition and save: the layout reloads while filters and note drafts
+stay in place. Reducing terminal height below 18 rows omits notes; `:panes` still
+opens that retained note as a float. See [nested syntax](layout.md#nest-independent-grids).
+
 The period demo uses a fixed calendar reference of 2026-09-18. Apply or `:wq` saves
 and closes; `:w` applies while keeping the picker open.
 

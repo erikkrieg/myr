@@ -6,9 +6,8 @@ Use a group when a set of panes needs its own row or column boundaries. For
 example, keep records eight rows high on the left and activity six rows high on
 the right, letting the two remaining panes grow independently.
 
-> [!NOTE]
-> Groups are currently a **Rust API**. The `.myr` grammar remains flat. User files
-> can override pane settings or replace an entire nested layout with a flat grid.
+The Rust API below and [`.myr` group syntax](../layout.md#nest-independent-grids)
+build the same layout model. Choose either for your app defaults.
 
 <details>
 <summary>Table of contents</summary>
@@ -141,19 +140,19 @@ before focus areas are published; failure clears stale hit targets.
 
 ## Configure and export
 
-Settings-only user overrides inherit the complete Rust tree. Supplying a `.myr`
+Settings-only user overrides inherit the complete tree. Supplying a `.myr`
 grid replaces the whole layout and all its variants. Moving a pane into a group
 does not change [setting precedence](../layout.md#override-priority); groups add
 no settings layer.
 
 [Catalog version 5](../../../../docs/catalogs.md#nested-layouts-and-compatibility)
-exports the complete tree to the CLI and LSP. The tools validate inherited nested
-layouts and expose their pane settings without adding nested source syntax.
+exports the complete tree to the CLI and LSP. The tools validate inherited and
+source-defined groups using the same rules.
 
-`:editAppConfig`, `:editPaneConfig`, and `:editScreenPaneConfig` remain available.
-`:editScreenConfig` rejects an effective nested layout, and `:editConfig` rejects
-a buffer containing one, because `.myr` cannot yet represent it. They leave the
-user file unchanged. After an explicit flat replacement, those scopes work again.
+`:editScreenConfig` and `:editConfig` show the active nested layout, including
+child sizing and variants. Unchanged geometry stays inherited. Changing it writes
+a complete layout override; restoring the inherited tree removes that override.
+Application and pane-settings scopes continue to edit their own layers.
 
 **See also:** [comparison example source](../../examples/composition/geometry.rs) ·
 [design evidence](../../../../docs/design/layout-composition.md)
