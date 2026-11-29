@@ -108,6 +108,22 @@ impl InputDispatcher {
             map: self.keymap.with_active_bindings(context, widget_bindings)?,
         })
     }
+    /// Pane navigation takes precedence over a widget-owned text input mode.
+    pub fn context_for<V: Widget + ?Sized>(host: Context, widget: &V) -> Context {
+        if host.mode == Mode::Pane {
+            host
+        } else {
+            widget.context(host.pane).unwrap_or(host)
+        }
+    }
+    pub fn active_for<V: Widget + ?Sized>(
+        &self,
+        host: Context,
+        widget: &V,
+    ) -> Result<ActiveInput, String> {
+        let context = Self::context_for(host, widget);
+        self.active(context, widget.bindings(context.pane))
+    }
     pub fn event<W, V: Widget + ?Sized>(
         &mut self,
         host: &mut PaneHost<W>,
@@ -118,11 +134,7 @@ impl InputDispatcher {
     ) -> Result<InputResult<V::Message>, String> {
         let focus = host.focus(screen);
         let host_context = focus.context();
-        let context = if host_context.mode == Mode::Pane {
-            host_context
-        } else {
-            widget.context(host_context.pane).unwrap_or(host_context)
-        };
+        let context = Self::context_for(host_context, widget);
         if let Event::Mouse(mouse) = &event {
             let target = focus.target_at(Position::new(mouse.column, mouse.row));
             if mouse.kind == MouseEventKind::Down(MouseButton::Left)

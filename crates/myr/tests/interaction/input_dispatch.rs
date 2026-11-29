@@ -47,9 +47,7 @@ fn displayed_bindings_control_dispatch_sequences_counts_and_domain_actions() {
     )
     .unwrap();
     let mut input = InputDispatcher::new(map);
-    let active = input
-        .active(focus.context(), widget.bindings(TABLE))
-        .unwrap();
+    let active = input.active_for(focus.context(), &widget).unwrap();
     assert!(
         active
             .bindings()
@@ -127,9 +125,7 @@ fn pane_mode_bypasses_widget_filter_and_mouse_respects_focus_scope() {
             .event(&mut host, &mut focus, &mut widget, event, Instant::now())
             .unwrap();
     }
-    let active = input
-        .active(focus.context(), widget.bindings(TABLE))
-        .unwrap();
+    let active = input.active_for(focus.context(), &widget).unwrap();
     assert_eq!(active.context.mode, Mode::Pane);
     assert!(!active.bindings().any(|b| b.action == Action::Sort));
     input
@@ -316,4 +312,66 @@ fn text_keys_paste_and_enter_reach_the_widget_and_bindings_validate() {
             .active(focus.context(), vec![binding.clone(), binding])
             .is_err()
     );
+}
+
+#[test]
+fn widget_context_drives_discovery_and_dispatch_until_pane_mode_takes_over() {
+    let mut widget = super::table_composition::widget();
+    let mut focus = focus();
+    let mut host = PaneHost::<()>::default();
+    let mut input = InputDispatcher::new(Keymap::new(Keymap::standard()).unwrap());
+    input
+        .event(
+            &mut host,
+            &mut focus,
+            &mut widget,
+            key(KeyCode::Char('/')),
+            Instant::now(),
+        )
+        .unwrap();
+    let active = input.active_for(focus.context(), &widget).unwrap();
+    assert_eq!(active.context.mode, Mode::Filter);
+    assert_eq!(
+        InputDispatcher::context_for(focus.context(), &widget),
+        active.context
+    );
+    assert!(!active.bindings().any(|b| b.action == Action::Sort));
+    input
+        .event(
+            &mut host,
+            &mut focus,
+            &mut widget,
+            key(KeyCode::Char('j')),
+            Instant::now(),
+        )
+        .unwrap();
+    assert_eq!(widget.session.picker.query.value(), "j");
+    input
+        .event(
+            &mut host,
+            &mut focus,
+            &mut widget,
+            Event::Action(Action::PaneMode, 1),
+            Instant::now(),
+        )
+        .unwrap();
+    assert_eq!(
+        input
+            .active_for(focus.context(), &widget)
+            .unwrap()
+            .context
+            .mode,
+        Mode::Pane
+    );
+    input
+        .event(
+            &mut host,
+            &mut focus,
+            &mut widget,
+            key(KeyCode::Char('l')),
+            Instant::now(),
+        )
+        .unwrap();
+    assert_eq!(focus.context().pane, OTHER);
+    assert_eq!(widget.session.picker.query.value(), "j");
 }
