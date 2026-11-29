@@ -134,7 +134,7 @@ vim.api.nvim_buf_set_lines(0, 0, -1, false, {
   "    {columns: ['1fr'], rowGap: 1}",
   '    inner',
   "    group 'inner' [group] rows < 12 [rows]",
-  '  ] cols < 40 [group]',
+  '  ] /* variant */ (cols < 40 && rows < 10) [group]',
   '  group // name on next line',
   '    "side" [rows]',
   ']',
@@ -158,6 +158,8 @@ token(8, 'rows <', 'myrDimension')
 token(8, '<', 'myrOperator')
 token(8, '12', 'myrBound')
 token(8, '[rows]', 'myrReference', 1)
+token(9, 'variant', 'myrConditionComment')
+token(9, '(', 'myrDelimiter')
 token(9, 'cols', 'myrDimension')
 token(10, 'group', 'myrGroup')
 token(11, '"side"', 'myrQuotedName')
@@ -166,6 +168,8 @@ vim.api.nvim_buf_set_lines(0, 5, 6, false, {"    {columns: ['1fr', {note: ']'}]}
 vim.cmd('redraw')
 token(6, "']'", 'json5String')
 token(7, 'inner', 'myrReference')
+token(9, 'variant', 'myrConditionComment')
+token(9, '(', 'myrDelimiter')
 token(9, 'cols', 'myrDimension')
 
 -- Existing application/example files and temporary scoped buffers share detection.

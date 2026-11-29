@@ -37,8 +37,10 @@ syntax match myrEmpty /"empty"\|'empty'/ contained
 let s:gap = '\%(\_s\|//[^\n]*\n\|/\*\_.\{-}\*/\)*'
 let s:quoted = '\%("\%([^"\\]\|\\.\)*"\|''\%([^''\\]\|\\.\)*''\)'
 execute 'syntax match myrGroup #\<group\>\ze' . s:gap . '\%(' . s:quoted . '\|' . s:bare . '\)' . s:gap . '\[# contained nextgroup=myrName,myrQuotedName,myrNameComment skipwhite skipnl'
-syntax region myrCondition start=/\<\%(cols\|rows\)\>/ end=/\ze\[/ contained transparent contains=myrDimension,myrBound,myrOperator,myrDelimiter,myrComment nextgroup=myrGrid skipwhite skipnl
-syntax region myrGrid matchgroup=myrDelimiter start=/\[/ end=/\]/ contains=myrReference,myrQuotedReference,myrEmpty,myrComment,myrSettings,myrGroup,myrGrid nextgroup=myrCondition skipwhite skipnl
+syntax region myrConditionComment start=+//+ end=+$+ contained contains=@Spell nextgroup=myrCondition,myrConditionComment skipwhite skipnl
+syntax region myrConditionComment start=+/\*+ end=+\*/+ contained contains=@Spell nextgroup=myrCondition,myrConditionComment skipwhite skipnl
+syntax region myrCondition start=/\<\%(cols\|rows\)\>\|(/ end=/\ze\[/ contained transparent contains=myrDimension,myrBound,myrOperator,myrDelimiter,myrComment nextgroup=myrGrid skipwhite skipnl
+syntax region myrGrid matchgroup=myrDelimiter start=/\[/ end=/\]/ contains=myrReference,myrQuotedReference,myrEmpty,myrComment,myrSettings,myrGroup,myrGrid nextgroup=myrCondition,myrConditionComment skipwhite skipnl
 
 " Recursive regions keep JSON5 arrays distinct from grids and shield closing braces in strings.
 syntax region myrSettings matchgroup=myrDelimiter start=/{/ end=/}/ transparent contains=@MyrJSON5,myrSettings,myrJSONArray
@@ -57,6 +59,7 @@ highlight default link myrOperator Operator
 highlight default link myrDelimiter Delimiter
 highlight default link myrComment Comment
 highlight default link myrNameComment Comment
+highlight default link myrConditionComment Comment
 
 " Scoped buffers may open far below the first settings block via +LINE.
 syntax sync fromstart
