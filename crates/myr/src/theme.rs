@@ -7,7 +7,7 @@
 mod gradient;
 pub use gradient::Gradient;
 mod picker;
-pub use myr_layout::theme::{BuiltinTheme, Palette, ThemeColor};
+pub use myr_layout::theme::{BuiltinTheme, ContrastWarning, Palette, ThemeColor};
 pub use picker::{
     THEMES, ThemeChoice, ThemePicker, ThemePickerResult, ThemeSelection, theme_action,
 };
@@ -16,7 +16,7 @@ use ratatui::{
     text::{Line, Span},
 };
 
-/// The meaning of a text or chart style, resolved against the active theme.
+/// The meaning of a text or accent style, resolved against the active theme.
 ///
 /// `Strong` and `Keybind` add emphasis rather than introducing palette colors.
 /// Surface and selection backgrounds use [`Theme::base_style`] and [`Theme::cursor`].
@@ -30,16 +30,20 @@ pub enum Role {
     Strong,
     /// Keyboard tokens: bold palette text, clearing inherited dim emphasis.
     Keybind,
-    /// Focused borders/titles, prompts, scroll thumbs and marked items.
+    /// Primary accent, also used for focused borders/titles, prompts and marked items.
     Accent,
+    /// Second general-purpose accent; application-defined meaning.
+    Accent2,
+    /// Third general-purpose accent; application-defined meaning.
+    Accent3,
+    /// Fourth general-purpose accent; application-defined meaning.
+    Accent4,
     /// Success states and positive values.
     Positive,
     /// Errors and negative values.
     Negative,
     /// Conditions that need attention.
     Warning,
-    /// Default chart marks and custom visualization accents.
-    Chart,
     /// Loading and saving indicators.
     Busy,
     #[cfg(feature = "json5")]
@@ -123,10 +127,12 @@ impl Theme {
             }
             Role::Muted => style.dim(),
             Role::Accent if self.color => style.fg(terminal_color(palette.accent)),
+            Role::Accent2 if self.color => style.fg(terminal_color(palette.accent2)),
+            Role::Accent3 if self.color => style.fg(terminal_color(palette.accent3)),
+            Role::Accent4 if self.color => style.fg(terminal_color(palette.accent4)),
             Role::Positive if self.color => style.fg(terminal_color(palette.positive)),
             Role::Negative if self.color => style.fg(terminal_color(palette.negative)),
             Role::Warning if self.color => style.fg(terminal_color(palette.warning)),
-            Role::Chart if self.color => style.fg(terminal_color(palette.chart)),
             Role::Busy if self.color => style.fg(terminal_color(palette.busy)),
             #[cfg(feature = "json5")]
             Role::CodeKey if self.color => style.fg(terminal_color(palette.code_key)),

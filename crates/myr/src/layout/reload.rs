@@ -36,6 +36,24 @@ pub struct Reload {
     pub configuration: Configuration,
 }
 
+impl ApplicationDefinition {
+    pub(super) fn reload_document(&self, mut document: Document) -> Result<Reload, Error> {
+        let configuration = self.resolve(&document.overrides)?;
+        let mut settings = self.settings.defaults.clone();
+        if let Some(app) = &document.overrides.app {
+            settings.overlay(&app.value, super::Layer::User);
+        }
+        document
+            .0
+            .warnings
+            .extend(myr_language::themes::warnings(&settings));
+        Ok(Reload {
+            document,
+            configuration,
+        })
+    }
+}
+
 type Mailbox = Arc<Mutex<Option<Result<Reload, Error>>>>;
 
 /// Optional file worker. Only complete validated candidates cross to the event loop.
@@ -163,11 +181,7 @@ fn watch(
         if let Some(source) = edits.observe(snapshot, Instant::now(), options.debounce, force) {
             let result = source.and_then(|snapshot| {
                 let document = parse(&path.display().to_string(), &snapshot.text)?;
-                let configuration = application.resolve(&document.overrides)?;
-                Ok(Reload {
-                    document,
-                    configuration,
-                })
+                application.reload_document(document)
             });
             *updates.lock().unwrap_or_else(|p| p.into_inner()) = Some(result);
         }

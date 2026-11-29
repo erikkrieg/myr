@@ -61,3 +61,59 @@ pub fn load(source: &ThemeSource) -> Result<Palette, Error> {
         }
     }
 }
+
+/// Advisory contrast checks for custom themes, including referenced palette files.
+/// Invalid definitions are left to validation; terminal-owned colors remain unknown.
+pub fn warnings(settings: &myr_layout::Options) -> Vec<crate::Warning> {
+    let mut warnings = Vec::new();
+    let Some(definitions) = settings.optional("themes") else {
+        return warnings;
+    };
+    let Ok(definitions) = definitions.fields() else {
+        return warnings;
+    };
+    for (name, definition) in definitions {
+        let (options, reference) = if let Some(file) = definition.optional("file") {
+            let Ok(file) = file.string() else {
+                continue;
+            };
+            let Ok(path) = path(&file) else {
+                continue;
+            };
+            let Ok(text) = read_text(&path) else {
+                continue;
+            };
+            let Ok(options) = parse_options(&path.display().to_string(), &text) else {
+                continue;
+            };
+            (options, Some(file.source))
+        } else {
+            (definition.clone(), None)
+        };
+        let Ok(palette) = Palette::from_options(&options) else {
+            continue;
+        };
+        for warning in palette.contrast_warnings() {
+            let key = warning.accent;
+            let surface = warning.surface;
+            let accent_source = options.path(&["colors", key]).ok().map(|o| &o.source);
+            let surface_source = options.path(&["colors", surface]).ok().map(|o| &o.source);
+            let source = accent_source
+                .or(surface_source)
+                .unwrap_or(&options.source)
+                .clone();
+            let related = surface_source
+                .filter(|s| **s != source)
+                .cloned()
+                .into_iter()
+                .chain(reference.clone())
+                .collect();
+            warnings.push(crate::Warning {
+                source,
+                message: format!("Theme {name:?}: {key} has {:.2}:1 contrast against {surface}; recommended minimum is {}:1. The theme remains usable.", warning.ratio, Palette::ACCENT_CONTRAST),
+                related,
+            });
+        }
+    }
+    warnings
+}

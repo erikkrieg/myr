@@ -145,13 +145,38 @@ impl ThemePicker {
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
     }
+    /// The lowest measurable accent contrast in the selected theme; never blocks acceptance.
+    pub fn warning(&self) -> Option<String> {
+        let choice = self
+            .choices
+            .iter()
+            .find(|c| Some(c.name.as_str()) == self.selected())?;
+        let theme = choice.theme.as_ref().ok()?;
+        let warning = theme
+            .palette()
+            .contrast_warnings()
+            .into_iter()
+            .min_by(|a, b| a.ratio.total_cmp(&b.ratio))?;
+        Some(format!(
+            "Low contrast: {} on {} ({:.2}:1; recommended {}:1). You can still select this theme.",
+            warning.accent,
+            warning.surface,
+            warning.ratio,
+            super::Palette::ACCENT_CONTRAST
+        ))
+    }
     /// Keep the picker open when the host cannot save an accepted choice.
     pub fn set_error(&mut self, error: impl Into<String>) {
         self.error = Some(error.into());
     }
     pub fn render_floating(&mut self, frame: &mut Frame, theme: Theme) {
-        let height = (self.choices.len().min(10) as u16 + 4)
-            .saturating_add(if self.error.is_some() { 3 } else { 0 });
+        let height = (self.choices.len().min(10) as u16 + 4).saturating_add(
+            if self.error.is_some() || self.warning().is_some() {
+                3
+            } else {
+                0
+            },
+        );
         let area =
             pane::clear_overlay(frame, frame.area(), Placement::Center { width: 68, height });
         Pane::new("Themes")
@@ -198,7 +223,12 @@ impl Widget for ThemePicker {
         bindings
     }
     fn render(&mut self, frame: &mut Frame, mut view: View) {
-        if let Some(error) = &self.error {
+        let notice = self
+            .error
+            .clone()
+            .map(|text| (text, Role::Negative))
+            .or_else(|| self.warning().map(|text| (text, Role::Warning)));
+        if let Some((text, role)) = notice {
             let height = view.area.height.min(3);
             let area = Rect::new(
                 view.area.x,
@@ -208,7 +238,7 @@ impl Widget for ThemePicker {
             );
             view.area.height -= height;
             frame.render_widget(
-                Paragraph::new(view.theme.line(error, Role::Negative)).wrap(Wrap { trim: false }),
+                Paragraph::new(view.theme.line(text, role)).wrap(Wrap { trim: false }),
                 area,
             );
         }

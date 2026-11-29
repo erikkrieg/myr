@@ -108,7 +108,9 @@ fn monochrome_ignores_custom_colors_and_json5_roles_use_the_palette() {
             Role::Positive,
             Role::Negative,
             Role::Warning,
-            Role::Chart,
+            Role::Accent2,
+            Role::Accent3,
+            Role::Accent4,
             Role::Busy,
         ] {
             assert_eq!(theme.style(role), plain.style(role));
@@ -161,6 +163,23 @@ mod config {
             assert!(Instant::now() < deadline, "No configuration update");
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+    #[test]
+    fn contrast_warnings_survive_loading_saving_and_watching_without_rejection() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("user.myr");
+        std::fs::write(
+            &path,
+            "app {themes:{custom:{base:'paper',colors:{accent3:'#ded7eb'}}}}",
+        )
+        .unwrap();
+        let app = app();
+        assert_eq!(app.validate_file(&path).unwrap().document.warnings.len(), 2);
+        let saved = app.save_theme(&path, "custom").unwrap();
+        assert_eq!(saved.document.warnings.len(), 2);
+        assert_eq!(saved.configuration.app().theme_name.value, "custom");
+        let mut watcher = ConfigWatcher::spawn(&path, app, WatchOptions::default()).unwrap();
+        assert_eq!(next(&mut watcher).unwrap().document.warnings.len(), 2);
     }
     #[test]
     fn theme_file_changes_reload_and_recover_without_touching_user_config() {
@@ -322,6 +341,48 @@ mod picker {
         )
     }
     #[test]
+    fn low_contrast_is_visible_but_can_be_previewed_and_accepted() {
+        let mut palette = BuiltinTheme::Paper.palette();
+        palette.accent3 = palette.focus;
+        let choice = ThemeChoice {
+            name: "custom".into(),
+            description: "Custom palette".into(),
+            theme: Ok(Theme::from_palette(palette, true)),
+        };
+        let mut choices = ThemeChoice::builtins(true);
+        choices.push(choice);
+        let mut picker = ThemePicker::new(choices, opening()).unwrap();
+        key(&mut picker, KeyCode::Char('/'));
+        let result = picker.event(Event::Paste("custom".into()), Instant::now());
+        assert!(matches!(
+            result,
+            Outcome::Message(ThemePickerResult::Preview(_))
+        ));
+        assert!(
+            picker
+                .warning()
+                .unwrap()
+                .contains("accent3 on focus (1.00:1")
+        );
+        assert!(picker.error().is_none());
+        let mut terminal = Terminal::new(TestBackend::new(100, 24)).unwrap();
+        terminal
+            .draw(|f| picker.render_floating(f, opening().theme))
+            .unwrap();
+        let text: String = terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|c| c.symbol())
+            .collect();
+        assert!(text.contains("Low contrast: accent3 on focus"));
+        key(&mut picker, KeyCode::Enter);
+        assert!(
+            matches!(key(&mut picker, KeyCode::Enter), Outcome::Message(ThemePickerResult::Accept(s)) if s.name == "custom")
+        );
+    }
+    #[test]
     fn focus_previews_keys_and_cancel_restores_the_opening_theme() {
         let mut picker = picker();
         myr::keys::Keymap::new(picker.bindings(PaneId("themes"))).unwrap();
@@ -416,5 +477,25 @@ mod picker {
             key(&mut picker, KeyCode::Esc),
             Outcome::Message(ThemePickerResult::Cancel(opening()))
         );
+    }
+}
+
+#[test]
+fn all_accents_keep_their_color_on_focused_rows_and_follow_the_active_theme() {
+    for builtin in BuiltinTheme::ALL {
+        let theme = Theme::builtin(builtin, true);
+        let mut colors = Vec::new();
+        for role in [Role::Accent, Role::Accent2, Role::Accent3, Role::Accent4] {
+            let style = theme.style(role);
+            assert!(style.fg.is_some());
+            let mut line = theme.line("Category", role);
+            theme.on_cursor(&mut line);
+            assert_eq!(line.spans[0].style.fg, style.fg);
+            assert_eq!(line.spans[0].style.bg, theme.cursor().bg);
+            colors.push(style.fg);
+        }
+        for (index, color) in colors.iter().enumerate() {
+            assert!(!colors[..index].contains(color));
+        }
     }
 }

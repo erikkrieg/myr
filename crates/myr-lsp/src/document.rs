@@ -965,6 +965,23 @@ mod tests {
     }
 
     #[test]
+    fn accent_completion_exposes_generic_colors_without_chart() {
+        let document = OpenDocument::new("file:///user.myr", 1, "app {}".into());
+        let items =
+            document.app_completion(&["themes".into(), "custom".into(), "colors".into()], false);
+        let labels: Vec<_> = items
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["label"].as_str().unwrap())
+            .collect();
+        for key in ["accent", "accent2", "accent3", "accent4"] {
+            assert!(labels.contains(&key));
+        }
+        assert!(!labels.contains(&"chart"));
+    }
+
+    #[test]
     fn app_settings_have_contextual_completion_hover_symbols_and_validation() {
         let panes = myr_layout::PaneCatalog::new(vec![myr_layout::PaneSpec {
             name: "records".to_owned().into(),

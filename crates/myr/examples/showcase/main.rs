@@ -660,7 +660,7 @@ fn draw_latency(frame: &mut Frame, area: Rect, theme: Theme) {
         Sparkline::default()
             .data(samples)
             .max(100)
-            .style(theme.style(Role::Chart)),
+            .style(theme.style(Role::Accent2)),
         chart,
     );
     frame.render_widget(
@@ -671,17 +671,17 @@ fn draw_latency(frame: &mut Frame, area: Rect, theme: Theme) {
         Paragraph::new(vec![
             Line::from(vec![
                 theme.span("GET    ", Role::CodeKey),
-                theme.span(myr::chart::fraction_bar(0.8, 12), Role::Chart),
+                theme.span(myr::chart::fraction_bar(0.8, 12), Role::Accent2),
                 theme.span("  128", Role::Text),
             ]),
             Line::from(vec![
                 theme.span("POST   ", Role::CodeKey),
-                theme.span(myr::chart::fraction_bar(0.4, 12), Role::Chart),
+                theme.span(myr::chart::fraction_bar(0.4, 12), Role::Accent2),
                 theme.span("   64", Role::Text),
             ]),
             Line::from(vec![
                 theme.span("PATCH  ", Role::CodeKey),
-                theme.span(myr::chart::fraction_bar(0.15, 12), Role::Chart),
+                theme.span(myr::chart::fraction_bar(0.15, 12), Role::Accent2),
                 theme.span("   24", Role::Text),
             ]),
         ]),

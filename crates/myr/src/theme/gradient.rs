@@ -13,7 +13,7 @@ use ratatui::{
 /// use myr::{theme::{BuiltinTheme, Theme}, ratatui::{buffer::Buffer, layout::{Direction, Rect}}};
 /// let theme = Theme::builtin(BuiltinTheme::Lavender, true);
 /// let palette = theme.palette();
-/// let gradient = theme.gradient(palette.chart, palette.accent);
+/// let gradient = theme.gradient(palette.accent2, palette.accent);
 /// let area = Rect::new(0, 0, 20, 3);
 /// let mut buffer = Buffer::empty(area);
 /// gradient.foreground(&mut buffer, area, Direction::Horizontal);
@@ -148,7 +148,7 @@ mod tests {
         for builtin in BuiltinTheme::ALL {
             let theme = Theme::builtin(builtin, false);
             let palette = theme.palette();
-            let ramp = theme.gradient(palette.chart, palette.accent);
+            let ramp = theme.gradient(palette.accent2, palette.accent);
             for index in 0..10 {
                 assert_eq!(ramp.step(index, 10), Color::Reset);
             }
@@ -156,7 +156,7 @@ mod tests {
         let theme = Theme::builtin(BuiltinTheme::Paper, true);
         let palette = theme.palette();
         assert_eq!(
-            theme.gradient(palette.chart, palette.accent).at(0.5),
+            theme.gradient(palette.accent2, palette.accent).at(0.5),
             Color::Rgb(80, 81, 166)
         );
     }

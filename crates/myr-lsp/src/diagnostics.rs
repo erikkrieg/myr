@@ -78,6 +78,20 @@ mod tests {
     use myr_language::{diagnostics::warnings, parse};
 
     #[test]
+    fn low_contrast_is_an_advisory_at_the_color_value() {
+        let text = "app {themes:{custom:{base:'paper',colors:{accent3:'#ded7eb'}}}}";
+        let document = parse("file:///user.myr", text).unwrap();
+        let warnings = warnings(&document, None);
+        let diagnostic = warning(&document, &warnings[0]);
+        assert_eq!(diagnostic.severity, Some(DiagnosticSeverity::WARNING));
+        assert_eq!(
+            diagnostic.range.start.character as usize,
+            text.find("'#ded7eb'").unwrap()
+        );
+        assert!(diagnostic.message.contains("accent3"));
+    }
+
+    #[test]
     fn local_related_locations_use_utf16_and_preserve_quoted_ranges() {
         let text = "pane 'café 😀' {title:'a'} /* 😀 */ pane 'CAFÉ 😀' {title:'b'}";
         let document = parse("file:///draft.myr", text).unwrap();

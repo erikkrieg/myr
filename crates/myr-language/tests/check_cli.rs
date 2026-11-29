@@ -111,3 +111,19 @@ fn flat_source_uses_catalog_validation_and_round_trips_through_cli_formatting() 
     assert!(error.contains("Unknown pane"));
     assert!(error.contains("spans.myr:"));
 }
+
+#[test]
+fn low_contrast_warns_without_failing_catalog_validation() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    let metadata = dir.path().join("app.json");
+    fs::write(&metadata, catalog().to_json().unwrap()).unwrap();
+    let source = "app {theme:'custom',themes:{custom:{base:'paper',colors:{accent3:'#ded7eb'}}}}";
+    fs::write(&path, source).unwrap();
+    let output = check(&path, Some(&metadata));
+    assert!(output.status.success());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(stderr.matches("warning:").count(), 2);
+    assert!(stderr.contains("1.00:1 contrast against focus"));
+    assert_eq!(fs::read_to_string(path).unwrap(), source);
+}

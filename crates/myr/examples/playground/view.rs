@@ -475,7 +475,7 @@ fn draw_records(app: &mut Playground, frame: &mut Frame, area: Rect) {
                 Bar::default()
                     .label(Line::from(*label))
                     .value(value)
-                    .style(theme.style(Role::Chart))
+                    .style(theme.style(Role::Accent2))
                     .value_style(theme.style(Role::Strong))
             })
             .collect();

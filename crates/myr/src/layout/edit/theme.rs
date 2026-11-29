@@ -36,14 +36,11 @@ impl ApplicationDefinition {
             )
         };
         let document = parse(&source.name, &text)?;
-        let configuration = self.resolve(&document.overrides)?;
+        let reload = self.reload_document(document)?;
         if original.as_deref() != Some(&text) {
             write_config(&path, original.as_deref(), &text).map_err(io_error)?;
         }
-        Ok(Reload {
-            document,
-            configuration,
-        })
+        Ok(reload)
     }
 }
 

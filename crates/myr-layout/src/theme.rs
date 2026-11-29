@@ -18,6 +18,28 @@ pub enum ThemeColor {
     Rgb(u8, u8, u8),
 }
 impl ThemeColor {
+    /// WCAG relative-luminance contrast for two explicit RGB colors.
+    /// Terminal-owned ANSI, indexed and default colors have unknown contrast.
+    pub fn contrast_ratio(self, other: Self) -> Option<f64> {
+        fn luminance(color: ThemeColor) -> Option<f64> {
+            let ThemeColor::Rgb(r, g, b) = color else {
+                return None;
+            };
+            let linear = |channel: u8| {
+                let value = f64::from(channel) / 255.0;
+                if value <= 0.04045 {
+                    value / 12.92
+                } else {
+                    ((value + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            Some(0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b))
+        }
+        let a = luminance(self)?;
+        let b = luminance(other)?;
+        Some((a.max(b) + 0.05) / (a.min(b) + 0.05))
+    }
+
     /// Parse a configuration color, rejecting unknown names and out-of-range indices.
     pub fn parse(value: &Options) -> Result<Self, Error> {
         if let Value::Number(number) = &value.value {
@@ -76,11 +98,11 @@ impl ThemeColor {
 pub enum BuiltinTheme {
     /// Terminal defaults and ANSI colors, with a fixed dark focus background.
     Terminal,
-    /// Dark plum surfaces with pink accents and lavender charts.
+    /// Dark plum surfaces with pink, lavender, teal and amber accents.
     Lavender,
-    /// Dark blue-gray surfaces with cyan accents and blue charts.
+    /// Dark blue-gray surfaces with cyan, blue, violet and peach accents.
     Slate,
-    /// Warm light surfaces with dark text and purple accents.
+    /// Warm light surfaces with purple, blue, teal and rust accents.
     Paper,
 }
 impl BuiltinTheme {
@@ -108,10 +130,12 @@ impl BuiltinTheme {
                 background: Reset,
                 muted: Reset,
                 accent: Ansi(5),
+                accent2: Ansi(4),
+                accent3: Ansi(6),
+                accent4: Ansi(3),
                 positive: Ansi(2),
                 negative: Ansi(1),
                 warning: Ansi(3),
-                chart: Ansi(4),
                 busy: Ansi(4),
                 focus: Rgb(43, 39, 63),
                 code_key: Ansi(6),
@@ -124,10 +148,12 @@ impl BuiltinTheme {
                 background: Rgb(24, 22, 34),
                 muted: Rgb(193, 183, 208),
                 accent: Rgb(240, 128, 203),
+                accent2: Rgb(185, 160, 243),
+                accent3: Rgb(126, 219, 208),
+                accent4: Rgb(239, 198, 141),
                 positive: Rgb(124, 221, 164),
                 negative: Rgb(255, 130, 146),
                 warning: Rgb(242, 205, 134),
-                chart: Rgb(185, 160, 243),
                 busy: Rgb(185, 160, 243),
                 focus: Rgb(53, 48, 71),
                 code_key: Rgb(161, 220, 230),
@@ -140,10 +166,12 @@ impl BuiltinTheme {
                 background: Rgb(23, 33, 45),
                 muted: Rgb(175, 191, 206),
                 accent: Rgb(117, 200, 231),
+                accent2: Rgb(138, 175, 241),
+                accent3: Rgb(200, 172, 235),
+                accent4: Rgb(233, 179, 140),
                 positive: Rgb(139, 214, 171),
                 negative: Rgb(241, 140, 156),
                 warning: Rgb(237, 199, 141),
-                chart: Rgb(138, 175, 241),
                 busy: Rgb(117, 200, 231),
                 focus: Rgb(44, 64, 84),
                 code_key: Rgb(117, 200, 231),
@@ -156,10 +184,12 @@ impl BuiltinTheme {
                 background: Rgb(245, 241, 233),
                 muted: Rgb(98, 98, 115),
                 accent: Rgb(110, 67, 163),
+                accent2: Rgb(49, 94, 168),
+                accent3: Rgb(20, 107, 101),
+                accent4: Rgb(148, 69, 30),
                 positive: Rgb(34, 107, 66),
                 negative: Rgb(178, 45, 73),
                 warning: Rgb(137, 87, 0),
-                chart: Rgb(49, 94, 168),
                 busy: Rgb(110, 67, 163),
                 focus: Rgb(222, 215, 235),
                 code_key: Rgb(34, 99, 117),
@@ -184,16 +214,20 @@ pub struct Palette {
     pub background: ThemeColor,
     /// Supporting labels, metadata and unfocused borders. The renderer also applies dim.
     pub muted: ThemeColor,
-    /// Focused pane borders/titles, prompt markers, scroll thumbs and marked items.
+    /// Primary general-purpose accent; also used by framework focus chrome and prompts.
     pub accent: ThemeColor,
+    /// Second general-purpose accent. Applications choose its meaning.
+    pub accent2: ThemeColor,
+    /// Third general-purpose accent. Applications choose its meaning.
+    pub accent3: ThemeColor,
+    /// Fourth general-purpose accent. Applications choose its meaning.
+    pub accent4: ThemeColor,
     /// Success states and values with a positive meaning, such as a completed operation.
     pub positive: ThemeColor,
     /// Errors and values with a negative meaning, such as a failed operation.
     pub negative: ThemeColor,
     /// Conditions requiring attention, such as a retry or incomplete result.
     pub warning: ThemeColor,
-    /// Default chart marks and a shared color for custom visualizations.
-    pub chart: ThemeColor,
     /// Loading and saving indicators, independent of pane-focus styling.
     pub busy: ThemeColor,
     /// Background behind the focused row, select option or button; not the pane border.
@@ -207,17 +241,57 @@ pub struct Palette {
     /// JSON5 literals such as `true`, `false` and `null`. Configuration key: `codeLiteral`.
     pub code_literal: ThemeColor,
 }
+/// A measurable accent/background pair below the recommended contrast target.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ContrastWarning {
+    /// One of the four configuration keys in `Palette::ACCENT_KEYS`.
+    pub accent: &'static str,
+    /// The `background` or `focus` configuration key.
+    pub surface: &'static str,
+    /// Relative-luminance ratio, before rounding for display.
+    pub ratio: f64,
+}
 impl Palette {
+    /// General-purpose accent keys in the same order as [`Self::accents`].
+    pub const ACCENT_KEYS: [&str; 4] = ["accent", "accent2", "accent3", "accent4"];
+    /// Minimum contrast target for accent text on normal and focused surfaces.
+    pub const ACCENT_CONTRAST: f64 = 4.5;
+    /// Theme-owned colors for application categories, series or other emphasis.
+    pub const fn accents(self) -> [ThemeColor; 4] {
+        [self.accent, self.accent2, self.accent3, self.accent4]
+    }
+
+    /// Advisory only: unknown terminal-owned colors are skipped, never guessed.
+    pub fn contrast_warnings(self) -> Vec<ContrastWarning> {
+        let mut warnings = Vec::new();
+        for (key, accent) in Self::ACCENT_KEYS.into_iter().zip(self.accents()) {
+            for (surface, background) in [("background", self.background), ("focus", self.focus)] {
+                if let Some(ratio) = accent.contrast_ratio(background)
+                    && ratio < Self::ACCENT_CONTRAST
+                {
+                    warnings.push(ContrastWarning {
+                        accent: key,
+                        surface,
+                        ratio,
+                    });
+                }
+            }
+        }
+        warnings
+    }
+
     /// Accepted, case-sensitive keys in a theme's `colors` object.
     pub const KEYS: &'static [&'static str] = &[
         "text",
         "background",
         "muted",
         "accent",
+        "accent2",
+        "accent3",
+        "accent4",
         "positive",
         "negative",
         "warning",
-        "chart",
         "busy",
         "focus",
         "codeKey",
@@ -252,6 +326,15 @@ impl Palette {
             if let Some(value) = colors.optional("accent") {
                 palette.accent = ThemeColor::parse(value)?;
             }
+            if let Some(value) = colors.optional("accent2") {
+                palette.accent2 = ThemeColor::parse(value)?;
+            }
+            if let Some(value) = colors.optional("accent3") {
+                palette.accent3 = ThemeColor::parse(value)?;
+            }
+            if let Some(value) = colors.optional("accent4") {
+                palette.accent4 = ThemeColor::parse(value)?;
+            }
             if let Some(value) = colors.optional("positive") {
                 palette.positive = ThemeColor::parse(value)?;
             }
@@ -260,9 +343,6 @@ impl Palette {
             }
             if let Some(value) = colors.optional("warning") {
                 palette.warning = ThemeColor::parse(value)?;
-            }
-            if let Some(value) = colors.optional("chart") {
-                palette.chart = ThemeColor::parse(value)?;
             }
             if let Some(value) = colors.optional("busy") {
                 palette.busy = ThemeColor::parse(value)?;
@@ -343,5 +423,51 @@ impl ThemeSettings {
             definitions,
             source,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rgb_contrast_has_known_reference_values_and_unknown_terminal_colors() {
+        use ThemeColor::*;
+        assert_eq!(Rgb(0, 0, 0).contrast_ratio(Rgb(255, 255, 255)), Some(21.0));
+        assert_eq!(
+            Rgb(81, 129, 177).contrast_ratio(Rgb(81, 129, 177)),
+            Some(1.0)
+        );
+        let ratio = Rgb(119, 119, 119)
+            .contrast_ratio(Rgb(255, 255, 255))
+            .unwrap();
+        assert!((ratio - 4.478089).abs() < 0.000001);
+        assert!(ratio < Palette::ACCENT_CONTRAST);
+        for color in [Reset, Ansi(5), Indexed(255)] {
+            assert_eq!(color.contrast_ratio(Rgb(0, 0, 0)), None);
+            assert_eq!(Rgb(255, 255, 255).contrast_ratio(color), None);
+        }
+    }
+
+    #[test]
+    fn built_in_rgb_accents_are_distinct_and_readable_on_both_surfaces() {
+        for builtin in [
+            BuiltinTheme::Lavender,
+            BuiltinTheme::Slate,
+            BuiltinTheme::Paper,
+        ] {
+            let palette = builtin.palette();
+            let accents = palette.accents();
+            for (index, accent) in accents.iter().enumerate() {
+                assert!(!accents[..index].contains(accent));
+                for surface in [palette.background, palette.focus] {
+                    let contrast = accent.contrast_ratio(surface).unwrap();
+                    assert!(
+                        contrast >= Palette::ACCENT_CONTRAST,
+                        "{builtin:?} accent {index}: {contrast}"
+                    );
+                }
+            }
+        }
     }
 }

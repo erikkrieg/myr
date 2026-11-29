@@ -143,12 +143,7 @@ impl ApplicationDefinition {
 
     /// Validate with the same catalog, layers and widget contracts as live reload.
     pub fn validate_file(&self, path: impl AsRef<Path>) -> Result<Reload, Error> {
-        let document = read(path)?;
-        let configuration = self.resolve(&document.overrides)?;
-        Ok(Reload {
-            document,
-            configuration,
-        })
+        self.reload_document(read(path)?)
     }
     /// Open real user configuration; create only missing override blocks, never merged defaults.
     /// Invalid files are left untouched and opened at their diagnostic location for repair.

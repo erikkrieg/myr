@@ -5,7 +5,7 @@ use std::{
     fmt,
 };
 
-/// Syntax warnings plus case-only declaration collisions, optionally including application names.
+/// Syntax, name-collision and theme-contrast warnings, optionally using an application catalog.
 /// Catalog declarations are considered first, then user declarations in source order.
 pub fn warnings(document: &Document, catalog: Option<&Catalog>) -> Vec<Warning> {
     let mut warnings = document.warnings.clone();
@@ -37,6 +37,11 @@ pub fn warnings(document: &Document, catalog: Option<&Catalog>) -> Vec<Warning> 
     });
     check_names("Pane", app_panes.chain(panes), &mut warnings);
     check_names("Screen", app_screens.chain(screens), &mut warnings);
+    let mut settings = catalog.map(|c| c.app.clone()).unwrap_or_default();
+    if let Some(app) = &document.overrides.app {
+        settings.overlay(&app.value, myr_layout::Layer::User);
+    }
+    warnings.extend(crate::themes::warnings(&settings));
     warnings
 }
 
