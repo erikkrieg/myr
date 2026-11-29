@@ -8,6 +8,9 @@ Set `theme` in your application's embedded `.myr` configuration or its user over
 app { theme: 'lavender' }
 ```
 
+Themes belong to Myr and can be reused across applications. Widgets choose colors
+from the shared palette; a theme does not need application-specific keys.
+
 Myr supplies four palettes. They cover panes, focus, tables, forms, logs, charts,
 loading indicators, and JSON5 highlighting through shared semantic colors.
 
@@ -26,6 +29,7 @@ loading indicators, and JSON5 highlighting through shared semantic colors.
 - [Share a theme file](#share-a-theme-file)
 - [Color reference](#color-reference)
 - [Connect themes to your app](#connect-themes-to-your-app)
+- [Use gradients in custom widgets](#use-gradients-in-custom-widgets)
 - [Apply edits live](#apply-edits-live)
 
 </details>
@@ -197,6 +201,43 @@ pane themes {
 A grid can include `themes` like any other pane. Omitted themes remain reachable
 with `:theme`. Myr uses the existing pane host, restores focus on close, and does
 not add a screen-history entry. Framework panes use the host's ordinary pane renderer.
+
+## Use gradients in custom widgets
+
+Choose two colors from the current theme when rendering:
+
+```rust
+let palette = view.theme.palette();
+let gradient = view.theme.gradient(palette.chart, palette.accent);
+let color = gradient.step(column, column_count);
+```
+
+`step(index, length)` includes both endpoints. The same method works for row
+indices. Use `at(fraction)` for a normalized value such as CPU usage; values are
+clamped to 0–1. A zero- or one-cell range uses the start color.
+
+For an already rendered region, recolor its foregrounds across columns or rows:
+
+```rust
+gradient.foreground(
+    frame.buffer_mut(),
+    view.area,
+    myr::ratatui::layout::Direction::Vertical,
+);
+```
+
+`background` does the same for cell backgrounds. Both helpers clip to the buffer
+without changing symbols, modifiers or the other color. Apply them to the plot or
+bar region; keep labels outside it when their contrast would vary along the ramp.
+
+| Endpoints | Result |
+| --- | --- |
+| Two RGB colors | Smooth interpolation of encoded sRGB channels |
+| ANSI, indexed or terminal-default color | Nearest endpoint; Myr does not assume the terminal's RGB palette |
+| Color disabled | Terminal-default color throughout |
+
+Derive the gradient from `view.theme` each draw to follow live previews. The app
+chooses what a gradient represents; every Myr theme supplies the same palette keys.
 
 ## Apply edits live
 

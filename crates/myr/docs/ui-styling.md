@@ -47,6 +47,12 @@ and spacing separate them. The default `terminal` theme uses ANSI colors with a
 | `Warning` | Warning color | Something requiring attention |
 | `Chart` / `Busy` | Chart / busy colors | Chart marks / spinner |
 
+Themes are shared across Myr applications. Custom widgets use the common palette;
+themes do not require names for a particular app's widgets. Gradients can derive
+visual variation from two palette colors across rows, columns or a value range.
+Keep numeric labels readable independently of the gradient. See
+[gradient rendering](recipes/themes.md#use-gradients-in-custom-widgets).
+
 “Foreground” comes from the theme; `terminal` inherits it from the terminal. Use
 `Theme::cursor`, `on_cursor`, and `marked` for state instead of assigning colors
 in individual views.

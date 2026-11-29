@@ -1,3 +1,5 @@
+mod gradient;
+pub use gradient::Gradient;
 mod picker;
 pub use myr_layout::theme::{BuiltinTheme, Palette, ThemeColor};
 pub use picker::{
@@ -64,6 +66,15 @@ impl Theme {
                 .bg(terminal_color(self.palette.background))
         } else {
             Style::default().fg(Color::Reset).bg(Color::Reset)
+        }
+    }
+    /// Derive a gradient from the active palette when drawing a custom widget.
+    /// With color disabled, every sample uses the terminal's default color.
+    pub fn gradient(self, start: ThemeColor, end: ThemeColor) -> Gradient {
+        if self.color {
+            Gradient::new(terminal_color(start), terminal_color(end))
+        } else {
+            Gradient::new(Color::Reset, Color::Reset)
         }
     }
     pub fn style(self, role: Role) -> Style {
