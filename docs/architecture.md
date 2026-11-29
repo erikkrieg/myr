@@ -79,17 +79,12 @@ The CLI and LSP both use `myr-language::diagnostics::warnings` for advisory name
 checks. Clients format locations and severity; they do not reinterpret or merge
 case-sensitive identities.
 
-Rust and `.myr` layouts can contain explicit, layout-only groups. `myr-layout` validates the
-whole tree and its union of leaf membership; `myr` recursively allocates rectangles
-with the existing track rules. Only leaf panes bind to widgets and focus targets.
-Root variants use terminal size; child variants use their allocated rectangle.
-
-The parser maps grid-local `group` declarations directly to `GroupSpec`. The
-formatter, scoped editor and LSP traverse that same tree; group references resolve
-only within their containing grid. Catalog version 5 carries the complete tree.
-See [group syntax](../crates/myr/docs/layout.md#nest-independent-grids),
-[Rust integration](../crates/myr/docs/recipes/grid-groups.md) and the
-[composition evidence](design/layout-composition.md).
+Layout geometry is a flat grid of equal cells. Repeated pane names form
+rectangular spans; terminal-size conditions select a complete alternative grid.
+Rust declarations and `.myr` source share this model. Conditions always inspect
+the full terminal dimensions, even when screen chrome reduces the content area.
+There are no configurable tracks, gaps, or nested groups. JSON5 settings remain
+available for app and widget behavior. See [grids](../crates/myr/docs/layout.md#grids).
 
 ## Editor distributions
 

@@ -6,6 +6,8 @@
   app-owned data before routing optional feedback to the originating view.
 - Read `crates/myr/docs/architecture.md` before changing these boundaries.
 - Follow `docs/architecture.md` for the layout/language/runtime boundaries.
+- Layout geometry is flat equal cells and rectangular spans. Use terminal-size
+  conditions for alternative layouts; do not add tracks, configurable gaps, or nested groups.
 - Use the shared parser for `.myr` tooling. JSON5 widget settings are application-defined;
   do not reject or invent settings without the application's schema.
 - Follow `docs/development-loop.md`: one pinned Nix shell, serial Cargo commands,

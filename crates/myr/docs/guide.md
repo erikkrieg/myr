@@ -37,7 +37,6 @@ choose the concepts and interactions you need.
 | --- | --- |
 | Customize an embedded `.myr` file | [Pane configuration](recipes/first-layout.md) |
 | Understand grids, settings, and override priority | [The `.myr` language](layout.md) |
-| Give pane groups independent row or column sizing | [Rust grid groups](recipes/grid-groups.md) |
 | Register panes and apply user edits live | [Configuration integration](recipes/configuration.md) |
 | Reach panes hidden by a narrow layout | [Temporary pane access](recipes/omitted-panes.md) |
 | Edit one pane, one screen, or the whole config | [Scoped editing](recipes/editing-config.md) |

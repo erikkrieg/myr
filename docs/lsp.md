@@ -44,11 +44,11 @@ or prebuilt cross-platform release is currently promised.
 | Feature | What you get |
 | --- | --- |
 | Diagnostics | Parse errors and warnings on open/change; clear on close |
-| Symbols | Application, pane, screen, and nested group declarations |
-| Completion | Keywords, pane names, grid-local groups, sizing and `app` settings |
-| Go to definition | Local pane/group declarations; `startScreen` to local screens |
-| References | Same-file pane/screen references; groups confined to their defining grid |
-| Hover | Language, group scope, and sizing descriptions |
+| Symbols | Application, pane, and screen declarations |
+| Completion | Keywords, local pane names, and `app` settings |
+| References | Same-file pane and screen references, including responsive variants |
+| Go to definition | Grid references to local panes; `startScreen` to local screens |
+| Hover | Language descriptions |
 | Formatting | Whole-document edits for valid source |
 | Optional app catalog | Startup screen choices, inherited panes, app/widget settings, merged validation and provenance |
 
@@ -117,9 +117,8 @@ myr-config format ui.myr --check
 
 In Neovim, call `vim.lsp.buf.format()`. Formatting is not forced on save.
 The shared formatter uses two-space indentation, expands JSON5 containers, aligns
-grid columns recursively, and preserves comments, literal spellings, and declaration
-order. It checks that tokens and every nested grid are unchanged before returning
-a replacement.
+grid columns, and preserves comments, literal spellings, and declaration order.
+It checks that tokens and grid rows are unchanged before returning a replacement.
 
 > [!NOTE]
 > The CLI writes to stdout. Do not redirect it onto its input file: the shell would

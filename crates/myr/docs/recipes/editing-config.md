@@ -32,11 +32,6 @@ Apps register these commands using the integration below; the layout demo includ
 them. Application buffers contain the merged `app` block, including custom keys.
 Pane-wide buffers exclude screen-specific layers. Screen-pane buffers include them.
 
-[Nested grids](../layout.md#nest-independent-grids) appear as active `group`
-declarations, with child sizing and responsive variants. A title-only edit leaves
-the tree inherited. Geometry edits replace the whole layout; restoring the
-inherited tree removes its override. Unrelated blocks and comments remain intact.
-
 ## See what a save writes
 
 Suppose the active pane inherits `border: true` and `title: 'documents'` from the app.

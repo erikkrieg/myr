@@ -83,21 +83,9 @@ several screens, so hover labels each screen's effective value. Without a catalo
 syntax validation remains available and inherited pane references are not guessed
 or rejected. `myr-config check` labels that distinction explicitly.
 
-## Nested layouts and compatibility
+## Catalog compatibility
 
-Catalog version **5** records `GroupSpec` trees, including local variants, sizing,
-and source information. Export never flattens or omits groups. The CLI and LSP
-use the shared validator for both inherited trees and `.myr` group declarations.
-Catalog panes remain globally available; local group completion comes from the
-source grid containing the cursor.
-
-| Catalog | Current tools | Older tools |
-| --- | --- | --- |
-| Version 5, flat or nested | Supported | Reject the unsupported version |
-| Version 4, flat | Supported | Supported by version-4 readers |
-| Version 4 containing groups | Rejected: nested grids require version 5 | Do not send nested data to these readers |
-
-Re-export and update the CLI/LSP together when adopting groups. Nested `.myr`
-syntax uses the existing version-5 model; it introduces no new catalog version.
-[Screen and file scoped buffers](../crates/myr/docs/recipes/editing-config.md)
-serialize the full active tree and keep unchanged geometry inherited.
+The current format is **version 6**. It stores flat cells and terminal-size
+variants. CLI and LSP readers reject older versions with a request to re-export;
+they never silently drop old sizing or group data. Re-export the catalog with the
+updated application and update the CLI/LSP together.

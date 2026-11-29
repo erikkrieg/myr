@@ -47,7 +47,6 @@ LSP, and editor assets. Read the applicable `AGENTS.md` before making changes.
 | `just ui-background` | Slow loads, saves, failure, and stale worker results |
 | `just ui-shared-data` | Shared app queries, independent views, and saves after navigation |
 | `just ui-layout` | Embedded defaults, user overrides, and config editing |
-| `just ui-composition` | Compare flat grids and experimental nested Rust groups |
 
 Arguments pass through where supported, for example:
 
@@ -60,10 +59,6 @@ The layout demo otherwise reads `myr-demo.myr` from the working directory. Choos
 an explicit scratch path when experimenting, and do not commit personal settings.
 Its `app.myr` is embedded; changes there need a rebuild. User-file saves reload live.
 The [demo tour](../crates/myr/docs/playground.md) describes the interactions.
-
-The [composition investigation](design/layout-composition.md) explains the sizing
-comparison and its recommendation. Its nested model is private to the example;
-it does not add `.myr` syntax.
 
 For the smallest configuration example:
 

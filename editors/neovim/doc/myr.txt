@@ -22,7 +22,7 @@ directory on PATH. Neovim 0.11+ uses the standard LSP config: >lua
   require('myr').setup({ cmd = { '/absolute/path/to/myr-lsp' } })
 <
 Use the normal |vim.lsp| and |vim.diagnostic| commands for symbols, definitions,
-references, hover, completion and errors. No mappings or format-on-save hooks are installed.
+hover, completion and errors. No mappings or format-on-save hooks are installed.
 The server reports its available capabilities. Widget settings belong to the
 application; the plugin does not guess their schema.
 
@@ -58,46 +58,15 @@ columns, preserving comments and literals. Invalid files keep their text. This
 plugin does not enable format-on-save. Use matching server/runtime releases;
 :checkhealth myr reports the server identity and exported runtime revision.
 
-Grid sizing ~
-Each grid may start with a JSON5 options object: >
+Grid geometry ~
+A newline starts a row; spaces separate cells. Repeat pane names for rectangular
+spans. Columns and rows share space equally. Use terminal-size conditions to
+choose a complete alternative: >
     screen home [
-      {columns: [28, '1fr'], rows: [3, '1fr'], columnGap: 2, rowGap: 1}
-      header header
-      notes  table
+      records records notes
+    ] cols < 80 [
+      records
+      notes
     ]
 <
-Numbers fix a track's cell count; 'Nfr' weights the remaining space. Omitted
-tracks are equally flexible. Gaps default to zero. Each responsive grid owns its
-sizing. The LSP offers sizing keys, hover help and source-located diagnostics.
-
-Nested grids ~
-Define groups after the rows of their containing grid: >
-    screen home [
-      work side
-      group work [records details] cols < 60 [records]
-      group side [notes]
-    ]
-<
-Group names resolve only inside that grid. Each child has its own sizing and
-ordered variants, tested against the rectangle allocated by its parent. Groups
-add no widgets or settings layers. Existing flat cells named group still work.
-Syntax highlights declarations, local variants and JSON5 sizing. The LSP provides
-local completion, symbols, hover, definition and same-file references. Formatting
-and scoped screen/file editing preserve the complete tree.
-
-Application settings ~
-One unnamed block holds application-wide settings: >
-    app {startScreen: 'home', banner: 'My workspace'}
-<
-Myr owns startScreen (screen name or null); other keys belong to the app contract.
-Startup selection does not navigate during live reload. With an app catalog, the
-LSP completes declared keys and screen choices and explains effective values.
-Use :editAppConfig in supporting apps for a scoped, active-value editing buffer.
-
-SOURCE                                                        *myr-source*
-
-This runtime is generated from https://github.com/erikkrieg/myr/tree/main/editors/neovim.
-SOURCE.json in distributed plugins records the reviewed commit. Report issues
-against Myr; do not edit the generated repository directly.
-
- vim:tw=78:ts=8:ft=help:norl:
+JSON5 settings belong to app, pane and screen declarations, outside grid brackets.

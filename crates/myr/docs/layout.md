@@ -8,9 +8,7 @@
 - [Read your first layout](#read-your-first-layout)
 - [Application settings](#application-settings)
 - [Grids](#grids)
-  - [Size tracks and add gaps](#size-tracks-and-add-gaps)
   - [Adapt to terminal size](#adapt-to-terminal-size)
-  - [Nest independent grids](#nest-independent-grids)
 - [Optional floating panes](#optional-floating-panes)
 - [Settings](#settings)
 - [Override priority](#override-priority)
@@ -100,73 +98,42 @@ without becoming a focus target; its cells need not form a rectangle.
 | At least one real pane | A grid containing only `empty` |
 | Names registered in the pane catalog | An unknown pane implementation |
 
-Cells can also reference a [local group](#nest-independent-grids), giving that
-rectangle its own grid. Groups share the same model as Rust `GroupSpec` values.
-
-### Size tracks and add gaps
-
-Put an optional JSON5 sizing block **first inside each grid**:
-
 ```text
-screen workspace [
-  { columns: [28, '1fr'], rows: [3, '1fr'], columnGap: 2, rowGap: 1 }
-  header header
-  notes  table
-] cols < 90 [
-  { rows: [3, '1fr'], rowGap: 1 }
-  header
-  table
+screen home [
+  documents documents preview
 ]
 ```
 
-The header spans the full width and stays three cells high. Below it, `notes`
-stays 28 cells wide and `table` fills the remaining width. The narrow variant
-omits `notes` and gives the table the full width. Register these panes in the app
-before using the example.
+This is **one row and three equal columns**. `documents` spans two columns;
+`preview` takes the third. Add newlines for more rows:
 
-| Grid option | Values | Default |
-| --- | --- | --- |
-| `columns` | One track per grid column | Equal flexible tracks |
-| `rows` | One track per grid row | Equal flexible tracks |
-| `columnGap` | Integer cells between columns, 0–65535 | `0` |
-| `rowGap` | Integer cells between rows, 0–65535 | `0` |
+```text
+screen home [
+  documents documents preview
+  documents documents summary
+]
+```
 
-A track is either a **fixed cell count** (`28`) or a **flexible weight** (`'1fr'`).
-Counts and weights are positive integers up to 65535. For example, `'1fr'` and
-`'2fr'` split the space left after fixed tracks and gaps in a 1:2 ratio. Cumulative
-boundaries round down to whole cells, keeping adjacent tracks aligned. If every
-track is fixed, unused space remains at the right or bottom.
+Rows also share space equally. The document pane spans both rows, while preview
+and summary each take half the height. Boundaries round down to terminal cells;
+neighboring panes meet without a configurable gap.
 
-Gaps appear only between tracks, not at the outer edges. A spanning pane covers
-its internal gaps. Sizes include pane borders and padding: a bordered pane with
-one content line normally needs at least three rows.
-
-Each responsive grid has its own sizing; omitted options use the defaults above,
-not the preceding variant's options. Sizing travels with the complete layout when
-[overriding a screen](#layout-inheritance-is-all-or-nothing). Scoped config editing
-keeps unchanged sizing inherited; valid changes take effect through the app's
-normal configuration reload.
-
-> [!IMPORTANT]
-> Unknown sizing keys, incorrect track counts and invalid numbers are errors.
-> Fixed sizes plus gaps must fit the terminal coordinate limit. At render time,
-> Myr returns `ArrangeError::Grid` if they exceed the available area, or
-> `ArrangeError::Pane` if an allocated pane is below its declared minimum.
-> Minimums do not silently change weights or shrink fixed tracks. Supply a smaller
-> responsive layout when needed.
-
-The same definition is available without a config parser:
+The Rust API uses the same cells:
 
 ```rust
-use myr::layout::{GridSpec, LayoutSpec, Track};
+use myr::layout::{GridSpec, LayoutSpec};
 
-let layout = LayoutSpec::new(
-    GridSpec::rows(&[&["header", "header"], &["notes", "table"]])
-        .with_columns(&[Track::Fixed(28), Track::Flex(1)])
-        .with_rows(&[Track::Fixed(3), Track::Flex(1)])
-        .with_gaps(2, 1),
-);
+let layout = LayoutSpec::new(GridSpec::rows(&[
+    &["documents", "documents", "preview"],
+    &["documents", "documents", "summary"],
+]));
 ```
+
+Grid geometry consists only of cells and rectangular spans. Use terminal-size
+variants to change the arrangement. Fixed/flexible track settings, gap options,
+and nested group declarations are not supported in Rust or `.myr`.
+If a pane cannot meet its declared minimum, arrangement returns
+`ArrangeError::Pane`; define a smaller variant for that terminal size.
 
 ### Adapt to terminal size
 
@@ -189,59 +156,6 @@ without losing its state. See [temporary pane access](recipes/omitted-panes.md).
 > [!NOTE]
 > Grid brackets are **not JSON arrays**. Use spaces and newlines between pane names,
 > not commas. The `{ ... }` settings blocks are JSON5.
-
-### Nest independent grids
-
-Declare a `group` **inside its containing grid, after all cell rows**. Reference
-its name in those rows, just as you would place a pane:
-
-```text
-screen workspace [
-  { columns: ['1fr', 28], columnGap: 2 }
-  work side
-
-  group work [
-    { rows: [8, '1fr'], rowGap: 1 }
-    records
-    details
-  ] rows < 13 [records]
-
-  group side [
-    { rows: ['1fr', 6], rowGap: 1 }
-    summary
-    activity
-  ] rows < 11 [summary]
-]
-```
-
-Register the four leaf panes in the app. `work` and `side` are geometry-only names;
-they add no widgets, focus stops, or settings layers. The left and right columns
-now divide their height independently.
-
-| Rule | Behavior |
-| --- | --- |
-| Scope | A group is visible only to cells of the grid containing its definition |
-| Identity | Names are case-sensitive, unique in that grid, and cannot shadow a catalog pane |
-| Placement | Every group must be placed; repeated cells must form a filled rectangle |
-| Child variants | Test the rectangle allocated to that group; first match wins |
-| Sibling membership | A pane cannot appear in two sibling regions, including their alternatives |
-| Settings | Size each child with the JSON5 block inside its grid; groups have no settings block |
-
-Groups can contain further groups. Separate grids, including responsive variants,
-may define the same group name independently. There are no references to a group
-in another grid. To reuse a pane in different arrangements, put those alternatives
-in one layout rather than two siblings.
-
-`group` is contextual: it starts a declaration only when followed by a name and
-`[`. Existing flat cells such as `[group rows]` remain valid. Names may be quoted;
-comments and whitespace can separate declaration tokens.
-
-The formatter indents child grids and preserves comments. The LSP offers local
-group completion, symbols, hover, definition and references; Neovim highlights
-the same syntax. [Scoped editing](recipes/editing-config.md) shows the active tree.
-An unchanged save inherits; a geometry edit replaces the whole tree and its variants.
-
-See [the equivalent Rust API and host integration](recipes/grid-groups.md).
 
 ## Optional floating panes
 
@@ -381,8 +295,7 @@ array items.
 such as `Issues` and `issues` in the same namespace. These warnings are advisory;
 intentionally distinct spellings stay legal and exact-name overrides add no warning.
 
-Files are bounded to 1 MiB. JSON5 allows 64 nesting levels; layouts allow 16 child
-group levels, 4096 regions and 65536 cells across all variants. Source positions use UTF-8
+Parsing is bounded to 1 MiB and 64 levels of nesting. Source positions use UTF-8
 byte ranges and one-based line/character locations. Failed candidates do not
 partially replace an active layout.
 
