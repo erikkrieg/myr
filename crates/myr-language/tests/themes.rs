@@ -178,3 +178,22 @@ fn contrast_diagnostics_use_user_values_over_catalog_defaults() {
     .unwrap();
     assert!(diagnostics::warnings(&corrected, Some(&catalog)).is_empty());
 }
+
+#[test]
+fn every_builtin_can_be_selected_inherited_and_not_shadowed() {
+    for builtin in BuiltinTheme::ALL {
+        let name = builtin.name();
+        let document = parse("user.myr", &format!("app {{theme:'{name}'}}")).unwrap();
+        let settings = ThemeSettings::from_options(&document.overrides.app.unwrap().value).unwrap();
+        assert_eq!(settings.name.value, name);
+        assert_eq!(themes::load(&settings.source).unwrap(), builtin.palette());
+        let definition = parse_options("theme.json5", &format!("{{base:'{name}'}}")).unwrap();
+        assert_eq!(
+            Palette::from_options(&definition).unwrap(),
+            builtin.palette()
+        );
+        assert!(builtin.palette().contrast_warnings().is_empty(), "{name}");
+        let shadow = parse("user.myr", &format!("app {{themes:{{'{name}':{{}}}}}}")).unwrap();
+        assert!(ThemeSettings::from_options(&shadow.overrides.app.unwrap().value).is_err());
+    }
+}

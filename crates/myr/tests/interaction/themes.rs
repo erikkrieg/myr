@@ -279,7 +279,7 @@ mod config {
             "app {themes:{inline:{base:'slate'}, dusk:{file:'dusk.json5'}, missing:{file:'missing.json5'}}}").unwrap();
         let config = app().resolve(&doc.overrides).unwrap();
         let choices = config.theme_choices(true);
-        assert_eq!(choices.len(), 7);
+        assert_eq!(choices.len(), BuiltinTheme::ALL.len() + 3);
         assert_eq!(
             choices
                 .iter()
@@ -470,7 +470,7 @@ mod picker {
         assert!(
             matches!(result, Outcome::Message(ThemePickerResult::Preview(s)) if s.name == "paper")
         );
-        assert_eq!(key(&mut picker, KeyCode::Down), Outcome::Handled);
+        assert_eq!(key(&mut picker, KeyCode::Char('G')), Outcome::Handled);
         assert!(picker.error().unwrap().contains("Cannot read theme"));
         assert_eq!(key(&mut picker, KeyCode::Enter), Outcome::Handled);
         assert_eq!(

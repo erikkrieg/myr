@@ -43,6 +43,9 @@ impl ThemeChoice {
                     BuiltinTheme::Lavender => "Dark · pink and lavender",
                     BuiltinTheme::Slate => "Dark · blue and cyan",
                     BuiltinTheme::Paper => "Light · warm paper and purple",
+                    BuiltinTheme::CatppuccinMocha => "Dark · Catppuccin pastels",
+                    BuiltinTheme::CatppuccinLatte => "Light · Catppuccin, darker text accents",
+                    BuiltinTheme::Dracula => "Dark · vivid purple, cyan, pink and orange",
                 }
                 .into(),
                 theme: Ok(Theme::builtin(builtin, color)),

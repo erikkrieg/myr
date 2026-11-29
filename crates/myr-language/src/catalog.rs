@@ -68,8 +68,7 @@ pub struct AppExplanation {
     pub description: Option<String>,
 }
 
-pub const THEME_HELP: &str =
-    "Active built-in or custom theme name. Built-ins: terminal, lavender, slate, paper.";
+pub const THEME_HELP: &str = "Active built-in or custom theme name. Built-ins: terminal, lavender, slate, paper, catppuccin-mocha, catppuccin-latte, dracula.";
 pub const THEMES_HELP: &str = "Named custom themes: {base, colors} or {file}. Relative JSON5 file paths use the declaring config directory.";
 
 pub const START_SCREEN_HELP: &str = "Initial screen name, or null for the host default. Applies at startup; live reload does not navigate.";

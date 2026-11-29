@@ -928,6 +928,23 @@ mod tests {
     }
     #[test]
     fn themes_offer_builtin_names_palette_roles_and_custom_names() {
+        let document = OpenDocument::new("file:///user.myr", 1, "app {}".into());
+        for path in [
+            vec!["theme".into()],
+            vec!["themes".into(), "custom".into(), "base".into()],
+        ] {
+            let items = document.app_completion(&path, true);
+            for builtin in myr_layout::theme::BuiltinTheme::ALL {
+                assert!(
+                    items.as_array().unwrap().iter().any(|item| {
+                        item["label"] == builtin.name()
+                            && item["insertText"] == serde_json::to_string(builtin.name()).unwrap()
+                    }),
+                    "{}",
+                    builtin.name()
+                );
+            }
+        }
         for (text, path, value, label) in [
             ("app {}", vec![], false, "theme"),
             ("app {}", vec![], false, "themes"),

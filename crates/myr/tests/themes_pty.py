@@ -23,7 +23,9 @@ def showcase(binary, artifacts):
     with TemporaryDirectory(prefix="myr-themes-") as directory:
         config = Path(directory) / "user.myr"
         for name, bg in [("terminal", "default"), ("lavender", "181622"),
-                         ("slate", "17212d"), ("paper", "f5f1e9")]:
+                         ("slate", "17212d"), ("paper", "f5f1e9"),
+                         ("catppuccin-mocha", "1e1e2e"),
+                         ("catppuccin-latte", "eff1f5"), ("dracula", "282a36")]:
             config.write_text(f"app {{theme:'{name}'}}")
             ui = Session(binary, width=100, height=38, args=("--user-config", str(config)))
             try:
@@ -50,6 +52,36 @@ def showcase(binary, artifacts):
             ui.quit()
         finally:
             ui.close()
+
+
+def added_theme_picker(binary, artifacts):
+    for name, bg in [("catppuccin-mocha", "1e1e2e"),
+                     ("catppuccin-latte", "eff1f5"), ("dracula", "282a36")]:
+        with TemporaryDirectory(prefix="myr-builtin-picker-") as directory:
+            config = Path(directory) / "user.myr"
+            source = "app {theme:'lavender'}"
+            config.write_text(source)
+            ui = Session(binary, width=100, height=38, args=("--user-config", str(config)))
+            try:
+                ui.wait("Layout playground / Overview")
+                ui.send(":theme\r/" + name)
+                background(ui, bg)
+                ui.wait(name)
+                assert config.read_text() == source
+                ui.screenshot(artifacts, f"picker-{name}", scale=2)
+                ui.send("\r\r")
+                ui.settle()
+                assert "Themes" not in ui.text()
+                assert config.read_text() == source.replace("'lavender'", f'"{name}"')
+                ui.quit()
+            finally:
+                ui.close()
+            reopened = Session(binary, args=("--user-config", str(config)))
+            try:
+                background(reopened, bg)
+                reopened.quit()
+            finally:
+                reopened.close()
 
 
 def reload_file(binary, artifacts):
@@ -164,6 +196,7 @@ if __name__ == "__main__":
     if not args.picker_only:
         showcase(args.binary_dir / "showcase", args.artifacts)
         reload_file(args.binary_dir / "layout", args.artifacts)
+    added_theme_picker(args.binary_dir / "layout", args.artifacts)
     picker_workflow(args.binary_dir / "showcase", args.artifacts, workbench=True)
     picker_workflow(args.binary_dir / "layout", args.artifacts)
     print("Themes: requested terminal workflows passed")

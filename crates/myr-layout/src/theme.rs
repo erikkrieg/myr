@@ -104,10 +104,24 @@ pub enum BuiltinTheme {
     Slate,
     /// Warm light surfaces with purple, blue, teal and rust accents.
     Paper,
+    /// Catppuccin Mocha: dark surfaces with mauve, blue, teal and peach accents.
+    CatppuccinMocha,
+    /// Catppuccin Latte with darker foreground colors for text contrast.
+    CatppuccinLatte,
+    /// Dracula Classic colors with a darker focus surface for accent contrast.
+    Dracula,
 }
 impl BuiltinTheme {
     /// Every built-in theme in picker order.
-    pub const ALL: [Self; 4] = [Self::Terminal, Self::Lavender, Self::Slate, Self::Paper];
+    pub const ALL: [Self; 7] = [
+        Self::Terminal,
+        Self::Lavender,
+        Self::Slate,
+        Self::Paper,
+        Self::CatppuccinMocha,
+        Self::CatppuccinLatte,
+        Self::Dracula,
+    ];
     /// Case-sensitive name used by the configuration's `theme` and `base` settings.
     pub const fn name(self) -> &'static str {
         match self {
@@ -115,6 +129,9 @@ impl BuiltinTheme {
             Self::Lavender => "lavender",
             Self::Slate => "slate",
             Self::Paper => "paper",
+            Self::CatppuccinMocha => "catppuccin-mocha",
+            Self::CatppuccinLatte => "catppuccin-latte",
+            Self::Dracula => "dracula",
         }
     }
     /// Find a built-in theme by its exact configuration name.
@@ -196,6 +213,64 @@ impl BuiltinTheme {
                 code_string: Rgb(53, 99, 47),
                 code_number: Rgb(133, 81, 31),
                 code_literal: Rgb(128, 76, 159),
+            },
+            Self::CatppuccinMocha => Palette {
+                text: Rgb(205, 214, 244),
+                background: Rgb(30, 30, 46),
+                muted: Rgb(166, 173, 200),
+                accent: Rgb(203, 166, 247),
+                accent2: Rgb(137, 180, 250),
+                accent3: Rgb(148, 226, 213),
+                accent4: Rgb(250, 179, 135),
+                positive: Rgb(166, 227, 161),
+                negative: Rgb(243, 139, 168),
+                warning: Rgb(249, 226, 175),
+                busy: Rgb(180, 190, 254),
+                focus: Rgb(49, 50, 68),
+                code_key: Rgb(137, 180, 250),
+                code_string: Rgb(166, 227, 161),
+                code_number: Rgb(250, 179, 135),
+                code_literal: Rgb(203, 166, 247),
+            },
+            // Latte's original accents fail text contrast on its light surfaces.
+            // Darkened foregrounds preserve hue; base/crust surfaces stay upstream.
+            Self::CatppuccinLatte => Palette {
+                text: Rgb(76, 79, 105),
+                background: Rgb(239, 241, 245),
+                muted: Rgb(92, 95, 119),
+                accent: Rgb(126, 41, 238),
+                accent2: Rgb(10, 84, 232),
+                accent3: Rgb(17, 108, 114),
+                accent4: Rgb(171, 63, 1),
+                positive: Rgb(45, 112, 30),
+                negative: Rgb(195, 14, 53),
+                warning: Rgb(137, 87, 18),
+                busy: Rgb(126, 41, 238),
+                focus: Rgb(220, 224, 232),
+                code_key: Rgb(10, 84, 232),
+                code_string: Rgb(45, 112, 30),
+                code_number: Rgb(171, 63, 1),
+                code_literal: Rgb(126, 41, 238),
+            },
+            Self::Dracula => Palette {
+                text: Rgb(248, 248, 242),
+                background: Rgb(40, 42, 54),
+                // Muted adds DIM; using comment blue here would dim labels twice.
+                muted: Rgb(248, 248, 242),
+                accent: Rgb(189, 147, 249),
+                accent2: Rgb(139, 233, 253),
+                accent3: Rgb(255, 121, 198),
+                accent4: Rgb(255, 184, 108),
+                positive: Rgb(80, 250, 123),
+                negative: Rgb(255, 85, 85),
+                warning: Rgb(241, 250, 140),
+                busy: Rgb(139, 233, 253),
+                // Upstream's opaque current-line fallback keeps purple/pink readable.
+                focus: Rgb(53, 55, 71),
+                code_key: Rgb(139, 233, 253),
+                code_string: Rgb(241, 250, 140),
+                code_number: Rgb(255, 184, 108),
+                code_literal: Rgb(189, 147, 249),
             },
         }
     }
@@ -305,9 +380,10 @@ impl Palette {
         options.only(&["base", "colors"])?;
         let base = match options.optional("base") {
             Some(value) => BuiltinTheme::named(&value.string()?.value).ok_or_else(|| {
-                value.error(
-                    "Theme base must name a built-in theme: terminal, lavender, slate, paper",
-                )
+                value.error(format!(
+                    "Theme base must name a built-in theme: {}",
+                    BuiltinTheme::ALL.map(BuiltinTheme::name).join(", "),
+                ))
             })?,
             None => BuiltinTheme::Terminal,
         };
@@ -451,11 +527,10 @@ mod tests {
 
     #[test]
     fn built_in_rgb_accents_are_distinct_and_readable_on_both_surfaces() {
-        for builtin in [
-            BuiltinTheme::Lavender,
-            BuiltinTheme::Slate,
-            BuiltinTheme::Paper,
-        ] {
+        for builtin in BuiltinTheme::ALL
+            .into_iter()
+            .filter(|t| *t != BuiltinTheme::Terminal)
+        {
             let palette = builtin.palette();
             let accents = palette.accents();
             for (index, accent) in accents.iter().enumerate() {
