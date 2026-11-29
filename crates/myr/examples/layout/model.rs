@@ -122,7 +122,33 @@ pub fn definitions() -> (PaneCatalog, Vec<ScreenSpec>) {
             .with_gaps(0, 1)
             .into(),
     ));
+    let mut work = LayoutSpec::new(
+        GridSpec::rows(&[&["header"], &["table"]])
+            .with_rows(&[Track::Fixed(3), Track::Flex(1)])
+            .with_gaps(0, 1),
+    );
+    work.variants.push((
+        Condition::Compare(Dimension::Rows, Comparison::Less, 12).into(),
+        GridSpec::rows(&[&["table"]]).into(),
+    ));
+    let mut side = LayoutSpec::new(
+        GridSpec::rows(&[&["notes"], &["summary"]])
+            .with_rows(&[Track::Flex(1), Track::Fixed(6)])
+            .with_gaps(0, 1),
+    );
+    side.variants.push((
+        Condition::Compare(Dimension::Rows, Comparison::Less, 16).into(),
+        GridSpec::rows(&[&["summary"]]).into(),
+    ));
+    let groups = LayoutSpec::new(
+        GridSpec::rows(&[&["work", "side"]])
+            .with_columns(&[Track::Flex(1), Track::Fixed(28)])
+            .with_gaps(2, 0)
+            .with_group(GroupSpec::new("work", work))
+            .with_group(GroupSpec::new("side", side)),
+    );
     let screens = vec![
+        ScreenSpec::new("Groups", groups),
         ScreenSpec::new("Sizing", sized),
         ScreenSpec::new("Floating", LayoutSpec::new(GridSpec::rows(&[&["table"]])))
             .with_floating(&["notes"]),

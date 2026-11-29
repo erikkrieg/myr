@@ -40,3 +40,21 @@ screen Sizing [
 ]
 
 screen Floating { floating: ['notes'] } [table]
+
+// The two columns have independent row tracks and local responsive variants.
+screen Groups [
+  { columns: ['1fr', 28], columnGap: 2 }
+  work side
+
+  group work [
+    { rows: [3, '1fr'], rowGap: 1 }
+    header
+    table
+  ] rows < 12 [table]
+
+  group side [
+    { rows: ['1fr', 6], rowGap: 1 }
+    notes
+    summary
+  ] rows < 16 [summary]
+]
