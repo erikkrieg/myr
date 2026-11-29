@@ -4,6 +4,7 @@ mod neovim;
 mod recovery;
 pub use buffer::EditBuffer;
 mod session;
+mod theme;
 pub use session::ConfigEditor;
 use std::{
     fs,

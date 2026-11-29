@@ -107,6 +107,10 @@ impl ThemePicker {
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
     }
+    /// Keep the picker open when the host cannot save an accepted choice.
+    pub fn set_error(&mut self, error: impl Into<String>) {
+        self.error = Some(error.into());
+    }
     pub fn render_floating(&mut self, frame: &mut Frame, theme: Theme) {
         let height = (self.choices.len().min(10) as u16 + 4)
             .saturating_add(if self.error.is_some() { 3 } else { 0 });
