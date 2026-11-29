@@ -1,3 +1,6 @@
+#[path = "interaction/default_bindings.rs"]
+mod default_bindings;
+
 #[path = "interaction/input_dispatch.rs"]
 mod input_dispatch;
 

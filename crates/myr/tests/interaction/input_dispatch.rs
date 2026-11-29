@@ -3,7 +3,7 @@ use myr::{
     Widget,
     crossterm::event::{MouseButton, MouseEvent, MouseEventKind},
     interaction::{InputDispatcher, InputResult},
-    keys::KeymapOptions,
+    keys::{DefaultBindings, KeymapOptions},
     layout::*,
     pane::PaneHost,
     ratatui::{Frame, layout::Size},
@@ -115,7 +115,13 @@ fn pane_mode_bypasses_widget_filter_and_mouse_respects_focus_scope() {
     let mut widget = super::table_composition::widget();
     let mut focus = focus();
     let mut host = PaneHost::<()>::default();
-    let mut input = InputDispatcher::new(Keymap::new(Keymap::standard()).unwrap());
+    let mut input = InputDispatcher::new(
+        Keymap::new(Keymap::defaults([
+            DefaultBindings::Common,
+            DefaultBindings::PaneNavigation,
+        ]))
+        .unwrap(),
+    );
     for event in [
         key(KeyCode::Char('/')),
         Event::Paste("al".into()),
@@ -319,7 +325,13 @@ fn widget_context_drives_discovery_and_dispatch_until_pane_mode_takes_over() {
     let mut widget = super::table_composition::widget();
     let mut focus = focus();
     let mut host = PaneHost::<()>::default();
-    let mut input = InputDispatcher::new(Keymap::new(Keymap::standard()).unwrap());
+    let mut input = InputDispatcher::new(
+        Keymap::new(Keymap::defaults([
+            DefaultBindings::Common,
+            DefaultBindings::PaneNavigation,
+        ]))
+        .unwrap(),
+    );
     input
         .event(
             &mut host,

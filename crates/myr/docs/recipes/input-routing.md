@@ -8,12 +8,31 @@ It reuses `Keys`, `Keymap` and `PaneHost`; it does not own the app's widgets or 
 ## Set up once
 
 ```rust
-use myr::{interaction::InputDispatcher, keys::Keymap};
-let mut input = InputDispatcher::new(Keymap::new(Keymap::standard()).unwrap());
+use myr::{interaction::InputDispatcher, keys::{DefaultBindings, Keymap}};
+
+let bindings = Keymap::defaults([
+    DefaultBindings::Common,
+    DefaultBindings::PaneNavigation,
+]);
+let mut input = InputDispatcher::new(Keymap::new(bindings).unwrap());
 ```
 
-Supply your own validated keymap to expose only the host actions your app handles.
+Select the host interactions your app handles, then append application bindings
+before calling `Keymap::new`. Conflicting keys still fail validation.
 Use `set_keymap` when those bindings change; it cancels pending key sequences.
+
+| Default set | Included interaction |
+| --- | --- |
+| `Common` | `:` commands, `?` help in Normal and Pane modes, Escape |
+| `PaneNavigation` | `p` enters Pane mode; directional keys and `w` navigate; Enter/Escape/`p` finish; Tab/Shift-Tab cycle panes |
+| `ScreenNavigation` | `h` opens the parent screen or closes a floating pane |
+| `Rows`, `List`, `Input`, `Preview`, `Button` | Existing defaults scoped to that widget kind |
+
+Retained widgets supply their own bindings to the dispatcher. Leave widget-kind
+sets out of the host keymap when using these widgets, so disabled table controls
+and unsupported actions stay out of help and commands. The widget-kind sets are
+available for hosts composing lower-level controls. `Keymap::standard()` continues
+to return every set. Repeating or reordering sets does not duplicate bindings.
 
 ## Dispatch to the retained widget
 

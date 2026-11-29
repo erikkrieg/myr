@@ -376,6 +376,62 @@ pub(crate) const fn reserved_normal_key(key: char) -> bool {
     false
 }
 
+/// Opt-in subsets of [`Keymap::standard`]. Retained widgets supply their own
+/// bindings; select widget-kind sets only when the host handles those actions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DefaultBindings {
+    /// Commands, contextual help (including Pane mode), and Escape.
+    Common,
+    /// Enter/leave Pane mode, directional focus, and Tab/Shift-Tab cycling.
+    PaneNavigation,
+    /// `h` opens the parent screen or closes a floating pane.
+    ScreenNavigation,
+    /// Row movement, filtering, marking, visual selection, and activation.
+    Rows,
+    /// Single-selection movement, filtering, and activation.
+    List,
+    /// Input editing and acceptance.
+    Input,
+    /// Preview activation.
+    Preview,
+    /// Button activation.
+    Button,
+}
+
+impl DefaultBindings {
+    fn includes(self, binding: &Binding) -> bool {
+        match self {
+            Self::Common => {
+                binding.kind.is_none()
+                    && matches!(
+                        binding.action,
+                        Action::Commands | Action::Help | Action::Escape
+                    )
+            }
+            Self::PaneNavigation => {
+                binding.kind.is_none()
+                    && matches!(
+                        binding.action,
+                        Action::PaneMode
+                            | Action::NormalMode
+                            | Action::FocusNext
+                            | Action::FocusPrevious
+                            | Action::FocusLeft
+                            | Action::FocusRight
+                            | Action::FocusUp
+                            | Action::FocusDown
+                    )
+            }
+            Self::ScreenNavigation => binding.kind.is_none() && binding.action == Action::Parent,
+            Self::Rows => binding.kind == Some(Kind::Rows),
+            Self::List => binding.kind == Some(Kind::List),
+            Self::Input => binding.kind == Some(Kind::Input),
+            Self::Preview => binding.kind == Some(Kind::Preview),
+            Self::Button => binding.kind == Some(Kind::Button),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct KeymapOptions {
     pub counted_motions: bool,
@@ -522,6 +578,32 @@ impl Keymap {
         )
         .expect("Command names validated by Keymap")
     }
+    /// Select default sets without importing unsupported host actions.
+    ///
+    /// Set order and repeated sets do not change the result. Append application
+    /// bindings, then validate with [`Self::new`] or [`Self::with_options`].
+    /// Widgets still contribute their bindings through `InputDispatcher`.
+    ///
+    /// ```
+    /// use myr::keys::{Action, Binding, DefaultBindings, Key, Keymap};
+    /// let mut bindings = Keymap::defaults([
+    ///     DefaultBindings::Common,
+    ///     DefaultBindings::PaneNavigation,
+    /// ]);
+    /// bindings.push(Binding::new(vec![Key::char('q')], Action::Custom("quit"), "Quit"));
+    /// let map = Keymap::new(bindings)?;
+    /// # Ok::<(), String>(())
+    /// ```
+    pub fn defaults(sets: impl IntoIterator<Item = DefaultBindings>) -> Vec<Binding> {
+        let sets: Vec<_> = sets.into_iter().collect();
+        Self::standard()
+            .into_iter()
+            .filter(|binding| sets.iter().any(|set| set.includes(binding)))
+            .collect()
+    }
+
+    /// All host and widget-kind defaults. For retained widgets, prefer selecting
+    /// host sets with [`Self::defaults`] and letting widgets supply their actions.
     pub fn standard() -> Vec<Binding> {
         use Action::*;
         use KeyCode::{BackTab, Enter, Esc, Tab};
