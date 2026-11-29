@@ -1,3 +1,6 @@
+#[path = "interaction/table_composition.rs"]
+mod table_composition;
+
 #[path = "interaction/pane_access.rs"]
 mod pane_access;
 

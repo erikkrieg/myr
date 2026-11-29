@@ -7,6 +7,7 @@
 
 - [Compose the two](#compose-the-two)
 - [The widget contract](#the-widget-contract)
+- [Tables include their interaction](#tables-include-their-interaction)
 - [Settings belong to the widget contract](#settings-belong-to-the-widget-contract)
 - [Fixed and floating are placements](#fixed-and-floating-are-placements)
 - [Give panes discoverable focus keys](#give-panes-discoverable-focus-keys)
@@ -66,6 +67,53 @@ does with `FormSession`.
 > [!IMPORTANT]
 > Retain widgets or their state between frames. Recreating a widget on every draw
 > can lose a filter, caret, selection, or scroll position.
+
+## Tables include their interaction
+
+Retain a `TableWidget` to get table controls, filter editing, sort selection,
+keyboard input, mouse input, and contextual bindings together:
+
+```rust
+use myr::{
+    Widget,
+    picker::{Item, Picker},
+    table::{Column, Direction, Table, TableOptions, TableSession, TableWidget},
+};
+
+let records = vec![(1, ("System", 42_u64)), (2, ("Archive", 128))];
+let items = records.iter().map(|(id, (name, _))| Item::new(*id, *name, "")).collect();
+let table = Table::new(vec![
+    Column::text("Disk", |r: &(&str, u64)| r.0.to_owned().into()).unsortable(),
+    Column::value("Used", |r: &(&str, u64)| format!("{} GiB", r.1).into())
+        .sort_by(|r| r.1).default_sort(Direction::Descending),
+], records, None).unwrap();
+let mut disks = TableWidget::new(TableSession::new(table, Picker::new(items).unwrap()).unwrap());
+disks.configure(&TableOptions { activate: true, ..Default::default() });
+```
+
+Render with `Pane::with_widget(&mut disks)`, forward widget events, and include
+`disks.bindings(pane_id)` in contextual help. `/` edits the filter; `s` opens
+an in-pane sort chooser. The same controls work when the pane floats. Enabling
+`activate` makes Enter return the selected record ID for the app to interpret.
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `filtering` | `true` | Filter control, input and binding |
+| `sorting` | `true` | Sort control and chooser when the table has sortable columns |
+| `multi_select` | `false` | Marks and visual selection |
+| `activate` | `false` | Row activation messages |
+| `filter_input` | `BottomBorder` | Placement of the filter input within the pane |
+
+Disabling sorting hides its interaction; it preserves the current order and sort
+choice. Disabling filtering clears the query. Applying unchanged options preserves
+an in-progress interaction. `replace_items(table, items)` updates a locally
+filtered table while retaining its query, sort, cursor and scroll state; a filter
+cancel uses the latest records. App-filtered projections use
+`session.replace(table, picker, visible_ids)` instead.
+
+These Rust options do not register a `.myr` schema or expose column configuration.
+The app decides which settings to decode and forwards them through `configure`.
+For custom controls, keep using the lower-level `TableSession` or `Table::view`.
 
 ## Settings belong to the widget contract
 

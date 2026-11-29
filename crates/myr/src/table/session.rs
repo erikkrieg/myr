@@ -77,7 +77,7 @@ impl<Id: Ord + Clone> TableSession<Id> {
         }
         Ok(())
     }
-    fn apply_sort(&mut self) -> Result<(), &'static str> {
+    pub(super) fn apply_sort(&mut self) -> Result<(), &'static str> {
         if self.table.sorting_enabled() {
             self.table.sort(&mut self.picker.rows, self.sort)?;
             self.sort = self.sort.or(self.table.default_sort());
@@ -134,6 +134,43 @@ impl<Id: Ord + Clone> TableSession<Id> {
         self.table = table;
         self.picker = picker;
         self.picker.rows.cancel_visual();
+        Ok(())
+    }
+    /// Replace locally filtered items, preserving the query, cursor and cancel snapshot.
+    /// Use `replace` when the application supplies a filtered projection.
+    pub fn replace_items(
+        &mut self,
+        table: Table<Id>,
+        items: Vec<crate::picker::Item<Id>>,
+    ) -> Result<(), &'static str> {
+        if self.filtering != Filtering::Picker {
+            return Err("Application filtering requires an explicit visible projection");
+        }
+        let snapshot = self
+            .filter
+            .is_some()
+            .then(|| Picker::new(items.clone()))
+            .transpose()?;
+        let mut picker = Picker::new(items)?;
+        Self::validate_rows(&table, &picker)?;
+        picker.query = self.picker.query.clone();
+        picker.refresh();
+        let visible = picker.rows.ids().to_vec();
+        self.replace(table, picker, visible)?;
+        if let (Some(filter), Some(mut picker)) = (&mut self.filter, snapshot) {
+            filter.update_snapshot(|query, rows| {
+                picker.query = TextInput::new(query);
+                picker.refresh();
+                rows.set_visible(picker.rows.ids().to_vec())
+                    .expect("Validated item IDs");
+                rows.retain_marks(|id| picker.item(id).is_some());
+                if self.table.sorting_enabled() {
+                    self.table
+                        .sort(rows, self.sort)
+                        .expect("Retained table sort");
+                }
+            });
+        }
         Ok(())
     }
     pub fn begin_filter(&mut self) {

@@ -1,3 +1,5 @@
+mod composition;
+pub use composition::{TableOptions, TableWidget};
 mod settings;
 pub use settings::{ColumnInfo, TableSettings};
 mod session;
