@@ -2,7 +2,8 @@
 
 [Documentation](../guide.md) / Reference / Palettes
 
-Every Myr theme supplies the same **14 colors**. Widgets use these shared meanings;
+Every Myr theme supplies the same **16 colors**, including four general-purpose accents.
+Apps choose what the accents represent;
 custom themes work across applications without adding widget-specific color names.
 For selection, custom files and live preview, see [Choose or create a theme](../recipes/themes.md).
 
@@ -10,6 +11,7 @@ For selection, custom files and live preview, see [Choose or create a theme](../
 <summary>Table of contents</summary>
 
 - [Built-in palettes](#built-in-palettes)
+- [Four accents](#four-accents)
 - [Where each color is used](#where-each-color-is-used)
 - [Exact values](#exact-values)
 - [Accepted color values](#accepted-color-values)
@@ -22,16 +24,37 @@ For selection, custom files and live preview, see [Choose or create a theme](../
 | Theme | Surface | Character |
 | --- | --- | --- |
 | `terminal` (default) | Your terminal's background | Terminal text and ANSI colors; fixed dark focus background |
-| `lavender` | Dark plum | Pink accents, lavender charts |
-| `slate` | Dark blue-gray | Cyan accents, blue charts |
-| `paper` | Warm light | Dark text, purple accents |
+| `lavender` | Dark plum | Pink, lavender, teal and gold accents |
+| `slate` | Dark blue-gray | Cyan, blue, lavender and peach accents |
+| `paper` | Warm light | Dark text; purple, blue, teal and rust accents |
 
-![Palette swatches for all fourteen colors in Terminal, Lavender, Slate and Paper, with text, selection, status, chart and JSON5 samples.](../../../../docs/assets/palettes.svg)
+![Palette swatches for all sixteen colors in Terminal, Lavender, Slate and Paper, with text, selection, status, accent and JSON5 samples.](../../../../docs/assets/palettes.svg)
 
 These are color illustrations, not terminal screenshots. Swatches show raw colors;
 Myr also applies dim emphasis to `muted` and bold emphasis to selected items.
 **Terminal swatches are illustrative:** ANSI and `default` colors follow your
 terminal's palette. RGB colors, including Terminal's `focus`, have fixed values.
+
+## Four accents
+
+![Four accents in each theme, shown side by side on the normal and selected-row backgrounds.](../../../../docs/assets/accents.svg)
+
+`accent`, `accent2`, `accent3` and `accent4` have no domain meaning. Use them for
+categories, identities, chart series or other distinctions in your app. Myr also
+uses the primary `accent` for focus borders and prompts. Status colors such as
+`positive`, `negative` and `warning` retain their meanings.
+
+Every accent in **Lavender, Slate and Paper** has at least **4.5:1 contrast**
+against both `background` and `focus`. This uses the
+[W3C normal-text contrast target](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html).
+It measures foreground/background contrast, not how well two accents can be told
+apart; keep labels alongside color distinctions.
+
+> [!NOTE]
+> Custom themes with lower measurable contrast **warn and remain selectable**.
+> The theme picker shows the weakest pair; CLI, LSP and configuration reloads
+> report the affected pairs. ANSI, indexed and `default` colors are controlled by
+> the terminal and cannot be measured from the theme alone.
 
 ## Where each color is used
 
@@ -41,10 +64,12 @@ terminal's palette. RGB colors, including Terminal's `focus`, have fixed values.
 | `background` | The surface behind a pane's content, including floating panes | `palette.background`; `Theme::base_style()` |
 | `muted` | A command description, field label or unfocused pane border | `palette.muted`; `Role::Muted` adds dim |
 | `accent` | The focused pane's border/title, a `:` prompt or scroll thumb | `palette.accent`; `Role::Accent` |
+| `accent2` | An app-selected category or series | `palette.accent2`; `Role::Accent2` |
+| `accent3` | Another category or identity | `palette.accent3`; `Role::Accent3` |
+| `accent4` | A fourth accent for app-defined emphasis | `palette.accent4`; `Role::Accent4` |
 | `positive` | A **Saved** result or a value with positive meaning | `palette.positive`; `Role::Positive` |
 | `negative` | A **Failed** result or a value with negative meaning | `palette.negative`; `Role::Negative` |
 | `warning` | A retry warning or an incomplete result needing attention | `palette.warning`; `Role::Warning` |
-| `chart` | A time-series line or bar-chart marks | `palette.chart`; `Role::Chart` |
 | `busy` | The spinner beside **Loading** or **Saving** | `palette.busy`; `Role::Busy` |
 | `focus` | The background behind the selected table row or select option | `palette.focus`; `Theme::cursor()` |
 | `codeKey` | `name` in `{ name: 'Ada' }` | `palette.code_key`; `Role::CodeKey` |
@@ -71,16 +96,43 @@ A custom theme inherits omitted colors from its built-in `base` (default: `termi
 | `background` | `default` | `#181622` | `#17212d` | `#f5f1e9` |
 | `muted` | `default` | `#c1b7d0` | `#afbfce` | `#626273` |
 | `accent` | `magenta` | `#f080cb` | `#75c8e7` | `#6e43a3` |
+| `accent2` | `blue` | `#b9a0f3` | `#8aaff1` | `#315ea8` |
+| `accent3` | `cyan` | `#7edbd0` | `#c8aceb` | `#146b65` |
+| `accent4` | `yellow` | `#efc68d` | `#e9b38c` | `#94451e` |
 | `positive` | `green` | `#7cdda4` | `#8bd6ab` | `#226b42` |
 | `negative` | `red` | `#ff8292` | `#f18c9c` | `#b22d49` |
 | `warning` | `yellow` | `#f2cd86` | `#edc78d` | `#895700` |
-| `chart` | `blue` | `#b9a0f3` | `#8aaff1` | `#315ea8` |
 | `busy` | `blue` | `#b9a0f3` | `#75c8e7` | `#6e43a3` |
 | `focus` | `#2b273f` | `#353047` | `#2c4054` | `#ded7eb` |
 | `codeKey` | `cyan` | `#a1dce6` | `#75c8e7` | `#226375` |
 | `codeString` | `green` | `#9bd8ad` | `#8bd6ab` | `#35632f` |
 | `codeNumber` | `yellow` | `#eac28a` | `#edc78d` | `#85511f` |
 | `codeLiteral` | `magenta` | `#d7a6ef` | `#c8aceb` | `#804c9f` |
+
+<details>
+<summary>Measured accent contrast</summary>
+
+| Theme | Accent | Normal background | Selected background |
+| --- | --- | --- | --- |
+| `terminal` | `accent` | Terminal-defined | Terminal-defined |
+| `terminal` | `accent2` | Terminal-defined | Terminal-defined |
+| `terminal` | `accent3` | Terminal-defined | Terminal-defined |
+| `terminal` | `accent4` | Terminal-defined | Terminal-defined |
+| `lavender` | `accent` | 7.36:1 | 5.20:1 |
+| `lavender` | `accent2` | 7.98:1 | 5.64:1 |
+| `lavender` | `accent3` | 10.99:1 | 7.77:1 |
+| `lavender` | `accent4` | 11.16:1 | 7.89:1 |
+| `slate` | `accent` | 8.65:1 | 5.68:1 |
+| `slate` | `accent2` | 7.34:1 | 4.82:1 |
+| `slate` | `accent3` | 8.17:1 | 5.36:1 |
+| `slate` | `accent4` | 8.74:1 | 5.74:1 |
+| `paper` | `accent` | 6.22:1 | 5.02:1 |
+| `paper` | `accent2` | 5.65:1 | 4.56:1 |
+| `paper` | `accent3` | 5.61:1 | 4.52:1 |
+| `paper` | `accent4` | 5.96:1 | 4.80:1 |
+
+</details>
+
 <!-- END GENERATED PALETTE VALUES -->
 
 ## Accepted color values

@@ -37,7 +37,7 @@ and spacing separate them. The default `terminal` theme uses ANSI colors with a
 ## Semantic roles
 
 See the [visual palette reference](reference/palettes.md) for swatches, exact values
-and usage examples for all 14 colors in every built-in theme.
+and usage examples for all 16 colors in every built-in theme.
 
 | Role | Rendering | Use |
 | --- | --- | --- |
@@ -48,7 +48,8 @@ and usage examples for all 14 colors in every built-in theme.
 | `Accent` | Accent color | Focused pane border/title, prompt marker, scroll thumb |
 | `Positive` / `Negative` | Positive / negative colors | Meaningful success/positive and error/negative values |
 | `Warning` | Warning color | Something requiring attention |
-| `Chart` / `Busy` | Chart / busy colors | Chart marks / spinner |
+| `Accent2` / `Accent3` / `Accent4` | Additional accent colors | App-defined categories, identities or chart series |
+| `Busy` | Busy color | Loading or saving spinner |
 
 Themes are shared across Myr applications. Custom widgets use the common palette;
 themes do not require names for a particular app's widgets. Gradients can derive

@@ -63,9 +63,11 @@ Labels carry the same meaning without relying on color. Edit the SVG source dire
 
 ## Generated palette reference
 
-`palettes.svg` is a labeled color illustration, not a terminal screenshot. The
+`palettes.svg` and `accents.svg` are labeled color illustrations, not terminal
+screenshots. The
 `palette_docs` Rust example reads `BuiltinTheme::ALL` and `BuiltinTheme::palette()`
-to generate the swatches and the marked value table in the
+to generate the swatches, normal/selected accent comparisons, and marked value
+and contrast tables in the
 [palette reference](../../crates/myr/docs/reference/palettes.md). Usage examples and
 explanations remain authored. ANSI/default swatches use an illustrative terminal
 palette; their labels retain the actual configured values.

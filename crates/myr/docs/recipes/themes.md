@@ -17,9 +17,9 @@ loading indicators, and JSON5 highlighting through shared semantic colors.
 | Theme | Appearance |
 | --- | --- |
 | `terminal` | Your terminal's foreground, background, and ANSI colors; Myr's original focus highlight. Default. |
-| `lavender` | Dark plum background, pink accent, lavender charts |
-| `slate` | Dark blue-gray background, cyan accent, blue charts |
-| `paper` | Warm light background, dark text, purple accent |
+| `lavender` | Dark plum background, pink, lavender, teal and gold accents |
+| `slate` | Dark blue-gray background, cyan, blue, lavender and peach accents |
+| `paper` | Warm light background, dark text, purple, blue, teal and rust accents |
 
 <details>
 <summary>Table of contents</summary>
@@ -79,6 +79,11 @@ app {
 case-sensitive and cannot replace a built-in name. User definitions merge with
 embedded definitions, so a user can override one color in an app's inline theme.
 
+The four general-purpose colors are `accent`, `accent2`, `accent3` and `accent4`.
+Changing a background can lower their contrast. The picker and config diagnostics
+warn about RGB accent pairs below 4.5:1 on `background` or `focus`, while still
+allowing preview, selection and saving. See the [accent comparison](../reference/palettes.md#four-accents).
+
 ## Share a theme file
 
 Put the palette in a JSON5 file, such as `~/.config/myr/themes/dusk.json5`:
@@ -110,15 +115,15 @@ a global theme directory. A definition uses either `file` or `base`/`colors`.
 To switch an inherited inline definition to a file, give the file-backed theme
 a new name. Theme files cannot include other files or inherit custom themes.
 
-Configuration resolution reads only the selected file. Opening the picker loads
-all configured choices once. Invalid colors, unknown keys, and missing selected
-files produce configuration diagnostics with source locations. An unavailable
+Configuration resolution loads the selected palette. Contrast diagnostics also read
+explicitly referenced theme files. Opening the picker loads all configured choices
+once. Invalid colors, unknown keys, and missing selected files produce configuration diagnostics with source locations. An unavailable
 unselected file stays in the picker as an error entry.
 
 ## Color reference
 
 The [visual palette reference](../reference/palettes.md) shows every built-in theme,
-all 14 colors, UI usage examples, exact values and accepted color formats.
+all 16 colors, UI usage examples, exact values and accepted color formats.
 Themes change colors; they do not change layouts or key bindings.
 
 ## Connect themes to your app
@@ -183,11 +188,15 @@ not add a screen-history entry. Framework panes use the host's ordinary pane ren
 
 ## Use gradients in custom widgets
 
+Choose accents for your app's categories and series; no palette color is reserved
+for charts. For example, `view.theme.span("Account", Role::Accent3)` gives an account
+label an accent without assigning it a status meaning.
+
 Choose two colors from the current theme when rendering:
 
 ```rust
 let palette = view.theme.palette();
-let gradient = view.theme.gradient(palette.chart, palette.accent);
+let gradient = view.theme.gradient(palette.accent2, palette.accent4);
 let color = gradient.step(column, column_count);
 ```
 

@@ -62,6 +62,18 @@ The layout playground enables them. Before upgrading with an editor
 open, close it and synchronize or retain the draft; do not delete the recovery
 metadata to clear a conflict.
 
+### General-purpose theme accents
+
+Replace `Palette::chart` / `palette.chart` with `palette.accent2`, `Role::Chart`
+with `Role::Accent2`, and the custom theme color key `chart` with `accent2`.
+`accent3` and `accent4` provide additional choices. Direct `Palette` literals need
+all four accent fields; inheriting a built-in palette fills omitted config values.
+Apps choose the accents' meaning, including chart series. There is no `chart` alias.
+
+Low RGB accent contrast produces advisory diagnostics and a picker warning; it
+does not prevent loading or saving custom themes. See the
+[palette reference](../crates/myr/docs/reference/palettes.md#four-accents).
+
 ### Restore flat responsive grids
 
 `GridSpec` contains only `cells`. Use `GridSpec::rows` and repeat pane names for

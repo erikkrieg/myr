@@ -153,7 +153,7 @@ It uses the body's widths and alignment below one rule, outside scrolling and se
 Use separate rows for values that cannot be combined, such as different currencies.
 
 `chart::fraction_bar` renders a normalized fraction. The host computes the ratio
-and missing-value policy; use `Role::Chart` for its semantic style.
+and missing-value policy; choose a theme accent such as `Role::Accent2` for its style.
 
 **Related:** [Mouse and scrolling](interaction.md#mouse-and-scrolling) ·
 [Focus styling](../ui-styling.md#focus-and-selection) · [Column source](../../src/table.rs)

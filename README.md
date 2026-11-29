@@ -19,6 +19,7 @@
 [User guide](crates/myr/docs/guide.md) ·
 [Concepts](crates/myr/docs/architecture.md) ·
 [Configuration](crates/myr/docs/layout.md) ·
+[Themes & colors](crates/myr/docs/reference/palettes.md) ·
 [Demos](crates/myr/docs/playground.md) ·
 [Contributing](docs/contributing.md)
 
