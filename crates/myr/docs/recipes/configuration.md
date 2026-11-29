@@ -127,10 +127,10 @@ screen or altering history.
 **Try both policies in the layout demo:**
 
 ```text
-app { startScreen: 'Sizing', banner: 'My workspace' }
+app { startScreen: 'Spans', banner: 'My workspace' }
 ```
 
-Launch with this user override to open **Sizing**. While it runs, change `banner`:
+Launch with this user override to open **Spans**. While it runs, change `banner`:
 the heading updates live. Changing `startScreen` to `'Table only'` takes effect on
 the next launch. Filters, selection, and retained visits survive a valid reload.
 
