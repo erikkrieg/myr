@@ -73,10 +73,11 @@ Theme palettes and inline definitions are validated in `myr-layout` without I/O.
 `myr-language::themes` loads explicitly referenced JSON5 palette files; runtime
 binding and catalog validation use that same loader. The watcher observes the user
 config and its selected theme file. `myr::theme::Theme` maps semantic colors to
-Ratatui styles, and `ConfigSession` owns the active selection, preview and persistence. The terminal
-runner uses `Application::configuration` to route framework pane input and draw
-its presentation automatically. Hosts provide their normal configuration source,
-include session actions in help/commands, and forward otherwise unhandled actions.
+Ratatui styles, and `ConfigSession` owns the active selection, preview and persistence.
+The terminal runner uses `Application::configuration` to route framework pane input.
+Hosts provide their normal configuration source, draw framework content through
+`ConfigSession::draw_pane` in ordinary pane order, include session actions in
+help/commands, and forward otherwise unhandled actions.
 The session publishes complete saved configurations so hosts can also apply custom
 settings changed concurrently. Domain models remain outside this session.
 

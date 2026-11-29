@@ -143,14 +143,18 @@ Themes change colors; they do not change layouts or key bindings.
 Use a `layout::ConfigSession` for the published configuration and user path.
 Expose the current screen, content area, `PaneHost` and `Focus` through
 `Application::configuration`, returning a `layout::ConfigView`. The terminal
-runner then routes and renders framework panes automatically.
+runner then routes framework interactions automatically. In your normal pane renderer,
+call `session.draw_pane(frame, id, settings, presentation)` first. A `true` result
+means Myr drew that pane; otherwise draw your app's widget. This keeps framework
+panes in the same drawing order as app panes and overlays.
 
 Include `session.actions(app_actions)` in the usual command/help catalog and
 forward otherwise unhandled actions to `session.action(action)`. These are general
 framework integration points; there is no theme command handler, picker result
 match, save callback or special overlay in the app.
 
-Use `session.theme()` when drawing custom app chrome. At your normal safe reload
+Use `session.theme()` when drawing custom app chrome and `session.context(context)`
+for the active input mode in a status bar. At your normal safe reload
 boundary, call `session.publish(configuration)`. Drain `session.take_update()` to
 apply any custom settings included in a framework save. Pause external publication
 while `session.active()` so reload cannot interrupt an in-progress preview.
@@ -192,8 +196,7 @@ pane themes {
 
 A grid can include `themes` like any other pane. Omitted themes remain reachable
 with `:theme`. Myr uses the existing pane host, restores focus on close, and does
-not add a screen-history entry. The app skips framework-owned targets in its own
-renderer using `ConfigSession::owns_pane(id)`.
+not add a screen-history entry. Framework panes use the host's ordinary pane renderer.
 
 ## Apply edits live
 
@@ -208,7 +211,9 @@ On a successful update:
 2. Call `session.publish(configuration)` and redraw.
 
 Table columns can declare `.role(Role::Accent)` after their display formatter and
-before `.sort_by(...)` or `.unsortable()`. For mixed roles in one cell, use
+before `.sort_by(...)` or `.unsortable()`. Use `.role_by(|row| ...)` when the role
+depends on a row's value, such as positive and negative amounts. For mixed roles
+in one cell, use
 `Column::cell` with `Cell::spans`. Myr resolves those colors when drawing; it does
 not rerun formatters or sorting when the palette changes. Explicit Ratatui styles
 stay literal. App-owned caches of explicitly styled content, such as highlighted

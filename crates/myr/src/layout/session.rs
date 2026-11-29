@@ -13,10 +13,7 @@ use crate::{
     theme::THEMES,
 };
 use crossterm::event::{Event, KeyEventKind};
-use ratatui::{
-    Frame,
-    layout::{Rect, Size},
-};
+use ratatui::{Frame, layout::Size};
 
 /// Borrows the ordinary screen host so framework panes share its layout and focus.
 pub struct ConfigView<'a> {
@@ -24,7 +21,6 @@ pub struct ConfigView<'a> {
     pub screen: &'a super::ResolvedScreen,
     pub host: &'a mut PaneHost<()>,
     pub focus: &'a mut Focus,
-    pub area: Rect,
     pub terminal: Size,
 }
 impl ConfigView<'_> {
@@ -50,6 +46,9 @@ impl ConfigView<'_> {
             self.session.selection = self.session.picker.as_ref().unwrap().original();
             self.session.previewing = false;
         }
+        if !focused {
+            self.session.return_pane = Some(self.host.focus(self.focus).context().pane);
+        }
         self.session.was_focused = focused;
     }
     pub(crate) fn event(&mut self, event: &Event) -> bool {
@@ -60,6 +59,7 @@ impl ConfigView<'_> {
             }
             self.session.begin();
         }
+        let can_delegate = matches!(event, Event::Key(_));
         let Some(event) = widget_event(event) else {
             return true;
         };
@@ -76,49 +76,11 @@ impl ConfigView<'_> {
                 true
             }
             Ok(InputResult::Focus(_, _)) => false,
+            Ok(InputResult::Ignored | InputResult::Action(_, _)) => !can_delegate,
             _ => true,
         };
         self.sync();
         consumed
-    }
-    pub(crate) fn draw(&mut self, frame: &mut Frame) {
-        self.sync();
-        let floating = self.host.floating() == Some(THEMES);
-        let area = if floating {
-            self.screen.pane(THEMES).map(|p| p.floating.area(self.area))
-        } else {
-            self.screen
-                .layout()
-                .select(self.terminal)
-                .targets(self.area)
-                .ok()
-                .and_then(|targets| targets.into_iter().find(|t| t.id == THEMES).map(|t| t.area))
-        };
-        let Some(area) = area else {
-            return;
-        };
-        if self.session.picker.is_none() {
-            self.session.refresh_picker();
-        }
-        let Some(settings) = self.screen.pane(THEMES) else {
-            return;
-        };
-        if floating {
-            frame.render_widget(ratatui::widgets::Clear, area);
-        }
-        self.host.focus_mut(self.focus).set_area(THEMES, area);
-        let theme = self.session.theme();
-        self.session.picker.as_mut().unwrap().draw(
-            frame,
-            settings,
-            Presentation {
-                area,
-                screen: frame.area(),
-                focused: self.session.previewing,
-                active: self.session.previewing,
-                theme,
-            },
-        );
     }
 }
 fn widget_event(event: &Event) -> Option<WidgetEvent> {
@@ -178,6 +140,35 @@ impl ConfigSession {
     }
     pub fn theme(&self) -> Theme {
         self.selection.theme
+    }
+    /// Draw framework-owned content in the host's ordinary pane order.
+    pub fn draw_pane(
+        &mut self,
+        frame: &mut Frame,
+        id: PaneId,
+        settings: &super::PaneSettings,
+        presentation: Presentation,
+    ) -> bool {
+        if !Self::owns_pane(id) {
+            return false;
+        }
+        if self.picker.is_none() {
+            self.refresh_picker();
+        }
+        self.picker
+            .as_mut()
+            .unwrap()
+            .draw(frame, settings, presentation);
+        true
+    }
+    pub fn context(&self, host: crate::focus::Context) -> crate::focus::Context {
+        if Self::owns_pane(host.pane)
+            && let Some(picker) = &self.picker
+        {
+            InputDispatcher::context_for(host, picker)
+        } else {
+            host
+        }
     }
     pub fn configuration(&self) -> &Configuration {
         &self.configuration
@@ -275,7 +266,7 @@ mod tests {
         terminal::{self, Application},
     };
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-    use ratatui::{Terminal, backend::TestBackend};
+    use ratatui::{Terminal, backend::TestBackend, layout::Rect};
 
     fn session(path: Option<PathBuf>) -> ConfigSession {
         let panes = PaneCatalog::new(vec![PaneSpec {
@@ -321,6 +312,22 @@ mod tests {
             }
         }
     }
+    impl Host {
+        fn draw_pane(&mut self, frame: &mut Frame, id: PaneId, area: Rect) {
+            self.session.draw_pane(
+                frame,
+                id,
+                self.screen.pane(id).unwrap(),
+                Presentation {
+                    area,
+                    screen: frame.area(),
+                    focused: self.host.focus(&self.focus).is_focused(id),
+                    active: self.host.focus(&self.focus).is_focused(id),
+                    theme: self.session.theme(),
+                },
+            );
+        }
+    }
     impl Application for Host {
         fn configuration(&mut self) -> Option<ConfigView<'_>> {
             Some(ConfigView {
@@ -328,11 +335,29 @@ mod tests {
                 screen: &self.screen,
                 host: &mut self.host,
                 focus: &mut self.focus,
-                area: Rect::new(0, 0, 80, 24),
                 terminal: Size::new(80, 24),
             })
         }
-        fn draw(&mut self, _: &mut Frame) {}
+        fn draw(&mut self, frame: &mut Frame) {
+            let targets = self
+                .host
+                .arrange(
+                    self.screen.layout(),
+                    frame.area().as_size(),
+                    frame.area(),
+                    &mut self.focus,
+                )
+                .unwrap();
+            for target in targets {
+                self.draw_pane(frame, target.id, target.area);
+            }
+            if let Some(id) = self.host.floating() {
+                let area = self.screen.pane(id).unwrap().floating.area(frame.area());
+                frame.render_widget(ratatui::widgets::Clear, area);
+                self.host.focus_mut(&mut self.focus).set_area(id, area);
+                self.draw_pane(frame, id, area);
+            }
+        }
         fn event(&mut self, _: Event) -> bool {
             self.events += 1;
             true
@@ -356,6 +381,10 @@ mod tests {
         );
         assert!(!host.session.action(Action::Custom("application-action")));
         host.session.action(Action::Custom("theme"));
+        terminal::dispatch(&mut host, key(KeyCode::Char('/')));
+        let context = host.session.context(host.host.focus(&host.focus).context());
+        assert_eq!(context.mode, crate::focus::Mode::Filter);
+        terminal::dispatch(&mut host, key(KeyCode::Esc));
         terminal::dispatch(&mut host, key(KeyCode::Char('G')));
         assert_eq!(host.session.selection.name, "paper");
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
@@ -458,6 +487,17 @@ mod tests {
         assert_eq!(host.focus.context().pane, PaneId("body"));
         assert!(!host.session.active());
         assert_eq!(host.session.selection.name, "terminal");
+    }
+    #[test]
+    fn unhandled_global_shortcuts_reach_the_host() {
+        let mut host = Host::new();
+        host.session.action(Action::Custom("theme"));
+        terminal::dispatch(
+            &mut host,
+            Event::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+        );
+        assert_eq!(host.events, 1);
+        assert!(host.session.active());
     }
     #[test]
     fn configured_float_restores_existing_focus() {

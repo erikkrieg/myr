@@ -202,10 +202,6 @@ pub fn draw(app: &mut impl Application, frame: &mut Frame) {
     });
     theme.background(frame, frame.area());
     app.draw(frame);
-    #[cfg(feature = "layout-config")]
-    if let Some(mut view) = app.configuration() {
-        view.draw(frame);
-    }
 }
 
 /// Framework panes consume their input before it reaches application widgets.

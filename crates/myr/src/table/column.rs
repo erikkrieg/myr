@@ -83,9 +83,13 @@ impl<'a, R> Column<'a, R> {
     }
 }
 impl<'a, R: 'a> ColumnBuilder<'a, R> {
-    pub fn role(mut self, role: Role) -> Self {
+    pub fn role(self, role: Role) -> Self {
+        self.role_by(move |_| role)
+    }
+
+    pub fn role_by(mut self, role: impl Fn(&R) -> Role + 'a) -> Self {
         let display = self.display;
-        self.display = Box::new(move |row| display(row).role(role));
+        self.display = Box::new(move |row| display(row).role(role(row)));
         self
     }
 
@@ -112,6 +116,39 @@ impl<'a, R: 'a> ColumnBuilder<'a, R> {
             display: self.display,
             default_sort: None,
             rank: None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::{BuiltinTheme, Theme};
+
+    #[test]
+    fn row_roles_preserve_numeric_alignment_and_resolve_against_each_palette() {
+        let column = Column::value("Amount", |value: &i32| value.to_string().into())
+            .role_by(|value| {
+                if *value < 0 {
+                    Role::Negative
+                } else {
+                    Role::Positive
+                }
+            })
+            .sort_by(|value| *value);
+        assert!(column.layout.right_aligned);
+        let negative = (column.display)(&-42);
+        let positive = (column.display)(&7);
+        for builtin in [BuiltinTheme::Paper, BuiltinTheme::Slate] {
+            let theme = Theme::builtin(builtin, true);
+            assert_eq!(
+                negative.resolve(theme).spans[0].style.fg,
+                theme.style(Role::Negative).fg
+            );
+            assert_eq!(
+                positive.resolve(theme).spans[0].style.fg,
+                theme.style(Role::Positive).fg
+            );
         }
     }
 }
