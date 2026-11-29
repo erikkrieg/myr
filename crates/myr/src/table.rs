@@ -6,6 +6,8 @@ mod session;
 pub use session::{Filtering, TableSession};
 mod widget;
 pub use widget::TableView;
+mod cell;
+pub use cell::Cell;
 mod column;
 mod sort;
 pub use column::{Column, ColumnBuilder};
@@ -34,9 +36,9 @@ pub enum Width {
 #[derive(Clone, Debug)]
 pub struct Table<Id: Ord> {
     columns: Vec<column::Layout>,
-    rows: BTreeMap<Id, Vec<Line<'static>>>,
+    rows: BTreeMap<Id, Vec<Cell>>,
     widths: Vec<usize>,
-    footer: Vec<Vec<Line<'static>>>,
+    footer: Vec<Vec<Cell>>,
     show_header: bool,
     sort_ranks: Vec<Option<BTreeMap<Id, usize>>>,
     default_sort: Option<Sort>,
@@ -106,7 +108,10 @@ impl<Id: Ord + Clone> Table<Id> {
             columns,
             rows,
             widths: Vec::new(),
-            footer: footer.into_iter().collect(),
+            footer: footer
+                .into_iter()
+                .map(|row| row.into_iter().map(Cell::from).collect())
+                .collect(),
             show_header: true,
             sort_ranks,
             default_sort,
@@ -183,7 +188,10 @@ impl<Id: Ord + Clone> Table<Id> {
         if rows.iter().any(|row| row.len() != self.columns.len()) {
             return Err("Footer and column lengths differ");
         }
-        self.footer = rows;
+        self.footer = rows
+            .into_iter()
+            .map(|row| row.into_iter().map(Cell::from).collect())
+            .collect();
         self.measure_columns();
         Ok(self)
     }
@@ -349,7 +357,7 @@ impl<Id: Ord + Clone> Table<Id> {
             extra -= grow;
         }
         let render_row =
-            |frame: &mut Frame, y: u16, values: &[Line<'static>], cursor: bool, marked: bool| {
+            |frame: &mut Frame, y: u16, values: &[Cell], cursor: bool, marked: bool| {
                 if y >= area.bottom() {
                     return;
                 }
@@ -360,7 +368,7 @@ impl<Id: Ord + Clone> Table<Id> {
                 let mut x = area.x;
                 for i in &active {
                     let width = widths[*i] as u16;
-                    let mut line = clip(&values[*i], width as usize);
+                    let mut line = clip(&values[*i].resolve(theme), width as usize);
                     if *i == 0 && marked {
                         for span in &mut line.spans {
                             span.style = theme.marked();
@@ -380,7 +388,7 @@ impl<Id: Ord + Clone> Table<Id> {
             let header: Vec<_> = self
                 .columns
                 .iter()
-                .map(|c| theme.line(&c.title, Role::Muted))
+                .map(|c| Cell::new(c.title.clone(), Role::Muted))
                 .collect();
             render_row(frame, area.y, &header, false, false);
             rule(

@@ -259,7 +259,7 @@ impl<Id: Ord + Clone> Widget for HistoryPane<Id> {
 
 pub(crate) fn choices<Id: Ord + Clone>(
     entries: &[HistoryEntry<Id>],
-    theme: Theme,
+    _theme: Theme,
 ) -> Result<(Picker<Id>, Table<Id>), &'static str> {
     let mut picker = Picker::new(
         entries
@@ -277,25 +277,24 @@ pub(crate) fn choices<Id: Ord + Clone>(
         picker.rows.select(&current.id);
     }
     let mut columns = vec![
-        Column::text("Screen", |e: &HistoryEntry<Id>| {
-            theme.line(e.title.clone(), Role::Text)
-        })
-        .unsortable()
-        .width(crate::table::Width::Flexible { min: 1 }),
+        Column::text("Screen", |e: &HistoryEntry<Id>| e.title.clone().into())
+            .role(Role::Text)
+            .unsortable()
+            .width(crate::table::Width::Flexible { min: 1 }),
     ];
     if entries.iter().any(|entry| !entry.context.is_empty()) {
         columns.push(
-            Column::text("Context", |e: &HistoryEntry<Id>| {
-                theme.line(e.context.clone(), Role::Muted)
-            })
-            .unsortable()
-            .optional(),
+            Column::text("Context", |e: &HistoryEntry<Id>| e.context.clone().into())
+                .role(Role::Muted)
+                .unsortable()
+                .optional(),
         );
     }
     columns.push(
         Column::content("Status", |e: &HistoryEntry<Id>| {
-            theme.line(if e.is_current { "Current" } else { "" }, Role::Muted)
+            if e.is_current { "Current" } else { "" }.into()
         })
+        .role(Role::Muted)
         .unsortable(),
     );
     let table = Table::new(

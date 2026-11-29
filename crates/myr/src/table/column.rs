@@ -1,4 +1,5 @@
-use super::{Width, sort};
+use super::{Cell, Width, sort};
+use crate::theme::Role;
 use ratatui::text::Line;
 
 #[derive(Clone, Debug)]
@@ -9,7 +10,7 @@ pub(super) struct Layout {
     pub optional: bool,
 }
 
-type Format<'a, R> = Box<dyn Fn(&R) -> Line<'static> + 'a>;
+type Format<'a, R> = Box<dyn Fn(&R) -> Cell + 'a>;
 type Rank<'a, R> = Box<dyn Fn(&[&R]) -> Vec<usize> + 'a>;
 
 /// A column with an explicit sorting policy. Closures run when the table is built.
@@ -35,6 +36,12 @@ impl<'a, R> Column<'a, R> {
     pub fn text(
         title: impl Into<String>,
         display: impl Fn(&R) -> Line<'static> + 'a,
+    ) -> ColumnBuilder<'a, R> {
+        Self::cell(title, move |row| Cell::from(display(row)))
+    }
+    pub fn cell(
+        title: impl Into<String>,
+        display: impl Fn(&R) -> Cell + 'a,
     ) -> ColumnBuilder<'a, R> {
         ColumnBuilder {
             layout: Layout {
@@ -75,7 +82,13 @@ impl<'a, R> Column<'a, R> {
         self
     }
 }
-impl<'a, R> ColumnBuilder<'a, R> {
+impl<'a, R: 'a> ColumnBuilder<'a, R> {
+    pub fn role(mut self, role: Role) -> Self {
+        let display = self.display;
+        self.display = Box::new(move |row| display(row).role(role));
+        self
+    }
+
     pub fn sort_by<K: Ord>(self, key: impl Fn(&R) -> K + 'a) -> Column<'a, R> {
         Column {
             layout: self.layout,

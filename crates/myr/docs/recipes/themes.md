@@ -204,10 +204,15 @@ its last good configuration in place.
 
 On a successful update:
 
-1. Obtain `configuration.theme(current_theme.color)`.
-2. Rebuild cached styled content, such as highlighted JSON5 lines or table columns
-   whose formatters captured the previous theme.
-3. Publish the new configuration and theme together, then redraw.
+1. Apply validated custom app settings at a safe boundary.
+2. Call `session.publish(configuration)` and redraw.
+
+Table columns can declare `.role(Role::Accent)` after their display formatter and
+before `.sort_by(...)` or `.unsortable()`. For mixed roles in one cell, use
+`Column::cell` with `Cell::spans`. Myr resolves those colors when drawing; it does
+not rerun formatters or sorting when the palette changes. Explicit Ratatui styles
+stay literal. App-owned caches of explicitly styled content, such as highlighted
+JSON5 lines, still need to be refreshed by their owner.
 
 Keep models, selection, filters, form drafts, and navigation history intact. The
 [layout example](../../examples/layout/reload.rs) demonstrates this, including

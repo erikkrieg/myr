@@ -116,6 +116,7 @@ impl ThemePicker {
             presentation.theme,
         );
     }
+    #[cfg(feature = "layout-config")]
     pub(crate) fn original(&self) -> ThemeSelection {
         self.original.clone()
     }
@@ -130,7 +131,7 @@ impl ThemePicker {
         if !picker.rows.select(&current.name) {
             return Err("Current theme must be present in the theme choices");
         }
-        let table = choices_table(&choices, current.theme);
+        let table = choices_table(&choices);
         Ok(Self {
             dialog: ChoiceDialog::new(PaneId("themes"), "Themes", picker, table),
             choices,
@@ -197,7 +198,6 @@ impl Widget for ThemePicker {
         bindings
     }
     fn render(&mut self, frame: &mut Frame, mut view: View) {
-        self.dialog.table = choices_table(&self.choices, view.theme);
         if let Some(error) = &self.error {
             let height = view.area.height.min(3);
             let area = Rect::new(
@@ -244,16 +244,17 @@ impl Widget for ThemePicker {
         }
     }
 }
-fn choices_table(choices: &[ThemeChoice], theme: Theme) -> Table<String> {
+fn choices_table(choices: &[ThemeChoice]) -> Table<String> {
     Table::new(
         vec![
-            Column::content("Theme", |c: &ThemeChoice| theme.line(&c.name, Role::Text))
+            Column::content("Theme", |c: &ThemeChoice| c.name.clone().into())
+                .role(Role::Text)
                 .unsortable(),
-            Column::text("Description", |c: &ThemeChoice| {
+            Column::cell("Description", |c: &ThemeChoice| {
                 if c.theme.is_err() {
-                    theme.line("Unavailable", Role::Negative)
+                    crate::table::Cell::new("Unavailable", Role::Negative)
                 } else {
-                    theme.line(&c.description, Role::Muted)
+                    crate::table::Cell::new(c.description.clone(), Role::Muted)
                 }
             })
             .unsortable(),

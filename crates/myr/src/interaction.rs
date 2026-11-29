@@ -90,12 +90,14 @@ impl<R> CommandMenu<R> {
             let table = Table::new(
                 vec![
                     Column::content("Destination", |d: &&Destination<R>| {
-                        theme.line(d.input.trim_end(), Role::Text)
+                        d.input.trim_end().to_owned().into()
                     })
+                    .role(Role::Text)
                     .unsortable(),
                     Column::text("Description", |d: &&Destination<R>| {
-                        theme.line(&d.description, Role::Muted)
+                        d.description.clone().into()
                     })
+                    .role(Role::Muted)
                     .unsortable(),
                 ],
                 destinations.iter().enumerate().collect(),

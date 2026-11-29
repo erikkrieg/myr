@@ -89,7 +89,11 @@ pub fn panes_action() -> ActionDefinition {
 }
 
 /// The host handles the accepted ID with `PaneHost::open` and supplies the retained widget.
-pub fn pane_chooser(screen: &ResolvedScreen, terminal: Size, theme: Theme) -> ChoiceDialog<PaneId> {
+pub fn pane_chooser(
+    screen: &ResolvedScreen,
+    terminal: Size,
+    _theme: Theme,
+) -> ChoiceDialog<PaneId> {
     let entries: Vec<_> = screen
         .layout()
         .availability(terminal)
@@ -127,13 +131,13 @@ pub fn pane_chooser(screen: &ResolvedScreen, terminal: Size, theme: Theme) -> Ch
     let table = Table::new(
         vec![
             Column::text("Pane", |entry: &(String, &'static str)| {
-                theme.line(entry.0.clone(), Role::Text)
+                entry.0.clone().into()
             })
+            .role(Role::Text)
             .unsortable(),
-            Column::content("Placement", |entry: &(String, &'static str)| {
-                theme.line(entry.1, Role::Muted)
-            })
-            .unsortable(),
+            Column::content("Placement", |entry: &(String, &'static str)| entry.1.into())
+                .role(Role::Muted)
+                .unsortable(),
         ],
         entries,
         None,

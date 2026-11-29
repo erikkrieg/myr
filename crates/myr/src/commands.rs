@@ -158,14 +158,16 @@ impl Commands {
         }
         picker
     }
-    pub fn table(&self, theme: Theme) -> Table<usize> {
+    pub fn table(&self, _theme: Theme) -> Table<usize> {
         Table::new(
             vec![
-                Column::content("Command", |c: &&Command| theme.line(c.name, Role::Text))
+                Column::content("Command", |c: &&Command| c.name.into())
+                    .role(Role::Text)
                     .unsortable(),
                 Column::text("Description", |c: &&Command| {
-                    theme.line(c.description.as_ref(), Role::Muted)
+                    c.description.to_string().into()
                 })
+                .role(Role::Muted)
                 .unsortable(),
             ],
             self.entries.iter().enumerate().collect(),
