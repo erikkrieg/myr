@@ -1,14 +1,24 @@
 //! Renderer-independent theme colors and configuration; no filesystem access.
 use crate::{Error, Options, Setting, Value};
 
+/// A palette color, independent of any renderer or terminal connection.
+///
+/// ANSI and indexed colors refer to terminal-owned palette entries; their RGB
+/// appearance is not fixed by Myr. Configuration accepts named ANSI colors,
+/// `"default"`, an integer from 0 to 255, or `"#RRGGBB"`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThemeColor {
+    /// Use the terminal's default foreground or background for the styled channel.
     Reset,
+    /// A terminal ANSI slot. Construct with an index in `0..=15`.
     Ansi(u8),
+    /// An entry in the terminal's 256-color palette.
     Indexed(u8),
+    /// An explicit color with red, green and blue channels in `0..=255`.
     Rgb(u8, u8, u8),
 }
 impl ThemeColor {
+    /// Parse a configuration color, rejecting unknown names and out-of-range indices.
     pub fn parse(value: &Options) -> Result<Self, Error> {
         if let Value::Number(number) = &value.value {
             let unsigned = number.strip_prefix('+').unwrap_or(number);
@@ -61,15 +71,22 @@ impl ThemeColor {
     }
 }
 
+/// Palettes available to every Myr application without custom theme files.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BuiltinTheme {
+    /// Terminal defaults and ANSI colors, with a fixed dark focus background.
     Terminal,
+    /// Dark plum surfaces with pink accents and lavender charts.
     Lavender,
+    /// Dark blue-gray surfaces with cyan accents and blue charts.
     Slate,
+    /// Warm light surfaces with dark text and purple accents.
     Paper,
 }
 impl BuiltinTheme {
+    /// Every built-in theme in picker order.
     pub const ALL: [Self; 4] = [Self::Terminal, Self::Lavender, Self::Slate, Self::Paper];
+    /// Case-sensitive name used by the configuration's `theme` and `base` settings.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Terminal => "terminal",
@@ -78,9 +95,11 @@ impl BuiltinTheme {
             Self::Paper => "paper",
         }
     }
+    /// Find a built-in theme by its exact configuration name.
     pub fn named(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|theme| theme.name() == name)
     }
+    /// The complete palette before user overrides or monochrome rendering.
     pub const fn palette(self) -> Palette {
         use ThemeColor::*;
         match self {
@@ -152,24 +171,44 @@ impl BuiltinTheme {
     }
 }
 
+/// The shared color contract used by every Myr theme and custom widget.
+///
+/// Colors express UI meaning rather than application-specific widget names.
+/// Bold/dim emphasis and cursor behavior are renderer styles, not extra palette
+/// fields. The four `code_*` colors are used by Myr's optional `json5` highlighter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Palette {
+    /// Normal foreground for content, input values and readable text on focused items.
     pub text: ThemeColor,
+    /// Base surface behind screens, fixed panes and floating panes.
     pub background: ThemeColor,
+    /// Supporting labels, metadata and unfocused borders. The renderer also applies dim.
     pub muted: ThemeColor,
+    /// Focused pane borders/titles, prompt markers, scroll thumbs and marked items.
     pub accent: ThemeColor,
+    /// Success states and values with a positive meaning, such as a completed operation.
     pub positive: ThemeColor,
+    /// Errors and values with a negative meaning, such as a failed operation.
     pub negative: ThemeColor,
+    /// Conditions requiring attention, such as a retry or incomplete result.
     pub warning: ThemeColor,
+    /// Default chart marks and a shared color for custom visualizations.
     pub chart: ThemeColor,
+    /// Loading and saving indicators, independent of pane-focus styling.
     pub busy: ThemeColor,
+    /// Background behind the focused row, select option or button; not the pane border.
     pub focus: ThemeColor,
+    /// JSON5 property names. Configuration key: `codeKey`.
     pub code_key: ThemeColor,
+    /// JSON5 string values. Configuration key: `codeString`.
     pub code_string: ThemeColor,
+    /// JSON5 numeric values. Configuration key: `codeNumber`.
     pub code_number: ThemeColor,
+    /// JSON5 literals such as `true`, `false` and `null`. Configuration key: `codeLiteral`.
     pub code_literal: ThemeColor,
 }
 impl Palette {
+    /// Accepted, case-sensitive keys in a theme's `colors` object.
     pub const KEYS: &'static [&'static str] = &[
         "text",
         "background",
@@ -186,6 +225,8 @@ impl Palette {
         "codeNumber",
         "codeLiteral",
     ];
+    /// Start from a built-in `base` (default: `terminal`) and apply partial `colors` overrides.
+    /// Unknown keys, custom bases and invalid colors produce configuration errors.
     pub fn from_options(options: &Options) -> Result<Self, Error> {
         options.only(&["base", "colors"])?;
         let base = match options.optional("base") {

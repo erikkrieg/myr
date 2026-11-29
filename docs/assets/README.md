@@ -60,3 +60,24 @@ theme file while running.
 `screen-anatomy.svg` is a hand-authored, labeled architecture diagram—not a TUI
 screenshot. Its colors identify screen, pane, widget, and application responsibilities.
 Labels carry the same meaning without relying on color. Edit the SVG source directly.
+
+## Generated palette reference
+
+`palettes.svg` is a labeled color illustration, not a terminal screenshot. The
+`palette_docs` Rust example reads `BuiltinTheme::ALL` and `BuiltinTheme::palette()`
+to generate the swatches and the marked value table in the
+[palette reference](../../crates/myr/docs/reference/palettes.md). Usage examples and
+explanations remain authored. ANSI/default swatches use an illustrative terminal
+palette; their labels retain the actual configured values.
+
+From the repository root, inside the development shell:
+
+```sh
+just docs-palettes
+just check-palettes
+```
+
+The check compares generated output without writing files and fails on drift.
+`just check` also checks these artifacts after building the examples. Update the
+Rust palette definitions, regenerate, and inspect the rendered page at normal
+reading width. Do not hand-edit generated values or the SVG.

@@ -117,29 +117,8 @@ unselected file stays in the picker as an error entry.
 
 ## Color reference
 
-| Keys | What they color |
-| --- | --- |
-| `text`, `background` | Normal text and the whole terminal surface |
-| `muted` | Supporting text, labels, and unfocused borders; also dimmed |
-| `accent`, `focus` | Focused pane borders and prompts; selected-item background |
-| `positive`, `negative`, `warning` | Success, errors, and warnings |
-| `chart`, `busy` | Chart marks and loading spinners |
-| `codeKey`, `codeString`, `codeNumber`, `codeLiteral` | JSON5 tokens when the `json5` feature is enabled |
-
-Each color accepts:
-
-| Value | Example |
-| --- | --- |
-| RGB hex | `'#e7a0d6'` |
-| ANSI name | `'magenta'`, `'lightCyan'`, `'darkGray'` |
-| Terminal default | `'default'` |
-| Indexed terminal color | `177` or `0xb1` (0–255) |
-
-ANSI names are `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `gray`,
-`darkGray`, `lightRed`, `lightGreen`, `lightYellow`, `lightBlue`, `lightMagenta`,
-`lightCyan`, and `white`.
-
-Bold text, dim metadata, and cursor treatment remain shared interaction rules.
+The [visual palette reference](../reference/palettes.md) shows every built-in theme,
+all 14 colors, UI usage examples, exact values and accepted color formats.
 Themes change colors; they do not change layouts or key bindings.
 
 ## Connect themes to your app

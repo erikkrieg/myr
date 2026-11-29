@@ -15,6 +15,7 @@ check:
     cargo check --locked -p myr --no-default-features
     cargo test --locked --workspace --all-features
     just build
+    target/debug/examples/palette_docs --check
     just test-syntax
     just test-lsp
     python3 -B -m unittest discover -s tools -p 'test_*.py'
@@ -74,3 +75,10 @@ measure:
 
 build-measure:
     cargo build --locked -p myr --all-features --example measure --example layout
+
+# Refresh only values and swatches; explanatory reference text stays authored.
+docs-palettes:
+    cargo run --quiet --locked -p myr-layout --example palette_docs
+
+check-palettes:
+    cargo run --quiet --locked -p myr-layout --example palette_docs -- --check

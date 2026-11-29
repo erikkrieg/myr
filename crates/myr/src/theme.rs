@@ -1,3 +1,9 @@
+//! Shared semantic styles, portable theme palettes and theme-derived gradients.
+//!
+//! Widgets obtain the active [`Theme`] from their view on each draw. Use
+//! [`Theme::style`] for text roles and [`Theme::gradient`] for visualizations;
+//! both respect the theme's color setting.
+
 mod gradient;
 pub use gradient::Gradient;
 mod picker;
@@ -10,25 +16,43 @@ use ratatui::{
     text::{Line, Span},
 };
 
+/// The meaning of a text or chart style, resolved against the active theme.
+///
+/// `Strong` and `Keybind` add emphasis rather than introducing palette colors.
+/// Surface and selection backgrounds use [`Theme::base_style`] and [`Theme::cursor`].
 #[derive(Clone, Copy, Debug)]
 pub enum Role {
+    /// Normal content; inherits the foreground established by `Theme::base_style`.
     Text,
+    /// Supporting text: the palette's muted color plus dim emphasis.
     Muted,
+    /// Bold emphasis without a separate palette color; inherits the foreground.
     Strong,
+    /// Keyboard tokens: bold palette text, clearing inherited dim emphasis.
     Keybind,
+    /// Focused borders/titles, prompts, scroll thumbs and marked items.
     Accent,
+    /// Success states and positive values.
     Positive,
+    /// Errors and negative values.
     Negative,
+    /// Conditions that need attention.
     Warning,
+    /// Default chart marks and custom visualization accents.
     Chart,
+    /// Loading and saving indicators.
     Busy,
     #[cfg(feature = "json5")]
+    /// JSON5 property names; bold in monochrome. Requires the `json5` feature.
     CodeKey,
     #[cfg(feature = "json5")]
+    /// JSON5 strings. Requires the `json5` feature.
     CodeString,
     #[cfg(feature = "json5")]
+    /// JSON5 numbers. Requires the `json5` feature.
     CodeNumber,
     #[cfg(feature = "json5")]
+    /// JSON5 literals; bold in monochrome. Requires the `json5` feature.
     CodeLiteral,
 }
 
@@ -45,6 +69,8 @@ impl Theme {
     pub fn builtin(theme: BuiltinTheme, color: bool) -> Self {
         Self::from_palette(theme.palette(), color)
     }
+    /// Raw palette values, including when color rendering is disabled.
+    /// Use [`Self::style`] or [`Self::gradient`] when drawing to respect monochrome mode.
     pub fn palette(self) -> Palette {
         self.palette
     }
@@ -77,6 +103,8 @@ impl Theme {
             Gradient::new(Color::Reset, Color::Reset)
         }
     }
+    /// Resolve semantic emphasis and color without replacing the surface background.
+    /// In monochrome, roles preserve bold/dim distinctions but omit palette colors.
     pub fn style(self, role: Role) -> Style {
         let style = Style::default();
         let palette = self.palette;

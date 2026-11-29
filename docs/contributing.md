@@ -130,6 +130,10 @@ Check local links and inspect rendered pages at normal reading width. These chec
 do not require unrelated Rust tests. Generate [real terminal captures](assets/README.md)
 for UI illustrations; keep capture-production notes out of reader-facing captions.
 
+Palette values and swatches are [generated from Rust](assets/README.md#generated-palette-reference).
+Use `just docs-palettes` to refresh them and `just check-palettes` to detect drift.
+Rustdoc builds the API descriptions directly from source comments.
+
 ## Maintain distributions
 
 Build packaged demos with `nix build .#myr-demos`; the flake exposes
