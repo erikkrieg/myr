@@ -85,11 +85,77 @@ def reload_file(binary, artifacts):
             ui.close()
 
 
+def picker_workflow(binary, artifacts, workbench=False):
+    with TemporaryDirectory(prefix="myr-theme-picker-") as directory:
+        root = Path(directory)
+        config = root / "user.myr"
+        source = "app {theme:'lavender', themes:{dusk:{file:'dusk.json5'}, unavailable:{file:'missing.json5'}}}"
+        config.write_text(source)
+        (root / "dusk.json5").write_text("{base:'slate',colors:{accent:'#e7a0d6'}}")
+        ui = Session(binary, width=100, height=38, args=("--user-config", str(config)))
+        try:
+            ui.wait("Retry after 30 seconds" if workbench else "Layout playground / Overview")
+            background(ui, "181622")
+            if workbench:
+                ui.send("jej")
+                ui.send("i\x151234\x1b")
+                ui.wait("1234")
+            else:
+                ui.send("/012\r:panes\r/notes\r\riRetained draft. \x1b")
+                ui.wait("Retained draft.")
+            ui.send(":theme\r")
+            ui.wait("Themes")
+            ui.send("j")
+            background(ui, "17212d")
+            ui.send("k")
+            background(ui, "181622")
+            ui.send("/paper")
+            background(ui, "f5f1e9")
+            ui.wait("Themes")
+            ui.screenshot(artifacts, f"theme-picker-{'showcase' if workbench else 'layout'}", scale=2)
+            ui.send("\x1b")
+            background(ui, "181622")
+            ui.send("\x1b")
+            assert "Themes" not in ui.text()
+            ui.send(":theme\rG")
+            ui.wait("missing.json5")
+            assert ui.screen.buffer[0][0].bg == "181622"
+            ui.send("\r")
+            ui.wait("Themes")
+            ui.send("/dusk\r\r")
+            background(ui, "17212d")
+            assert "Themes" not in ui.text()
+            ui.send(":theme\r")
+            ui.wait("Themes")
+            # Click a row rather than accepting it: focus alone must preview.
+            y = next(y for y, line in enumerate(ui.screen.display) if "paper" in line)
+            x = ui.screen.display[y].index("paper")
+            ui.send(f"\x1b[<0;{x+1};{y+1}M\x1b[<0;{x+1};{y+1}m")
+            background(ui, "f5f1e9")
+            ui.wait("Themes")
+            ui.send("\x1b")
+            background(ui, "17212d")
+            if workbench:
+                ui.wait("1234")
+                ui.wait("201 · 87 ms")
+            else:
+                ui.wait("Retained draft.")
+                ui.wait("Filter: 012")
+            assert config.read_text() == source
+            ui.quit()
+        finally:
+            ui.close()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artifacts", type=Path)
     parser.add_argument("--binary-dir", type=Path, default=ROOT / "target/debug/examples")
+    parser.add_argument("--picker-only", action="store_true")
     args = parser.parse_args()
-    showcase(args.binary_dir / "showcase", args.artifacts)
-    reload_file(args.binary_dir / "layout", args.artifacts)
-    print("Themes: four palettes, monochrome, interactions, live file reload and error recovery passed")
+    if not args.picker_only:
+        showcase(args.binary_dir / "showcase", args.artifacts)
+        reload_file(args.binary_dir / "layout", args.artifacts)
+    picker_workflow(args.binary_dir / "showcase", args.artifacts, workbench=True)
+    picker_workflow(args.binary_dir / "layout", args.artifacts)
+    print("Themes: requested terminal workflows passed")

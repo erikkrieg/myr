@@ -7,6 +7,7 @@ mod options;
 #[cfg(feature = "layout-config")]
 mod reload;
 mod render;
+mod themes;
 use model::*;
 use myr::{
     Widget,
@@ -31,11 +32,12 @@ use myr::{
     screen::Router,
     selection::{Motion, Rows},
     terminal::{self, Application},
-    theme::{Role, Theme},
+    theme::{Role, Theme, ThemePicker, ThemeSelection, theme_action},
 };
 use std::{io, time::Instant};
 const CONFIG_ERRORS: PaneId = PaneId("config-errors");
 enum Overlay {
+    Themes(Box<ThemePicker>),
     Help(HelpPane),
     Diagnostics(Box<LogView>),
     Commands(Box<CommandDialog<PageRoute>>),
@@ -51,6 +53,7 @@ struct App {
     error_area: Rect,
     router: Router<PageRoute, Page>,
     theme: Theme,
+    theme_name: String,
     keys: Keys,
     keymap: Keymap,
     overlay: Option<Overlay>,
@@ -90,6 +93,7 @@ impl App {
             .to_owned();
         Ok(Self {
             router: Router::new(PageRoute(initial), &Catalog(&config, theme))?,
+            theme_name: config.app().theme_name.value.clone(),
             config,
             #[cfg(feature = "layout-config")]
             reload: None,
@@ -115,6 +119,7 @@ impl App {
     }
     fn commands(&self) -> Commands {
         let mut commands = vec![
+            theme_action().as_command().unwrap(),
             pane::panes_action().as_command().unwrap(),
             Command::new("goto", "Open a configured screen", Action::Custom("goto")),
             Command::new("history", "Restore a visit", Action::Custom("history")).aliases(&["h"]),
@@ -171,7 +176,13 @@ impl App {
             )
         });
         let action = pane::panes_action();
-        let help = Help::new(&groups).with_commands("Screen", action.group, action.as_command());
+        let help = Help::new(&groups)
+            .with_commands("Screen", action.group, action.as_command())
+            .with_commands(
+                "Application",
+                theme_action().group,
+                theme_action().as_command(),
+            );
         #[cfg(feature = "layout-config")]
         if self.reload.is_some() {
             return edit_help(help, "Focused pane", "Screen", "Application");
@@ -230,6 +241,7 @@ impl App {
         }
         match a {
             Action::Custom("quit") => self.quit = true,
+            Action::Custom("theme") => self.open_themes(),
             Action::PaneMode => {
                 page.active_focus_mut().set_mode(Mode::Pane);
             }
@@ -485,6 +497,10 @@ impl Application for App {
             }])
             .render(frame, inner, self.theme);
         }
+        if let Some(Overlay::Themes(picker)) = &mut self.overlay {
+            picker.render_floating(frame, self.theme);
+            return;
+        }
         if let Some(overlay) = &mut self.overlay {
             let bounds = pane::clear_overlay(
                 frame,
@@ -496,6 +512,7 @@ impl Application for App {
             );
             self.overlay_area = bounds;
             match overlay {
+                Overlay::Themes(_) => unreachable!("Theme picker rendered above"),
                 Overlay::Help(help) => {
                     Pane::new("Contextual help")
                         .focused(true)
@@ -558,11 +575,29 @@ impl Application for App {
         true
     }
     fn event(&mut self, event: Event) -> bool {
+        if matches!(&event, Event::Key(key) if key.code == KeyCode::Char('c') && key.modifiers == KeyModifiers::CONTROL)
+        {
+            self.quit = true;
+            return true;
+        }
+        if matches!(self.overlay, Some(Overlay::Themes(_))) {
+            let input = match event {
+                Event::Key(key) => Some(myr::widget::Event::Key(key)),
+                Event::Mouse(mouse) => Some(myr::widget::Event::Mouse(mouse)),
+                Event::Paste(text) => Some(myr::widget::Event::Paste(text)),
+                _ => None,
+            };
+            if let Some(input) = input {
+                self.theme_event(input);
+            }
+            return true;
+        }
         if let Event::Mouse(mouse) = event {
             return self.mouse(mouse);
         }
         if let Event::Paste(text) = &event {
             match &mut self.overlay {
+                Some(Overlay::Themes(_)) => unreachable!("Theme input routed above"),
                 Some(Overlay::Help(help)) => {
                     help.event(myr::widget::Event::Paste(text.clone()), Instant::now());
                 }
@@ -596,10 +631,6 @@ impl Application for App {
         let Event::Key(key) = event else {
             return matches!(event, Event::Resize(..));
         };
-        if key.code == KeyCode::Char('c') && key.modifiers == KeyModifiers::CONTROL {
-            self.quit = true;
-            return true;
-        }
         if let Some(Overlay::Help(help)) = &mut self.overlay {
             use myr::{
                 focus::{Context, Kind},

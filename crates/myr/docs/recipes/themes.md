@@ -21,6 +21,7 @@ loading indicators, and JSON5 highlighting through shared semantic colors.
 <details>
 <summary>Table of contents</summary>
 
+- [Preview themes in the app](#preview-themes-in-the-app)
 - [Customize a palette](#customize-a-palette)
 - [Share a theme file](#share-a-theme-file)
 - [Color reference](#color-reference)
@@ -28,6 +29,27 @@ loading indicators, and JSON5 highlighting through shared semantic colors.
 - [Apply edits live](#apply-edits-live)
 
 </details>
+
+## Preview themes in the app
+
+In apps that expose Myr's `:theme` command, run it to open a **floating theme
+picker**. The layout playground and API workbench both include it.
+
+| Input | Result |
+| --- | --- |
+| `j` / `k`, arrows, or `Ctrl-j` / `Ctrl-k` | Focus a theme and preview it across the app |
+| Click a row | Focus and preview that theme; keep the picker open |
+| `/` | Filter built-in and configured custom names |
+| `Enter` | Keep the preview and close the picker |
+| `Esc` | Close the picker and restore its opening theme |
+
+While filtering, Enter accepts the filter and Esc cancels it; press again to
+accept or close the picker. An unavailable custom file shows an error and keeps
+the last valid preview. Fix the file and reopen the picker to try again.
+
+The examples keep the choice for the current session. Previewing and accepting
+never write to the user config. Set `app.theme` to make a choice persistent;
+a later configuration reload applies that configured value.
 
 ## Customize a palette
 
@@ -83,8 +105,10 @@ a global theme directory. A definition uses either `file` or `base`/`colors`.
 To switch an inherited inline definition to a file, give the file-backed theme
 a new name. Theme files cannot include other files or inherit custom themes.
 
-Only the selected file is read. Invalid colors, unknown keys, and missing selected
-files produce configuration diagnostics with source locations.
+Configuration resolution reads only the selected file. Opening the picker loads
+all configured choices once. Invalid colors, unknown keys, and missing selected
+files produce configuration diagnostics with source locations. An unavailable
+unselected file stays in the picker as an error entry.
 
 ## Color reference
 
@@ -151,6 +175,37 @@ An app without configuration can use
 > Pass `false` for `color` when `NO_COLOR` is present. Monochrome keeps the shared
 > bold/dim hierarchy and black-on-white cursor, ignoring palette colors.
 > Reusable files require Myr's `layout-config` feature; Rust palettes do not.
+
+### Add the floating picker
+
+Register `myr::theme::theme_action()` in your command catalog and application help.
+When its action arrives, construct the shared widget from the current configuration:
+
+```rust
+use myr::theme::{ThemePicker, ThemeSelection};
+
+let picker = ThemePicker::new(
+    configuration.theme_choices(theme.color),
+    ThemeSelection { name: current_name.to_owned(), theme },
+)?;
+```
+
+`configuration.theme_choices` loads file-backed palettes before the widget opens;
+the widget itself performs no I/O. For a Rust-only app,
+`ThemeChoice::builtins(color)` supplies the four built-in choices.
+
+- Draw it with `picker.render_floating(frame, active_theme)`, or place it using
+  the ordinary `Pane`/`Widget` APIs.
+- Route keys, paste, and mouse events to its `Widget::event` while it is open.
+- On `ThemePickerResult::Preview`, apply `result.selection()` and refresh cached
+  styling immediately. Keep the picker open and retain all view state.
+- On `Accept` or `Cancel`, apply the supplied selection and close the picker.
+  `Cancel` carries the exact opening snapshot. `result.finished()` distinguishes
+  these closing messages from previews.
+
+Persistence on `Accept` is an application policy. Keep preview changes in memory.
+The [layout example](../../examples/layout/themes.rs) shows command routing,
+preview application, and restoration without adding history entries.
 
 ## Apply edits live
 

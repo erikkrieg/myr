@@ -1,9 +1,11 @@
 use myr::{
     Widget,
     button::Button,
+    commands::{Command, Commands},
     crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind},
     focus::{Focus, Kind, Mode, PaneId},
     form::{Field, Form, FormSession, SelectInput, SelectOption},
+    interaction::{CommandDialog, CommandResult},
     keys::{Action, Dispatch, Keymap, Keys},
     layout::{self, Overrides, PaneCatalog, PanePatch, PaneSpec, ResolvedScreen, WidgetSettings},
     logs::{LogEntry, LogPane},
@@ -19,7 +21,7 @@ use myr::{
     table::{Column, Table},
     terminal::{self, Application},
     text::TextView,
-    theme::{Role, Theme},
+    theme::{Role, Theme, ThemePicker, ThemeSelection, theme_action},
     widget::{Draw, Event as WidgetEvent},
 };
 use std::{error::Error, time::Instant};
@@ -98,7 +100,15 @@ const REQUEST_DATA: [Request; 8] = [
     },
 ];
 
+enum Overlay {
+    Commands(Box<CommandDialog>),
+    Themes(Box<ThemePicker>),
+}
+
 struct App {
+    config: layout::Configuration,
+    theme_name: String,
+    overlay: Option<Overlay>,
     screen: ResolvedScreen,
     focus: Focus,
     keys: Keys,
@@ -163,30 +173,7 @@ impl App {
                 .into_iter()
                 .filter(|b| b.action == Action::Filter),
         );
-        let table = Table::new(
-            vec![
-                Column::content("Method", |r: &Request| theme.line(r.method, Role::CodeKey))
-                    .unsortable(),
-                Column::text("Endpoint", |r: &Request| theme.line(r.path, Role::Text)).unsortable(),
-                Column::value("Status", |r: &Request| {
-                    theme.line(
-                        r.status.to_string(),
-                        if r.status < 400 {
-                            Role::Positive
-                        } else {
-                            Role::Negative
-                        },
-                    )
-                })
-                .unsortable(),
-                Column::value("Time", |r: &Request| {
-                    theme.line(format!("{} ms", r.elapsed), Role::Muted)
-                })
-                .unsortable(),
-            ],
-            REQUEST_DATA.iter().copied().enumerate().collect(),
-            None,
-        )?;
+        let table = request_table(theme);
         let form = FormSession::new(
             Form::new(vec![
                 Field::select(
@@ -221,6 +208,9 @@ impl App {
             .widget
             .configure(&mut logs)?;
         let mut app = Self {
+            theme_name: config.app().theme_name.value.clone(),
+            config,
+            overlay: None,
             screen,
             focus,
             keys: Keys::default(),
@@ -273,6 +263,49 @@ impl App {
             self.response = myr::json5::highlight(&source, self.theme);
         }
     }
+    fn open_themes(&mut self) {
+        let picker = ThemePicker::new(
+            self.config.theme_choices(self.theme.color),
+            ThemeSelection {
+                name: self.theme_name.clone(),
+                theme: self.theme,
+            },
+        )
+        .expect("Active theme belongs to the catalog");
+        self.overlay = Some(Overlay::Themes(Box::new(picker)));
+    }
+    fn overlay_event(&mut self, event: WidgetEvent) {
+        use myr::widget::Outcome;
+        match &mut self.overlay {
+            Some(Overlay::Commands(dialog)) => match dialog.event(event, Instant::now()) {
+                Outcome::Message(CommandResult::Action(Action::Custom("theme"))) => {
+                    self.open_themes()
+                }
+                Outcome::Message(CommandResult::Action(Action::Save | Action::SaveClose)) => {
+                    self.overlay = None;
+                    self.save();
+                }
+                Outcome::Message(CommandResult::Action(Action::Custom("quit"))) => self.quit = true,
+                Outcome::Message(CommandResult::Close) => self.overlay = None,
+                _ => (),
+            },
+            Some(Overlay::Themes(picker)) => {
+                if let Outcome::Message(result) = picker.event(event, Instant::now()) {
+                    self.theme = result.selection().theme;
+                    self.theme_name = result.selection().name.clone();
+                    self.table = request_table(self.theme);
+                    let scroll = self.scroll.clone();
+                    self.response_for = None;
+                    self.update_response();
+                    self.scroll = scroll;
+                    if result.finished() {
+                        self.overlay = None;
+                    }
+                }
+            }
+            None => (),
+        }
+    }
     fn save(&mut self) {
         if self
             .form
@@ -303,6 +336,24 @@ impl App {
             || (current == DIAGNOSTICS && self.logs.mode().is_text());
         if !typing {
             match key.code {
+                KeyCode::Char(':') => {
+                    let mut commands = vec![
+                        theme_action().as_command().unwrap(),
+                        Command::new("quit", "Quit example", Action::Custom("quit"))
+                            .aliases(&["q"]),
+                    ];
+                    if current == SETTINGS {
+                        commands.extend([
+                            Command::new("write", "Save profile", Action::Save).aliases(&["w"]),
+                            Command::new("wq", "Save profile", Action::SaveClose),
+                        ]);
+                    }
+                    self.overlay = Some(Overlay::Commands(Box::new(CommandDialog::from_commands(
+                        Commands::new(commands).unwrap(),
+                        self.theme,
+                    ))));
+                    return;
+                }
                 KeyCode::Char('q') => {
                     self.quit = true;
                     return;
@@ -393,7 +444,7 @@ impl Application for App {
             let settings = self.screen.pane(target.id).unwrap();
             let pane = Pane::from_definition(PANES.get(target.id))
                 .with_title(&settings.title.value)
-                .focused(self.focus.is_focused(target.id));
+                .focused(self.overlay.is_none() && self.focus.is_focused(target.id));
             match target.id {
                 REQUESTS => {
                     pane.controls(theme.line("Recent requests · sandbox", Role::Muted))
@@ -451,8 +502,41 @@ impl Application for App {
             Paragraph::new(theme.line(mode.label(), Role::Muted)),
             footer,
         );
+        match &mut self.overlay {
+            Some(Overlay::Themes(picker)) => picker.render_floating(frame, theme),
+            Some(Overlay::Commands(dialog)) => {
+                let area = myr::pane::clear_overlay(
+                    frame,
+                    frame.area(),
+                    myr::pane::Placement::Center {
+                        width: 68,
+                        height: 12,
+                    },
+                );
+                dialog.render(frame, area, theme);
+            }
+            None => (),
+        }
     }
     fn event(&mut self, event: Event) -> bool {
+        if self.overlay.is_some() {
+            let input = match event {
+                Event::Key(key)
+                    if key.code == KeyCode::Char('c') && key.modifiers == KeyModifiers::CONTROL =>
+                {
+                    self.quit = true;
+                    return true;
+                }
+                Event::Key(key) => Some(WidgetEvent::Key(key)),
+                Event::Mouse(mouse) => Some(WidgetEvent::Mouse(mouse)),
+                Event::Paste(text) => Some(WidgetEvent::Paste(text)),
+                _ => None,
+            };
+            if let Some(input) = input {
+                self.overlay_event(input);
+            }
+            return true;
+        }
         match event {
             Event::Key(key) => self.key(key),
             Event::Paste(text) if self.focus.is_focused(SETTINGS) => self.form.paste(&text),
@@ -494,6 +578,34 @@ impl Application for App {
         true
     }
 }
+fn request_table(theme: Theme) -> Table<usize> {
+    Table::new(
+        vec![
+            Column::content("Method", |r: &Request| theme.line(r.method, Role::CodeKey))
+                .unsortable(),
+            Column::text("Endpoint", |r: &Request| theme.line(r.path, Role::Text)).unsortable(),
+            Column::value("Status", |r: &Request| {
+                theme.line(
+                    r.status.to_string(),
+                    if r.status < 400 {
+                        Role::Positive
+                    } else {
+                        Role::Negative
+                    },
+                )
+            })
+            .unsortable(),
+            Column::value("Time", |r: &Request| {
+                theme.line(format!("{} ms", r.elapsed), Role::Muted)
+            })
+            .unsortable(),
+        ],
+        REQUEST_DATA.iter().copied().enumerate().collect(),
+        None,
+    )
+    .expect("Static request rows")
+}
+
 fn draw_latency(frame: &mut Frame, area: Rect, theme: Theme) {
     let [summary, chart, labels, metrics] = Layout::vertical([
         Constraint::Length(2),

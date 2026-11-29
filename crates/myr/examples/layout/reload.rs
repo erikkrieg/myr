@@ -201,6 +201,7 @@ impl App {
             page.picker.rows = rows;
         }
         self.theme = theme;
+        self.theme_name = config.app().theme_name.value.clone();
         self.config = config;
         Ok(())
     }

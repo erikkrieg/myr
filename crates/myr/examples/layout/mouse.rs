@@ -16,6 +16,7 @@ impl App {
                 return false;
             }
             match overlay {
+                Overlay::Themes(_) => return false,
                 Overlay::Help(help) => {
                     return wheel.is_some_and(|amount| help.scroll(amount));
                 }
