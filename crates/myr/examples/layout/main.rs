@@ -62,7 +62,7 @@ struct App {
 }
 impl App {
     fn new(config: Configuration) -> Result<Self, String> {
-        let theme = Theme::new(std::env::var_os("NO_COLOR").is_none());
+        let theme = config.theme(std::env::var_os("NO_COLOR").is_none());
         let mut bindings = Keymap::standard();
         bindings.retain(|b| {
             !matches!(
@@ -336,6 +336,9 @@ impl App {
     }
 }
 impl Application for App {
+    fn theme(&self) -> Theme {
+        self.theme
+    }
     fn draw(&mut self, frame: &mut Frame) {
         self.overlay_area = Rect::default();
         self.filter_area = Rect::default();

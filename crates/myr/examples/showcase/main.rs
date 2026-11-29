@@ -115,8 +115,7 @@ struct App {
     quit: bool,
 }
 impl App {
-    fn new() -> Result<Self, Box<dyn Error>> {
-        let theme = Theme::new(std::env::var_os("NO_COLOR").is_none());
+    fn new(user: &Overrides) -> Result<Self, Box<dyn Error>> {
         let mut panes = vec![];
         for (id, kind) in [
             (REQUESTS, Kind::Rows),
@@ -137,7 +136,8 @@ impl App {
         let catalog = PaneCatalog::new(panes)?;
         let config = layout::parse("showcase/app.myr", include_str!("app.myr"))?
             .application(&catalog)?
-            .resolve(&Overrides::default())?;
+            .resolve(user)?;
+        let theme = config.theme(std::env::var_os("NO_COLOR").is_none());
         let screen = config
             .screen("workbench")
             .ok_or("Missing workbench screen")?
@@ -359,6 +359,9 @@ impl App {
     }
 }
 impl Application for App {
+    fn theme(&self) -> Theme {
+        self.theme
+    }
     fn draw(&mut self, frame: &mut Frame) {
         let theme = self.theme;
         let [header, content, footer] = Layout::vertical([
@@ -543,7 +546,23 @@ fn draw_latency(frame: &mut Frame, area: Rect, theme: Theme) {
     );
 }
 fn main() -> Result<(), Box<dyn Error>> {
-    terminal::run(&mut App::new()?)?;
+    let mut args = std::env::args().skip(1);
+    let user = match args.next().as_deref() {
+        None => Overrides::default(),
+        Some("--user-config") => {
+            let path = args.next().ok_or("--user-config requires a path")?;
+            if args.next().is_some() {
+                return Err("Unexpected argument after --user-config path".into());
+            }
+            layout::read(path)?.overrides.clone()
+        }
+        Some("--help" | "-h") => {
+            println!("API workbench: showcase [--user-config PATH]");
+            return Ok(());
+        }
+        Some(_) => return Err("Usage: showcase [--user-config PATH]".into()),
+    };
+    terminal::run(&mut App::new(&user)?)?;
     Ok(())
 }
 
@@ -553,7 +572,12 @@ mod tests {
     use myr::ratatui::{Terminal, backend::TestBackend};
     #[test]
     fn configured_widgets_render_and_selection_updates_response() {
-        let mut app = App::new().unwrap();
+        let user = layout::parse("user.myr", "app {theme:'paper'}").unwrap();
+        let mut app = App::new(&user.overrides).unwrap();
+        assert_eq!(
+            app.theme.palette(),
+            myr::theme::BuiltinTheme::Paper.palette()
+        );
         let mut terminal = Terminal::new(TestBackend::new(100, 38)).unwrap();
         terminal.draw(|f| app.draw(f)).unwrap();
         let output: String = terminal

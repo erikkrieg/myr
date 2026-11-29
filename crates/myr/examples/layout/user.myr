@@ -1,6 +1,6 @@
 // Omitted values inherit app.myr. Uncomment a block and save while the layout demo is running.
 // banner updates live; startScreen is used on the next launch.
-// app {startScreen: 'Spans', banner: 'My workspace'}
+// app {startScreen: 'Spans', banner: 'My workspace', theme: 'lavender'}
 
 // This user-wide setting beats the app's screen-specific direction on 'Table only'.
 // pane table { sort: { direction: 'ascending' } }

@@ -131,65 +131,66 @@ impl App {
         changed
     }
     fn apply_config(&mut self, config: Configuration) -> Result<(), Error> {
-        // Prepare all retained visits before changing any of them. A removed screen keeps its snapshot.
+        let theme = config.theme(self.theme.color);
+        // Prepare every visit together; removed screens keep their layout but receive the new palette.
         let prepared: Result<Vec<_>, Error> = self
             .router
             .history()
-            .filter_map(|visit| {
-                let screen = config.screen(&visit.screen.route().0)?;
+            .map(|visit| {
+                let screen = config
+                    .screen(&visit.screen.route().0)
+                    .unwrap_or(&visit.screen.state.layout);
                 let page = &visit.screen.state;
-                Some((|| {
-                    let error = |message: &str| Error {
-                        source: screen.layout_source().clone(),
-                        message: message.into(),
-                        related: vec![],
-                    };
-                    let mut focus = page.focus.clone();
-                    focus
-                        .replace_targets(screen.layout().panes())
-                        .map_err(error)?;
-                    let settings = screen.pane(TABLE).unwrap();
-                    let table = table(self.theme)
-                        .with_layout(settings.widget.get::<TableSettings>().unwrap())
-                        .map_err(error)?;
-                    let old = page.layout.pane(TABLE).unwrap();
-                    let mut rows = page.picker.rows.clone();
-                    if old.widget.get::<TableSettings>().unwrap().sort_column.value
+                let error = |message: &str| Error {
+                    source: screen.layout_source().clone(),
+                    message: message.into(),
+                    related: vec![],
+                };
+                let mut focus = page.focus.clone();
+                focus
+                    .replace_targets(screen.layout().panes())
+                    .map_err(error)?;
+                let settings = screen.pane(TABLE).unwrap();
+                let table = table(theme)
+                    .with_layout(settings.widget.get::<TableSettings>().unwrap())
+                    .map_err(error)?;
+                let old = page.layout.pane(TABLE).unwrap();
+                let mut rows = page.picker.rows.clone();
+                if old.widget.get::<TableSettings>().unwrap().sort_column.value
+                    != settings
+                        .widget
+                        .get::<TableSettings>()
+                        .unwrap()
+                        .sort_column
+                        .value
+                    || old
+                        .widget
+                        .get::<TableSettings>()
+                        .unwrap()
+                        .sort_direction
+                        .value
                         != settings
-                            .widget
-                            .get::<TableSettings>()
-                            .unwrap()
-                            .sort_column
-                            .value
-                        || old
                             .widget
                             .get::<TableSettings>()
                             .unwrap()
                             .sort_direction
                             .value
-                            != settings
-                                .widget
-                                .get::<TableSettings>()
-                                .unwrap()
-                                .sort_direction
-                                .value
-                        || old
+                    || old
+                        .widget
+                        .get::<TableSettings>()
+                        .unwrap()
+                        .sort_enabled
+                        .value
+                        != settings
                             .widget
                             .get::<TableSettings>()
                             .unwrap()
                             .sort_enabled
                             .value
-                            != settings
-                                .widget
-                                .get::<TableSettings>()
-                                .unwrap()
-                                .sort_enabled
-                                .value
-                    {
-                        table.sort(&mut rows, None).map_err(error)?;
-                    }
-                    Ok((visit.id, screen.clone(), table, focus, rows))
-                })())
+                {
+                    table.sort(&mut rows, None).map_err(error)?;
+                }
+                Ok((visit.id, screen.clone(), table, focus, rows))
             })
             .collect();
         for (id, layout, table, focus, rows) in prepared? {
@@ -199,6 +200,7 @@ impl App {
             page.focus = focus;
             page.picker.rows = rows;
         }
+        self.theme = theme;
         self.config = config;
         Ok(())
     }
@@ -220,6 +222,28 @@ mod tests {
             .unwrap()
             .draw(|frame| app.draw(frame))
             .unwrap();
+    }
+
+    #[test]
+    fn theme_reload_keeps_visit_selection_filter_and_draft() {
+        let mut app = App::new(config("app {theme:'slate'}")).unwrap();
+        let visit = app.router.current_id();
+        let page = &mut app.router.current_mut().state;
+        page.picker.query = TextInput::new("Sample");
+        page.picker.refresh();
+        page.picker.rows.select(&65);
+        page.note = myr::input::TextArea::new("Retained draft");
+        app.apply_config(config("app {theme:'paper'}")).unwrap();
+        assert_eq!(
+            app.theme.palette(),
+            myr::theme::BuiltinTheme::Paper.palette()
+        );
+        assert_eq!(app.router.current_id(), visit);
+        let page = &app.router.current().state;
+        assert_eq!(page.picker.rows.current(), Some(&65));
+        assert_eq!(page.picker.query.value(), "Sample");
+        assert_eq!(page.note.value(), "Retained draft");
+        draw(&mut app);
     }
 
     #[test]

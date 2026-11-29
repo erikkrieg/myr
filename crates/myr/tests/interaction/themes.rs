@@ -39,6 +39,62 @@ fn theme_backgrounds_cover_panes_footers_and_cursor_semantics() {
 }
 
 #[test]
+fn loading_titles_and_key_hints_keep_the_active_background() {
+    use myr::{
+        loading::{LoadStatus, LoadingIndicator},
+        pane::Pane,
+    };
+    let now = Instant::now();
+    for builtin in BuiltinTheme::ALL {
+        let theme = Theme::builtin(builtin, true);
+        for status in [
+            LoadStatus::Loading(LoadingIndicator::new(now)),
+            LoadStatus::Failed,
+        ] {
+            let mut terminal = Terminal::new(TestBackend::new(50, 10)).unwrap();
+            terminal
+                .draw(|frame| {
+                    theme.background(frame, frame.area());
+                    Pane::new("data")
+                        .focused(true)
+                        .title_right(status.line(now, theme))
+                        .render(frame, frame.area(), theme);
+                })
+                .unwrap();
+            let b = terminal.backend().buffer();
+            for x in 0..50 {
+                assert_eq!(b[(x, 0)].bg, theme.base_style().bg.unwrap());
+            }
+            if matches!(status, LoadStatus::Loading(_)) {
+                let line: String = (0..50).map(|x| b[(x, 0)].symbol()).collect();
+                let x = line.chars().position(|c| c == 'L').unwrap() as u16;
+                assert_eq!(b[(x, 0)].fg, theme.base_style().fg.unwrap());
+                assert!(!b[(x, 0)].modifier.contains(Modifier::DIM));
+            }
+            let binding = myr::keys::Binding::new(
+                vec![myr::keys::Key::char('q')],
+                Action::Custom("quit"),
+                "Quit",
+            );
+            terminal
+                .draw(|frame| {
+                    theme.background(frame, frame.area());
+                    myr::pane::key_hints(frame, &[&binding], theme);
+                })
+                .unwrap();
+            assert!(
+                terminal
+                    .backend()
+                    .buffer()
+                    .content
+                    .iter()
+                    .all(|cell| cell.bg == theme.base_style().bg.unwrap())
+            );
+        }
+    }
+}
+
+#[test]
 fn monochrome_ignores_custom_colors_and_json5_roles_use_the_palette() {
     let plain = Theme::new(false);
     for builtin in BuiltinTheme::ALL {

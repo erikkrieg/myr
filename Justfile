@@ -23,12 +23,13 @@ check:
     python3 -B crates/myr/tests/background_pty.py
     python3 -B crates/myr/tests/shared_data_pty.py
     python3 -B crates/myr/tests/layout_pty.py
+    python3 -B crates/myr/tests/themes_pty.py
 
 ui-layout *args:
     @cargo run --quiet --locked -p myr --all-features --example layout -- "$@"
 
-ui-showcase:
-    @cargo run --quiet --locked -p myr --all-features --example showcase
+ui-showcase *args:
+    @cargo run --quiet --locked -p myr --all-features --example showcase -- "$@"
 
 ui-playground *args:
     @cargo run --quiet --locked -p myr --all-features --example playground -- "$@"

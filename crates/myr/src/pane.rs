@@ -369,6 +369,7 @@ pub fn key_hints(frame: &mut Frame, bindings: &[&Binding], theme: Theme) {
             height: bindings.len() as u16 + 2,
         },
     );
+    theme.background(frame, area);
     frame.render_widget(
         Paragraph::new(help_lines(bindings, theme)).wrap(Wrap { trim: false }),
         area.inner(Margin::new(1, 1)),

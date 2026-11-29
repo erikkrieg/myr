@@ -51,7 +51,7 @@ impl LoadingIndicator {
         if self.elapsed {
             spans.push(theme.span(format!(" {}s", elapsed.as_secs()), Role::Muted));
         }
-        Line::from(spans).style(Style::reset())
+        Line::from(spans).style(Style::reset().patch(theme.base_style()))
     }
 }
 
@@ -69,7 +69,9 @@ impl LoadStatus {
     pub fn line(&self, now: Instant, theme: Theme) -> Line<'static> {
         match self {
             Self::Loading(indicator) => indicator.line(now, theme),
-            Self::Failed => theme.line("! Failed", Role::Negative).style(Style::reset()),
+            Self::Failed => theme
+                .line("! Failed", Role::Negative)
+                .style(Style::reset().patch(theme.base_style())),
         }
     }
 }
