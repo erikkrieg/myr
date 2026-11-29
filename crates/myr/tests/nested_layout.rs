@@ -286,14 +286,16 @@ fn settings_only_overrides_inherit_groups_and_layout_override_replaces_them() {
 }
 #[cfg(feature = "layout-config")]
 #[test]
-fn nested_source_edits_fail_closed_but_pane_settings_and_flat_replacements_work() {
+fn nested_source_edits_preserve_inheritance_and_pane_settings() {
     let app = definition();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("user.myr");
     std::fs::write(&path, "// keep\nscreen home {title:'Mine'}\n").unwrap();
     for scope in [EditScope::File, EditScope::Screen("home".into())] {
-        let error = app.prepare_buffer(&path, scope, None).unwrap_err();
-        assert!(error.message.contains("Nested layouts are Rust-only"));
+        let mut buffer = app.prepare_buffer(&path, scope, None).unwrap();
+        let text = std::fs::read_to_string(buffer.path()).unwrap();
+        assert!(text.contains("group \"work\""));
+        assert!(!buffer.sync(&app).unwrap());
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
             "// keep\nscreen home {title:'Mine'}\n"
@@ -327,4 +329,55 @@ fn nested_source_edits_fail_closed_but_pane_settings_and_flat_replacements_work(
     let text = std::fs::read_to_string(buffer.path()).unwrap();
     assert!(!text.contains("work"));
     assert!(text.contains("a"));
+}
+
+#[cfg(feature = "layout-config")]
+#[test]
+fn nested_buffer_changes_only_pin_edited_geometry_and_reject_invalid_or_conflicting_saves() {
+    let app = definition();
+    for scope in [EditScope::File, EditScope::Screen("home".into())] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("user.myr");
+        let original = "// outside\npane c {title:'unchanged'}\nscreen home {title:'Mine'}\n";
+        std::fs::write(&path, original).unwrap();
+        let mut buffer = app.prepare_buffer(&path, scope, None).unwrap();
+        let baseline = std::fs::read_to_string(buffer.path()).unwrap();
+        let settings = baseline.replace("\"Mine\"", "\"Renamed\"");
+        assert_ne!(baseline, settings);
+        std::fs::write(buffer.path(), &settings).unwrap();
+        assert!(buffer.sync(&app).unwrap());
+        let user = std::fs::read_to_string(&path).unwrap();
+        assert!(!user.contains("group"));
+        assert!(user.starts_with("// outside\npane c {title:'unchanged'}"));
+        let geometry = settings.replace("\"work\" \"c\"", "\"c\" \"work\"");
+        assert_ne!(settings, geometry);
+        std::fs::write(buffer.path(), &geometry).unwrap();
+        assert!(buffer.sync(&app).unwrap());
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("group \"work\""));
+        let config = app.validate_file(&path).unwrap().configuration;
+        let targets = config
+            .screen("home")
+            .unwrap()
+            .layout()
+            .select(Size::new(140, 50))
+            .targets(Rect::new(0, 0, 140, 20))
+            .unwrap();
+        assert_eq!(ids(&targets), [C, A, B]);
+        assert!(saved.starts_with("// outside\npane c {title:'unchanged'}"));
+        std::fs::write(
+            buffer.path(),
+            geometry.replace("group \"work\"", "group \"missing\""),
+        )
+        .unwrap();
+        assert!(buffer.sync(&app).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), saved);
+        std::fs::write(buffer.path(), &settings).unwrap();
+        assert!(buffer.sync(&app).unwrap());
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("group"));
+        std::fs::write(&path, "// concurrent edit\nscreen home {title:'External'}").unwrap();
+        std::fs::write(buffer.path(), geometry).unwrap();
+        assert!(buffer.sync(&app).is_err());
+        assert!(std::fs::read_to_string(&path).unwrap().contains("External"));
+    }
 }

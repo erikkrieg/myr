@@ -110,7 +110,7 @@ fn condition(value: &Condition) -> String {
 }
 fn grid(grid: &GridSpec) -> String {
     format!(
-        "[\n{}{}\n]",
+        "[\n{}{}{}\n]",
         grid.sizing
             .as_ref()
             .map(|s| format!(
@@ -132,7 +132,21 @@ fn grid(grid: &GridSpec) -> String {
                     .join(" ")
             ))
             .collect::<Vec<_>>()
-            .join("\n")
+            .join("\n"),
+        {
+            let mut groups: Vec<_> = grid.groups.iter().collect();
+            groups.sort_by_key(|g| &g.name.value);
+            groups
+                .into_iter()
+                .map(|g| {
+                    format!(
+                        "\n  group {} {}",
+                        quote(&g.name.value),
+                        layout(&g.layout).replace('\n', "\n  ")
+                    )
+                })
+                .collect::<String>()
+        }
     )
 }
 fn sizing_options(sizing: &GridSizing) -> Options {
@@ -353,15 +367,6 @@ pub(super) fn render(
             && effective_layout(app, &user.overrides, name).is_none()
         {
             return Err(Error::new(&Source::rust(name), "Unknown screen"));
-        }
-        if let EditScope::Screen(name) = &scope
-            && let Some(layout) = effective_layout(app, &user.overrides, name)
-            && layout.is_nested()
-        {
-            return Err(Error::new(
-                &layout.default.source,
-                "Nested layouts are Rust-only and cannot be written to .myr yet; edit pane settings with :editPaneConfig or :editScreenPaneConfig",
-            ));
         }
         body.push_str(&format!(
             "{} {}",
