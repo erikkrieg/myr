@@ -28,7 +28,11 @@ mod parser;
 #[cfg(feature = "layout-config")]
 mod reload;
 mod resolve;
+#[cfg(feature = "layout-config")]
+mod session;
 mod settings;
+#[cfg(feature = "layout-config")]
+pub use session::ConfigSession;
 
 pub use grid::*;
 #[cfg(feature = "layout-config")]

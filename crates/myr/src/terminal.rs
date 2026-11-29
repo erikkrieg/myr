@@ -27,6 +27,11 @@ static ACTIVE: AtomicBool = AtomicBool::new(false);
 
 /// State updates return whether the frame changed; idle polling never redraws.
 pub trait Application {
+    /// Shared configuration and framework interactions, when the app uses layouts.
+    #[cfg(feature = "layout-config")]
+    fn configuration(&mut self) -> Option<&mut crate::layout::ConfigSession> {
+        None
+    }
     fn draw(&mut self, frame: &mut Frame);
     fn event(&mut self, event: Event) -> bool;
     fn tick(&mut self, _now: Instant) -> bool {
@@ -147,12 +152,7 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
             dirty = true;
         }
         if dirty {
-            io::stdout().sync_update(|_| {
-                terminal.draw(|f| {
-                    app.theme().background(f, f.area());
-                    app.draw(f)
-                })
-            })??;
+            io::stdout().sync_update(|_| terminal.draw(|f| draw(app, f)))??;
         }
         dirty = false;
         let starting_editor = editor.as_ref().is_some_and(|job| !job.opened());
@@ -164,7 +164,7 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
             loop {
                 let event = event::read()?;
                 dirty |= matches!(event, Event::Resize(..));
-                dirty |= app.event(event);
+                dirty |= dispatch(app, event);
                 pending = app.take_terminal_command().map(|c| (c, false));
                 if editor.is_none()
                     && pending.is_none()
@@ -190,6 +190,30 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
     drop(editor);
     drop(session);
     Ok(())
+}
+
+/// Render the app and its framework-managed panes through the same terminal path.
+pub fn draw(app: &mut impl Application, frame: &mut Frame) {
+    let theme = app.theme();
+    #[cfg(feature = "layout-config")]
+    let theme = app.configuration().map_or(theme, |session| session.theme());
+    theme.background(frame, frame.area());
+    app.draw(frame);
+    #[cfg(feature = "layout-config")]
+    if let Some(session) = app.configuration() {
+        session.draw(frame);
+    }
+}
+
+/// Framework panes consume their input before it reaches application widgets.
+pub fn dispatch(app: &mut impl Application, event: Event) -> bool {
+    #[cfg(feature = "layout-config")]
+    if let Some(session) = app.configuration()
+        && session.event(&event)
+    {
+        return true;
+    }
+    app.event(event)
 }
 
 fn enter(mouse: bool) -> io::Result<()> {
