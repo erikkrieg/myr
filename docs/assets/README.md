@@ -41,6 +41,20 @@ bold, italic and bold-italic faces. The renderer joins terminal box/block glyphs
 cell boundaries. Other systems use its font fallback. Keep source examples and the capture script
 as the reproducible inputs; screenshots need regeneration only when their UI changes.
 
+## Theme previews
+
+Build the two theme-aware examples once, then capture all built-in palettes and
+exercise live palette-file updates, invalid-file recovery, and monochrome output:
+
+```sh
+cargo build --locked -p myr --features layout-config,json5 --example showcase --example layout
+python3 -B crates/myr/tests/themes_pty.py --artifacts /tmp/myr-theme-captures
+```
+
+The same suite runs without screenshots in `just check`. The showcase accepts
+`--user-config PATH`; the layout playground also watches that file and its selected
+theme file while running.
+
 ## Concept illustration
 
 `screen-anatomy.svg` is a hand-authored, labeled architecture diagram—not a TUI

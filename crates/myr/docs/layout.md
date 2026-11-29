@@ -58,6 +58,7 @@ Use one unnamed `app` block per file:
 ```text
 app {
   startScreen: 'home',
+  theme: 'lavender',
   banner: 'My workspace',
 }
 ```
@@ -65,6 +66,8 @@ app {
 | Key | Owner | Meaning |
 | --- | --- | --- |
 | `startScreen` | Myr | Exact screen name, or `null` to use the host's startup choice |
+| `theme` | Myr | Built-in or custom theme name; defaults to `terminal` |
+| `themes` | Myr | Named inline palettes or reusable JSON5 file references; see [Themes](recipes/themes.md) |
 | All other keys | Application | Arbitrary JSON5, validated by the app's settings contract |
 
 `banner` is an example of an app-defined key, not a built-in Myr option. Application
@@ -79,6 +82,7 @@ user-defined screens. Unknown names reject the configuration.
 | When a setting changes | Effect |
 | --- | --- |
 | `startScreen` | Used when the host creates its first visit; reload never navigates |
+| `theme` or selected theme file | The host applies the new palette and refreshes cached styling |
 | Custom app setting | The host decides whether to apply it live or on the next launch |
 | Invalid app or widget setting | Reject the whole candidate; retain the last good configuration |
 

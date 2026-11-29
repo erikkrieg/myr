@@ -38,8 +38,9 @@ callbacks. Custom business validation still belongs to the running application.
 
 ## Describe application settings
 
-`startScreen` is described and validated by Myr. Add metadata for your custom
-keys to `catalog.app_settings`; do not redefine the framework key:
+`startScreen`, `theme`, and `themes` are described and validated by Myr. Add
+metadata for your custom keys to `catalog.app_settings`; do not redefine these
+framework keys:
 
 ```rust
 catalog.app_settings.push(myr::layout::catalog::Setting {

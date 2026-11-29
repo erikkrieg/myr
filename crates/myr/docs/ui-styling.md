@@ -20,7 +20,8 @@
 </details>
 
 **One terminal surface, semantic colors, consistent focus.** Use `Theme` roles so
-an app's components remain readable together and respect the terminal palette.
+an app's components remain readable together. [Choose or create a theme](recipes/themes.md)
+to change the palette without changing interaction rules.
 
 [Roles](#semantic-roles) · [Focus](#focus-and-selection) · [Hints](#keybind-hints) ·
 [Loading](#loading-states) · [Components](#component-layout)
@@ -29,27 +30,24 @@ an app's components remain readable together and respect the terminal palette.
 
 ![Actual playground output showing focused and unfocused panes, dim metadata, foreground key hints, and a chart.](../../../docs/assets/playground.png)
 
-*Captured from the running synthetic playground. ANSI colors reflect the capture
-palette, not a required user theme. [Reproduce it](../../../docs/assets/README.md).*
-
-Panes share the terminal background; borders, titles, and spacing separate them.
-Floating content clears what it covers using that same background. The shared
-focus highlight, `#2b273f`, is the one RGB exception to the named ANSI palette.
+Panes and floating content share the active theme's background. Borders, titles,
+and spacing separate them. The default `terminal` theme uses ANSI colors with a
+`#2b273f` focus background; other themes supply their own colors.
 
 ## Semantic roles
 
 | Role | Rendering | Use |
 | --- | --- | --- |
-| `Text` | Terminal foreground | Content and input values |
-| `Muted` | Dim foreground | Supporting text, labels, metadata, rules |
+| `Text` | Theme foreground | Content and input values |
+| `Muted` | Theme muted color + dim | Supporting text, labels, metadata, rules |
 | `Strong` | Bold foreground | Headings, important values, totals |
 | `Keybind` | Bold foreground; clears inherited color/dim | Keys and exact-case mnemonics |
-| `Accent` | ANSI magenta | Focused pane border/title, prompt marker, scroll thumb |
-| `Positive` / `Negative` | ANSI green / red | Meaningful success/positive and error/negative values |
-| `Warning` | ANSI yellow | Something requiring attention |
-| `Chart` / `Busy` | ANSI blue | Chart marks / spinner |
+| `Accent` | Accent color | Focused pane border/title, prompt marker, scroll thumb |
+| `Positive` / `Negative` | Positive / negative colors | Meaningful success/positive and error/negative values |
+| `Warning` | Warning color | Something requiring attention |
+| `Chart` / `Busy` | Chart / busy colors | Chart marks / spinner |
 
-“Foreground” means the user's terminal foreground, not hardcoded white. Use
+“Foreground” comes from the theme; `terminal` inherits it from the terminal. Use
 `Theme::cursor`, `on_cursor`, and `marked` for state instead of assigning colors
 in individual views.
 
@@ -59,9 +57,9 @@ in individual views.
 
 | State | Treatment |
 | --- | --- |
-| Focused item | Lavender background, bold primary text, dim secondary text |
-| Marked row | Magenta name; retain semantic colors under focus |
-| Focused pane | Magenta border/title; foreground mnemonic |
+| Focused item | Focus background, bold primary text, dim secondary text |
+| Marked row | Accent name; retain semantic colors under focus |
+| Focused pane | Accent border/title; foreground mnemonic |
 | Unfocused pane | Dim border/title |
 | Monochrome focus | White background, black/dark-gray text |
 
@@ -86,14 +84,14 @@ bold foreground with `Strong`. Keep it consistent everywhere.
 
 | Place | Hint | Surrounding text |
 | --- | --- | --- |
-| Pane title | Exact bound character | Focused magenta / unfocused dim |
+| Pane title | Exact bound character | Focused accent / unfocused dim |
 | Controls | `/`, `s`, other keys | Dim labels; values use their content role |
 | Help | Key column | Bold scope, dim task group, normal description |
 | Button | Exact character in `[ save ]` | Normal label or shared focus treatment |
-| Navigation | Bound key | Exact active destination magenta; others dim |
+| Navigation | Bound key | Exact active destination accent; others dim |
 
 > [!IMPORTANT]
-> A hint must remain foreground and undimmed, even inside a magenta or dim title.
+> A hint must remain foreground and undimmed, even inside an accent or dim title.
 > The active `:` / `/` **prompt marker** uses Accent; a hint explaining that key does not.
 
 Do not underline or change mnemonic case. A displayed `T` means uppercase T.
@@ -112,14 +110,14 @@ shortcut footer. Hosts can still compose their own headers and footers.
 
 | State | Right side of title | Content |
 | --- | --- | --- |
-| Pending | Blue braille spinner + normal Loading/Refreshing + dim elapsed time | Keep prior data |
-| Failed | Red `! Failed`, no elapsed time | Error plus prior data, if any |
+| Pending | Busy-colored braille spinner + normal Loading/Refreshing + dim elapsed time | Keep prior data |
+| Failed | Negative-colored `! Failed`, no elapsed time | Error plus prior data, if any |
 | Success / idle / cancelled | No status | Current content |
 
 `Pane::title_right` clips content while leaving room for the left title.
 `LoadingIndicator` advances at 110 ms when the host redraws; it owns no timer.
 `LoadStatus` includes the failed state. Both reset inherited title styling, so a
-focused pane never turns the loading label magenta.
+focused pane never gives the loading label its accent color.
 
 A persistent last-load time belongs in host-chosen controls or footer content.
 There is no automatic Loaded badge. For a clickable right-title control,
@@ -152,11 +150,11 @@ empty when inactive. Overlays clear only their own surface. See [input placement
 ### Text, help, and diagnostics
 
 Use wrapped scrolling rather than inaccessible clipped text. Reserve a separate
-right-edge gutter for the dim track/magenta thumb; hide it when content fits.
+right-edge gutter for the dim track/accent thumb; hide it when content fits.
 Help aligns task/key/description columns. History aligns title/context/current
 status, omitting empty context and hiding it at narrow widths.
 
-Logs use bold timestamp/operation, red errors, normal trace/details, and dim source
+Logs use bold timestamp/operation, negative-colored errors, normal trace/details, and dim source
 context. They use the same filter controls and scroll marker as other views.
 The [utility pane reference](reference/utility-panes.md) covers fixed/floating composition.
 
@@ -166,12 +164,12 @@ Enable `json5`, then use `json5::highlight(source, theme)` for ordinary Ratatui 
 It is a tolerant lexer, not validation or formatting; cache lines until source or
 theme changes. Source spelling, whitespace, and incomplete drafts remain intact.
 
-| Role | Color | Monochrome |
+| Role | Theme key | Monochrome |
 | --- | --- | --- |
-| `CodeKey` | Cyan | Bold |
-| `CodeString` | Green | Normal |
-| `CodeNumber` | Yellow | Normal |
-| `CodeLiteral` | Magenta | Bold |
+| `CodeKey` | `codeKey` | Bold |
+| `CodeString` | `codeString` | Normal |
+| `CodeNumber` | `codeNumber` | Normal |
+| `CodeLiteral` | `codeLiteral` | Bold |
 | Comments / punctuation | Muted | Dim |
 
 For **editor** highlighting of whole `.myr` files, use [Neovim support](../../../docs/neovim.md).

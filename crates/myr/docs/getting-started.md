@@ -117,6 +117,7 @@ const TEAM: PaneId = PaneId("team");
 const APPLY: PaneId = PaneId("apply");
 
 struct App {
+    theme: Theme,
     screen: ResolvedScreen,
     form: FormSession,
     saved: String,
@@ -144,6 +145,7 @@ impl App {
         ])?
         .with_submit(Button::new(APPLY, "apply", 'a')?)?;
         Ok(Self {
+            theme: config.theme(std::env::var_os("NO_COLOR").is_none()),
             screen: config.screen("home").ok_or("Missing home screen")?.clone(),
             form: FormSession::new(form, APPLY, 'a')?,
             saved: "Saved: Ada · platform".into(),
@@ -153,9 +155,13 @@ impl App {
 }
 
 impl Application for App {
+    fn theme(&self) -> Theme {
+        self.theme
+    }
+
     fn draw(&mut self, frame: &mut Frame) {
         let area = frame.area();
-        let theme = Theme::new(std::env::var_os("NO_COLOR").is_none());
+        let theme = self.theme;
         let Ok(targets) = self.screen.layout().select(area.as_size()).targets(area) else {
             frame.render_widget(Paragraph::new("Resize to at least 28 × 12"), area);
             return;

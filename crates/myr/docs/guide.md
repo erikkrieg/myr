@@ -35,6 +35,7 @@ choose the concepts and interactions you need.
 
 | Task | Read |
 | --- | --- |
+| Choose a palette or share a custom theme | [Themes](recipes/themes.md) |
 | Customize an embedded `.myr` file | [Pane configuration](recipes/first-layout.md) |
 | Understand grids, settings, and override priority | [The `.myr` language](layout.md) |
 | Register panes and apply user edits live | [Configuration integration](recipes/configuration.md) |

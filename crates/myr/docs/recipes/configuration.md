@@ -110,8 +110,8 @@ let definition = layout::parse("app.myr", include_str!("app.myr"))?
 ```
 
 Contract defaults sit below embedded values. The decoder receives only custom keys;
-Myr validates and removes `startScreen` first. Use `SettingsContract::typed::<T>` for
-a Serde contract instead, or `SettingsContract::open` to retain untyped JSON5.
+Myr validates and removes `startScreen`, `theme`, and `themes` first. Use
+`SettingsContract::typed::<T>` for a Serde contract instead, or `SettingsContract::open` to retain untyped JSON5.
 Without registration, application settings remain open. Existing widget contracts
 use the same machinery through the `WidgetSettings` alias.
 
@@ -122,7 +122,8 @@ returned. Decoders must be pure and thread-safe; models and I/O remain in the ho
 At startup, use `configuration.start_screen()` to choose the initial route, with
 your usual fallback when it returns `None`. Do this only when creating the first
 visit. A live reload may update stored `startScreen` without moving the current
-screen or altering history.
+screen or altering history. See [Themes](themes.md#connect-themes-to-your-app) for
+applying the active palette and refreshing cached styling.
 
 **Try both policies in the layout demo:**
 

@@ -126,8 +126,9 @@ sequenceDiagram
 **Embedded app defaults + user overrides → validated layout and settings.**
 Rust binds that result to real widgets. Configuration does not create models,
 start queries, or replace the router. The `app` block holds application settings;
-`startScreen` selects the first visit only. Hosts apply custom settings through
-their own typed contracts and choose their live-reload policy.
+`startScreen` selects the first visit only. [Theme settings](recipes/themes.md)
+select a shared palette, including reusable files and live changes. Hosts apply
+custom settings through their own typed contracts and choose their live-reload policy.
 
 - [Read and write `.myr`](layout.md)
 - [Apply live user configuration](recipes/configuration.md)
