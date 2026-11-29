@@ -11,7 +11,7 @@ app { theme: 'lavender' }
 Themes belong to Myr and can be reused across applications. Widgets choose colors
 from the shared palette; a theme does not need application-specific keys.
 
-Myr supplies four palettes. They cover panes, focus, tables, forms, logs, charts,
+Myr supplies seven palettes. They cover panes, focus, tables, forms, logs, charts,
 loading indicators, and JSON5 highlighting through shared semantic colors.
 
 | Theme | Appearance |
@@ -20,6 +20,11 @@ loading indicators, and JSON5 highlighting through shared semantic colors.
 | `lavender` | Dark plum background, pink, lavender, teal and gold accents |
 | `slate` | Dark blue-gray background, cyan, blue, lavender and peach accents |
 | `paper` | Warm light background, dark text, purple, blue, teal and rust accents |
+| `catppuccin-mocha` | Dark Catppuccin pastels: mauve, blue, teal and peach |
+| `catppuccin-latte` | Light Catppuccin, with darker foreground colors for contrast |
+| `dracula` | Dark background; vivid purple, cyan, pink and orange |
+
+See [palette swatches and contrast adaptations](../reference/palettes.md) to compare them.
 
 <details>
 <summary>Table of contents</summary>

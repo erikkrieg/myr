@@ -12,6 +12,7 @@ For selection, custom files and live preview, see [Choose or create a theme](../
 
 - [Built-in palettes](#built-in-palettes)
 - [Four accents](#four-accents)
+- [Upstream palettes and adaptations](#upstream-palettes-and-adaptations)
 - [Where each color is used](#where-each-color-is-used)
 - [Exact values](#exact-values)
 - [Accepted color values](#accepted-color-values)
@@ -27,8 +28,22 @@ For selection, custom files and live preview, see [Choose or create a theme](../
 | `lavender` | Dark plum | Pink, lavender, teal and gold accents |
 | `slate` | Dark blue-gray | Cyan, blue, lavender and peach accents |
 | `paper` | Warm light | Dark text; purple, blue, teal and rust accents |
+| `catppuccin-mocha` | Dark blue-purple | Mauve, blue, teal and peach pastels |
+| `catppuccin-latte` | Cool light | Darkened mauve, blue, teal and peach for text contrast |
+| `dracula` | Dark blue-gray | Vivid purple, cyan, pink and orange |
 
-![Palette swatches for all sixteen colors in Terminal, Lavender, Slate and Paper, with text, selection, status, accent and JSON5 samples.](../../../../docs/assets/palettes.svg)
+Choose any name in `:theme`, or set it directly:
+
+```text
+app { theme: 'catppuccin-mocha' }
+```
+
+<details>
+<summary>All 16 colors: swatches and usage samples</summary>
+
+![All sixteen palette colors in each of the seven built-in themes, with text, selection, status, accent and JSON5 samples.](../../../../docs/assets/palettes.svg)
+
+</details>
 
 These are color illustrations, not terminal screenshots. Swatches show raw colors;
 Myr also applies dim emphasis to `muted` and bold emphasis to selected items.
@@ -44,7 +59,7 @@ categories, identities, chart series or other distinctions in your app. Myr also
 uses the primary `accent` for focus borders and prompts. Status colors such as
 `positive`, `negative` and `warning` retain their meanings.
 
-Every accent in **Lavender, Slate and Paper** has at least **4.5:1 contrast**
+Every accent in the **six RGB built-in themes** has at least **4.5:1 contrast**
 against both `background` and `focus`. This uses the
 [W3C normal-text contrast target](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html).
 It measures foreground/background contrast, not how well two accents can be told
@@ -55,6 +70,28 @@ apart; keep labels alongside color distinctions.
 > The theme picker shows the weakest pair; CLI, LSP and configuration reloads
 > report the affected pairs. ANSI, indexed and `default` colors are controlled by
 > the terminal and cannot be measured from the theme alone.
+
+## Upstream palettes and adaptations
+
+[Catppuccin](https://github.com/catppuccin/palette) and
+[Dracula Classic](https://draculatheme.com/spec) provide the source palettes.
+Myr maps them onto its shared color roles. Accents can share a color with syntax
+or status roles; they remain available for app-defined uses.
+
+| Theme | Mapping and contrast adaptations |
+| --- | --- |
+| Mocha | Upstream colors: Base background, Surface 0 focus; Mauve, Blue, Teal and Peach accents. |
+| Latte | Upstream Base background and Crust focus. Mauve, Blue, Teal, Peach, Green, Red and Yellow are darkened at the same HSL hue/saturation until text contrast exceeds 4.6:1 on both surfaces. Status and syntax roles use those darker colors too. Text and Subtext 1 remain unchanged. |
+| Dracula | Upstream Classic foreground colors. Muted uses Foreground because Myr adds dim emphasis. Focus uses the upstream opaque current-line fallback (`#353747`), because the original selection background (`#44475a`) gives purple and pink less than 4.5:1 contrast. |
+
+Latte is a contrast-adapted palette, rather than an exact copy of its upstream
+foreground values. The [exact values](#exact-values) and measured accent ratios
+below show what Myr renders. The contrast target applies to the four accents;
+it is not a guarantee for every status or syntax color, terminal dimming or gradient.
+
+Both source palettes use the MIT license; see the
+[Catppuccin notice](../../../myr-layout/licenses/Catppuccin.txt) and
+[Dracula notice](../../../myr-layout/licenses/Dracula.txt).
 
 ## Where each color is used
 
@@ -109,6 +146,25 @@ A custom theme inherits omitted colors from its built-in `base` (default: `termi
 | `codeNumber` | `yellow` | `#eac28a` | `#edc78d` | `#85511f` |
 | `codeLiteral` | `magenta` | `#d7a6ef` | `#c8aceb` | `#804c9f` |
 
+| Key | `catppuccin-mocha` | `catppuccin-latte` | `dracula` |
+| --- | --- | --- | --- |
+| `text` | `#cdd6f4` | `#4c4f69` | `#f8f8f2` |
+| `background` | `#1e1e2e` | `#eff1f5` | `#282a36` |
+| `muted` | `#a6adc8` | `#5c5f77` | `#f8f8f2` |
+| `accent` | `#cba6f7` | `#7e29ee` | `#bd93f9` |
+| `accent2` | `#89b4fa` | `#0a54e8` | `#8be9fd` |
+| `accent3` | `#94e2d5` | `#116c72` | `#ff79c6` |
+| `accent4` | `#fab387` | `#ab3f01` | `#ffb86c` |
+| `positive` | `#a6e3a1` | `#2d701e` | `#50fa7b` |
+| `negative` | `#f38ba8` | `#c30e35` | `#ff5555` |
+| `warning` | `#f9e2af` | `#895712` | `#f1fa8c` |
+| `busy` | `#b4befe` | `#7e29ee` | `#8be9fd` |
+| `focus` | `#313244` | `#dce0e8` | `#353747` |
+| `codeKey` | `#89b4fa` | `#0a54e8` | `#8be9fd` |
+| `codeString` | `#a6e3a1` | `#2d701e` | `#f1fa8c` |
+| `codeNumber` | `#fab387` | `#ab3f01` | `#ffb86c` |
+| `codeLiteral` | `#cba6f7` | `#7e29ee` | `#bd93f9` |
+
 <details>
 <summary>Measured accent contrast</summary>
 
@@ -130,6 +186,18 @@ A custom theme inherits omitted colors from its built-in `base` (default: `termi
 | `paper` | `accent2` | 5.65:1 | 4.56:1 |
 | `paper` | `accent3` | 5.61:1 | 4.52:1 |
 | `paper` | `accent4` | 5.96:1 | 4.80:1 |
+| `catppuccin-mocha` | `accent` | 8.07:1 | 6.19:1 |
+| `catppuccin-mocha` | `accent2` | 7.79:1 | 5.97:1 |
+| `catppuccin-mocha` | `accent3` | 11.01:1 | 8.44:1 |
+| `catppuccin-mocha` | `accent4` | 9.27:1 | 7.10:1 |
+| `catppuccin-latte` | `accent` | 5.40:1 | 4.62:1 |
+| `catppuccin-latte` | `accent2` | 5.39:1 | 4.61:1 |
+| `catppuccin-latte` | `accent3` | 5.44:1 | 4.65:1 |
+| `catppuccin-latte` | `accent4` | 5.39:1 | 4.61:1 |
+| `dracula` | `accent` | 5.90:1 | 4.87:1 |
+| `dracula` | `accent2` | 10.29:1 | 8.48:1 |
+| `dracula` | `accent3` | 5.97:1 | 4.92:1 |
+| `dracula` | `accent4` | 8.36:1 | 6.89:1 |
 
 </details>
 
