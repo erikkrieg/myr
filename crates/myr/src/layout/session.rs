@@ -1,13 +1,135 @@
 use super::{ApplicationDefinition, Configuration};
 use crate::{
-    Widget,
     actions::ActionCatalog,
     keys::Action,
     theme::{Theme, ThemePicker, ThemePickerResult, ThemeSelection, theme_action},
     widget::Event as WidgetEvent,
 };
+use crate::{
+    focus::{Focus, PaneId},
+    interaction::{InputDispatcher, InputResult},
+    keys::{DefaultBindings, Keymap},
+    pane::{PaneHost, Presentation},
+    theme::THEMES,
+};
 use crossterm::event::{Event, KeyEventKind};
-use ratatui::Frame;
+use ratatui::{
+    Frame,
+    layout::{Rect, Size},
+};
+
+/// Borrows the ordinary screen host so framework panes share its layout and focus.
+pub struct ConfigView<'a> {
+    pub session: &'a mut ConfigSession,
+    pub screen: &'a super::ResolvedScreen,
+    pub host: &'a mut PaneHost<()>,
+    pub focus: &'a mut Focus,
+    pub area: Rect,
+    pub terminal: Size,
+}
+impl ConfigView<'_> {
+    pub(crate) fn sync(&mut self) {
+        if self.session.open_requested {
+            self.session.return_pane = Some(self.host.focus(self.focus).context().pane);
+            self.host
+                .open(THEMES, self.screen.layout(), self.terminal, self.focus);
+            self.session.open_requested = false;
+        }
+        if self.session.close_requested {
+            self.host.close(self.focus);
+            if let Some(id) = self.session.return_pane.take() {
+                self.host
+                    .open(id, self.screen.layout(), self.terminal, self.focus);
+            }
+            self.session.close_requested = false;
+        }
+        let focused = self.host.focus(self.focus).context().pane == THEMES;
+        if focused && !self.session.was_focused && !self.session.active() {
+            self.session.begin();
+        } else if !focused && self.session.active() {
+            self.session.selection = self.session.picker.as_ref().unwrap().original();
+            self.session.previewing = false;
+        }
+        self.session.was_focused = focused;
+    }
+    pub(crate) fn event(&mut self, event: &Event) -> bool {
+        self.sync();
+        if !self.session.active() {
+            if self.host.focus(self.focus).context().pane != THEMES {
+                return false;
+            }
+            self.session.begin();
+        }
+        let Some(event) = widget_event(event) else {
+            return true;
+        };
+        let result = self.session.input.event(
+            self.host,
+            self.focus,
+            self.session.picker.as_mut().unwrap(),
+            event,
+            Instant::now(),
+        );
+        let consumed = match result {
+            Ok(InputResult::Message(result)) => {
+                self.session.result(result);
+                true
+            }
+            Ok(InputResult::Focus(_, _)) => false,
+            _ => true,
+        };
+        self.sync();
+        consumed
+    }
+    pub(crate) fn draw(&mut self, frame: &mut Frame) {
+        self.sync();
+        let floating = self.host.floating() == Some(THEMES);
+        let area = if floating {
+            self.screen.pane(THEMES).map(|p| p.floating.area(self.area))
+        } else {
+            self.screen
+                .layout()
+                .select(self.terminal)
+                .targets(self.area)
+                .ok()
+                .and_then(|targets| targets.into_iter().find(|t| t.id == THEMES).map(|t| t.area))
+        };
+        let Some(area) = area else {
+            return;
+        };
+        if self.session.picker.is_none() {
+            self.session.refresh_picker();
+        }
+        let Some(settings) = self.screen.pane(THEMES) else {
+            return;
+        };
+        if floating {
+            frame.render_widget(ratatui::widgets::Clear, area);
+        }
+        self.host.focus_mut(self.focus).set_area(THEMES, area);
+        let theme = self.session.theme();
+        self.session.picker.as_mut().unwrap().draw(
+            frame,
+            settings,
+            Presentation {
+                area,
+                screen: frame.area(),
+                focused: self.session.previewing,
+                active: self.session.previewing,
+                theme,
+            },
+        );
+    }
+}
+fn widget_event(event: &Event) -> Option<WidgetEvent> {
+    match event {
+        Event::Key(key) if key.kind != KeyEventKind::Release => Some(WidgetEvent::Key(*key)),
+        Event::Mouse(mouse) => Some(WidgetEvent::Mouse(*mouse)),
+        Event::Paste(text) => Some(WidgetEvent::Paste(text.clone())),
+        _ => None,
+    }
+}
+
 use std::{path::PathBuf, time::Instant};
 
 /// Published configuration plus framework-owned UI state. Domain settings remain host-owned.
@@ -19,6 +141,12 @@ pub struct ConfigSession {
     selection: ThemeSelection,
     picker: Option<ThemePicker>,
     update: Option<Configuration>,
+    previewing: bool,
+    open_requested: bool,
+    close_requested: bool,
+    input: InputDispatcher,
+    return_pane: Option<PaneId>,
+    was_focused: bool,
 }
 impl ConfigSession {
     pub fn new(
@@ -37,6 +165,15 @@ impl ConfigSession {
             configuration,
             picker: None,
             update: None,
+            previewing: false,
+            return_pane: None,
+            was_focused: false,
+            open_requested: false,
+            close_requested: false,
+            input: InputDispatcher::new(
+                Keymap::new(Keymap::defaults([DefaultBindings::Common]))
+                    .expect("Framework bindings"),
+            ),
         }
     }
     pub fn theme(&self) -> Theme {
@@ -46,7 +183,7 @@ impl ConfigSession {
         &self.configuration
     }
     pub fn active(&self) -> bool {
-        self.picker.is_some()
+        self.previewing
     }
     /// Include framework commands in the host's normal help/command composition.
     pub fn actions(&self, mut actions: ActionCatalog) -> ActionCatalog {
@@ -65,56 +202,66 @@ impl ConfigSession {
     pub fn take_update(&mut self) -> Option<Configuration> {
         self.update.take()
     }
+    pub fn owns_pane(id: PaneId) -> bool {
+        id == THEMES
+    }
     pub fn action(&mut self, action: Action) -> bool {
-        if action != Action::Custom("theme") {
+        if !matches!(action, Action::Custom("theme") | Action::FocusPane(THEMES)) {
             return false;
         }
-        if self.picker.is_none() {
-            self.picker = Some(
-                ThemePicker::new(
-                    self.configuration.theme_choices(self.selection.theme.color),
-                    self.selection.clone(),
-                )
-                .expect("Selected theme belongs to the validated configuration"),
-            );
+        if !self.active() {
+            self.begin();
+            self.open_requested = true;
         }
         true
     }
-    pub(crate) fn event(&mut self, event: &Event) -> bool {
-        let Some(picker) = &mut self.picker else {
+    fn refresh_picker(&mut self) {
+        self.picker = Some(
+            ThemePicker::new(
+                self.configuration.theme_choices(self.selection.theme.color),
+                self.selection.clone(),
+            )
+            .expect("Selected theme belongs to validated configuration"),
+        );
+    }
+    fn begin(&mut self) {
+        self.refresh_picker();
+        self.previewing = true;
+        self.input.reset();
+    }
+    #[cfg(test)]
+    fn event(&mut self, event: &Event) -> bool {
+        if !self.active() {
             return false;
-        };
-        let event = match event {
-            Event::Key(key) if key.kind != KeyEventKind::Release => WidgetEvent::Key(*key),
-            Event::Mouse(mouse) => WidgetEvent::Mouse(*mouse),
-            Event::Paste(text) => WidgetEvent::Paste(text.clone()),
-            _ => return true,
-        };
-        if let Some(result) = picker.event(event, Instant::now()).message() {
-            if matches!(result, ThemePickerResult::Accept(_))
-                && let Some(path) = &self.path
-            {
-                match self.definition.save_theme(path, &result.selection().name) {
-                    Ok(reload) => {
-                        self.configuration = reload.configuration.clone();
-                        self.update = Some(reload.configuration);
-                    }
-                    Err(error) => {
-                        picker.set_error(error.to_string());
-                        return true;
-                    }
+        }
+        if let Some(event) = widget_event(event)
+            && let Some(result) =
+                crate::Widget::event(self.picker.as_mut().unwrap(), event, Instant::now()).message()
+        {
+            self.result(result);
+        }
+        true
+    }
+    fn result(&mut self, result: ThemePickerResult) {
+        if matches!(result, ThemePickerResult::Accept(_))
+            && let Some(path) = &self.path
+        {
+            match self.definition.save_theme(path, &result.selection().name) {
+                Ok(reload) => {
+                    self.configuration = reload.configuration.clone();
+                    self.update = Some(reload.configuration);
+                }
+                Err(error) => {
+                    self.picker.as_mut().unwrap().set_error(error.to_string());
+                    return;
                 }
             }
-            self.selection = result.selection().clone();
-            if result.finished() {
-                self.picker = None;
-            }
         }
-        true
-    }
-    pub(crate) fn draw(&mut self, frame: &mut Frame) {
-        if let Some(picker) = &mut self.picker {
-            picker.render_floating(frame, self.selection.theme);
+        self.selection = result.selection().clone();
+        if result.finished() {
+            self.previewing = false;
+            self.close_requested = true;
+            self.input.reset();
         }
     }
 }
@@ -156,10 +303,34 @@ mod tests {
     struct Host {
         session: ConfigSession,
         events: usize,
+        host: PaneHost<()>,
+        focus: Focus,
+        screen: ResolvedScreen,
+    }
+    impl Host {
+        fn new() -> Self {
+            let session = session(None);
+            let screen = session.configuration().screen("home").unwrap().clone();
+            let focus = Focus::new(screen.layout().panes(), PaneId("body")).unwrap();
+            Self {
+                session,
+                events: 0,
+                host: PaneHost::default(),
+                focus,
+                screen,
+            }
+        }
     }
     impl Application for Host {
-        fn configuration(&mut self) -> Option<&mut ConfigSession> {
-            Some(&mut self.session)
+        fn configuration(&mut self) -> Option<ConfigView<'_>> {
+            Some(ConfigView {
+                session: &mut self.session,
+                screen: &self.screen,
+                host: &mut self.host,
+                focus: &mut self.focus,
+                area: Rect::new(0, 0, 80, 24),
+                terminal: Size::new(80, 24),
+            })
         }
         fn draw(&mut self, _: &mut Frame) {}
         fn event(&mut self, _: Event) -> bool {
@@ -172,10 +343,7 @@ mod tests {
     }
     #[test]
     fn runtime_previews_cancels_and_retains_session_only_acceptance() {
-        let mut host = Host {
-            session: session(None),
-            events: 0,
-        };
+        let mut host = Host::new();
         let original = host.session.theme();
         assert!(
             host.session
@@ -252,5 +420,79 @@ mod tests {
         state.event(&key(KeyCode::Esc));
         assert!(!state.active());
         assert_eq!(state.theme(), original);
+    }
+    #[test]
+    fn theme_pane_uses_normal_settings_and_can_be_fixed() {
+        let mut host = Host::new();
+        let document = parse(
+            "user.myr",
+            r#"pane themes { title: 'Appearance', border: false, floating: {width: 42, height: 10} }
+            screen home [body themes]"#,
+        )
+        .unwrap();
+        let configuration = host
+            .session
+            .definition
+            .resolve(&document.overrides)
+            .unwrap();
+        host.screen = configuration.screen("home").unwrap().clone();
+        host.session.publish(configuration);
+        host.focus
+            .replace_targets(host.screen.layout().panes())
+            .unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|f| terminal::draw(&mut host, f)).unwrap();
+        let text: String = terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|c| c.symbol())
+            .collect();
+        assert!(text.contains("Appearance"));
+        host.session.action(Action::Custom("theme"));
+        terminal::dispatch(&mut host, key(KeyCode::Char('G')));
+        assert_eq!(host.host.floating(), None);
+        assert_eq!(host.focus.context().pane, THEMES);
+        terminal::dispatch(&mut host, key(KeyCode::Esc));
+        assert_eq!(host.focus.context().pane, PaneId("body"));
+        assert!(!host.session.active());
+        assert_eq!(host.session.selection.name, "terminal");
+    }
+    #[test]
+    fn configured_float_restores_existing_focus() {
+        let mut host = Host::new();
+        let document = parse(
+            "user.myr",
+            "pane themes {title:'Palette', floating:{width:42,height:10}} ",
+        )
+        .unwrap();
+        let configuration = host
+            .session
+            .definition
+            .resolve(&document.overrides)
+            .unwrap();
+        host.screen = configuration.screen("home").unwrap().clone();
+        host.session.publish(configuration);
+        host.session.action(Action::Custom("theme"));
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|f| terminal::draw(&mut host, f)).unwrap();
+        assert_eq!(host.host.floating(), Some(THEMES));
+        let focus = host.host.focus(&host.focus);
+        assert_eq!(
+            focus.target_at(ratatui::layout::Position::new(19, 7)),
+            Some(THEMES)
+        );
+        assert_eq!(
+            focus.target_at(ratatui::layout::Position::new(60, 16)),
+            Some(THEMES)
+        );
+        assert_eq!(
+            focus.target_at(ratatui::layout::Position::new(61, 17)),
+            None
+        );
+        terminal::dispatch(&mut host, key(KeyCode::Esc));
+        assert_eq!(host.host.floating(), None);
+        assert_eq!(host.focus.context().pane, PaneId("body"));
     }
 }

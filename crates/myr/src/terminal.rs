@@ -29,7 +29,7 @@ static ACTIVE: AtomicBool = AtomicBool::new(false);
 pub trait Application {
     /// Shared configuration and framework interactions, when the app uses layouts.
     #[cfg(feature = "layout-config")]
-    fn configuration(&mut self) -> Option<&mut crate::layout::ConfigSession> {
+    fn configuration(&mut self) -> Option<crate::layout::ConfigView<'_>> {
         None
     }
     fn draw(&mut self, frame: &mut Frame);
@@ -196,24 +196,32 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
 pub fn draw(app: &mut impl Application, frame: &mut Frame) {
     let theme = app.theme();
     #[cfg(feature = "layout-config")]
-    let theme = app.configuration().map_or(theme, |session| session.theme());
+    let theme = app.configuration().map_or(theme, |mut view| {
+        view.sync();
+        view.session.theme()
+    });
     theme.background(frame, frame.area());
     app.draw(frame);
     #[cfg(feature = "layout-config")]
-    if let Some(session) = app.configuration() {
-        session.draw(frame);
+    if let Some(mut view) = app.configuration() {
+        view.draw(frame);
     }
 }
 
 /// Framework panes consume their input before it reaches application widgets.
 pub fn dispatch(app: &mut impl Application, event: Event) -> bool {
     #[cfg(feature = "layout-config")]
-    if let Some(session) = app.configuration()
-        && session.event(&event)
+    if let Some(mut view) = app.configuration()
+        && view.event(&event)
     {
         return true;
     }
-    app.event(event)
+    let changed = app.event(event);
+    #[cfg(feature = "layout-config")]
+    if let Some(mut view) = app.configuration() {
+        view.sync();
+    }
+    changed
 }
 
 fn enter(mouse: bool) -> io::Result<()> {

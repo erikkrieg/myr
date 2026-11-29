@@ -61,7 +61,8 @@ pub struct ApplicationDefinition {
     pub screens: Vec<ScreenSpec>,
 }
 impl ApplicationDefinition {
-    pub fn new(panes: PaneCatalog, screens: Vec<ScreenSpec>) -> Self {
+    pub fn new(mut panes: PaneCatalog, screens: Vec<ScreenSpec>) -> Self {
+        panes.include_framework();
         Self {
             panes,
             screens,
@@ -81,9 +82,10 @@ impl ApplicationDefinition {
         catalog: &PaneCatalog,
         declarations: &Overrides,
     ) -> Result<Self, Error> {
-        let model =
-            myr_layout::ApplicationDefinition::from_declarations(&catalog.model()?, declarations)?;
         let mut panes = catalog.clone();
+        panes.include_framework();
+        let model =
+            myr_layout::ApplicationDefinition::from_declarations(&panes.model()?, declarations)?;
         for pane in panes.panes.values_mut() {
             pane.defaults = model.panes.get(&pane.name.value).unwrap().defaults.clone();
         }
@@ -202,6 +204,11 @@ impl Configuration {
 }
 
 impl PaneCatalog {
+    fn include_framework(&mut self) {
+        self.panes
+            .entry("themes".into())
+            .or_insert_with(crate::theme::ThemePicker::spec);
+    }
     pub fn model(&self) -> Result<myr_layout::PaneCatalog, Error> {
         myr_layout::PaneCatalog::new(
             self.iter()

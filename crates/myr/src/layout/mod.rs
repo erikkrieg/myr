@@ -32,7 +32,7 @@ mod resolve;
 mod session;
 mod settings;
 #[cfg(feature = "layout-config")]
-pub use session::ConfigSession;
+pub use session::{ConfigSession, ConfigView};
 
 pub use grid::*;
 #[cfg(feature = "layout-config")]

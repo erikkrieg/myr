@@ -82,7 +82,44 @@ pub struct ThemePicker {
     original: ThemeSelection,
     error: Option<String>,
 }
+pub const THEMES: PaneId = PaneId("themes");
+
 impl ThemePicker {
+    pub fn spec() -> crate::layout::PaneSpec {
+        use crate::layout::*;
+        PaneSpec {
+            name: "themes".to_owned().into(),
+            id: THEMES,
+            kind: crate::focus::Kind::List,
+            minimum: ratatui::layout::Size::new(20, 6),
+            widget: WidgetSettings::default(),
+            defaults: PanePatch {
+                title: Some("Themes".to_owned().into()),
+                floating: FloatingPatch {
+                    width: Some(68.into()),
+                    height: Some(14.into()),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        }
+    }
+    pub fn draw(
+        &mut self,
+        frame: &mut Frame,
+        settings: &crate::layout::PaneSettings,
+        presentation: crate::pane::Presentation,
+    ) {
+        presentation.pane(settings).with_widget(self).draw(
+            frame,
+            presentation.area,
+            presentation.theme,
+        );
+    }
+    pub(crate) fn original(&self) -> ThemeSelection {
+        self.original.clone()
+    }
+
     pub fn new(choices: Vec<ThemeChoice>, current: ThemeSelection) -> Result<Self, &'static str> {
         let mut picker = Picker::new(
             choices

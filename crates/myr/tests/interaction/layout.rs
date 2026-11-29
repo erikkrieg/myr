@@ -695,7 +695,13 @@ screen Overview { panes: {a: {title: 'user title'}} }
         .unwrap();
         let final_config = application.resolve(&override_all.overrides).unwrap();
         let final_screen = final_config.screen("Overview").unwrap();
-        assert_eq!(final_screen.layout().panes().len(), 1);
+        assert_eq!(final_screen.layout().panes().len(), 2);
+        assert!(
+            final_screen
+                .layout()
+                .floating()
+                .any(|target| target.id == myr::theme::THEMES)
+        );
         assert_eq!(
             final_screen
                 .pane(A)

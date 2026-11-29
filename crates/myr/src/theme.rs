@@ -1,6 +1,8 @@
 mod picker;
 pub use myr_layout::theme::{BuiltinTheme, Palette, ThemeColor};
-pub use picker::{ThemeChoice, ThemePicker, ThemePickerResult, ThemeSelection, theme_action};
+pub use picker::{
+    THEMES, ThemeChoice, ThemePicker, ThemePickerResult, ThemeSelection, theme_action,
+};
 use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span},

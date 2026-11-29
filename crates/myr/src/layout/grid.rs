@@ -108,7 +108,7 @@ impl Layout {
         floating: &[String],
         catalog: &PaneCatalog,
     ) -> Self {
-        Self {
+        let mut result = Self {
             default: Grid::bind(layout.default_grid(), catalog),
             floating: floating
                 .iter()
@@ -122,7 +122,13 @@ impl Layout {
                 .iter()
                 .map(|(condition, grid)| (condition.clone(), Grid::bind(grid, catalog)))
                 .collect(),
+        };
+        if let Some(pane) = catalog.get("themes")
+            && !result.panes().iter().any(|target| target.id == pane.id)
+        {
+            result.floating.push(Target::new(pane.id, pane.kind));
         }
+        result
     }
     /// Conditions use the full terminal size; geometry uses the host's content area.
     pub fn select(&self, terminal: Size) -> &Grid {

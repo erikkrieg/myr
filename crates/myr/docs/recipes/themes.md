@@ -32,8 +32,8 @@ loading indicators, and JSON5 highlighting through shared semantic colors.
 
 ## Preview themes in the app
 
-In apps that expose Myr's `:theme` command, run it to open a **floating theme
-picker**. The layout playground and API workbench both include it.
+Run `:theme` to open Myr's theme pane. It floats by default; users can place it
+in a screen grid or change its appearance through ordinary pane settings.
 
 | Input | Result |
 | --- | --- |
@@ -47,7 +47,7 @@ While filtering, Enter accepts the filter and Esc cancels it; press again to
 accept or close the picker. An unavailable custom file shows an error and keeps
 the last valid preview. Fix the file and reopen the picker to try again.
 
-With a user config path, the examples save `app.theme` when you accept a choice,
+With a user config path, Myr saves `app.theme` when you accept a choice,
 so it is selected on the next launch. Previewing and cancelling never write to the
 file. Other settings and comments are preserved. A save error stays in the picker
 so you can retry or cancel. Without a user config path, choices last for the session.
@@ -140,20 +140,20 @@ Themes change colors; they do not change layouts or key bindings.
 
 ## Connect themes to your app
 
-After [resolving configuration](configuration.md), keep its theme in your app:
+Use a `layout::ConfigSession` for the published configuration and user path.
+Expose the current screen, content area, `PaneHost` and `Focus` through
+`Application::configuration`, returning a `layout::ConfigView`. The terminal
+runner then routes and renders framework panes automatically.
 
-```rust
-let theme = configuration.theme(std::env::var_os("NO_COLOR").is_none());
-```
+Include `session.actions(app_actions)` in the usual command/help catalog and
+forward otherwise unhandled actions to `session.action(action)`. These are general
+framework integration points; there is no theme command handler, picker result
+match, save callback or special overlay in the app.
 
-Return it from `terminal::Application::theme` so the runner paints the entire
-screen, including space outside panes. Pass the same theme to pane rendering:
-
-```rust
-fn theme(&self) -> myr::theme::Theme {
-    self.theme
-}
-```
+Use `session.theme()` when drawing custom app chrome. At your normal safe reload
+boundary, call `session.publish(configuration)`. Drain `session.take_update()` to
+apply any custom settings included in a framework save. Pause external publication
+while `session.active()` so reload cannot interrupt an in-progress preview.
 
 Custom widgets receive the theme in `widget::View`. Use its semantic roles instead
 of assigning colors directly:
@@ -177,41 +177,23 @@ An app without configuration can use
 > bold/dim hierarchy and black-on-white cursor, ignoring palette colors.
 > Reusable files require Myr's `layout-config` feature; Rust palettes do not.
 
-### Add the floating picker
+### Configure the pane
 
-Register `myr::theme::theme_action()` in your command catalog and application help.
-When its action arrives, construct the shared widget from the current configuration:
+`themes` is included in application definitions automatically. The same settings
+work globally and inside a screen's `panes` block:
 
-```rust
-use myr::theme::{ThemePicker, ThemeSelection};
-
-let picker = ThemePicker::new(
-    configuration.theme_choices(theme.color),
-    ThemeSelection { name: current_name.to_owned(), theme },
-)?;
+```text
+pane themes {
+  title: 'Appearance',
+  border: true,
+  floating: { width: 60, height: 14 },
+}
 ```
 
-`configuration.theme_choices` loads file-backed palettes before the widget opens;
-the widget itself performs no I/O. For a Rust-only app,
-`ThemeChoice::builtins(color)` supplies the four built-in choices.
-
-- Draw it with `picker.render_floating(frame, active_theme)`, or place it using
-  the ordinary `Pane`/`Widget` APIs.
-- Route keys, paste, and mouse events to its `Widget::event` while it is open.
-- On `ThemePickerResult::Preview`, apply `result.selection()` and refresh cached
-  styling immediately. Keep the picker open and retain all view state.
-- On `Accept`, call `application.save_theme(&user_path, &result.selection().name)`.
-  It validates the latest file and atomically updates only `app.theme`. It creates
-  a missing file, preserves comments and other settings, and rejects concurrent
-  changes detected before writing. Apply the returned configuration, then close.
-  On failure, call `picker.set_error(error.to_string())` and keep the picker open.
-- On `Cancel`, apply the exact opening snapshot and close without writing.
-
-The host supplies its user config path and performs the save; the widget stays
-independent of I/O. An app running without user configuration can keep the choice
-for the session. Keep all preview changes in memory.
-The [layout example](../../examples/layout/themes.rs) shows command routing,
-preview application, and restoration without adding history entries.
+A grid can include `themes` like any other pane. Omitted themes remain reachable
+with `:theme`. Myr uses the existing pane host, restores focus on close, and does
+not add a screen-history entry. The app skips framework-owned targets in its own
+renderer using `ConfigSession::owns_pane(id)`.
 
 ## Apply edits live
 
