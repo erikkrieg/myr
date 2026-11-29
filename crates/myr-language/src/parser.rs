@@ -146,23 +146,7 @@ fn parse_document(name: &str, text: &str, recover: bool) -> Recovered {
                         ScreenPatch::default()
                     };
                     let layout = if parser.next_is('[')? {
-                        let default = parser.grid()?;
-                        let mut variants = vec![];
-                        loop {
-                            let end = parser.pos;
-                            parser.space()?;
-                            if !matches!(parser.peek(), Some('(' | 'c' | 'r')) {
-                                parser.pos = end;
-                                break;
-                            }
-                            let condition_start = parser.pos;
-                            let condition = parser.or(0)?;
-                            let condition =
-                                Located::at(condition, parser.source(condition_start, parser.pos));
-                            let grid = parser.grid()?;
-                            variants.push((condition, grid));
-                        }
-                        Some(LayoutSpec { default, variants })
+                        Some(parser.layout(0)?)
                     } else {
                         None
                     };
@@ -534,7 +518,45 @@ impl Parser<'_> {
         };
         Ok(Located::at(name, self.source(start, self.pos)))
     }
-    fn grid(&mut self) -> Result<Located<GridSpec>, Error> {
+    fn layout(&mut self, depth: usize) -> Result<LayoutSpec, Error> {
+        if depth > MAX_LAYOUT_DEPTH {
+            return Err(self.error("Layout exceeds 16 child-group levels"));
+        }
+        let default = self.grid(depth)?;
+        let mut variants = vec![];
+        loop {
+            let end = self.pos;
+            self.space()?;
+            if !matches!(self.peek(), Some('(' | 'c' | 'r')) {
+                self.pos = end;
+                break;
+            }
+            let start = self.pos;
+            let condition = self.or(0)?;
+            let end = crate::syntax::tokens(&self.text[start..self.pos])
+                .into_iter()
+                .filter(|t| !t.trivia())
+                .next_back()
+                .map_or(self.pos, |t| start + t.bytes.end);
+            let condition = Located::at(condition, self.source(start, end));
+            variants.push((condition, self.grid(depth)?));
+        }
+        Ok(LayoutSpec { default, variants })
+    }
+    fn group_start(&mut self) -> bool {
+        let saved = self.pos;
+        let found = (|| -> Result<bool, Error> {
+            let keyword = self.name()?;
+            Ok(keyword.value == "group"
+                && &self.text[keyword.source.bytes] == "group"
+                && self.name().is_ok()
+                && self.next_is('[')?)
+        })()
+        .unwrap_or(false);
+        self.pos = saved;
+        found
+    }
+    fn grid(&mut self, depth: usize) -> Result<Located<GridSpec>, Error> {
         self.space()?;
         let start = self.pos;
         self.expect("[")?;
@@ -546,6 +568,7 @@ impl Parser<'_> {
         };
         let mut rows = vec![];
         let mut row = vec![];
+        let mut groups = vec![];
         loop {
             let separator_start = self.pos;
             if self.space()? && !row.is_empty() {
@@ -560,6 +583,22 @@ impl Parser<'_> {
             if self.peek().is_none() {
                 return Err(self.error("Unterminated layout"));
             }
+            if self.group_start() {
+                if !row.is_empty() {
+                    rows.push(std::mem::take(&mut row));
+                }
+                self.expect("group")?;
+                let name = self.name()?;
+                valid_name(&name)?;
+                groups.push(GroupSpec {
+                    name,
+                    layout: self.layout(depth + 1)?,
+                });
+                continue;
+            }
+            if !groups.is_empty() {
+                return Err(self.error("Grid cells must precede group declarations"));
+            }
             if !row.is_empty() && self.pos == separator_start {
                 return Err(self.error("Grid cells must be separated by whitespace or comments"));
             }
@@ -568,7 +607,7 @@ impl Parser<'_> {
         let grid = GridSpec {
             cells: rows,
             sizing,
-            groups: vec![],
+            groups,
         };
         let source = self.source(start, self.pos);
         grid.validate_sizing(&source)?;

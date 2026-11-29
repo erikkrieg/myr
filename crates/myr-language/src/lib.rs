@@ -15,3 +15,21 @@ mod format;
 pub use format::format;
 
 pub mod identity;
+
+/// Source grids in depth-first order, including local responsive alternatives.
+pub fn grids(layout: &myr_layout::LayoutSpec) -> Vec<&myr_layout::Located<myr_layout::GridSpec>> {
+    fn visit<'a>(
+        layout: &'a myr_layout::LayoutSpec,
+        result: &mut Vec<&'a myr_layout::Located<myr_layout::GridSpec>>,
+    ) {
+        for grid in std::iter::once(&layout.default).chain(layout.variants.iter().map(|(_, g)| g)) {
+            result.push(grid);
+            for group in &grid.value.groups {
+                visit(&group.layout, result);
+            }
+        }
+    }
+    let mut result = vec![];
+    visit(layout, &mut result);
+    result
+}
