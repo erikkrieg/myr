@@ -1,6 +1,5 @@
 mod diagnostics;
 mod document;
-mod groups;
 use document::OpenDocument;
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, Response};
 use lsp_types::{

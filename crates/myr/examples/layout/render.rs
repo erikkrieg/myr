@@ -71,13 +71,6 @@ pub fn pane(
                 pane::row_marker(frame, target.area, row, theme);
             }
         }
-        HEADER => frame.render_widget(
-            Paragraph::new(theme.line(
-                format!("Fixed header · {} samples", page.picker.rows.ids().len()),
-                Role::Strong,
-            )),
-            inner,
-        ),
         NOTES => {
             let view = page.note.viewport(inner.width, inner.height);
             frame.render_widget(

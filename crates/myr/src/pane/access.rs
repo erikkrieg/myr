@@ -30,25 +30,8 @@ impl<W> PaneHost<W> {
         terminal: Size,
         screen: &mut Focus,
     ) -> bool {
-        self.open_in(
-            id,
-            layout,
-            terminal,
-            Rect::new(0, 0, terminal.width, terminal.height),
-            screen,
-        )
-    }
-    /// Open using the same content rectangle passed to `arrange` for nested variants.
-    pub fn open_in(
-        &mut self,
-        id: PaneId,
-        layout: &Layout,
-        terminal: Size,
-        area: Rect,
-        screen: &mut Focus,
-    ) -> bool {
         let Some(pane) = layout
-            .availability_in(terminal, area)
+            .availability(terminal)
             .into_iter()
             .find(|p| p.target.id == id)
         else {
@@ -107,23 +90,9 @@ pub fn panes_action() -> ActionDefinition {
 
 /// The host handles the accepted ID with `PaneHost::open` and supplies the retained widget.
 pub fn pane_chooser(screen: &ResolvedScreen, terminal: Size, theme: Theme) -> ChoiceDialog<PaneId> {
-    pane_chooser_in(
-        screen,
-        terminal,
-        Rect::new(0, 0, terminal.width, terminal.height),
-        theme,
-    )
-}
-/// Choose panes using the host's actual content rectangle for child variants.
-pub fn pane_chooser_in(
-    screen: &ResolvedScreen,
-    terminal: Size,
-    area: Rect,
-    theme: Theme,
-) -> ChoiceDialog<PaneId> {
     let entries: Vec<_> = screen
         .layout()
-        .availability_in(terminal, area)
+        .availability(terminal)
         .into_iter()
         .map(|pane| {
             let title = screen

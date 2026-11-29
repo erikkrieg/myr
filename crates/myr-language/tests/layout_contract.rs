@@ -123,71 +123,66 @@ fn shared_validation_rejects_invalid_layouts_without_terminal_types() {
 }
 
 #[test]
-fn sized_grids_match_rust_inherit_and_replace_as_a_unit() {
-    let text = "screen home [ { columns:[24, '2fr'], rows:[3, '1fr'], columnGap:2, rowGap:1 }\nrecords records\nnotes empty\n] cols < 80 [{rows:[3, '1fr']} records\nnotes]";
-    let document = parse("app.myr", text).unwrap();
+fn repeated_names_define_spans_and_newlines_define_rows() {
+    let document = parse("app.myr", "screen home [records records notes]").unwrap();
     let app = ApplicationDefinition::from_declarations(&catalog(), &document.overrides).unwrap();
-    let rust = LayoutSpec::new(
-        GridSpec::rows(&[&["records", "records"], &["notes", "empty"]])
-            .with_columns(&[Track::Fixed(24), Track::Flex(2)])
-            .with_rows(&[Track::Fixed(3), Track::Flex(1)])
-            .with_gaps(2, 1),
-    );
-    let from_rust = Layout::validate(&rust, &catalog()).unwrap();
-    let user = parse("user.myr", "screen home {title:'Mine'}").unwrap();
-    let resolved = app.resolve(&user.overrides).unwrap();
-    let layout = resolved.screen("home").unwrap().layout();
-    let grid = layout.default_grid();
+    let config = app.resolve(&Overrides::default()).unwrap();
+    let grid = config.screen("home").unwrap().layout().default_grid();
+    assert_eq!((grid.columns(), grid.rows()), (3, 1));
+    assert_eq!((grid.regions()[0].x, grid.regions()[0].width), (0, 2));
+    assert_eq!((grid.regions()[1].x, grid.regions()[1].width), (2, 1));
+}
+
+#[test]
+fn grid_settings_are_rejected_without_restricting_widget_json5() {
+    for value in ["{}", "{rows:[3,'1fr']}", "{columnGap:1}", "{rowGap:0}"] {
+        let text = format!("screen home [\n  {value}\n  records notes\n]");
+        let error = parse("grid.myr", &text).unwrap_err();
+        assert_eq!(error.source.line, 2);
+        assert!(error.message.contains("not settings blocks"));
+        assert!(myr_language::format("grid.myr", &text).is_err());
+    }
+    let document = parse(
+        "widget.myr",
+        "pane notes {custom:{rows:[3,'1fr'],columnGap:1}} screen home [notes]",
+    )
+    .unwrap();
+    let app = ApplicationDefinition::from_declarations(&catalog(), &document.overrides).unwrap();
+    let config = app.resolve(&Overrides::default()).unwrap();
     assert_eq!(
-        grid.column_tracks(),
-        from_rust.default_grid().column_tracks()
-    );
-    assert_eq!(grid.row_tracks(), &[Track::Fixed(3), Track::Flex(1)]);
-    assert_eq!((grid.column_gap(), grid.row_gap()), (2, 1));
-    assert_eq!(layout.variants()[0].1.column_tracks(), &[Track::Flex(1)]);
-    assert_eq!(layout.variants()[0].1.row_gap(), 0);
-    let replacement = parse("user.myr", "screen home [notes records]").unwrap();
-    let resolved = app.resolve(&replacement.overrides).unwrap();
-    let layout = resolved.screen("home").unwrap().layout();
-    assert!(layout.variants().is_empty());
-    assert_eq!(layout.default_grid().column_gap(), 0);
-    let snapshot = myr_language::catalog::Catalog::new("sized", &app);
-    let decoded: myr_language::catalog::Catalog =
-        serde_json::from_str(&snapshot.to_json().unwrap()).unwrap();
-    assert_eq!(decoded.version, myr_language::catalog::VERSION);
-    assert_eq!(
-        decoded
-            .application()
-            .unwrap()
-            .resolve(&Overrides::default())
-            .unwrap()
+        config
             .screen("home")
             .unwrap()
-            .layout()
-            .default_grid()
-            .column_tracks(),
-        &[Track::Fixed(24), Track::Flex(2)]
+            .pane("notes")
+            .unwrap()
+            .widget
+            .path(&["custom", "columnGap"])
+            .unwrap()
+            .value,
+        Value::Number("1".into())
     );
 }
 
 #[test]
-fn sizing_errors_point_to_the_invalid_value_without_a_catalog() {
-    for (options, token) in [
-        ("columns: ['0fr', 24]", "'0fr'"),
-        ("columns: [0, '1fr']", "0"),
-        ("columns: ['1.5fr', 24]", "'1.5fr'"),
-        ("columns: [true, 24]", "true"),
-        ("columns: [1.5, 24]", "1.5"),
-        ("columns: [-1, 24]", "-1"),
-        ("columns: [65536, 24]", "65536"),
-        ("columnGap: -1", "-1"),
-        ("unknown: 1", "1"),
-        ("columns: ['1fr']", "['1fr']"),
-        ("rows: []", "[]"),
+fn nested_grids_are_rejected_but_group_is_an_ordinary_pane_name() {
+    for source in [
+        "screen home [[records]]",
+        "screen home [work group work [records]]",
+        "screen home [records] cols < 80 [group work [notes]]",
     ] {
-        let text = format!("screen home [\n  {{{options}}}\n  records notes\n]");
-        let error = parse("sized.myr", &text).unwrap_err();
-        assert_eq!(error.source.line, 2, "{options}: {error}");
-        assert_eq!(&text[error.source.bytes], token, "{options}");
+        assert!(parse("invalid.myr", source).is_err(), "{source}");
+        assert!(myr_language::format("invalid.myr", source).is_err());
     }
+    let document = parse("app.myr", "pane group {} screen home [group group]").unwrap();
+    assert_eq!(
+        document.overrides.screens[0]
+            .layout
+            .as_ref()
+            .unwrap()
+            .default
+            .value
+            .cells[0]
+            .len(),
+        2
+    );
 }

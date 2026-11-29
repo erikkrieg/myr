@@ -66,8 +66,3 @@ required-features = ["layout-config", "json5"]
 name = "shared-data"
 path = "examples/shared-data/main.rs"
 test = true
-
-[[example]]
-name = "composition"
-path = "examples/composition/main.rs"
-test = true

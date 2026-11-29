@@ -4,8 +4,6 @@ mod app;
 mod de;
 pub use app::*;
 mod grid;
-mod sizing;
-pub use sizing::*;
 mod options;
 mod resolve;
 mod settings;

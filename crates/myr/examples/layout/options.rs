@@ -184,6 +184,26 @@ mod tests {
     fn options(args: &[&str]) -> io::Result<Options> {
         Options::parse(args.iter().map(|s| s.to_string()))
     }
+    #[cfg(feature = "layout-config")]
+    #[test]
+    fn rust_and_embedded_spans_choose_the_same_terminal_variants() {
+        use myr::ratatui::layout::{Rect, Size};
+        for args in [&["--rust-defaults"][..], &["--no-user-config"][..]] {
+            let config = options(args).unwrap().config().unwrap();
+            let layout = config.screen("Spans").unwrap().layout();
+            for (terminal, count, table) in [
+                (Size::new(120, 34), 3, Rect::new(0, 1, 80, 32)),
+                (Size::new(80, 34), 2, Rect::new(0, 1, 80, 16)),
+                (Size::new(120, 17), 2, Rect::new(0, 1, 80, 15)),
+                (Size::new(120, 18), 3, Rect::new(0, 1, 80, 16)),
+            ] {
+                let area = Rect::new(0, 1, terminal.width, terminal.height - 2);
+                let targets = layout.select(terminal).targets(area).unwrap();
+                assert_eq!(targets.len(), count);
+                assert_eq!(targets[0].area, table);
+            }
+        }
+    }
     #[test]
     fn invalid_or_conflicting_paths_are_not_silently_ignored() {
         for args in [

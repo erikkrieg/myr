@@ -59,7 +59,6 @@ struct App {
     overlay_area: Rect,
     filter_area: Rect,
     terminal_size: myr::ratatui::layout::Size,
-    content_area: Rect,
 }
 impl App {
     fn new(config: Configuration) -> Result<Self, String> {
@@ -112,7 +111,6 @@ impl App {
             overlay_area: Rect::default(),
             filter_area: Rect::default(),
             terminal_size: Default::default(),
-            content_area: Rect::default(),
         })
     }
     fn commands(&self) -> Commands {
@@ -236,10 +234,9 @@ impl App {
                 page.active_focus_mut().set_mode(Mode::Pane);
             }
             Action::Custom("panes") => {
-                self.overlay = Some(Overlay::Panes(Box::new(pane::pane_chooser_in(
+                self.overlay = Some(Overlay::Panes(Box::new(pane::pane_chooser(
                     &page.layout,
                     self.terminal_size,
-                    self.content_area,
                     self.theme,
                 ))));
             }
@@ -386,13 +383,12 @@ impl Application for App {
             .unwrap()
             .filter_placement();
         let mut inputs = InputRegions::new(placement, regions[1]);
-        self.content_area = inputs.screen_content();
         let page = &mut self.router.current_mut().state;
         page.picker.rows.clear_row_areas();
         match page.access.arrange(
             page.layout.layout(),
             area.as_size(),
-            self.content_area,
+            inputs.screen_content(),
             &mut page.focus,
         ) {
             Err(error) => frame.render_widget(
@@ -523,12 +519,7 @@ impl Application for App {
                 Overlay::Commands(d) => d.render(frame, bounds, self.theme),
                 Overlay::Choices(d, _) => d.render(frame, bounds, self.theme),
                 Overlay::Panes(d) => {
-                    let fresh = pane::pane_chooser_in(
-                        &page.layout,
-                        area.as_size(),
-                        self.content_area,
-                        self.theme,
-                    );
+                    let fresh = pane::pane_chooser(&page.layout, area.as_size(), self.theme);
                     d.update(fresh.picker, fresh.table);
                     d.render(frame, bounds, self.theme);
                 }
@@ -712,11 +703,10 @@ impl Application for App {
                 ChoiceResult::Close => self.overlay = None,
                 ChoiceResult::Accept(id) => {
                     let page = &mut self.router.current_mut().state;
-                    page.access.open_in(
+                    page.access.open(
                         id,
                         page.layout.layout(),
                         self.terminal_size,
-                        self.content_area,
                         &mut page.focus,
                     );
                     self.overlay = None;

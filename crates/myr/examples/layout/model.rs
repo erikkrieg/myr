@@ -13,7 +13,6 @@ use std::collections::BTreeMap;
 
 pub const INITIAL_NOTE: &str =
     "Application-provided content\n\nAn editable note retained with this screen.";
-pub const HEADER: PaneId = PaneId("header");
 pub const TABLE: PaneId = PaneId("table");
 pub const NOTES: PaneId = PaneId("notes");
 pub const SUMMARY: PaneId = PaneId("summary");
@@ -62,17 +61,6 @@ pub fn definitions() -> (PaneCatalog, Vec<ScreenSpec>) {
     let table = table(Theme::new(true));
     let catalog = PaneCatalog::new(vec![
         PaneSpec {
-            name: "header".to_string().into(),
-            id: HEADER,
-            kind: Kind::Display,
-            minimum: Size::new(24, 3),
-            widget: WidgetSettings::default(),
-            defaults: PanePatch {
-                title: Some("status".to_string().into()),
-                ..Default::default()
-            },
-        },
-        PaneSpec {
             name: "table".to_string().into(),
             id: TABLE,
             kind: Kind::Rows,
@@ -109,47 +97,20 @@ pub fn definitions() -> (PaneCatalog, Vec<ScreenSpec>) {
         Condition::Compare(Dimension::Cols, Comparison::Less, 100).into(),
         GridSpec::rows(&[&["table"], &["summary"]]).into(),
     ));
-    let mut sized = LayoutSpec::new(
-        GridSpec::rows(&[&["header", "header"], &["notes", "table"]])
-            .with_columns(&[Track::Fixed(28), Track::Flex(1)])
-            .with_rows(&[Track::Fixed(3), Track::Flex(1)])
-            .with_gaps(2, 1),
-    );
-    sized.variants.push((
+    let mut spans = LayoutSpec::new(GridSpec::rows(&[
+        &["table", "table", "notes"],
+        &["table", "table", "summary"],
+    ]));
+    spans.variants.push((
+        Condition::Compare(Dimension::Rows, Comparison::Less, 18).into(),
+        GridSpec::rows(&[&["table", "table", "notes"]]).into(),
+    ));
+    spans.variants.push((
         Condition::Compare(Dimension::Cols, Comparison::Less, 90).into(),
-        GridSpec::rows(&[&["header"], &["table"]])
-            .with_rows(&[Track::Fixed(3), Track::Flex(1)])
-            .with_gaps(0, 1)
-            .into(),
+        GridSpec::rows(&[&["table"], &["summary"]]).into(),
     ));
-    let mut work = LayoutSpec::new(
-        GridSpec::rows(&[&["header"], &["table"]])
-            .with_rows(&[Track::Fixed(3), Track::Flex(1)])
-            .with_gaps(0, 1),
-    );
-    work.variants.push((
-        Condition::Compare(Dimension::Rows, Comparison::Less, 12).into(),
-        GridSpec::rows(&[&["table"]]).into(),
-    ));
-    let mut side = LayoutSpec::new(
-        GridSpec::rows(&[&["notes"], &["summary"]])
-            .with_rows(&[Track::Flex(1), Track::Fixed(6)])
-            .with_gaps(0, 1),
-    );
-    side.variants.push((
-        Condition::Compare(Dimension::Rows, Comparison::Less, 16).into(),
-        GridSpec::rows(&[&["summary"]]).into(),
-    ));
-    let groups = LayoutSpec::new(
-        GridSpec::rows(&[&["work", "side"]])
-            .with_columns(&[Track::Flex(1), Track::Fixed(28)])
-            .with_gaps(2, 0)
-            .with_group(GroupSpec::new("work", work))
-            .with_group(GroupSpec::new("side", side)),
-    );
     let screens = vec![
-        ScreenSpec::new("Groups", groups),
-        ScreenSpec::new("Sizing", sized),
+        ScreenSpec::new("Spans", spans),
         ScreenSpec::new("Floating", LayoutSpec::new(GridSpec::rows(&[&["table"]])))
             .with_floating(&["notes"]),
         ScreenSpec {

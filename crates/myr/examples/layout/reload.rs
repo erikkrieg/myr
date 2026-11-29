@@ -451,15 +451,15 @@ mod tests {
     }
     #[test]
     fn start_screen_is_startup_only_and_app_settings_update_without_losing_view_state() {
-        let mut app = App::new(config("app {startScreen:'Sizing', banner:'Initial'}")).unwrap();
-        assert_eq!(app.router.current().route().0, "Sizing");
+        let mut app = App::new(config("app {startScreen:'Spans', banner:'Initial'}")).unwrap();
+        assert_eq!(app.router.current().route().0, "Spans");
         let visit = app.router.current_id();
         app.router.current_mut().state.picker.query = TextInput::new("012");
         app.router.current_mut().state.picker.refresh();
         app.apply_config(config("app {startScreen:'Table only', banner:'Live'}"))
             .unwrap();
         assert_eq!(app.router.current_id(), visit);
-        assert_eq!(app.router.current().route().0, "Sizing");
+        assert_eq!(app.router.current().route().0, "Spans");
         assert_eq!(app.router.current().state.picker.query.value(), "012");
         assert_eq!(
             app.config

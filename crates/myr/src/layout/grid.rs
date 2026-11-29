@@ -1,35 +1,21 @@
 use super::PaneCatalog;
 use crate::focus::{Focus, PaneId, Target};
-pub use myr_layout::{
-    Comparison, Condition, Dimension, GridSizing, GridSpec, GroupSpec, LayoutSpec, Track,
-};
+pub use myr_layout::{Comparison, Condition, Dimension, GridSpec, LayoutSpec};
 use ratatui::layout::{Rect, Size};
 
 #[derive(Clone, Debug)]
 struct Region {
-    content: Content,
+    target: Target,
     x: usize,
     y: usize,
     width: usize,
     height: usize,
-}
-#[derive(Clone, Debug)]
-enum Content {
-    Pane {
-        target: Target,
-        minimum: Size,
-    },
-    Group {
-        name: myr_layout::Located<String>,
-        layout: Box<Layout>,
-    },
+    minimum: Size,
 }
 #[derive(Clone, Debug)]
 pub struct Grid {
-    columns: Vec<Track>,
-    rows: Vec<Track>,
-    column_gap: u16,
-    row_gap: u16,
+    columns: usize,
+    rows: usize,
     regions: Vec<Region>,
 }
 /// Membership in the selected grid, independent of whether geometry fits the terminal.
@@ -67,113 +53,53 @@ impl std::error::Error for TooSmall {}
 impl Grid {
     fn bind(grid: &myr_layout::Grid, catalog: &PaneCatalog) -> Self {
         Self {
-            columns: grid.column_tracks().to_vec(),
-            rows: grid.row_tracks().to_vec(),
-            column_gap: grid.column_gap(),
-            row_gap: grid.row_gap(),
+            columns: grid.columns(),
+            rows: grid.rows(),
             regions: grid
-                .nodes()
-                .map(|node| match node {
-                    myr_layout::GridNode::Pane(region) => {
-                        let pane = catalog.get(&region.pane).expect("Validated pane catalog");
-                        Region {
-                            content: Content::Pane {
-                                target: Target::new(pane.id, pane.kind),
-                                minimum: pane.minimum,
-                            },
-                            x: region.x,
-                            y: region.y,
-                            width: region.width,
-                            height: region.height,
-                        }
+                .regions()
+                .iter()
+                .map(|region| {
+                    let pane = catalog.get(&region.pane).expect("Validated pane catalog");
+                    Region {
+                        target: Target::new(pane.id, pane.kind),
+                        x: region.x,
+                        y: region.y,
+                        width: region.width,
+                        height: region.height,
+                        minimum: pane.minimum,
                     }
-                    myr_layout::GridNode::Group(group) => Region {
-                        content: Content::Group {
-                            name: group.name.clone(),
-                            layout: Box::new(Layout::bind(&group.layout, &[], catalog)),
-                        },
-                        x: group.x,
-                        y: group.y,
-                        width: group.width,
-                        height: group.height,
-                    },
                 })
                 .collect(),
         }
     }
-    /// All leaf members, including alternatives inside child groups.
     pub fn panes(&self) -> impl Iterator<Item = Target> + '_ {
-        self.regions
-            .iter()
-            .flat_map(|region| match &region.content {
-                Content::Pane { target, .. } => vec![*target],
-                Content::Group { layout, .. } => layout.panes(),
-            })
+        self.regions.iter().map(|region| region.target)
     }
-    fn selected_panes(&self, size: Size) -> Vec<Target> {
-        let columns = allocate(&self.columns, self.column_gap, size.width);
-        let rows = allocate(&self.rows, self.row_gap, size.height);
+    pub fn targets(&self, area: Rect) -> Result<Vec<Target>, ArrangeError> {
+        let columns = allocate(self.columns, area.width);
+        let rows = allocate(self.rows, area.height);
         self.regions
             .iter()
-            .flat_map(|region| match &region.content {
-                Content::Pane { target, .. } => vec![*target],
-                Content::Group { layout, .. } => {
-                    let size = Size::new(
-                        columns[region.x + region.width - 1].end - columns[region.x].start,
-                        rows[region.y + region.height - 1].end - rows[region.y].start,
-                    );
-                    layout.select(size).selected_panes(size)
+            .map(|region| {
+                let rect = Rect::new(
+                    area.x + columns[region.x].start,
+                    area.y + rows[region.y].start,
+                    columns[region.x + region.width - 1].end - columns[region.x].start,
+                    rows[region.y + region.height - 1].end - rows[region.y].start,
+                );
+                if rect.width < region.minimum.width || rect.height < region.minimum.height {
+                    return Err(ArrangeError::Pane(TooSmall {
+                        pane: region.target.id,
+                        minimum: region.minimum,
+                        available: rect.as_size(),
+                    }));
                 }
+                Ok(Target {
+                    area: rect,
+                    ..region.target
+                })
             })
             .collect()
-    }
-
-    pub fn targets(&self, area: Rect) -> Result<Vec<Target>, ArrangeError> {
-        let required = Size::new(
-            axis_minimum(&self.columns, self.column_gap),
-            axis_minimum(&self.rows, self.row_gap),
-        );
-        if required.width > area.width || required.height > area.height {
-            return Err(ArrangeError::Grid {
-                minimum: required,
-                available: area.as_size(),
-            });
-        }
-        let columns = allocate(&self.columns, self.column_gap, area.width);
-        let rows = allocate(&self.rows, self.row_gap, area.height);
-        let mut targets = Vec::new();
-        for region in &self.regions {
-            let rect = Rect::new(
-                area.x + columns[region.x].start,
-                area.y + rows[region.y].start,
-                columns[region.x + region.width - 1].end - columns[region.x].start,
-                rows[region.y + region.height - 1].end - rows[region.y].start,
-            );
-            match &region.content {
-                Content::Pane { target, minimum } => {
-                    if rect.width < minimum.width || rect.height < minimum.height {
-                        return Err(ArrangeError::Pane(TooSmall {
-                            pane: target.id,
-                            minimum: *minimum,
-                            available: rect.as_size(),
-                        }));
-                    }
-                    targets.push(Target {
-                        area: rect,
-                        ..*target
-                    });
-                }
-                Content::Group { name, layout } => {
-                    targets.extend(
-                        layout
-                            .select(rect.as_size())
-                            .targets(rect)
-                            .map_err(|error| error.in_group(name, rect))?,
-                    );
-                }
-            }
-        }
-        Ok(targets)
     }
 }
 impl Layout {
@@ -214,9 +140,9 @@ impl Layout {
     pub fn panes(&self) -> Vec<Target> {
         let mut targets = vec![];
         for grid in std::iter::once(&self.default).chain(self.variants.iter().map(|(_, g)| g)) {
-            for target in grid.panes() {
-                if !targets.iter().any(|t: &Target| t.id == target.id) {
-                    targets.push(target);
+            for region in &grid.regions {
+                if !targets.iter().any(|t: &Target| t.id == region.target.id) {
+                    targets.push(region.target);
                 }
             }
         }
@@ -225,16 +151,11 @@ impl Layout {
     }
     /// Includes panes used by any grid variant and explicitly configured screen floats.
     pub fn availability(&self, terminal: Size) -> Vec<PaneAvailability> {
-        self.availability_in(terminal, Rect::new(0, 0, terminal.width, terminal.height))
-    }
-    /// Child variants use the actual content rectangle, which may exclude screen chrome.
-    /// Membership ignores leaf minima; if fixed tracks do not fit, flex tracks get zero cells.
-    pub fn availability_in(&self, terminal: Size, area: Rect) -> Vec<PaneAvailability> {
-        let selected = self.select(terminal).selected_panes(area.as_size());
+        let grid = self.select(terminal);
         self.panes()
             .into_iter()
             .map(|target| PaneAvailability {
-                in_grid: selected.iter().any(|visible| visible.id == target.id),
+                in_grid: grid.panes().any(|visible| visible.id == target.id),
                 target,
             })
             .collect()
@@ -256,103 +177,25 @@ impl Layout {
     }
 }
 
-/// Geometry can fail before a pane is allocated, or at a pane's declared minimum.
+/// Geometry must satisfy each pane's declared minimum.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ArrangeError {
-    Grid {
-        minimum: Size,
-        available: Size,
-    },
     Pane(TooSmall),
-    Group {
-        path: Vec<String>,
-        source: myr_layout::Source,
-        area: Rect,
-        cause: Box<ArrangeError>,
-    },
-}
-impl ArrangeError {
-    fn in_group(self, name: &myr_layout::Located<String>, area: Rect) -> Self {
-        if let Self::Group {
-            mut path,
-            source,
-            area,
-            cause,
-        } = self
-        {
-            path.insert(0, name.value.clone());
-            Self::Group {
-                path,
-                source,
-                area,
-                cause,
-            }
-        } else {
-            Self::Group {
-                path: vec![name.value.clone()],
-                source: name.source.clone(),
-                area,
-                cause: Box::new(self),
-            }
-        }
-    }
 }
 impl std::fmt::Display for ArrangeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Pane(error) => error.fmt(f),
-            Self::Group { path, cause, .. } => write!(f, "root/{}: {cause}", path.join("/")),
-            Self::Grid { minimum, available } => write!(
-                f,
-                "Fixed grid tracks and gaps need at least {}×{} cells (has {}×{}).",
-                minimum.width, minimum.height, available.width, available.height
-            ),
         }
     }
 }
 impl std::error::Error for ArrangeError {}
-fn axis_minimum(tracks: &[Track], gap: u16) -> u16 {
-    let fixed: u32 = tracks
-        .iter()
-        .map(|t| match t {
-            Track::Fixed(n) => u32::from(*n),
-            _ => 0,
-        })
-        .sum();
-    // Model validation bounds fixed sizes plus gaps to the terminal coordinate range.
-    (fixed + u32::from(gap) * tracks.len().saturating_sub(1) as u32) as u16
-}
-fn allocate(tracks: &[Track], gap: u16, available: u16) -> Vec<std::ops::Range<u16>> {
-    // Membership selection still works when geometry cannot fit; actual arrangement
-    // rejects insufficient track space before calling this allocator.
-    let remaining = u64::from(available.saturating_sub(axis_minimum(tracks, gap)));
-    let weights: u64 = tracks
-        .iter()
-        .map(|t| match t {
-            Track::Flex(n) => u64::from(*n),
-            _ => 0,
-        })
-        .sum();
-    let mut weight = 0;
-    let mut offset = 0;
-    tracks
-        .iter()
-        .enumerate()
-        .map(|(index, track)| {
-            let length = match track {
-                Track::Fixed(n) => *n,
-                Track::Flex(n) => {
-                    let before = remaining * weight / weights;
-                    weight += u64::from(*n);
-                    (remaining * weight / weights - before) as u16
-                }
-            };
-            let range = offset..offset + length;
-            offset += length;
-            if index + 1 < tracks.len() {
-                offset += gap;
-            }
-            range
+fn allocate(count: usize, available: u16) -> Vec<std::ops::Range<u16>> {
+    (0..count)
+        .map(|index| {
+            let start = u64::from(available) * index as u64 / count as u64;
+            let end = u64::from(available) * (index + 1) as u64 / count as u64;
+            start as u16..end as u16
         })
         .collect()
 }

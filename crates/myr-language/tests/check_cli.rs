@@ -87,12 +87,12 @@ fn catalog_warnings_match_the_shared_analysis_and_do_not_hide_hard_errors() {
 }
 
 #[test]
-fn nested_source_uses_catalog_validation_and_round_trips_through_cli_formatting() {
+fn flat_source_uses_catalog_validation_and_round_trips_through_cli_formatting() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("groups.myr");
+    let path = dir.path().join("spans.myr");
     let catalog_path = dir.path().join("catalog.json");
     fs::write(&catalog_path, catalog().to_json().unwrap()).unwrap();
-    let source = "screen Issues [{rows:['1fr']} work group work [Records] rows < 10 [Records]]";
+    let source = "screen Issues [Records Records empty] rows < 10 [Records]";
     fs::write(&path, source).unwrap();
     assert!(check(&path, Some(&catalog_path)).status.success());
     let result = Command::new(env!("CARGO_BIN_EXE_myr-config"))
@@ -102,12 +102,12 @@ fn nested_source_uses_catalog_validation_and_round_trips_through_cli_formatting(
         .unwrap();
     assert!(result.status.success());
     let formatted = String::from_utf8(result.stdout).unwrap();
-    assert!(formatted.contains("  group work [\n    Records\n  ] rows < 10 ["));
+    assert!(formatted.contains("Records Records empty"));
     assert_eq!(fs::read_to_string(&path).unwrap(), source);
     fs::write(&path, formatted.replace("Records", "missing")).unwrap();
     let invalid = check(&path, Some(&catalog_path));
     assert!(!invalid.status.success());
     let error = String::from_utf8(invalid.stderr).unwrap();
     assert!(error.contains("Unknown pane"));
-    assert!(error.contains("groups.myr:"));
+    assert!(error.contains("spans.myr:"));
 }

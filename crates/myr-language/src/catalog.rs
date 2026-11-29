@@ -6,7 +6,7 @@ use myr_layout::{
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, io::Read, path::Path};
 
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Catalog {
@@ -99,6 +99,21 @@ impl Catalog {
         if bytes.len() > 4 * 1024 * 1024 {
             return Err(Error::new(&source, "Catalog exceeds 4 MiB"));
         }
+        #[derive(Deserialize)]
+        struct Header {
+            version: u32,
+        }
+        let header: Header =
+            serde_json::from_slice(&bytes).map_err(|e| Error::new(&source, e.to_string()))?;
+        if header.version != VERSION {
+            return Err(Error::new(
+                &source,
+                format!(
+                    "Unsupported catalog version {}; expected {VERSION}. Re-export the application catalog.",
+                    header.version
+                ),
+            ));
+        }
         let result: Self =
             serde_json::from_slice(&bytes).map_err(|e| Error::new(&source, e.to_string()))?;
         result.validate()?;
@@ -114,14 +129,10 @@ impl Catalog {
         Error::new(&Source::rust(&self.application), text)
     }
     pub fn application(&self) -> Result<ApplicationDefinition, Error> {
-        if ![4, VERSION].contains(&self.version) {
+        if self.version != VERSION {
             return Err(self.error(format!(
-                "Unsupported catalog version {}; expected 4 or {VERSION}",
-                self.version
+                "Unsupported catalog version {}; expected {VERSION}. Re-export the application catalog.", self.version
             )));
-        }
-        if self.version == 4 && self.screens.iter().any(|s| s.layout.is_nested()) {
-            return Err(self.error("Nested grids require catalog version 5"));
         }
         Ok(ApplicationDefinition {
             settings: self.app.clone(),

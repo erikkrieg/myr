@@ -274,7 +274,7 @@ pub fn resolve_with_settings(
                 };
             }
         }
-        let names = validate_floating(&floating.value, &layout, catalog)?;
+        let names = validate_floating(&floating.value, spec, catalog)?;
         let floating = Setting {
             value: names,
             source: floating.source,
@@ -389,7 +389,7 @@ pub fn resolve_with_settings(
 
 fn validate_floating(
     names: &[Located<String>],
-    layout: &Layout,
+    layout: &LayoutSpec,
     catalog: &PaneCatalog,
 ) -> Result<Vec<String>, Error> {
     let mut seen = BTreeMap::new();
@@ -408,15 +408,26 @@ fn validate_floating(
             error.related.push(previous.clone());
             return Err(error);
         }
-        if let Some(pane) = layout.panes().iter().find(|p| p.value == name.value) {
-            return Err(Error::new(
-                &name.source,
-                format!(
-                    "Pane {:?} cannot be both grid and floating on the same screen",
-                    name.value
-                ),
-            )
-            .related(&pane.source));
+        for grid in
+            std::iter::once(&layout.default).chain(layout.variants.iter().map(|(_, grid)| grid))
+        {
+            if let Some(cell) = grid
+                .value
+                .cells
+                .iter()
+                .flatten()
+                .find(|cell| cell.value == name.value)
+            {
+                let mut error = Error::new(
+                    &name.source,
+                    format!(
+                        "Pane {:?} cannot be both grid and floating on the same screen",
+                        name.value
+                    ),
+                );
+                error.related.push(cell.source.clone());
+                return Err(error);
+            }
         }
     }
     Ok(names.iter().map(|name| name.value.clone()).collect())

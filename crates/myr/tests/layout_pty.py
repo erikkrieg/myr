@@ -7,7 +7,7 @@ from test_support.terminal import Session
 from test_support.runner import cases, run_suite
 
 
-def nested_groups_workflow(binary, artifacts, width=120, plain=False):
+def spans_workflow(binary, artifacts, width=120, plain=False):
     import fcntl
     import os
     import shlex
@@ -15,49 +15,49 @@ def nested_groups_workflow(binary, artifacts, width=120, plain=False):
     import struct
     import termios
 
-    with TemporaryDirectory(prefix="layout-groups-") as directory:
+    with TemporaryDirectory(prefix="layout-spans-") as directory:
         root = Path(directory)
         config = root / "user.myr"
         untouched = "// Keep this pane override.\npane table {title:'records'}\n"
-        config.write_text("app {startScreen:'Groups'}\n" + untouched)
+        config.write_text("app {startScreen:'Spans'}\n" + untouched)
         editor = root / "editor.py"
         editor.write_text('''from pathlib import Path
 import sys
 buffer = Path(sys.argv[-1])
 text = buffer.read_text()
-assert 'group "work"' in text and 'group "side"' in text
-assert 'rows < 16' in text
-text = text.replace('"title": "Groups"', '"title": "Edited groups"')
-text = text.replace('rows < 16', 'rows < 18')
+assert '"table" "table" "notes"' in text
+assert 'rows < 18' in text
+text = text.replace('"title": "Spans"', '"title": "Edited spans"')
+text = text.replace('"table" "table" "notes"', '"table" "notes" "notes"')
+text = text.replace('"table" "table" "summary"', '"table" "summary" "summary"')
 buffer.write_text(text)
 ''')
         env = {"TUI_EDITOR_MODE": "suspend", "EDITOR": shlex.join([sys.executable, str(editor)]),
                "NO_COLOR": "1" if plain else None}
         ui = Session(binary, width, ("--user-config", str(config)), env_overrides=env)
         try:
-            ui.wait("Layout playground / Groups")
-            ui.wait("Fixed header")
+            ui.wait("Layout playground / Spans")
             ui.send(":panes\r/table\r\r/012\r")
             ui.wait("Filter: 012")
             ui.send(":panes\r/notes\r\r")
             ui.send("iRetained draft. \x1b")
             ui.wait("Retained draft.")
             ui.wait("NORMAL")
-            ui.screenshot(artifacts, f"nested-groups-before-{width}", scale=2)
+            ui.screenshot(artifacts, f"layout-spans-before-{width}", scale=2)
             ui.send(":editScreenConfig\r")
-            ui.wait("Layout playground / Edited groups")
+            ui.wait("Layout playground / Edited spans")
             ui.wait("Filter: 012")
             ui.wait("Retained draft.")
             assert untouched in config.read_text()
-            assert 'group "work"' in config.read_text()
+            assert '"table" "notes" "notes"' in config.read_text()
             assert 'rows < 18' in config.read_text()
             # Insert still reaches the focused note after the layout is replaced.
             ui.send("iKept. \x1b")
             ui.wait("Kept.")
-            ui.screenshot(artifacts, f"nested-groups-edited-{width}", scale=2)
-            ui.height = 17
-            ui.screen.resize(lines=17, columns=width)
-            fcntl.ioctl(ui.slave, termios.TIOCSWINSZ, struct.pack("HHHH", 17, width, 0, 0))
+            ui.screenshot(artifacts, f"layout-spans-edited-{width}", scale=2)
+            ui.width = 80
+            ui.screen.resize(lines=ui.height, columns=80)
+            fcntl.ioctl(ui.slave, termios.TIOCSWINSZ, struct.pack("HHHH", ui.height, 80, 0, 0))
             os.killpg(ui.process.pid, signal.SIGWINCH)
             ui.settle()
             assert "Retained draft." not in ui.text()
@@ -65,13 +65,13 @@ buffer.write_text(text)
             ui.wait("Omitted · opens floating")
             ui.send("/notes\r\r")
             ui.wait("Kept.")
-            ui.screenshot(artifacts, f"nested-groups-omitted-{width}", scale=2)
+            ui.screenshot(artifacts, f"layout-spans-omitted-{width}", scale=2)
             ui.send("\x1b")
             ui.settle()
             ui.send(":history\r")
             ui.wait("History")
             ui.settle()
-            assert sum("Edited groups" in line for line in ui.screen.display) == 2, ui.text()
+            assert sum("Edited spans" in line for line in ui.screen.display) == 2, ui.text()
             ui.send("\x1b")
             ui.quit()
         finally:
@@ -235,7 +235,7 @@ def application_workflow(binary, artifacts, width=120, plain=False):
         root = Path(directory)
         config = root / "user.myr"
         sibling = "\n// unchanged pane override\npane table {title:'my records'}\n"
-        config.write_text("app {startScreen:'Sizing', banner:'Initial workspace'}" + sibling)
+        config.write_text("app {startScreen:'Spans', banner:'Initial workspace'}" + sibling)
         editor = root / "editor.py"
         editor.write_text("""from pathlib import Path
 import sys
@@ -248,16 +248,16 @@ buffer.write_text(text.replace('Live workspace', 'Edited workspace'))
                "EDITOR": shlex.join([sys.executable, str(editor)])}
         ui = Session(binary, width, ("--user-config", str(config)), env_overrides=env)
         try:
-            ui.wait("Initial workspace / Sizing")
+            ui.wait("Initial workspace / Spans")
             ui.send("/012\r")
             ui.wait("Filter: 012")
             config.write_text("app {startScreen:'Table only', banner:'Live workspace'}" + sibling)
-            ui.wait("Live workspace / Sizing")
+            ui.wait("Live workspace / Spans")
             ui.wait("Filter: 012")
             for invalid in ("app {startScreen:'missing', banner:'Wrong'}", "app {banner:42}"):
                 config.write_text(invalid + sibling)
                 ui.wait("Configuration error")
-                assert "Live workspace / Sizing" in ui.text()
+                assert "Live workspace / Spans" in ui.text()
                 assert "Filter: 012" in ui.text()
                 config.write_text("app {startScreen:'Table only', banner:'Live workspace'}" + sibling)
                 deadline = time.monotonic() + 5
@@ -265,7 +265,7 @@ buffer.write_text(text.replace('Live workspace', 'Edited workspace'))
                     assert time.monotonic() < deadline, ui.text()
                     ui.pump()
             ui.send(":editAppConfig\r")
-            ui.wait("Edited workspace / Sizing")
+            ui.wait("Edited workspace / Spans")
             ui.wait("Filter: 012")
             assert config.read_text().endswith(sibling)
             ui.screenshot(artifacts, f"layout-app-{width}", scale=2)
@@ -276,51 +276,6 @@ buffer.write_text(text.replace('Live workspace', 'Edited workspace'))
         try:
             ui.wait("Edited workspace / Table only")
             ui.wait("Sort: Name ↓")
-            ui.quit()
-        finally:
-            ui.close()
-
-
-def sizing_workflow(binary, artifacts, width=120, plain=False):
-    import fcntl
-    import os
-    import signal
-    import struct
-    import termios
-
-    for origin, args in (("rust", ("--rust-defaults",)), ("file", ("--no-user-config",))):
-        ui = Session(binary, width, args, env_overrides={"NO_COLOR": "1" if plain else None})
-        try:
-            ui.wait("Sample 001")
-            ui.send(":goto Sizing\r")
-            ui.wait("Fixed header · 100 samples")
-            ui.wait("Sample 001")
-            ui.settle()
-            assert "status" in ui.screen.display[1]
-            assert "Fixed header" in ui.screen.display[2]
-            assert not ui.screen.display[4].strip(), "Row gutter must remain empty"
-            if width >= 90:
-                assert "notes" in ui.screen.display[5][:28]
-                assert "table" in ui.screen.display[5][30:]
-                assert all(not line[28:30].strip() for line in ui.screen.display[5:-1])
-            else:
-                assert "notes" not in ui.text()
-                assert "table" in ui.screen.display[5]
-            ui.screenshot(artifacts, f"layout-sizing-{origin}-{width}", scale=2)
-            ui.send("/012\r")
-            ui.wait("Filter: 012")
-            ui.wait("Fixed header · 1 samples")
-            resized = 80 if width >= 90 else 120
-            ui.width = resized
-            ui.screen.resize(lines=ui.height, columns=resized)
-            fcntl.ioctl(ui.slave, termios.TIOCSWINSZ, struct.pack("HHHH", ui.height, resized, 0, 0))
-            os.killpg(ui.process.pid, signal.SIGWINCH)
-            ui.wait("Filter: 012")
-            ui.settle()
-            assert ("notes" in ui.text()) == (resized >= 90)
-            assert "Sample 012" in ui.text()
-            assert not ui.screen.display[4].strip()
-            ui.screenshot(artifacts, f"layout-sizing-{origin}-{width}-resized", scale=2)
             ui.quit()
         finally:
             ui.close()
@@ -649,10 +604,10 @@ end
 vim.api.nvim_create_autocmd('VimEnter', { once = true, callback = function()
   local groups = {}
   for row, line in ipairs(vim.api.nvim_buf_get_lines(0, 0, -1, false)) do
-    for key, needle in pairs({declaration = '^pane ', key = '"title"', grid = '^  "table"', group = '^  group ', variant = 'rows < 16'}) do
+    for key, needle in pairs({declaration = '^pane ', key = '"title"', grid = '^  "table"', variant = 'rows < 18'}) do
       local column = line:find(needle)
       if column then
-        if key == 'grid' or key == 'group' then column = column + 2 end
+        if key == 'grid' then column = column + 2 end
         groups[key] = vim.fn.synIDattr(vim.fn.synID(row, column, 1), 'name')
       end
     end
@@ -680,7 +635,7 @@ end })
                 assert state['number'] and state['color'] == 0xd0a0f0, state
                 if mode == "enabled":
                     assert state['filetype'] == state['syntax'] == 'myr', state
-                    assert state['groups'] == {'declaration':'myrDeclaration', 'key':'json5Key', 'grid':'myrQuotedReference', 'group':'myrGroup', 'variant':'myrDimension'}, state
+                    assert state['groups'] == {'declaration':'myrDeclaration', 'key':'json5Key', 'grid':'myrQuotedReference', 'variant':'myrDimension'}, state
                 elif mode == "disabled":
                     assert state['filetype'] != 'myr' and not state.get('runtime'), state
                 else:
@@ -782,6 +737,6 @@ sys.exit(7)
 
 
 if __name__ == "__main__":
-    run_suite("layout", cases("groups", nested_groups_workflow, ((120,False),(80,True))) + cases("screen-floating", screen_floating_workflow, ((120,False),(80,True))) + cases("panes", pane_access_workflow, ((120,False),(80,True))) + cases("application", application_workflow, ((120,False),(80,True))) + cases("sizing", sizing_workflow, ((120,False),(80,True))) + cases("help", help_workflow, ((120,False),(80,True))) + cases("rust", workflow, ((120,False),(80,True))) + cases("file", configured_workflow, ((120,False),(80,True))) + cases("layers", layered_workflow, ((120,False),)) + cases("mouse", mouse_workflow, ((120,False),)) + cases("live", live_workflow, ((120,False),(80,True))) + cases("manual", manual_reload_workflow, ((120,False),)) + cases("recovery", recovery_workflow, ((120,False),)) + cases("editor", editor_workflow, ((120,False),(80,True))) + cases("neovim-editor", neovim_editor_workflow, ((120,False),)) + cases("floating-editor", floating_editor_workflow, ((120,False),)),
+    run_suite("layout", cases("spans", spans_workflow, ((120,False),)) + cases("screen-floating", screen_floating_workflow, ((120,False),(80,True))) + cases("panes", pane_access_workflow, ((120,False),(80,True))) + cases("application", application_workflow, ((120,False),(80,True))) + cases("help", help_workflow, ((120,False),(80,True))) + cases("rust", workflow, ((120,False),(80,True))) + cases("file", configured_workflow, ((120,False),(80,True))) + cases("layers", layered_workflow, ((120,False),)) + cases("mouse", mouse_workflow, ((120,False),)) + cases("live", live_workflow, ((120,False),(80,True))) + cases("manual", manual_reload_workflow, ((120,False),)) + cases("recovery", recovery_workflow, ((120,False),)) + cases("editor", editor_workflow, ((120,False),(80,True))) + cases("neovim-editor", neovim_editor_workflow, ((120,False),)) + cases("floating-editor", floating_editor_workflow, ((120,False),)),
               "target/debug/examples/layout",
               ["cargo","build","--locked","-p","myr","--all-features","--example","layout"])

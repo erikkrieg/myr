@@ -146,7 +146,23 @@ fn parse_document(name: &str, text: &str, recover: bool) -> Recovered {
                         ScreenPatch::default()
                     };
                     let layout = if parser.next_is('[')? {
-                        Some(parser.layout(0)?)
+                        let default = parser.grid()?;
+                        let mut variants = vec![];
+                        loop {
+                            let end = parser.pos;
+                            parser.space()?;
+                            if !matches!(parser.peek(), Some('(' | 'c' | 'r')) {
+                                parser.pos = end;
+                                break;
+                            }
+                            let condition_start = parser.pos;
+                            let condition = parser.or(0)?;
+                            let condition =
+                                Located::at(condition, parser.source(condition_start, parser.pos));
+                            let grid = parser.grid()?;
+                            variants.push((condition, grid));
+                        }
+                        Some(LayoutSpec { default, variants })
                     } else {
                         None
                     };
@@ -327,52 +343,6 @@ fn pane_patch(node: Options) -> Result<PanePatch, Error> {
     patch.widget = Options::new(Value::Object(options)).at(source);
     Ok(patch)
 }
-fn grid_sizing(node: Options) -> Result<GridSizing, Error> {
-    let mut sizing = GridSizing::default();
-    for (key, value) in fields(node)? {
-        match key.as_str() {
-            "columns" => sizing.columns = Some(tracks(value)?),
-            "rows" => sizing.rows = Some(tracks(value)?),
-            "columnGap" => sizing.column_gap = Some(Located::at(value.decode()?, value.source)),
-            "rowGap" => sizing.row_gap = Some(Located::at(value.decode()?, value.source)),
-            _ => return Err(value.error(format!("Unknown grid sizing option {key:?}"))),
-        }
-    }
-    Ok(sizing)
-}
-fn tracks(node: Options) -> Result<Located<Vec<Located<Track>>>, Error> {
-    let Value::Array(values) = &node.value else {
-        return Err(
-            node.error("Expected an array of fixed cell counts or flexible weights such as '1fr'")
-        );
-    };
-    let tracks = values
-        .iter()
-        .map(|value| {
-            let track = match &value.value {
-                Value::String(text) => {
-                    let weight = text
-                        .strip_suffix("fr")
-                        .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-                        .and_then(|n| n.parse::<u16>().ok())
-                        .ok_or_else(|| {
-                            value.error("Expected a positive integer flexible weight such as '1fr'")
-                        })?;
-                    Track::Flex(weight)
-                }
-                Value::Number(_) => Track::Fixed(value.decode()?),
-                _ => {
-                    return Err(
-                        value.error("Expected a fixed cell count or flexible weight such as '1fr'")
-                    );
-                }
-            };
-            Ok(Located::at(track, value.source.clone()))
-        })
-        .collect::<Result<Vec<_>, Error>>()?;
-    Ok(Located::at(tracks, node.source))
-}
-
 fn screen_patch(node: Options) -> Result<ScreenPatch, Error> {
     let mut patch = ScreenPatch::default();
     for (key, node) in fields(node)? {
@@ -518,57 +488,12 @@ impl Parser<'_> {
         };
         Ok(Located::at(name, self.source(start, self.pos)))
     }
-    fn layout(&mut self, depth: usize) -> Result<LayoutSpec, Error> {
-        if depth > MAX_LAYOUT_DEPTH {
-            return Err(self.error("Layout exceeds 16 child-group levels"));
-        }
-        let default = self.grid(depth)?;
-        let mut variants = vec![];
-        loop {
-            let end = self.pos;
-            self.space()?;
-            if !matches!(self.peek(), Some('(' | 'c' | 'r')) {
-                self.pos = end;
-                break;
-            }
-            let start = self.pos;
-            let condition = self.or(0)?;
-            let end = crate::syntax::tokens(&self.text[start..self.pos])
-                .into_iter()
-                .filter(|t| !t.trivia())
-                .next_back()
-                .map_or(self.pos, |t| start + t.bytes.end);
-            let condition = Located::at(condition, self.source(start, end));
-            variants.push((condition, self.grid(depth)?));
-        }
-        Ok(LayoutSpec { default, variants })
-    }
-    fn group_start(&mut self) -> bool {
-        let saved = self.pos;
-        let found = (|| -> Result<bool, Error> {
-            let keyword = self.name()?;
-            Ok(keyword.value == "group"
-                && &self.text[keyword.source.bytes] == "group"
-                && self.name().is_ok()
-                && self.next_is('[')?)
-        })()
-        .unwrap_or(false);
-        self.pos = saved;
-        found
-    }
-    fn grid(&mut self, depth: usize) -> Result<Located<GridSpec>, Error> {
+    fn grid(&mut self) -> Result<Located<GridSpec>, Error> {
         self.space()?;
         let start = self.pos;
         self.expect("[")?;
-        let sizing = if self.next_is('{')? {
-            let options = self.object(0)?;
-            Some(Located::at(grid_sizing(options.clone())?, options.source))
-        } else {
-            None
-        };
         let mut rows = vec![];
         let mut row = vec![];
-        let mut groups = vec![];
         loop {
             let separator_start = self.pos;
             if self.space()? && !row.is_empty() {
@@ -583,34 +508,16 @@ impl Parser<'_> {
             if self.peek().is_none() {
                 return Err(self.error("Unterminated layout"));
             }
-            if self.group_start() {
-                if !row.is_empty() {
-                    rows.push(std::mem::take(&mut row));
-                }
-                self.expect("group")?;
-                let name = self.name()?;
-                valid_name(&name)?;
-                groups.push(GroupSpec {
-                    name,
-                    layout: self.layout(depth + 1)?,
-                });
-                continue;
-            }
-            if !groups.is_empty() {
-                return Err(self.error("Grid cells must precede group declarations"));
-            }
             if !row.is_empty() && self.pos == separator_start {
                 return Err(self.error("Grid cells must be separated by whitespace or comments"));
             }
+            if self.peek() == Some('{') {
+                return Err(self.error("Grid cells contain pane names, not settings blocks"));
+            }
             row.push(self.name()?);
         }
-        let grid = GridSpec {
-            cells: rows,
-            sizing,
-            groups,
-        };
+        let grid = GridSpec { cells: rows };
         let source = self.source(start, self.pos);
-        grid.validate_sizing(&source)?;
         Ok(Located::at(grid, source))
     }
     fn depth(&self, depth: usize) -> Result<(), Error> {

@@ -23,18 +23,3 @@ screen settingsOnly {title: 'settings only'}
 pane// name after a line comment
   afterComment {title: 'still settings'}
 pane "two words" {title: "two words"}
-
-// Each group's tracks are independent; child variants use its allocated size.
-screen Nested [
-  {columns: ['1fr', 28], columnGap: 2}
-  work side
-  group work [
-    {rows: [3, '1fr'], rowGap: 1}
-    afterComment
-    café
-  ] rows < 12 [café]
-  group side [
-    notes
-    account/history
-  ] cols < 24 [notes]
-]

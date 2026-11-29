@@ -110,14 +110,7 @@ fn condition(value: &Condition) -> String {
 }
 fn grid(grid: &GridSpec) -> String {
     format!(
-        "[\n{}{}{}\n]",
-        grid.sizing
-            .as_ref()
-            .map(|s| format!(
-                "  {}\n",
-                pretty(&sizing_options(&s.value), 0).replace('\n', "\n  ")
-            ))
-            .unwrap_or_default(),
+        "[\n{}\n]",
         grid.cells
             .iter()
             .map(|row| format!(
@@ -132,51 +125,8 @@ fn grid(grid: &GridSpec) -> String {
                     .join(" ")
             ))
             .collect::<Vec<_>>()
-            .join("\n"),
-        {
-            let mut groups: Vec<_> = grid.groups.iter().collect();
-            groups.sort_by_key(|g| &g.name.value);
-            groups
-                .into_iter()
-                .map(|g| {
-                    format!(
-                        "\n  group {} {}",
-                        quote(&g.name.value),
-                        layout(&g.layout).replace('\n', "\n  ")
-                    )
-                })
-                .collect::<String>()
-        }
+            .join("\n")
     )
-}
-fn sizing_options(sizing: &GridSizing) -> Options {
-    let mut fields = std::collections::BTreeMap::new();
-    for (name, tracks) in [("columns", &sizing.columns), ("rows", &sizing.rows)] {
-        if let Some(tracks) = tracks {
-            fields.insert(
-                name,
-                Options::new(Value::Array(
-                    tracks
-                        .value
-                        .iter()
-                        .map(|t| match t.value {
-                            Track::Fixed(n) => number(n),
-                            Track::Flex(n) => Options::from(format!("{n}fr")),
-                        })
-                        .collect(),
-                )),
-            );
-        }
-    }
-    for (name, gap) in [
-        ("columnGap", &sizing.column_gap),
-        ("rowGap", &sizing.row_gap),
-    ] {
-        if let Some(gap) = gap {
-            fields.insert(name, number(gap.value));
-        }
-    }
-    Options::object(fields)
 }
 pub(super) fn layout(layout: &LayoutSpec) -> String {
     let mut text = grid(&layout.default.value);
@@ -194,20 +144,38 @@ fn screen_options(
     let title = screen
         .and_then(|s| s.settings.title.as_ref())
         .map_or(name.to_owned(), |t| t.value.clone());
-    let resolved = app.resolve(user)?;
-    let mut names: BTreeSet<_> = resolved
-        .screen(name)
-        .ok_or_else(|| Error::new(&Source::rust(name), "Unknown screen"))?
-        .layout()
-        .panes()
-        .iter()
-        .map(|target| app.panes.by_id(target.id).unwrap().name.value.clone())
-        .collect();
+    let mut names = BTreeSet::new();
     if let Some(screen) = screen {
         names.extend(screen.settings.panes.keys().cloned());
+        for grid in std::iter::once(&screen.layout.default)
+            .chain(screen.layout.variants.iter().map(|(_, g)| g))
+        {
+            names.extend(
+                grid.value
+                    .cells
+                    .iter()
+                    .flatten()
+                    .filter(|n| n.value != "empty")
+                    .map(|n| n.value.clone()),
+            );
+        }
     }
     if let Some(screen) = user.screens.iter().find(|s| s.name.value == name) {
         names.extend(screen.settings.panes.keys().cloned());
+        if let Some(layout) = &screen.layout {
+            for grid in
+                std::iter::once(&layout.default).chain(layout.variants.iter().map(|(_, g)| g))
+            {
+                names.extend(
+                    grid.value
+                        .cells
+                        .iter()
+                        .flatten()
+                        .filter(|n| n.value != "empty")
+                        .map(|n| n.value.clone()),
+                );
+            }
+        }
     }
     let mut floating = Options::array([]);
     for (settings, layer) in [

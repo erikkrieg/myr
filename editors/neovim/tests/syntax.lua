@@ -88,26 +88,6 @@ token(301, 'true', 'json5Boolean')
 token(303, 'empty', 'myrEmpty')
 token(303, 'cols', 'myrDimension')
 
--- Grid-local sizing is JSON5, followed by pane references rather than an array.
-vim.api.nvim_buf_set_lines(0, 0, -1, false, {
-  'screen sized [',
-  "  {columns: [24, '1fr'], rows: [3, '2fr'], columnGap: 2, rowGap: 1}",
-  '  header header',
-  '  sidebar body',
-  '] cols < 80 [ {rows: [3, "1fr"]} header',
-  '  body',
-  ']',
-})
-vim.cmd('redraw')
-token(2, 'columns', 'json5Key')
-token(2, '24', 'json5Number')
-token(2, '1fr', 'json5String')
-token(2, 'columnGap', 'json5Key')
-token(3, 'header', 'myrReference')
-token(5, 'cols', 'myrDimension')
-token(5, 'rows', 'json5Key')
-token(5, 'header', 'myrReference')
-
 vim.api.nvim_buf_set_lines(0, 0, -1, false, {
   'app {',
   "  startScreen: 'Overview',",
@@ -123,54 +103,6 @@ token(3, 'custom', 'json5Key')
 token(3, 'true', 'json5Boolean')
 token(3, '0x10', 'json5Number')
 token(5, 'table', 'myrReference')
-
--- Group declarations are contextual; existing panes called group or rows still work.
-vim.api.nvim_buf_set_lines(0, 0, -1, false, {
-  'pane group {}',
-  'screen flat [group rows]',
-  'screen nested [',
-  '  work side',
-  '  group /* local */ work [',
-  "    {columns: ['1fr'], rowGap: 1}",
-  '    inner',
-  "    group 'inner' [group] rows < 12 [rows]",
-  '  ] /* variant */ (cols < 40 && rows < 10) [group]',
-  '  group // name on next line',
-  '    "side" [rows]',
-  ']',
-  'screen after [group]',
-})
-vim.cmd('redraw')
-token(1, 'group', 'myrName')
-token(2, 'group', 'myrReference')
-token(2, 'rows', 'myrReference')
-token(4, 'work', 'myrReference')
-token(5, 'group', 'myrGroup')
-token(5, 'local', 'myrNameComment')
-token(5, 'work', 'myrName')
-token(6, 'columns', 'json5Key')
-token(6, '1fr', 'json5String')
-token(7, 'inner', 'myrReference')
-token(8, 'group', 'myrGroup')
-token(8, "'inner'", 'myrQuotedName')
-token(8, '[group]', 'myrReference', 1)
-token(8, 'rows <', 'myrDimension')
-token(8, '<', 'myrOperator')
-token(8, '12', 'myrBound')
-token(8, '[rows]', 'myrReference', 1)
-token(9, 'variant', 'myrConditionComment')
-token(9, '(', 'myrDelimiter')
-token(9, 'cols', 'myrDimension')
-token(10, 'group', 'myrGroup')
-token(11, '"side"', 'myrQuotedName')
-token(13, 'screen', 'myrDeclaration')
-vim.api.nvim_buf_set_lines(0, 5, 6, false, {"    {columns: ['1fr', {note: ']'}]}"})
-vim.cmd('redraw')
-token(6, "']'", 'json5String')
-token(7, 'inner', 'myrReference')
-token(9, 'variant', 'myrConditionComment')
-token(9, '(', 'myrDelimiter')
-token(9, 'cols', 'myrDimension')
 
 -- Existing application/example files and temporary scoped buffers share detection.
 local framework = root .. '/crates/myr'

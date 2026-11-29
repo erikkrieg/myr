@@ -187,36 +187,34 @@ fn floating_catalog_round_trip_retains_presentation_and_rejects_older_versions()
 }
 
 #[test]
-fn nested_catalogs_are_complete_versioned_and_old_flat_catalogs_still_work() {
-    use myr_layout::{GridSpec, GroupSpec, LayoutSpec};
-    let source = "screen home [records]";
-    let panes = myr_layout::PaneCatalog::new(vec![myr_layout::PaneSpec {
-        name: "records".to_owned().into(),
-        minimum: myr_layout::Size::new(1, 1),
-        widget: Default::default(),
-        defaults: Default::default(),
-    }])
-    .unwrap();
-    let doc = myr_language::parse("app.myr", source).unwrap();
-    let mut app =
-        myr_layout::ApplicationDefinition::from_declarations(&panes, &doc.overrides).unwrap();
-    let mut flat = myr_language::catalog::Catalog::new("flat", &app);
-    flat.version = 4;
-    flat.to_json().unwrap();
-    app.screens[0].layout = LayoutSpec::new(GridSpec::rows(&[&["work"]]).with_group(
-        GroupSpec::new("work", LayoutSpec::new(GridSpec::rows(&[&["records"]]))),
-    ));
-    let mut nested = myr_language::catalog::Catalog::new("nested", &app);
-    assert_eq!(nested.version, 5);
-    let json = nested.to_json().unwrap();
-    let decoded: myr_language::catalog::Catalog = serde_json::from_str(&json).unwrap();
-    let user = myr_language::parse("user.myr", "screen home {title:'Mine'}").unwrap();
-    let config = decoded.resolve(&user).unwrap();
-    assert_eq!(
-        config.screen("home").unwrap().layout().panes()[0].value,
-        "records"
-    );
-    assert!(decoded.screens[0].layout.is_nested());
-    nested.version = 4;
-    assert!(nested.to_json().unwrap_err().message.contains("version 5"));
+fn flat_catalogs_round_trip_and_reject_obsolete_geometry() {
+    let catalog = catalog();
+    assert_eq!(catalog.version, myr_language::catalog::VERSION);
+    let json = catalog.to_json().unwrap();
+    let decoded: Catalog = serde_json::from_str(&json).unwrap();
+    decoded
+        .resolve(&parse("user.myr", "screen home {title:'Mine'}").unwrap())
+        .unwrap();
+    for version in [4, 5] {
+        let mut older = catalog.clone();
+        older.version = version;
+        assert!(older.validate().unwrap_err().message.contains("Re-export"));
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("old.json");
+        std::fs::write(&path, serde_json::to_string(&older).unwrap()).unwrap();
+        assert!(
+            Catalog::read(&path)
+                .unwrap_err()
+                .message
+                .contains("Re-export")
+        );
+    }
+    for field in ["sizing", "groups"] {
+        let mut value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        value["screens"][0]["layout"]["default"]["value"][field] = serde_json::json!([]);
+        assert!(
+            serde_json::from_value::<Catalog>(value).is_err(),
+            "{field} must not be ignored"
+        );
+    }
 }

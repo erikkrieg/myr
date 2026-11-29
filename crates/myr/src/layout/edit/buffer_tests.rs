@@ -648,13 +648,9 @@ fn generated_scoped_saves_preserve_siblings_and_unchanged_inheritance() {
 }
 
 #[test]
-fn sizing_survives_scoped_edits_and_only_deliberate_grid_changes_are_pinned() {
+fn spans_survive_scoped_edits_and_only_deliberate_grid_changes_are_pinned() {
     let mut app = application();
-    app.screens[0].layout = LayoutSpec::new(
-        GridSpec::rows(&[&["table", "notes"]])
-            .with_columns(&[Track::Flex(1), Track::Fixed(24)])
-            .with_gaps(2, 0),
-    );
+    app.screens[0].layout = LayoutSpec::new(GridSpec::rows(&[&["table", "table", "notes"]]));
     app.screens[0].layout.variants.push((
         Condition::Compare(Dimension::Cols, Comparison::Less, 80).into(),
         GridSpec::rows(&[&["table"]]).into(),
@@ -665,7 +661,7 @@ fn sizing_survives_scoped_edits_and_only_deliberate_grid_changes_are_pinned() {
         .prepare_buffer(&path, EditScope::Screen("Overview".into()), None)
         .unwrap();
     let generated = fs::read_to_string(buffer.path()).unwrap();
-    assert!(generated.contains("\"columnGap\": 2"));
+    assert!(generated.contains("\"table\" \"table\" \"notes\""));
     assert!(!buffer.sync(&app).unwrap());
     assert!(!path.exists());
     let renamed = generated.replace("\"title\": \"Overview\"", "\"title\": \"Renamed\"");
@@ -678,7 +674,10 @@ fn sizing_survives_scoped_edits_and_only_deliberate_grid_changes_are_pinned() {
     );
     write(
         &buffer,
-        &renamed.replace("\"columnGap\": 2", "\"columnGap\": 4"),
+        &renamed.replace(
+            "\"table\" \"table\" \"notes\"",
+            "\"table\" \"notes\" \"notes\"",
+        ),
     );
     assert!(buffer.sync(&app).unwrap());
     let loaded = app.validate_file(&path).unwrap();
@@ -687,23 +686,14 @@ fn sizing_survives_scoped_edits_and_only_deliberate_grid_changes_are_pinned() {
         .as_ref()
         .unwrap();
     assert_eq!(spec.variants.len(), 1);
-    assert_eq!(
-        spec.default
-            .value
-            .sizing
-            .as_ref()
-            .unwrap()
-            .value
-            .column_gap
-            .as_ref()
-            .unwrap()
-            .value,
-        4
-    );
+    assert_eq!(spec.default.value.cells[0][1].value, "notes");
     let saved = fs::read_to_string(&path).unwrap();
     write(
         &buffer,
-        &renamed.replace("\"columnGap\": 2", "\"columnGap\": -1"),
+        &renamed.replace(
+            "\"table\" \"table\" \"notes\"",
+            "{rowGap:1} \"table\" \"notes\"",
+        ),
     );
     assert!(buffer.sync(&app).is_err());
     assert_eq!(fs::read_to_string(&path).unwrap(), saved);

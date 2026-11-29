@@ -37,7 +37,7 @@ pub fn format(name: &str, text: &str) -> Result<String, Error> {
             for grid in
                 std::iter::once(&layout.default).chain(layout.variants.iter().map(|(_, g)| g))
             {
-                edits.push((grid.source.bytes.clone(), format_grid(text, grid, 0)));
+                edits.push((grid.source.bytes.clone(), format_grid(text, grid)));
             }
         }
     }
@@ -72,7 +72,7 @@ fn grids(document: &Document) -> Vec<Vec<Vec<&str>>> {
         .screens
         .iter()
         .filter_map(|s| s.layout.as_ref())
-        .flat_map(crate::grids)
+        .flat_map(|l| std::iter::once(&l.default).chain(l.variants.iter().map(|(_, g)| g)))
         .map(|g| {
             g.value
                 .cells
@@ -138,8 +138,7 @@ fn newline(text: &mut String) {
         text.push('\n');
     }
 }
-fn format_grid(text: &str, grid: &Located<GridSpec>, depth: usize) -> String {
-    let line = format!("\n{}", "  ".repeat(depth + 1));
+fn format_grid(text: &str, grid: &Located<GridSpec>) -> String {
     let rows = &grid.value.cells;
     let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
     let widths: Vec<_> = (0..columns)
@@ -153,23 +152,12 @@ fn format_grid(text: &str, grid: &Located<GridSpec>, depth: usize) -> String {
         .collect();
     let mut edits = vec![];
     let mut previous = grid.source.bytes.start + 1;
-    if let Some(sizing) = &grid.value.sizing {
-        let gap = previous..sizing.source.bytes.start;
-        if text[gap.clone()].chars().all(char::is_whitespace) {
-            edits.push((gap, line.clone()));
-        }
-        edits.push((
-            sizing.source.bytes.clone(),
-            object_at(&text[sizing.source.bytes.clone()], depth + 1),
-        ));
-        previous = sizing.source.bytes.end;
-    }
     for row in rows {
         for (column, cell) in row.iter().enumerate() {
             let gap = previous..cell.source.bytes.start;
             if text[gap.clone()].chars().all(char::is_whitespace) {
                 let spaces = if column == 0 {
-                    line.clone()
+                    "\n  ".into()
                 } else {
                     let prior = &row[column - 1];
                     " ".repeat(widths[column - 1] - text[prior.source.bytes.clone()].width() + 1)
@@ -179,45 +167,9 @@ fn format_grid(text: &str, grid: &Located<GridSpec>, depth: usize) -> String {
             previous = cell.source.bytes.end;
         }
     }
-    for group in &grid.value.groups {
-        let keyword = tokens(&text[previous..group.name.source.bytes.start])
-            .into_iter()
-            .find(|t| !t.trivia())
-            .expect("Parsed group keyword");
-        let start = previous + keyword.bytes.start;
-        let gap = previous..start;
-        if text[gap.clone()].chars().all(char::is_whitespace) {
-            edits.push((gap, line.clone()));
-        }
-        let gap = previous + keyword.bytes.end..group.name.source.bytes.start;
-        if text[gap.clone()].chars().all(char::is_whitespace) {
-            edits.push((gap, " ".into()));
-        }
-        previous = group.name.source.bytes.end;
-        for (condition, child) in std::iter::once((None, &group.layout.default))
-            .chain(group.layout.variants.iter().map(|(c, g)| (Some(c), g)))
-        {
-            if let Some(condition) = condition {
-                let gap = previous..condition.source.bytes.start;
-                if text[gap.clone()].chars().all(char::is_whitespace) {
-                    edits.push((gap, " ".into()));
-                }
-                previous = condition.source.bytes.end;
-            }
-            let gap = previous..child.source.bytes.start;
-            if text[gap.clone()].chars().all(char::is_whitespace) {
-                edits.push((gap, " ".into()));
-            }
-            edits.push((
-                child.source.bytes.clone(),
-                format_grid(text, child, depth + 1),
-            ));
-            previous = child.source.bytes.end;
-        }
-    }
     let gap = previous..grid.source.bytes.end - 1;
     if text[gap.clone()].chars().all(char::is_whitespace) {
-        edits.push((gap, format!("\n{}", "  ".repeat(depth))));
+        edits.push((gap, "\n".into()));
     }
     let mut output = text[grid.source.bytes.clone()].to_owned();
     for (range, value) in edits.into_iter().rev() {
