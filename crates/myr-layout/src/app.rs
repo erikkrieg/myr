@@ -5,6 +5,7 @@ pub struct AppSettings {
     /// Validated screen name, consumed at startup; reload does not navigate.
     pub start_screen: Setting<Option<String>>,
     pub custom: Options,
+    pub theme: crate::theme::ThemeSettings,
 }
 impl AppSettings {
     pub(crate) fn resolve(defaults: &Options, user: Option<&Options>) -> Result<Self, Error> {
@@ -15,9 +16,12 @@ impl AppSettings {
             user.fields()?;
             custom.overlay(user, Layer::User);
         }
+        let theme = crate::theme::ThemeSettings::from_options(&custom)?;
         let Value::Object(fields) = &mut custom.value else {
             unreachable!()
         };
+        fields.remove("theme");
+        fields.remove("themes");
         let start_screen = if let Some(node) = fields.remove("startScreen") {
             let value = match &node.value {
                 Value::Null => None,
@@ -34,6 +38,7 @@ impl AppSettings {
         Ok(Self {
             start_screen,
             custom,
+            theme,
         })
     }
     pub fn options(&self) -> Options {
@@ -54,6 +59,15 @@ impl AppSettings {
                 layer: self.start_screen.layer,
             },
         );
+        fields.insert(
+            "theme".into(),
+            Options {
+                value: Value::String(self.theme.name.value.clone()),
+                source: self.theme.name.source.clone(),
+                layer: self.theme.name.layer,
+            },
+        );
+        fields.insert("themes".into(), self.theme.definitions.clone());
         Options::object(fields)
     }
 }

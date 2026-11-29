@@ -141,6 +141,8 @@ impl ResolvedScreen {
 }
 #[derive(Clone, Debug)]
 pub struct AppSettings {
+    pub theme: Setting<crate::theme::Palette>,
+    pub theme_name: Setting<String>,
     pub start_screen: Setting<Option<String>>,
     pub custom: ResolvedSettings,
 }
@@ -152,6 +154,9 @@ pub struct Configuration {
 impl Configuration {
     pub fn app(&self) -> &AppSettings {
         &self.app
+    }
+    pub fn theme(&self, color: bool) -> crate::theme::Theme {
+        crate::theme::Theme::from_palette(self.app.theme.value, color)
     }
     /// Select only when creating the first visit; reloading must not navigate.
     pub fn start_screen(&self) -> Option<&ResolvedScreen> {
@@ -209,7 +214,30 @@ fn resolve_with_settings(
         &contract.defaults,
         user,
     )?;
+    let palette = match &model.app().theme.source {
+        myr_layout::theme::ThemeSource::Palette(palette) => *palette,
+        source @ myr_layout::theme::ThemeSource::File(_) => {
+            #[cfg(feature = "layout-config")]
+            {
+                myr_language::themes::load(source)?
+            }
+            #[cfg(not(feature = "layout-config"))]
+            {
+                let _ = source;
+                return Err(Error::new(
+                    &model.app().theme.name.source,
+                    "Theme files require the layout-config feature",
+                ));
+            }
+        }
+    };
     let app = AppSettings {
+        theme: Setting {
+            value: palette,
+            source: model.app().theme.name.source.clone(),
+            layer: model.app().theme.name.layer,
+        },
+        theme_name: model.app().theme.name.clone(),
         start_screen: model.app().start_screen.clone(),
         custom: contract.resolve(model.app().custom.clone())?,
     };

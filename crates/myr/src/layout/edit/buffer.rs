@@ -115,7 +115,7 @@ impl EditBuffer {
                 &self.scope,
             )?
         };
-        let document = parse(&source.name, &candidate)?;
+        let document = parse(&self.destination.display().to_string(), &candidate)?;
         application.resolve(&document.overrides)?;
         let changed = self.original.as_deref().unwrap_or("") != candidate;
         self.checkpoint(Some((

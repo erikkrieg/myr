@@ -33,6 +33,10 @@ pub trait Application {
         false
     }
     fn finished(&self) -> bool;
+    /// The runner paints the screen background before `draw`; return the active theme.
+    fn theme(&self) -> crate::theme::Theme {
+        crate::theme::Theme::new(std::env::var_os("NO_COLOR").is_none())
+    }
     fn take_terminal_command(&mut self) -> Option<Command> {
         None
     }
@@ -143,7 +147,12 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
             dirty = true;
         }
         if dirty {
-            io::stdout().sync_update(|_| terminal.draw(|f| app.draw(f)))??;
+            io::stdout().sync_update(|_| {
+                terminal.draw(|f| {
+                    app.theme().background(f, f.area());
+                    app.draw(f)
+                })
+            })??;
         }
         dirty = false;
         let starting_editor = editor.as_ref().is_some_and(|job| !job.opened());

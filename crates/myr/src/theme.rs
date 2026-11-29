@@ -1,3 +1,4 @@
+pub use myr_layout::theme::{BuiltinTheme, Palette, ThemeColor};
 use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span},
@@ -29,33 +30,69 @@ pub enum Role {
 pub struct Theme {
     pub color: bool,
     pub focus_highlight: Style,
+    palette: Palette,
 }
 impl Theme {
     pub fn new(color: bool) -> Self {
+        Self::builtin(BuiltinTheme::Terminal, color)
+    }
+    pub fn builtin(theme: BuiltinTheme, color: bool) -> Self {
+        Self::from_palette(theme.palette(), color)
+    }
+    pub fn palette(self) -> Palette {
+        self.palette
+    }
+    pub fn from_palette(palette: Palette, color: bool) -> Self {
         Self {
             color,
-            focus_highlight: Style::default().bg(Color::Rgb(43, 39, 63)),
+            palette,
+            focus_highlight: Style::default().bg(terminal_color(palette.focus)),
+        }
+    }
+    /// Apply before drawing screen chrome or custom widgets outside a pane.
+    pub fn background(self, frame: &mut ratatui::Frame, area: ratatui::layout::Rect) {
+        frame.buffer_mut().set_style(area, self.base_style());
+    }
+    pub fn base_style(self) -> Style {
+        if self.color {
+            Style::default()
+                .fg(terminal_color(self.palette.text))
+                .bg(terminal_color(self.palette.background))
+        } else {
+            Style::default().fg(Color::Reset).bg(Color::Reset)
         }
     }
     pub fn style(self, role: Role) -> Style {
         let style = Style::default();
+        let palette = self.palette;
         match role {
             Role::Strong => style.bold(),
-            Role::Keybind => style.fg(Color::Reset).bold().remove_modifier(Modifier::DIM),
+            Role::Keybind => style
+                .fg(if self.color {
+                    terminal_color(palette.text)
+                } else {
+                    Color::Reset
+                })
+                .bold()
+                .remove_modifier(Modifier::DIM),
+            Role::Muted if self.color && palette.muted != ThemeColor::Reset => {
+                style.fg(terminal_color(palette.muted)).dim()
+            }
             Role::Muted => style.dim(),
-            Role::Accent if self.color => style.fg(Color::Magenta),
-            Role::Positive if self.color => style.fg(Color::Green),
-            Role::Negative if self.color => style.fg(Color::Red),
-            Role::Warning if self.color => style.fg(Color::Yellow),
-            Role::Chart | Role::Busy if self.color => style.fg(Color::Blue),
+            Role::Accent if self.color => style.fg(terminal_color(palette.accent)),
+            Role::Positive if self.color => style.fg(terminal_color(palette.positive)),
+            Role::Negative if self.color => style.fg(terminal_color(palette.negative)),
+            Role::Warning if self.color => style.fg(terminal_color(palette.warning)),
+            Role::Chart if self.color => style.fg(terminal_color(palette.chart)),
+            Role::Busy if self.color => style.fg(terminal_color(palette.busy)),
             #[cfg(feature = "json5")]
-            Role::CodeKey if self.color => style.fg(Color::Cyan),
+            Role::CodeKey if self.color => style.fg(terminal_color(palette.code_key)),
             #[cfg(feature = "json5")]
-            Role::CodeString if self.color => style.fg(Color::Green),
+            Role::CodeString if self.color => style.fg(terminal_color(palette.code_string)),
             #[cfg(feature = "json5")]
-            Role::CodeNumber if self.color => style.fg(Color::Yellow),
+            Role::CodeNumber if self.color => style.fg(terminal_color(palette.code_number)),
             #[cfg(feature = "json5")]
-            Role::CodeLiteral if self.color => style.fg(Color::Magenta),
+            Role::CodeLiteral if self.color => style.fg(terminal_color(palette.code_literal)),
             #[cfg(feature = "json5")]
             Role::CodeKey | Role::CodeLiteral => style.bold(),
             _ => style,
@@ -89,7 +126,10 @@ impl Theme {
     }
     pub fn cursor(self) -> Style {
         if self.color {
-            return self.focus_highlight.fg(Color::Reset).bold();
+            return self
+                .focus_highlight
+                .fg(terminal_color(self.palette.text))
+                .bold();
         }
         Style::default()
             .fg(Color::Black)
@@ -126,5 +166,34 @@ impl Theme {
             });
         }
         line.style = self.cursor();
+    }
+}
+
+fn terminal_color(color: ThemeColor) -> Color {
+    match color {
+        ThemeColor::Reset => Color::Reset,
+        ThemeColor::Rgb(r, g, b) => Color::Rgb(r, g, b),
+        ThemeColor::Indexed(index) => Color::Indexed(index),
+        ThemeColor::Ansi(index) => [
+            Color::Black,
+            Color::Red,
+            Color::Green,
+            Color::Yellow,
+            Color::Blue,
+            Color::Magenta,
+            Color::Cyan,
+            Color::Gray,
+            Color::DarkGray,
+            Color::LightRed,
+            Color::LightGreen,
+            Color::LightYellow,
+            Color::LightBlue,
+            Color::LightMagenta,
+            Color::LightCyan,
+            Color::White,
+        ]
+        .get(usize::from(index))
+        .copied()
+        .unwrap_or(Color::Indexed(index)),
     }
 }

@@ -96,6 +96,29 @@ impl ConfigWatcher {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
+struct Snapshot {
+    text: String,
+    theme: Option<String>,
+}
+
+fn theme_path(
+    application: &ApplicationDefinition,
+    path: &std::path::Path,
+    text: &str,
+) -> Result<Option<PathBuf>, Error> {
+    let document = parse(&path.display().to_string(), text)?;
+    let mut settings = application.settings.defaults.clone();
+    if let Some(app) = &document.overrides.app {
+        settings.overlay(&app.value, super::Layer::User);
+    }
+    let theme = myr_layout::theme::ThemeSettings::from_options(&settings)?;
+    match theme.source {
+        myr_layout::theme::ThemeSource::Palette(_) => Ok(None),
+        myr_layout::theme::ThemeSource::File(file) => myr_language::themes::path(&file).map(Some),
+    }
+}
+
 fn watch(
     path: &std::path::Path,
     application: &ApplicationDefinition,
@@ -104,6 +127,8 @@ fn watch(
     updates: &Mailbox,
 ) {
     let mut edits = Edits::default();
+    let mut config_text = None;
+    let mut selected_file = Ok(None);
     let mut force = true;
     let mut seen_file = false;
     loop {
@@ -116,12 +141,28 @@ fn watch(
             seen_file = true;
             read_text(path)
         };
+        if config_text.as_ref() != Some(&snapshot) {
+            selected_file = snapshot
+                .as_ref()
+                .map_err(Clone::clone)
+                .and_then(|text| theme_path(application, path, text));
+            config_text = Some(snapshot.clone());
+        }
+        let snapshot = snapshot.and_then(|text| {
+            let theme = selected_file
+                .as_ref()
+                .map_err(Clone::clone)?
+                .as_ref()
+                .map(|path| read_text(path))
+                .transpose()?;
+            Ok(Snapshot { text, theme })
+        });
         if edits.observed.as_ref() != Some(&snapshot) {
             updates.lock().unwrap_or_else(|p| p.into_inner()).take();
         }
         if let Some(source) = edits.observe(snapshot, Instant::now(), options.debounce, force) {
-            let result = source.and_then(|text| {
-                let document = parse(&path.display().to_string(), &text)?;
+            let result = source.and_then(|snapshot| {
+                let document = parse(&path.display().to_string(), &snapshot.text)?;
                 let configuration = application.resolve(&document.overrides)?;
                 Ok(Reload {
                     document,
@@ -144,19 +185,26 @@ fn watch(
     }
 }
 
-#[derive(Default)]
-struct Edits {
-    observed: Option<Result<String, Error>>,
+struct Edits<T = String> {
+    observed: Option<Result<T, Error>>,
     changed: Option<Instant>,
 }
-impl Edits {
+impl<T> Default for Edits<T> {
+    fn default() -> Self {
+        Self {
+            observed: None,
+            changed: None,
+        }
+    }
+}
+impl<T: Clone + PartialEq> Edits<T> {
     fn observe(
         &mut self,
-        snapshot: Result<String, Error>,
+        snapshot: Result<T, Error>,
         now: Instant,
         debounce: Duration,
         force: bool,
-    ) -> Option<Result<String, Error>> {
+    ) -> Option<Result<T, Error>> {
         if self.observed.as_ref() != Some(&snapshot) {
             self.observed = Some(snapshot);
             self.changed = Some(now);
@@ -179,7 +227,7 @@ mod tests {
     use super::*;
     #[test]
     fn partial_writes_are_debounced_and_manual_reload_can_retry_unchanged_text() {
-        let mut edits = Edits::default();
+        let mut edits = Edits::<String>::default();
         let now = Instant::now();
         let delay = Duration::from_millis(200);
         assert!(

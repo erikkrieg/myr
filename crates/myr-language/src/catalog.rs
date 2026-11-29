@@ -68,6 +68,10 @@ pub struct AppExplanation {
     pub description: Option<String>,
 }
 
+pub const THEME_HELP: &str =
+    "Active built-in or custom theme name. Built-ins: terminal, lavender, slate, paper.";
+pub const THEMES_HELP: &str = "Named custom themes: {base, colors} or {file}. Relative JSON5 file paths use the declaring config directory.";
+
 pub const START_SCREEN_HELP: &str = "Initial screen name, or null for the host default. Applies at startup; live reload does not navigate.";
 
 impl Catalog {
@@ -145,10 +149,12 @@ impl Catalog {
             return Err(self.error("Catalog application name must not be empty"));
         }
         for setting in &self.app_settings {
-            if setting.path.first().is_some_and(|p| p == "startScreen") {
-                return Err(self.error(
-                    "startScreen is a framework setting; application metadata cannot redefine it",
-                ));
+            if let Some(name) = setting.path.first()
+                && matches!(name.as_str(), "startScreen" | "theme" | "themes")
+            {
+                return Err(self.error(format!(
+                    "{name} is a framework setting; application metadata cannot redefine it"
+                )));
             }
         }
         for settings in
@@ -170,6 +176,7 @@ impl Catalog {
     pub fn resolve(&self, document: &Document) -> Result<Configuration, Error> {
         let config = self.application()?.resolve(&document.overrides)?;
         self.validate_settings(&config)?;
+        crate::themes::load(&config.app().theme.source)?;
         Ok(config)
     }
     fn validate_settings(&self, config: &Configuration) -> Result<(), Error> {
@@ -195,6 +202,10 @@ impl Catalog {
         let node = options.path(&keys)?;
         let description = if keys == ["startScreen"] {
             Some(START_SCREEN_HELP.into())
+        } else if keys == ["theme"] {
+            Some(THEME_HELP.into())
+        } else if keys.first() == Some(&"themes") {
+            Some(THEMES_HELP.into())
         } else {
             self.app_settings
                 .iter()

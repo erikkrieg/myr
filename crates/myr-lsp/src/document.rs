@@ -193,6 +193,27 @@ impl OpenDocument {
             }
             items.extend(names.into_iter().map(|name| json!({"label":name,"kind":12,"insertText":serde_json::to_string(name).unwrap()})));
             items.push(json!({"label":"null","kind":12,"documentation":"Use the host's default initial screen"}));
+        } else if value
+            && (path == ["theme"] || (path.len() == 3 && path[0] == "themes" && path[2] == "base"))
+        {
+            let mut names: std::collections::BTreeSet<String> =
+                myr_layout::theme::BuiltinTheme::ALL
+                    .into_iter()
+                    .map(|t| t.name().into())
+                    .collect();
+            if path == ["theme"] {
+                for options in self
+                    .catalog
+                    .iter()
+                    .map(|c| &c.app)
+                    .chain(self.parsed.overrides.app.iter().map(|a| &a.value))
+                {
+                    if let Some(themes) = options.optional("themes").and_then(|t| t.fields().ok()) {
+                        names.extend(themes.keys().cloned());
+                    }
+                }
+            }
+            items.extend(names.into_iter().map(|name| json!({"label":name,"kind":12,"insertText":serde_json::to_string(&name).unwrap()})));
         } else if value {
             if let Some(setting) = self
                 .catalog
@@ -204,6 +225,20 @@ impl OpenDocument {
         } else {
             if path.is_empty() {
                 items.push(json!({"label":"startScreen","kind":10,"documentation":layout::catalog::START_SCREEN_HELP}));
+                items.push(
+                    json!({"label":"theme","kind":10,"documentation":layout::catalog::THEME_HELP}),
+                );
+                items.push(json!({"label":"themes","kind":10,"documentation":layout::catalog::THEMES_HELP}));
+            }
+            if path.len() == 2 && path[0] == "themes" {
+                items.extend(["base", "colors", "file"].map(|key| json!({"label":key,"kind":10})));
+            }
+            if path.len() == 3 && path[0] == "themes" && path[2] == "colors" {
+                items.extend(
+                    myr_layout::theme::Palette::KEYS
+                        .iter()
+                        .map(|key| json!({"label":key,"kind":10})),
+                );
             }
             if let Some(catalog) = &self.catalog {
                 items.extend(catalog.app_settings.iter().filter(|s| s.path.len() == path.len()+1 && s.path.starts_with(path)).map(|s| {
@@ -354,8 +389,14 @@ impl OpenDocument {
             {
                 return json!({"contents":{"kind":"plaintext","value":format!("{}\n{} ({:?}, {})", value.description.unwrap_or_default(), value.value, value.layer, value.source)}});
             }
-            if path == ["startScreen"] {
-                return json!({"contents":{"kind":"plaintext","value":layout::catalog::START_SCREEN_HELP}});
+            let description = match path.first().map(String::as_str) {
+                Some("startScreen") => Some(layout::catalog::START_SCREEN_HELP),
+                Some("theme") => Some(layout::catalog::THEME_HELP),
+                Some("themes") => Some(layout::catalog::THEMES_HELP),
+                _ => None,
+            };
+            if let Some(description) = description {
+                return json!({"contents":{"kind":"plaintext","value":description}});
             }
         }
         if let Some(catalog) = &self.catalog
@@ -885,6 +926,44 @@ mod tests {
             2
         );
     }
+    #[test]
+    fn themes_offer_builtin_names_palette_roles_and_custom_names() {
+        for (text, path, value, label) in [
+            ("app {}", vec![], false, "theme"),
+            ("app {}", vec![], false, "themes"),
+            ("app {}", vec!["theme".into()], true, "paper"),
+            (
+                "app {themes:{dusk:{base:'slate'}}}",
+                vec!["theme".into()],
+                true,
+                "dusk",
+            ),
+            (
+                "app {}",
+                vec!["themes".into(), "dusk".into()],
+                false,
+                "file",
+            ),
+            (
+                "app {}",
+                vec!["themes".into(), "dusk".into(), "colors".into()],
+                false,
+                "accent",
+            ),
+        ] {
+            let document = OpenDocument::new("file:///user.myr", 1, text.into());
+            assert!(
+                document
+                    .app_completion(&path, value)
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|item| item["label"] == label),
+                "{label}"
+            );
+        }
+    }
+
     #[test]
     fn app_settings_have_contextual_completion_hover_symbols_and_validation() {
         let panes = myr_layout::PaneCatalog::new(vec![myr_layout::PaneSpec {

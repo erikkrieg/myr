@@ -64,10 +64,18 @@ flowchart TB
 adds explicit setting descriptions, types, and choices to that model. It is a
 versioned data snapshot, with no callbacks. Undescribed JSON5 keys remain open.
 
-`app { ... }` has its own defaults → user precedence. Myr owns `startScreen`;
-the runtime exposes custom values through a `SettingsContract`. The host chooses
+`app { ... }` has its own defaults → user precedence. Myr owns `startScreen`,
+`theme`, and `themes`; the runtime exposes custom values through a `SettingsContract`. The host chooses
 when to apply custom settings and consumes the initial screen only at startup.
 Neither the resolver nor the watcher navigates or owns application data.
+
+Theme palettes and inline definitions are validated in `myr-layout` without I/O.
+`myr-language::themes` loads explicitly referenced JSON5 palette files; runtime
+binding and catalog validation use that same loader. The watcher observes the user
+config and its selected theme file. `myr::theme::Theme` maps semantic colors to
+Ratatui styles, and `Application::theme` supplies the screen background to the
+terminal runner. Hosts publish a new theme alongside the validated configuration
+and refresh any cached styled content while retaining widget state.
 
 Screen membership is the union of grid variants and the screen's optional
 `floating` list. The shared model validates that the two are disjoint. The runtime

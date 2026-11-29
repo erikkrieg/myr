@@ -1,3 +1,6 @@
+#[path = "interaction/themes.rs"]
+mod themes;
+
 #[path = "interaction/default_bindings.rs"]
 mod default_bindings;
 

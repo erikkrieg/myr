@@ -77,6 +77,9 @@ impl<'a> Footer<'a> {
         }
     }
     pub fn render(self, frame: &mut Frame, area: Rect) -> Rect {
+        self.render_styled(frame, area, Default::default())
+    }
+    fn render_styled(self, frame: &mut Frame, area: Rect, style: ratatui::style::Style) -> Rect {
         if area.is_empty() {
             return area;
         }
@@ -90,7 +93,7 @@ impl<'a> Footer<'a> {
         };
         let footer = Rect::new(area.x, body.bottom(), area.width, height);
         frame.render_widget(Clear, footer);
-        frame.render_widget(paragraph, footer);
+        frame.render_widget(paragraph.style(style), footer);
         body
     }
 }
@@ -197,6 +200,7 @@ impl<'a> Pane<'a> {
             Role::Muted
         });
         let block = Block::default()
+            .style(theme.base_style())
             .borders(if self.bordered {
                 Borders::ALL
             } else {
@@ -241,7 +245,7 @@ impl<'a> Pane<'a> {
             inner.height -= 1;
         }
         if let Some(footer) = self.footer {
-            footer.render(frame, inner)
+            footer.render_styled(frame, inner, theme.base_style())
         } else {
             inner
         }

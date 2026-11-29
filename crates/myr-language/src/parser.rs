@@ -38,6 +38,33 @@ pub fn read_text(path: &Path) -> Result<String, Error> {
     Ok(text)
 }
 
+/// Parse a standalone JSON5 settings object with the same limits and source ranges as `.myr`.
+pub fn parse_options(name: &str, text: &str) -> Result<Options, Error> {
+    if text.len() > MAX_BYTES {
+        return Err(Error::new(
+            &Source::rust(name),
+            "Configuration exceeds 1 MiB",
+        ));
+    }
+    let mut parser = Parser {
+        name,
+        text,
+        pos: if text.starts_with('\u{feff}') {
+            '\u{feff}'.len_utf8()
+        } else {
+            0
+        },
+        lines: std::iter::once(0)
+            .chain(text.match_indices('\n').map(|(i, _)| i + 1))
+            .collect(),
+    };
+    let options = parser.object(0)?;
+    if !parser.done()? {
+        return Err(parser.error("Unexpected content after settings object"));
+    }
+    Ok(options)
+}
+
 /// Parse strictly for runtime loading. No configuration is returned if any declaration is invalid.
 pub fn parse(name: &str, text: &str) -> Result<Document, Error> {
     let result = parse_document(name, text, false);

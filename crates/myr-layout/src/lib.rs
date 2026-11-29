@@ -2,6 +2,7 @@
 mod app;
 #[cfg(feature = "serde")]
 mod de;
+pub mod theme;
 pub use app::*;
 mod grid;
 mod options;

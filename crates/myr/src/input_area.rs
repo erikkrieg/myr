@@ -276,6 +276,7 @@ impl InputLine<'_> {
             line
         };
         frame.render_widget(Clear, surface);
+        theme.background(frame, surface);
         let line = if floating {
             Pane::new(self.title)
                 .focused(self.active)
