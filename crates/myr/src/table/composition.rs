@@ -88,19 +88,29 @@ impl<Id: Ord + Clone> TableWidget<Id> {
         items: Vec<Item<Id>>,
     ) -> Result<(), &'static str> {
         self.session.replace_items(table, items)?;
-        if let Some((_, sorts)) = &self.sort {
-            let current: Vec<_> = self
-                .session
-                .table
-                .sort_choices()
-                .into_iter()
-                .map(|c| c.sort)
-                .collect();
-            if &current != sorts || !self.sorting_enabled() {
-                self.sort = None;
-            }
-        }
+        self.cancel_stale_sort();
         Ok(())
+    }
+    fn cancel_stale_sort(&mut self) -> bool {
+        let Some((dialog, sorts)) = &self.sort else {
+            return false;
+        };
+        let choices = self.session.table.sort_choices();
+        let current = self.sorting_enabled()
+            && choices.len() == sorts.len()
+            && choices.iter().enumerate().all(|(i, choice)| {
+                choice.sort == sorts[i]
+                    && dialog
+                        .picker
+                        .item(&i)
+                        .is_some_and(|item| item.label == choice.label)
+            });
+        if current {
+            return false;
+        }
+        self.sort = None;
+        self.keys.reset();
+        true
     }
     fn open_sort(&mut self) {
         if !self.sorting_enabled() {
@@ -286,6 +296,7 @@ impl<Id: Ord + Clone> Widget for TableWidget<Id> {
         bindings
     }
     fn render(&mut self, frame: &mut Frame, mut view: View) {
+        self.cancel_stale_sort();
         self.filter_control = Rect::default();
         self.sort_control = Rect::default();
         let input = self.session.filter.as_ref().map(|_| {
@@ -386,6 +397,9 @@ impl<Id: Ord + Clone> Widget for TableWidget<Id> {
         }
     }
     fn event(&mut self, event: Event, now: Instant) -> Outcome<Id> {
+        if self.cancel_stale_sort() {
+            return Outcome::Handled;
+        }
         if self.sort.is_some() {
             return self.sort_event(event, now);
         }

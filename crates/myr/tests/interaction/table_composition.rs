@@ -216,3 +216,45 @@ fn controls_are_clickable_and_filter_keeps_floating_border_corners() {
         render(&mut w, Rect::new(0, 0, size, size));
     }
 }
+
+#[test]
+fn schema_replacement_cancels_stale_sort_without_row_activation() {
+    for remove_column in [true, false] {
+        let primary = || {
+            Column::value("Primary", |r: &u32| r.to_string().into())
+                .sort_by(|r| *r)
+                .default_sort(Direction::Ascending)
+        };
+        let old = Table::new(
+            vec![
+                primary(),
+                Column::value("Secondary", |r: &u32| r.to_string().into()).sort_by(|r| *r),
+            ],
+            vec![(1, 10)],
+            None,
+        )
+        .unwrap();
+        let items = || vec![Item::new(1, "Alpha", "")];
+        let mut w =
+            TableWidget::new(TableSession::new(old, Picker::new(items()).unwrap()).unwrap());
+        w.configure(&TableOptions {
+            activate: true,
+            ..Default::default()
+        });
+        key(&mut w, KeyCode::Char('s'));
+        for _ in 0..3 {
+            key(&mut w, KeyCode::Char('j'));
+        }
+        let mut columns = vec![primary()];
+        if !remove_column {
+            columns.push(Column::value("Renamed", |r: &u32| r.to_string().into()).sort_by(|r| *r));
+        }
+        let new = Table::new(columns, vec![(1, 20)], None).unwrap();
+        w.session
+            .replace(new, Picker::new(items()).unwrap(), vec![1])
+            .unwrap();
+        assert_eq!(key(&mut w, KeyCode::Enter), Outcome::Handled);
+        assert!(!w.sort_is_open());
+        assert_eq!(w.session.sort, Some(myr::table::Sort::ascending(0)));
+    }
+}
