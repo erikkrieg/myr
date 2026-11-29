@@ -117,6 +117,7 @@ def picker_workflow(binary, artifacts, workbench=False):
             background(ui, "181622")
             ui.send("\x1b")
             assert "Themes" not in ui.text()
+            assert config.read_text() == source
             ui.send(":theme\rG")
             ui.wait("missing.json5")
             assert ui.screen.buffer[0][0].bg == "181622"
@@ -141,10 +142,17 @@ def picker_workflow(binary, artifacts, workbench=False):
             else:
                 ui.wait("Retained draft.")
                 ui.wait("Filter: 012")
-            assert config.read_text() == source
+            saved = config.read_text()
+            assert saved == source.replace("'lavender'", '\"dusk\"')
             ui.quit()
         finally:
             ui.close()
+        reopened = Session(binary, width=100, height=38, args=("--user-config", str(config)))
+        try:
+            background(reopened, "17212d")
+            reopened.quit()
+        finally:
+            reopened.close()
 
 
 if __name__ == "__main__":

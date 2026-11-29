@@ -21,6 +21,19 @@ impl App {
         let Outcome::Message(result) = picker.event(event, Instant::now()) else {
             return;
         };
+        #[cfg(feature = "layout-config")]
+        if matches!(result, myr::theme::ThemePickerResult::Accept(_))
+            && let Some(reload) = &mut self.reload
+        {
+            if let Err(error) = reload
+                .application
+                .save_theme(&reload.path, &result.selection().name)
+            {
+                picker.set_error(error.to_string());
+                return;
+            }
+            reload.refresh_after_theme_save();
+        }
         let selection = result.selection();
         let visits: Vec<_> = self.router.history().map(|visit| visit.id).collect();
         for id in visits {

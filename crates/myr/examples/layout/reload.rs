@@ -9,6 +9,10 @@ pub struct LiveConfig {
     pending: Option<Configuration>,
 }
 impl LiveConfig {
+    pub fn refresh_after_theme_save(&mut self) {
+        self.pending = None;
+        self.watcher.request_reload();
+    }
     pub fn new(
         watcher: ConfigWatcher,
         application: ApplicationDefinition,

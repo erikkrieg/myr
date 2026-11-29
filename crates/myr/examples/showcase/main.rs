@@ -106,6 +106,8 @@ enum Overlay {
 }
 
 struct App {
+    definition: layout::ApplicationDefinition,
+    config_path: Option<std::path::PathBuf>,
     config: layout::Configuration,
     theme_name: String,
     overlay: Option<Overlay>,
@@ -144,9 +146,9 @@ impl App {
         }
         panes.push(LogPane::spec("diagnostics", DIAGNOSTICS));
         let catalog = PaneCatalog::new(panes)?;
-        let config = layout::parse("showcase/app.myr", include_str!("app.myr"))?
-            .application(&catalog)?
-            .resolve(user)?;
+        let definition =
+            layout::parse("showcase/app.myr", include_str!("app.myr"))?.application(&catalog)?;
+        let config = definition.resolve(user)?;
         let theme = config.theme(std::env::var_os("NO_COLOR").is_none());
         let screen = config
             .screen("workbench")
@@ -208,6 +210,8 @@ impl App {
             .widget
             .configure(&mut logs)?;
         let mut app = Self {
+            definition,
+            config_path: None,
             theme_name: config.app().theme_name.value.clone(),
             config,
             overlay: None,
@@ -291,6 +295,17 @@ impl App {
             },
             Some(Overlay::Themes(picker)) => {
                 if let Outcome::Message(result) = picker.event(event, Instant::now()) {
+                    if matches!(result, myr::theme::ThemePickerResult::Accept(_))
+                        && let Some(path) = &self.config_path
+                    {
+                        match self.definition.save_theme(path, &result.selection().name) {
+                            Ok(reload) => self.config = reload.configuration,
+                            Err(error) => {
+                                picker.set_error(error.to_string());
+                                return;
+                            }
+                        }
+                    }
                     self.theme = result.selection().theme;
                     self.theme_name = result.selection().name.clone();
                     self.table = request_table(self.theme);
@@ -659,6 +674,7 @@ fn draw_latency(frame: &mut Frame, area: Rect, theme: Theme) {
 }
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
+    let mut config_path = None;
     let user = match args.next().as_deref() {
         None => Overrides::default(),
         Some("--user-config") => {
@@ -666,6 +682,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             if args.next().is_some() {
                 return Err("Unexpected argument after --user-config path".into());
             }
+            config_path = Some(std::path::PathBuf::from(&path));
             layout::read(path)?.overrides.clone()
         }
         Some("--help" | "-h") => {
@@ -674,7 +691,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         Some(_) => return Err("Usage: showcase [--user-config PATH]".into()),
     };
-    terminal::run(&mut App::new(&user)?)?;
+    let mut app = App::new(&user)?;
+    app.config_path = config_path;
+    terminal::run(&mut app)?;
     Ok(())
 }
 

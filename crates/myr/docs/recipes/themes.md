@@ -40,16 +40,17 @@ picker**. The layout playground and API workbench both include it.
 | `j` / `k`, arrows, or `Ctrl-j` / `Ctrl-k` | Focus a theme and preview it across the app |
 | Click a row | Focus and preview that theme; keep the picker open |
 | `/` | Filter built-in and configured custom names |
-| `Enter` | Keep the preview and close the picker |
+| `Enter` | Save the selected theme and close the picker |
 | `Esc` | Close the picker and restore its opening theme |
 
 While filtering, Enter accepts the filter and Esc cancels it; press again to
 accept or close the picker. An unavailable custom file shows an error and keeps
 the last valid preview. Fix the file and reopen the picker to try again.
 
-The examples keep the choice for the current session. Previewing and accepting
-never write to the user config. Set `app.theme` to make a choice persistent;
-a later configuration reload applies that configured value.
+With a user config path, the examples save `app.theme` when you accept a choice,
+so it is selected on the next launch. Previewing and cancelling never write to the
+file. Other settings and comments are preserved. A save error stays in the picker
+so you can retry or cancel. Without a user config path, choices last for the session.
 
 ## Customize a palette
 
@@ -199,11 +200,16 @@ the widget itself performs no I/O. For a Rust-only app,
 - Route keys, paste, and mouse events to its `Widget::event` while it is open.
 - On `ThemePickerResult::Preview`, apply `result.selection()` and refresh cached
   styling immediately. Keep the picker open and retain all view state.
-- On `Accept` or `Cancel`, apply the supplied selection and close the picker.
-  `Cancel` carries the exact opening snapshot. `result.finished()` distinguishes
-  these closing messages from previews.
+- On `Accept`, call `application.save_theme(&user_path, &result.selection().name)`.
+  It validates the latest file and atomically updates only `app.theme`. It creates
+  a missing file, preserves comments and other settings, and rejects concurrent
+  changes detected before writing. Apply the returned configuration, then close.
+  On failure, call `picker.set_error(error.to_string())` and keep the picker open.
+- On `Cancel`, apply the exact opening snapshot and close without writing.
 
-Persistence on `Accept` is an application policy. Keep preview changes in memory.
+The host supplies its user config path and performs the save; the widget stays
+independent of I/O. An app running without user configuration can keep the choice
+for the session. Keep all preview changes in memory.
 The [layout example](../../examples/layout/themes.rs) shows command routing,
 preview application, and restoration without adding history entries.
 
