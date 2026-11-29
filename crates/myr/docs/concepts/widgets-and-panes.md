@@ -9,6 +9,7 @@
 - [The widget contract](#the-widget-contract)
 - [Tables include their interaction](#tables-include-their-interaction)
 - [Choice lists include their interaction](#choice-lists-include-their-interaction)
+- [Commands with or without routes](#commands-with-or-without-routes)
 - [Settings belong to the widget contract](#settings-belong-to-the-widget-contract)
 - [Fixed and floating are placements](#fixed-and-floating-are-placements)
 - [Give panes discoverable focus keys](#give-panes-discoverable-focus-keys)
@@ -127,6 +128,27 @@ and decides what happens next.
 
 The convenience `render(frame, area, theme)` still draws a focused floating
 chooser. Use the widget interface when the same choices can occupy a fixed pane.
+
+## Commands with or without routes
+
+For an app that only needs commands, use a `CommandDialog` directly as a widget:
+
+```rust
+use myr::{commands::{Command, Commands}, interaction::CommandDialog, keys::Action, theme::Theme};
+let commands = Commands::new(vec![Command::new("pause", "Pause sampling", Action::Custom("pause"))]).unwrap();
+let mut palette = CommandDialog::from_commands(commands, Theme::new(true));
+```
+
+Render with `Pane::with_widget`, forward events and handle `CommandResult::Action`,
+`Invocation` or `Close`. `update_actions` refreshes the available commands while
+preserving the input and a still-available selection. The palette handles aliases,
+arguments, completion, navigation and input editing; the app performs each action.
+Register `CommandDialog::<()>::spec` and call `draw` to apply `.myr` pane settings.
+
+Apps with screen navigation use `CommandDialog::new(commands, catalog, route, theme)`
+and `view(catalog, route, theme)`. That adapter also completes `goto` destinations
+and returns `CommandResult::Destination`. Both paths share the same palette;
+command-only apps need no route or screen catalog.
 
 ## Settings belong to the widget contract
 

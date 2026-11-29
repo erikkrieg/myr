@@ -23,7 +23,7 @@ pub struct CommandMenu<R> {
     pub choices: Vec<CommandChoice<R>>,
     pub error: Option<String>,
 }
-impl<R: Route> CommandMenu<R> {
+impl<R> CommandMenu<R> {
     pub fn new(catalog: Commands) -> Self {
         Self {
             catalog,
@@ -44,10 +44,23 @@ impl<R: Route> CommandMenu<R> {
         screens: &impl ScreenCatalog<Route = R>,
         current: &R,
         theme: Theme,
+    ) -> (Picker<usize>, Table<usize>)
+    where
+        R: Route,
+    {
+        self.refresh_with(input, Some(&RouteDestinations(screens, current)), theme)
+    }
+    fn refresh_with(
+        &mut self,
+        input: &TextInput,
+        destinations: Option<&dyn Destinations<R>>,
+        theme: Theme,
     ) -> (Picker<usize>, Table<usize>) {
         self.error = None;
-        if let Some(query) = arguments(input.value(), "goto") {
-            let mut destinations = screens.complete(query, current);
+        if let Some(destinations) = destinations
+            && let Some(query) = arguments(input.value(), "goto")
+        {
+            let mut destinations = destinations.complete(query);
             let query = query.trim().to_lowercase();
             if !query.is_empty() {
                 destinations.sort_by_key(|destination| {
@@ -102,6 +115,20 @@ impl<R: Route> CommandMenu<R> {
                 .collect();
             (self.catalog.complete(input), self.catalog.table(theme))
         }
+    }
+}
+
+trait Destinations<R> {
+    fn complete(&self, input: &str) -> Vec<Destination<R>>;
+    fn resolve(&self, input: &str) -> Result<R, String>;
+}
+struct RouteDestinations<'a, C: ScreenCatalog>(&'a C, &'a C::Route);
+impl<C: ScreenCatalog> Destinations<C::Route> for RouteDestinations<'_, C> {
+    fn complete(&self, input: &str) -> Vec<Destination<C::Route>> {
+        self.0.complete(input, self.1)
+    }
+    fn resolve(&self, input: &str) -> Result<C::Route, String> {
+        self.0.resolve(input, self.1)
     }
 }
 

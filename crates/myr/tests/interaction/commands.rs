@@ -239,3 +239,81 @@ fn explicit_bang_aliases_resolve_without_changing_normal_quit() {
         .is_err()
     );
 }
+
+#[test]
+fn command_only_widget_completes_invokes_and_updates_without_routes() {
+    use myr::{
+        Widget,
+        interaction::{CommandDialog, CommandResult},
+        widget::Event,
+    };
+    let theme = Theme::new(false);
+    let now = std::time::Instant::now();
+    let commands = || {
+        Commands::new(vec![
+            Command::new("quit", "Quit", Action::Custom("quit")).aliases(&["q", "q!"]),
+            Command::new("period", "Choose period", Action::Custom("period")).with_arguments(),
+        ])
+        .unwrap()
+    };
+    let mut palette = CommandDialog::from_commands(commands(), theme);
+    Keymap::new(palette.bindings(PaneId("commands"))).unwrap();
+    assert_eq!(palette.context(PaneId("commands")).mode, Mode::Command);
+    palette.event(Event::Paste("per".into()), now);
+    palette.event(
+        Event::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+        now,
+    );
+    palette.event(Event::Paste(" aug".into()), now);
+    palette.update_actions(commands(), theme);
+    assert!(
+        matches!(palette.event(Event::Action(Action::Accept, 1), now).message(),
+        Some(CommandResult::Invocation(Action::Custom("period"), args)) if args == "aug")
+    );
+    let mut palette = CommandDialog::from_commands(commands(), theme);
+    palette.event(Event::Paste("q!".into()), now);
+    assert!(matches!(
+        palette
+            .event(Event::Action(Action::Accept, 1), now)
+            .message(),
+        Some(CommandResult::Action(Action::Custom("quit")))
+    ));
+    assert!(matches!(
+        palette
+            .event(Event::Action(Action::Escape, 1), now)
+            .message(),
+        Some(CommandResult::Close)
+    ));
+    let mut palette = CommandDialog::from_commands(Commands::new(vec![]).unwrap(), theme);
+    palette.event(Event::Paste("unknown".into()), now);
+    assert!(
+        palette
+            .event(Event::Action(Action::Accept, 1), now)
+            .message()
+            .is_none()
+    );
+    let mut terminal = Terminal::new(TestBackend::new(42, 8)).unwrap();
+    terminal
+        .draw(|frame| palette.render(frame, frame.area(), theme))
+        .unwrap();
+    let text: String = terminal
+        .backend()
+        .buffer()
+        .content
+        .iter()
+        .map(|c| c.symbol())
+        .collect();
+    assert!(text.contains("No matching command"));
+    palette.update_actions(commands(), theme);
+    palette.event(
+        Event::Key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL)),
+        now,
+    );
+    palette.event(Event::Paste("q".into()), now);
+    assert!(matches!(
+        palette
+            .event(Event::Action(Action::Accept, 1), now)
+            .message(),
+        Some(CommandResult::Action(Action::Custom("quit")))
+    ));
+}

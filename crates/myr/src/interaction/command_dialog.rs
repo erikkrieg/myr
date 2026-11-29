@@ -19,7 +19,7 @@ pub enum CommandResult<R> {
     Destination(R),
 }
 /// An optional single-pane command composition; catalogs still own destinations and validation.
-pub struct CommandDialog<R> {
+pub struct CommandDialog<R = ()> {
     title: String,
     menu: CommandMenu<R>,
     input: TextInput,
@@ -27,17 +27,18 @@ pub struct CommandDialog<R> {
     table: Table<usize>,
     error: Option<String>,
     settings: CommandSettings,
+    theme: Theme,
+    area: Rect,
 }
-impl<R: Route> CommandDialog<R> {
-    pub fn new(
+impl<R: Clone + PartialEq> CommandDialog<R> {
+    fn create(
         commands: Commands,
-        catalog: &impl ScreenCatalog<Route = R>,
-        current: &R,
+        destinations: Option<&dyn Destinations<R>>,
         theme: Theme,
     ) -> Self {
         let mut menu = CommandMenu::new(commands);
         let input = TextInput::default();
-        let (picker, table) = menu.refresh(&input, catalog, current, theme);
+        let (picker, table) = menu.refresh_with(&input, destinations, theme);
         Self {
             title: "Commands".into(),
             menu,
@@ -46,14 +47,15 @@ impl<R: Route> CommandDialog<R> {
             table,
             error: None,
             settings: CommandSettings::default(),
+            theme,
+            area: Rect::default(),
         }
     }
     /// Refresh available actions without resetting the input or an unchanged result selection.
-    pub fn update_commands(
+    fn update_with(
         &mut self,
         commands: Commands,
-        catalog: &impl ScreenCatalog<Route = R>,
-        current: &R,
+        destinations: Option<&dyn Destinations<R>>,
         theme: Theme,
     ) {
         if self.menu.catalog == commands {
@@ -64,7 +66,7 @@ impl<R: Route> CommandDialog<R> {
             .and_then(|i| self.menu.choices.get(i))
             .cloned();
         self.menu.catalog = commands;
-        self.refresh(catalog, current, theme);
+        self.refresh(destinations, theme);
         if let Some(index) = self
             .menu
             .choices
@@ -98,25 +100,18 @@ impl<R: Route> CommandDialog<R> {
     pub fn scroll(&mut self, amount: i32) -> bool {
         self.picker.rows.scroll(amount)
     }
-    fn refresh(&mut self, catalog: &impl ScreenCatalog<Route = R>, current: &R, theme: Theme) {
-        (self.picker, self.table) = self.menu.refresh(&self.input, catalog, current, theme);
+    fn refresh(&mut self, destinations: Option<&dyn Destinations<R>>, theme: Theme) {
+        (self.picker, self.table) = self.menu.refresh_with(&self.input, destinations, theme);
         self.error = None;
     }
-    pub fn paste(
-        &mut self,
-        text: &str,
-        catalog: &impl ScreenCatalog<Route = R>,
-        current: &R,
-        theme: Theme,
-    ) {
+    fn paste_with(&mut self, text: &str, destinations: Option<&dyn Destinations<R>>, theme: Theme) {
         self.input.insert(text);
-        self.refresh(catalog, current, theme);
+        self.refresh(destinations, theme);
     }
-    pub fn key(
+    fn key_with(
         &mut self,
         key: KeyEvent,
-        catalog: &impl ScreenCatalog<Route = R>,
-        current: &R,
+        destinations: Option<&dyn Destinations<R>>,
         theme: Theme,
     ) -> CommandResult<R> {
         if key.kind == KeyEventKind::Release {
@@ -139,15 +134,24 @@ impl<R: Route> CommandDialog<R> {
             KeyCode::Down => self.picker.rows.move_cursor(Motion::Down(1)),
             KeyCode::Up => self.picker.rows.move_cursor(Motion::Up(1)),
             KeyCode::Tab | KeyCode::Enter => match choice {
-                Some(CommandChoice::Action(Action::Custom("goto"))) => {
+                Some(CommandChoice::Action(Action::Custom("goto"))) if destinations.is_some() => {
                     self.input.set("goto ");
-                    self.refresh(catalog, current, theme);
+                    self.refresh(destinations, theme);
                 }
                 Some(CommandChoice::Action(a)) if key.code == KeyCode::Enter => {
                     return match self.menu.action_arguments(self.input.value(), a) {
                         Some(arguments) => CommandResult::Invocation(a, arguments),
                         None => CommandResult::Action(a),
                     };
+                }
+                Some(CommandChoice::Action(_)) if key.code == KeyCode::Tab => {
+                    if let Some(command) = self
+                        .selected()
+                        .and_then(|i| self.menu.catalog.entries().get(i))
+                    {
+                        self.input.set(command.name);
+                        self.refresh(destinations, theme);
+                    }
                 }
                 Some(CommandChoice::Destination(d)) => {
                     if key.code == KeyCode::Enter
@@ -156,11 +160,13 @@ impl<R: Route> CommandDialog<R> {
                         return CommandResult::Destination(route);
                     }
                     self.input.set(format!("goto {}", d.input));
-                    self.refresh(catalog, current, theme);
+                    self.refresh(destinations, theme);
                 }
                 None if key.code == KeyCode::Enter => {
-                    if let Some(input) = arguments(self.input.value(), "goto") {
-                        match catalog.resolve(input, current) {
+                    if let Some(destinations) = destinations
+                        && let Some(input) = arguments(self.input.value(), "goto")
+                    {
+                        match destinations.resolve(input) {
                             Ok(route) => return CommandResult::Destination(route),
                             Err(e) => self.error = Some(e),
                         }
@@ -174,7 +180,7 @@ impl<R: Route> CommandDialog<R> {
                 let previous = self.input.value().to_owned();
                 self.input.edit(key);
                 if self.input.value() != previous {
-                    self.refresh(catalog, current, theme);
+                    self.refresh(destinations, theme);
                 }
             }
         }
@@ -202,6 +208,8 @@ impl<R: Route> CommandDialog<R> {
         view: crate::widget::View,
         input: InputPresentation,
     ) {
+        self.theme = view.theme;
+        self.area = view.outer;
         let theme = view.theme;
         let border_input = input == InputPresentation::BottomBorder && view.bordered;
         let reserve_input = input == InputPresentation::Reserved
@@ -271,7 +279,7 @@ impl CommandSettings {
         )
     }
 }
-impl<R: Route> CommandDialog<R> {
+impl<R: Clone + PartialEq> CommandDialog<R> {
     pub fn spec(name: impl Into<String>, id: crate::focus::PaneId) -> crate::layout::PaneSpec {
         crate::layout::PaneSpec {
             name: name.into().into(),
@@ -315,6 +323,43 @@ impl<R: Route> CommandDialog<R> {
             mode: crate::focus::Mode::Command,
         }
     }
+}
+impl<R: Route> CommandDialog<R> {
+    pub fn new(
+        commands: Commands,
+        catalog: &impl ScreenCatalog<Route = R>,
+        current: &R,
+        theme: Theme,
+    ) -> Self {
+        Self::create(commands, Some(&RouteDestinations(catalog, current)), theme)
+    }
+    pub fn update_commands(
+        &mut self,
+        commands: Commands,
+        catalog: &impl ScreenCatalog<Route = R>,
+        current: &R,
+        theme: Theme,
+    ) {
+        self.update_with(commands, Some(&RouteDestinations(catalog, current)), theme);
+    }
+    pub fn paste(
+        &mut self,
+        text: &str,
+        catalog: &impl ScreenCatalog<Route = R>,
+        current: &R,
+        theme: Theme,
+    ) {
+        self.paste_with(text, Some(&RouteDestinations(catalog, current)), theme);
+    }
+    pub fn key(
+        &mut self,
+        key: KeyEvent,
+        catalog: &impl ScreenCatalog<Route = R>,
+        current: &R,
+        theme: Theme,
+    ) -> CommandResult<R> {
+        self.key_with(key, Some(&RouteDestinations(catalog, current)), theme)
+    }
     pub fn view<'a, C: ScreenCatalog<Route = R>>(
         &'a mut self,
         catalog: &'a C,
@@ -351,6 +396,55 @@ impl<C: ScreenCatalog> crate::Widget for CommandView<'_, C> {
             .render_content(frame, view, self.dialog.settings.input);
     }
     fn bindings(&self, pane: crate::focus::PaneId) -> Vec<crate::keys::Binding> {
+        self.dialog.command_bindings(pane)
+    }
+    fn event(
+        &mut self,
+        event: crate::widget::Event,
+        _: std::time::Instant,
+    ) -> crate::widget::Outcome<Self::Message> {
+        self.dialog.event_with(
+            event,
+            Some(&RouteDestinations(self.catalog, self.current)),
+            self.theme,
+        )
+    }
+}
+
+impl CommandDialog<()> {
+    /// A command palette without screen routes or destination completion.
+    pub fn from_commands(commands: Commands, theme: Theme) -> Self {
+        Self::create(commands, None, theme)
+    }
+    pub fn update_actions(&mut self, commands: Commands, theme: Theme) {
+        self.update_with(commands, None, theme);
+    }
+}
+impl crate::Widget for CommandDialog<()> {
+    type Settings = CommandSettings;
+    type Message = CommandResult<()>;
+    fn context(&self, pane: crate::focus::PaneId) -> Option<crate::focus::Context> {
+        Some(CommandDialog::context(self, pane))
+    }
+    fn configure(&mut self, settings: &CommandSettings) {
+        self.settings = *settings;
+    }
+    fn render(&mut self, frame: &mut Frame, view: crate::widget::View) {
+        self.render_content(frame, view, self.settings.input);
+    }
+    fn bindings(&self, pane: crate::focus::PaneId) -> Vec<crate::keys::Binding> {
+        self.command_bindings(pane)
+    }
+    fn event(
+        &mut self,
+        event: crate::widget::Event,
+        _: std::time::Instant,
+    ) -> crate::widget::Outcome<Self::Message> {
+        self.event_with(event, None, self.theme)
+    }
+}
+impl<R: Clone + PartialEq> CommandDialog<R> {
+    fn command_bindings(&self, pane: crate::focus::PaneId) -> Vec<crate::keys::Binding> {
         use crate::keys::{Binding, BindingGroup, CommandScope, Key};
         [
             (Key::ctrl('j'), Action::Down, "Next command"),
@@ -365,7 +459,7 @@ impl<C: ScreenCatalog> crate::Widget for CommandView<'_, C> {
             (
                 Key::code(KeyCode::Enter),
                 Action::Accept,
-                "Run command / open destination",
+                "Accept selection",
             ),
             (Key::code(KeyCode::Esc), Action::Escape, "Close commands"),
         ]
@@ -379,50 +473,49 @@ impl<C: ScreenCatalog> crate::Widget for CommandView<'_, C> {
         })
         .collect()
     }
-    fn event(
+    fn event_with(
         &mut self,
         event: crate::widget::Event,
-        _: std::time::Instant,
-    ) -> crate::widget::Outcome<Self::Message> {
+        destinations: Option<&dyn Destinations<R>>,
+        theme: Theme,
+    ) -> crate::widget::Outcome<CommandResult<R>> {
         use crate::widget::{Event, Outcome};
         let result = match event {
-            Event::Key(key) => self.dialog.key(key, self.catalog, self.current, self.theme),
+            Event::Key(key) => self.key_with(key, destinations, theme),
             Event::Paste(text) => {
-                self.dialog
-                    .paste(&text, self.catalog, self.current, self.theme);
+                self.paste_with(&text, destinations, theme);
                 CommandResult::None
             }
-            Event::Action(Action::Custom("completeCommand"), _) => self.dialog.key(
+            Event::Action(Action::Custom("completeCommand"), _) => self.key_with(
                 KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE),
-                self.catalog,
-                self.current,
-                self.theme,
+                destinations,
+                theme,
             ),
             Event::Action(Action::Escape, _) => CommandResult::Close,
-            Event::Action(Action::Accept, _) => self.dialog.key(
+            Event::Action(Action::Accept, _) => self.key_with(
                 KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
-                self.catalog,
-                self.current,
-                self.theme,
+                destinations,
+                theme,
             ),
             Event::Action(action, count) => {
-                let Some(motion) = crate::widget::motion(
-                    action,
-                    count,
-                    self.dialog.picker.rows.scroll_metrics().visible,
-                ) else {
+                let Some(motion) =
+                    crate::widget::motion(action, count, self.picker.rows.scroll_metrics().visible)
+                else {
                     return Outcome::Ignored;
                 };
-                self.dialog.picker.rows.move_cursor(motion);
+                self.picker.rows.move_cursor(motion);
                 CommandResult::None
             }
             Event::Mouse(mouse) => {
+                if !self.area.contains(Position::new(mouse.column, mouse.row)) {
+                    return Outcome::Ignored;
+                }
                 if let Some(delta) = crate::scroll::wheel_delta(mouse) {
-                    self.dialog.scroll(delta);
+                    self.scroll(delta);
                 } else if mouse.kind
                     == crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left)
                 {
-                    self.dialog.focus_at(Position::new(mouse.column, mouse.row));
+                    self.focus_at(Position::new(mouse.column, mouse.row));
                 } else {
                     return Outcome::Ignored;
                 }
