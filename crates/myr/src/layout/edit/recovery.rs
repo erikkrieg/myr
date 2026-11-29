@@ -128,6 +128,16 @@ impl Recovery {
         Ok(())
     }
     fn clear(&self) -> Result<(), Error> {
+        match fs::remove_dir_all(self.root.join("neovim")) {
+            Ok(()) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => {
+                return Err(Error::new(
+                    &Source::rust(self.root.display().to_string()),
+                    e.to_string(),
+                ));
+            }
+        }
         // Keep the lock inode: unlinking it would let another process take a different lock.
         for name in ["ui.myr", "state.json"] {
             match fs::remove_file(self.root.join(name)) {

@@ -73,6 +73,29 @@ mod tests {
     }
 
     #[test]
+    fn clearing_a_recoverable_draft_removes_its_generated_runtime() {
+        let app = super::super::tests::application();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("recovery");
+        let buffer = app
+            .prepare_recoverable_buffer(dir.path().join("user.myr"), EditScope::File, None, &root)
+            .unwrap();
+        command(&buffer, "nvim", None).unwrap();
+        let runtime = root.join("neovim");
+        assert!(runtime.join("syntax/myr.vim").is_file());
+        drop(buffer);
+        assert!(runtime.exists());
+        let reopened = app
+            .prepare_recoverable_buffer(dir.path().join("user.myr"), EditScope::File, None, &root)
+            .unwrap();
+        reopened.clear_recovery().unwrap();
+        assert!(!runtime.exists());
+        assert!(!reopened.path().exists());
+        assert!(root.join("session.lock").is_file());
+        reopened.clear_recovery().unwrap();
+    }
+
+    #[test]
     fn opt_out_and_other_editors_leave_commands_and_draft_directory_alone() {
         let app = super::super::tests::application();
         let dir = tempfile::tempdir().unwrap();
