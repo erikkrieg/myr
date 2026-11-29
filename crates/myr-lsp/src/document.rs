@@ -97,7 +97,9 @@ impl OpenDocument {
         let document = &self.parsed;
         json!(self.names().into_iter().map(|(name, source, kind)| {
             let declaration = document.declarations.iter().find(|d| d.bytes.start <= source.bytes.start && d.bytes.end >= source.bytes.end).unwrap_or(source);
-            json!({"name":name, "detail":kind, "kind":19, "range":source_range(&self.text, declaration), "selectionRange":source_range(&self.text, source)})
+            let children = document.overrides.screens.iter().find(|s| &s.name.source == source)
+                .and_then(|s| s.layout.as_ref()).map(|l| crate::groups::symbols(l, &self.text)).unwrap_or_default();
+            json!({"name":name, "detail":kind, "kind":19, "range":source_range(&self.text, declaration), "selectionRange":source_range(&self.text, source), "children":children})
         }).collect::<Vec<_>>())
     }
     pub fn completion(&self, position: Position) -> Value {
@@ -161,7 +163,7 @@ impl OpenDocument {
             return json!([]);
         };
         let words: &[&str] = if grid {
-            &["empty"]
+            &["empty", "group"]
         } else {
             &["app", "pane", "screen", "cols", "rows"]
         };
@@ -176,6 +178,11 @@ impl OpenDocument {
                 .filter(|(_, _, kind)| *kind == "pane")
             {
                 items.push(json!({"label":name, "kind":6, "detail":kind, "insertText":serde_json::to_string(name).unwrap()}));
+            }
+        }
+        if grid {
+            for name in crate::groups::completions(&self.text, offset) {
+                items.push(json!({"label":name,"kind":3,"detail":"local grid group","insertText":serde_json::to_string(&name).unwrap()}));
             }
         }
         if grid && let Some(catalog) = &self.catalog {
@@ -264,9 +271,7 @@ impl OpenDocument {
                 }
             }
             if let Some(layout) = &screen.layout {
-                for grid in std::iter::once(&layout.default)
-                    .chain(layout.variants.iter().map(|(_, grid)| grid))
-                {
+                for grid in layout::grids(layout) {
                     for cell in grid.value.cells.iter().flatten() {
                         if cell.source.bytes.contains(&offset) {
                             return Some((&cell.value, &cell.source, "pane"));
@@ -280,6 +285,11 @@ impl OpenDocument {
             .find(|(_, source, _)| source.bytes.contains(&offset))
     }
     pub fn definition(&self, uri: &str, position: Position) -> Value {
+        if let Some(group) = byte_offset(&self.text, position)
+            .and_then(|o| crate::groups::reference(&self.parsed, o))
+        {
+            return json!({"uri":uri,"range":source_range(&self.text,&group.group.name.source)});
+        }
         let Some((name, _, scope)) = self.reference(position) else {
             return Value::Null;
         };
@@ -292,13 +302,90 @@ impl OpenDocument {
         };
         json!({"uri":uri, "range":source_range(&self.text, source)})
     }
+    pub fn references(&self, uri: &str, position: Position, include_declaration: bool) -> Value {
+        let Some(offset) = byte_offset(&self.text, position) else {
+            return json!([]);
+        };
+        let mut sources = vec![];
+        if let Some(group) = crate::groups::reference(&self.parsed, offset) {
+            if include_declaration {
+                sources.push(&group.group.name.source);
+            }
+            sources.extend(
+                group
+                    .grid
+                    .cells
+                    .iter()
+                    .flatten()
+                    .filter(|c| c.value == group.group.name.value)
+                    .map(|c| &c.source),
+            );
+        } else if let Some((name, _, kind)) = self.reference(position) {
+            if include_declaration {
+                sources.extend(
+                    self.names()
+                        .into_iter()
+                        .filter(|(n, _, k)| *n == name && *k == kind)
+                        .map(|(_, s, _)| s),
+                );
+            }
+            if kind == "pane" {
+                for screen in &self.parsed.overrides.screens {
+                    if let Some(layout) = &screen.layout {
+                        for grid in layout::grids(layout) {
+                            if !grid.value.groups.iter().any(|g| g.name.value == name) {
+                                sources.extend(
+                                    grid.value
+                                        .cells
+                                        .iter()
+                                        .flatten()
+                                        .filter(|c| c.value == name)
+                                        .map(|c| &c.source),
+                                );
+                            }
+                        }
+                    }
+                    if let Some(floating) = &screen.settings.floating {
+                        sources.extend(
+                            floating
+                                .value
+                                .iter()
+                                .filter(|n| n.value == name)
+                                .map(|n| &n.source),
+                        );
+                    }
+                }
+            } else if kind == "screen"
+                && let Some(start) = self
+                    .parsed
+                    .overrides
+                    .app
+                    .as_ref()
+                    .and_then(|a| a.value.optional("startScreen"))
+                && matches!(&start.value, myr_layout::Value::String(n) if n == name)
+            {
+                sources.push(&start.source);
+            }
+        }
+        sources.sort_by_key(|s| s.bytes.start);
+        sources.dedup_by_key(|s| s.bytes.start);
+        json!(
+            sources
+                .into_iter()
+                .map(|s| json!({"uri":uri,"range":source_range(&self.text,s)}))
+                .collect::<Vec<_>>()
+        )
+    }
     pub fn hover(&self, position: Position) -> Value {
+        if let Some(group) = byte_offset(&self.text, position)
+            .and_then(|o| crate::groups::reference(&self.parsed, o))
+        {
+            return json!({"contents":{"kind":"plaintext","value":format!("group {}\n\nLocal to this grid. Geometry only; no widget or focus stop. Child variants use the allocated rectangle, first match wins.",group.group.name.value)},"range":source_range(&self.text,group.source)});
+        }
         if let Some(offset) = byte_offset(&self.text, position) {
             for screen in &self.parsed.overrides.screens {
                 if let Some(layout) = &screen.layout {
-                    for grid in std::iter::once(&layout.default)
-                        .chain(layout.variants.iter().map(|(_, grid)| grid))
-                    {
+                    for grid in layout::grids(layout) {
                         if let Some(sizing) = &grid.value.sizing
                             && sizing.source.bytes.contains(&offset)
                         {
@@ -495,7 +582,9 @@ fn grid_sizing_context(prefix: &str) -> bool {
         match text {
             "[" => stack.push(('[', false)),
             "{" => {
-                let sizing = stack.len() == 1 && stack[0].0 == '[' && previous == "[";
+                let sizing = !stack.is_empty()
+                    && stack.iter().all(|(delimiter, _)| *delimiter == '[')
+                    && previous == "[";
                 stack.push(('{', sizing));
             }
             "]" | "}" => {
@@ -611,6 +700,114 @@ fn option_path(node: &myr_layout::Options, offset: usize, value: bool) -> Vec<St
 mod tests {
     use super::*;
 
+    #[test]
+    fn nested_groups_have_local_definitions_references_symbols_and_hover() {
+        let text = "pane a {title:'A'}\npane b {title:'B'}\nscreen one [work group work [local group local [a]]]\nscreen two [work group work [local group local [b]]]";
+        let doc = OpenDocument::new("file:///user.myr", 1, text.into());
+        assert!(doc.diagnostics().is_empty());
+        for (usage, declaration) in [
+            (
+                text.find("[work").unwrap() + 1,
+                text.find("group work").unwrap() + 6,
+            ),
+            (
+                text.rfind("[work").unwrap() + 1,
+                text.rfind("group work").unwrap() + 6,
+            ),
+            (
+                text.find("[local").unwrap() + 1,
+                text.find("group local").unwrap() + 6,
+            ),
+            (
+                text.rfind("[local").unwrap() + 1,
+                text.rfind("group local").unwrap() + 6,
+            ),
+        ] {
+            let at = position(text, usage);
+            let def = doc.definition("file:///user.myr", at);
+            assert_eq!(def["range"]["start"], json!(position(text, declaration)));
+            let refs = doc.references("file:///user.myr", at, true);
+            assert_eq!(refs.as_array().unwrap().len(), 2);
+            assert_eq!(refs[0]["range"]["start"], json!(at));
+            assert_eq!(
+                refs[1]["range"]["start"],
+                json!(position(text, declaration))
+            );
+            assert_eq!(
+                doc.references("file:///user.myr", at, false)
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                1
+            );
+            assert!(
+                doc.hover(at)["contents"]["value"]
+                    .as_str()
+                    .unwrap()
+                    .contains("allocated rectangle")
+            );
+        }
+        let defs = doc.symbols();
+        let screen = defs
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["name"] == "one")
+            .unwrap();
+        assert_eq!(screen["children"][0]["name"], "work");
+        assert_eq!(screen["children"][0]["children"][0]["name"], "local");
+        let leaf = position(text, text.find("[a]").unwrap() + 1);
+        assert_eq!(
+            doc.definition("file:///user.myr", leaf)["range"]["start"],
+            json!(position(text, text.find("a {").unwrap()))
+        );
+        assert_eq!(
+            doc.references("file:///user.myr", leaf, true)
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(!doc.formatting().as_array().unwrap().is_empty());
+    }
+    #[test]
+    fn incomplete_nested_grids_complete_only_local_groups_and_sizing() {
+        for (text, offset, present, absent) in [
+            (
+                "screen x [wo group work [a] group side [b]",
+                12,
+                "work",
+                "a",
+            ),
+            (
+                "screen x [work group work [lo group local [a]",
+                28,
+                "local",
+                "work",
+            ),
+            ("screen x [work group work [{ col", 32, "columns", "work"),
+        ] {
+            let doc = OpenDocument::new("user.myr", 1, text.into());
+            let items = doc.completion(position(text, offset.min(text.len())));
+            let items = items.as_array().unwrap();
+            assert!(
+                items.iter().any(|i| i["label"] == present),
+                "{text}: {items:?}"
+            );
+            assert!(
+                !items.iter().any(|i| i["label"] == absent),
+                "{text}: {items:?}"
+            );
+        }
+        let text = "screen x [work group work [{rows:[3,'1fr']} a\nb]]";
+        let doc = OpenDocument::new("user.myr", 1, text.into());
+        assert!(
+            doc.hover(position(text, text.find("rows").unwrap()))["contents"]["value"]
+                .as_str()
+                .unwrap()
+                .contains("Grid sizing")
+        );
+    }
     #[test]
     fn case_warnings_use_shared_catalog_analysis_and_clear_after_exact_override() {
         use myr_layout::*;

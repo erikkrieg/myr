@@ -1,10 +1,11 @@
 mod diagnostics;
 mod document;
+mod groups;
 use document::OpenDocument;
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, Response};
 use lsp_types::{
     DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
-    DocumentFormattingParams, DocumentSymbolParams, TextDocumentPositionParams,
+    DocumentFormattingParams, DocumentSymbolParams, ReferenceParams, TextDocumentPositionParams,
 };
 use myr_language::catalog::Catalog;
 use serde_json::{Value, json};
@@ -54,7 +55,7 @@ fn serve(connection: &Connection, catalog: Option<Arc<Catalog>>) -> Result<(), B
             "capabilities": {
                 "positionEncoding":"utf-16",
                 "textDocumentSync":{"openClose":true,"change":1},
-                "documentFormattingProvider":true,"documentSymbolProvider":true,"definitionProvider":true,"hoverProvider":true,
+                "documentFormattingProvider":true,"documentSymbolProvider":true,"definitionProvider":true,"referencesProvider":true,"hoverProvider":true,
                 "completionProvider":{"resolveProvider":false}
             },
             "serverInfo":{"name":"myr-lsp","version":myr_language::identity::version()}
@@ -100,6 +101,17 @@ fn respond(request: Request, documents: &BTreeMap<String, OpenDocument>) -> Resp
                 .get(params.text_document.uri.as_str())
                 .map_or(json!([]), OpenDocument::symbols));
         }
+        if request.method == "textDocument/references" {
+            let params: ReferenceParams = serde_json::from_value(request.params)?;
+            let uri = params.text_document_position.text_document.uri.as_str();
+            return Ok(documents.get(uri).map_or(json!([]), |document| {
+                document.references(
+                    uri,
+                    params.text_document_position.position,
+                    params.context.include_declaration,
+                )
+            }));
+        }
         if !matches!(
             request.method.as_str(),
             "textDocument/hover" | "textDocument/definition" | "textDocument/completion"
@@ -122,6 +134,7 @@ fn respond(request: Request, documents: &BTreeMap<String, OpenDocument>) -> Resp
         request.method.as_str(),
         "textDocument/formatting"
             | "textDocument/documentSymbol"
+            | "textDocument/references"
             | "textDocument/hover"
             | "textDocument/definition"
             | "textDocument/completion"
