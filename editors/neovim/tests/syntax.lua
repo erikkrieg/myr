@@ -124,6 +124,50 @@ token(3, 'true', 'json5Boolean')
 token(3, '0x10', 'json5Number')
 token(5, 'table', 'myrReference')
 
+-- Group declarations are contextual; existing panes called group or rows still work.
+vim.api.nvim_buf_set_lines(0, 0, -1, false, {
+  'pane group {}',
+  'screen flat [group rows]',
+  'screen nested [',
+  '  work side',
+  '  group /* local */ work [',
+  "    {columns: ['1fr'], rowGap: 1}",
+  '    inner',
+  "    group 'inner' [group] rows < 12 [rows]",
+  '  ] cols < 40 [group]',
+  '  group // name on next line',
+  '    "side" [rows]',
+  ']',
+  'screen after [group]',
+})
+vim.cmd('redraw')
+token(1, 'group', 'myrName')
+token(2, 'group', 'myrReference')
+token(2, 'rows', 'myrReference')
+token(4, 'work', 'myrReference')
+token(5, 'group', 'myrGroup')
+token(5, 'local', 'myrNameComment')
+token(5, 'work', 'myrName')
+token(6, 'columns', 'json5Key')
+token(6, '1fr', 'json5String')
+token(7, 'inner', 'myrReference')
+token(8, 'group', 'myrGroup')
+token(8, "'inner'", 'myrQuotedName')
+token(8, '[group]', 'myrReference', 1)
+token(8, 'rows <', 'myrDimension')
+token(8, '<', 'myrOperator')
+token(8, '12', 'myrBound')
+token(8, '[rows]', 'myrReference', 1)
+token(9, 'cols', 'myrDimension')
+token(10, 'group', 'myrGroup')
+token(11, '"side"', 'myrQuotedName')
+token(13, 'screen', 'myrDeclaration')
+vim.api.nvim_buf_set_lines(0, 5, 6, false, {"    {columns: ['1fr', {note: ']'}]}"})
+vim.cmd('redraw')
+token(6, "']'", 'json5String')
+token(7, 'inner', 'myrReference')
+token(9, 'cols', 'myrDimension')
+
 -- Existing application/example files and temporary scoped buffers share detection.
 local framework = root .. '/crates/myr'
 for _, path in ipairs({

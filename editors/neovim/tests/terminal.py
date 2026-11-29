@@ -37,6 +37,11 @@ try:
     assert style("pane") != style("'café'"), (style("pane"), style("'café'"), ui.text())
     assert style("custom-key") != style("0x2A"), ui.text()
     assert style("account/history") != style("Synthetic layout"), ui.text()
+    ui.send("G")
+    ui.wait("group side")
+    ui.settle()
+    ui.screenshot(args.artifacts, "neovim-nested-groups", scale=2)
+    assert style("group work") != style("afterComment"), ui.text()
     ui.send(":qa!\r")
     deadline = time.monotonic() + 5
     while ui.process.poll() is None and time.monotonic() < deadline:

@@ -25,6 +25,28 @@ assert(warning.message:find('use "Main"', 1, true))
 assert(warning.user_data.lsp.relatedInformation[1].location.range.start.line == 1)
 vim.api.nvim_buf_set_lines(0, 2, 3, false, {})
 assert(vim.wait(5000, function() return #vim.diagnostic.get(0) == 0 end, 20), 'Case warning did not clear')
+vim.api.nvim_buf_set_lines(0, 0, -1, false, {
+  "pane records {title:'Records'}",
+  'screen Main [work group work [records]]',
+})
+assert(vim.wait(5000, function()
+  local reply = client:request_sync('textDocument/documentSymbol', {textDocument = {uri = vim.uri_from_bufnr(0)}}, 1000, 0)
+  return reply and reply.result[2] and reply.result[2].children[1]
+end, 20), 'Nested group symbol missing')
+local document = {uri = vim.uri_from_bufnr(0)}
+local position = {line = 1, character = 13}
+local definition = assert(client:request_sync('textDocument/definition', {textDocument = document, position = position}, 2000, 0)).result
+assert(definition.range.start.character == 24)
+local references = assert(client:request_sync('textDocument/references', {
+  textDocument = document, position = position, context = {includeDeclaration = true},
+}, 2000, 0)).result
+assert(#references == 2)
+local edits = assert(client:request_sync('textDocument/formatting', {
+  textDocument = document, options = {tabSize = 2, insertSpaces = true},
+}, 2000, 0)).result
+assert(#edits > 0)
+vim.lsp.util.apply_text_edits(edits, vim.api.nvim_get_current_buf(), 'utf-16')
+assert(vim.wait(5000, function() return #vim.diagnostic.get(0) == 0 end, 20), vim.inspect({lines=vim.api.nvim_buf_get_lines(0,0,-1,false),diagnostics=vim.diagnostic.get(0)}))
 client:stop()
 assert(vim.wait(5000, function() return #vim.lsp.get_clients({ name = 'myr' }) == 0 end, 20), 'LSP did not stop')
 vim.fn.delete(path)
