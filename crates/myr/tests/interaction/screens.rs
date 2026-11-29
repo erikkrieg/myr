@@ -648,3 +648,52 @@ fn command_widget_uses_host_catalog_and_framework_pane_defaults() {
     ));
     assert_eq!(catalog.loads.get(), 0);
 }
+
+#[test]
+fn command_reset_restores_commands_and_keeps_destination_completion() {
+    use myr::{
+        commands::{Command, Commands},
+        crossterm::event::{KeyCode, KeyEvent, KeyModifiers},
+        interaction::{CommandDialog, CommandResult},
+        keys::Action,
+        theme::Theme,
+    };
+    let catalog = Catalog::new();
+    let theme = Theme::new(false);
+    let current = TestRoute::Home;
+    let mut dialog = CommandDialog::new(
+        Commands::new(vec![
+            Command::new("help", "Help", Action::Help),
+            Command::new("goto", "Go to screen", Action::Custom("goto")),
+        ])
+        .unwrap(),
+        &catalog,
+        &current,
+        theme,
+    );
+    dialog.paste("goto record ", &catalog, &current, theme);
+    dialog.key(
+        KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+        &catalog,
+        &current,
+        theme,
+    );
+    dialog.reset_input();
+    let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+    assert!(matches!(
+        dialog.key(enter, &catalog, &current, theme),
+        CommandResult::Action(Action::Help)
+    ));
+    dialog.paste("goto record ", &catalog, &current, theme);
+    dialog.key(
+        KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+        &catalog,
+        &current,
+        theme,
+    );
+    assert!(matches!(
+        dialog.key(enter, &catalog, &current, theme),
+        CommandResult::Destination(TestRoute::Record(2))
+    ));
+    assert_eq!(catalog.loads.get(), 0);
+}

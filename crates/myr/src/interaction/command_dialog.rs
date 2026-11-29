@@ -89,6 +89,12 @@ impl<R: Clone + PartialEq> CommandDialog<R> {
     pub fn set_error(&mut self, error: impl Into<String>) {
         self.error = Some(error.into());
     }
+    /// Clear the query, error and selection while retaining commands and presentation.
+    /// The empty query lists commands, so routed palettes need no destination provider here.
+    pub fn reset_input(&mut self) {
+        self.input = TextInput::default();
+        self.refresh(None, self.theme);
+    }
     pub fn selected(&self) -> Option<usize> {
         self.picker.rows.current().copied()
     }

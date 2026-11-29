@@ -143,6 +143,9 @@ Render with `Pane::with_widget`, forward events and handle `CommandResult::Actio
 `Invocation` or `Close`. `update_actions` refreshes the available commands while
 preserving the input and a still-available selection. The palette handles aliases,
 arguments, completion, navigation and input editing; the app performs each action.
+Call `reset_input()` after a successful command to clear its query, error and
+selection while retaining the catalog and presentation. Leave the draft intact
+on `Close` when cancellation should preserve unfinished input.
 Register `CommandDialog::<()>::spec` and call `draw` to apply `.myr` pane settings.
 
 Apps with screen navigation use `CommandDialog::new(commands, catalog, route, theme)`

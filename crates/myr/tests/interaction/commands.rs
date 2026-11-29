@@ -317,3 +317,62 @@ fn command_only_widget_completes_invokes_and_updates_without_routes() {
         Some(CommandResult::Action(Action::Custom("quit")))
     ));
 }
+
+#[test]
+fn command_reset_keeps_configuration_and_updated_catalog() {
+    use myr::{
+        Widget,
+        commands::{Command, Commands},
+        input_area::InputPresentation,
+        interaction::{CommandDialog, CommandResult, CommandSettings},
+        widget::{Event, Outcome},
+    };
+    let theme = Theme::new(false);
+    let mut dialog = CommandDialog::from_commands(
+        Commands::new(vec![
+            Command::new("help", "Help", Action::Help),
+            Command::new("quit", "Quit", Action::Custom("quit")),
+        ])
+        .unwrap(),
+        theme,
+    )
+    .with_title("Actions");
+    dialog.configure(&CommandSettings {
+        input: InputPresentation::BottomBorder,
+    });
+    dialog.event(Event::Paste("quit".into()), Instant::now());
+    assert_eq!(dialog.selected(), Some(1));
+    dialog.update_actions(
+        Commands::new(vec![Command::new(
+            "reload",
+            "Reload",
+            Action::Custom("reload"),
+        )])
+        .unwrap(),
+        theme,
+    );
+    dialog.set_error("Stale error");
+    dialog.reset_input();
+    assert_eq!(dialog.selected(), Some(0));
+    let mut terminal = Terminal::new(TestBackend::new(50, 10)).unwrap();
+    terminal
+        .draw(|frame| dialog.render(frame, frame.area(), theme))
+        .unwrap();
+    let buffer = terminal.backend().buffer();
+    let text: String = buffer.content().iter().map(|c| c.symbol()).collect();
+    assert!(text.contains("Actions"));
+    assert!(text.contains("Reload"));
+    assert!(!text.contains("Stale error"));
+    let bottom: String = (0..50).map(|x| buffer[(x, 9)].symbol()).collect();
+    assert!(
+        bottom.contains(": "),
+        "Input must remain on the configured bottom border"
+    );
+    assert!(matches!(
+        dialog.event(Event::Action(Action::Accept, 1), Instant::now()),
+        Outcome::Message(CommandResult::Action(Action::Custom("reload")))
+    ));
+    dialog.update_actions(Commands::new(vec![]).unwrap(), theme);
+    dialog.reset_input();
+    assert_eq!(dialog.selected(), None);
+}

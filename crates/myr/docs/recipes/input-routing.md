@@ -51,10 +51,27 @@ they should appear in help. Binding conflicts within the active widget are error
 
 ## Use the same bindings for help
 
-Call `input.active(context, widget.bindings(context.pane))` and import its
-`bindings()` into `ActionCatalog`. Use the widget's current context outside Pane
-mode; preserve the host context while in Pane mode. The returned `ActiveInput`
-uses exactly the precedence rules used by event dispatch.
+Use the host focus and the same widget you pass to `event`:
+
+```rust,ignore
+let host = panes.focus(&focus).context();
+let active = input.active_for(host, &widget)?;
+let actions = active.actions(&app_actions);
+help.update(actions.help("Focused pane", "Screen", "Application"));
+commands.update_actions(actions.commands()?, theme);
+```
+
+*Integration fragment: `app_actions` is an `ActionCatalog` containing the actions
+currently available in your app; `help` and `commands` are retained utility widgets.*
+
+`active_for` resolves widget input mode and binding precedence just like dispatch.
+Pane mode takes precedence over widget input mode. Use
+`InputDispatcher::context_for(host, &widget)` when you only need the context.
+
+`actions` combines effective shortcuts with application labels, aliases and
+command metadata. Shadowed shortcuts stay out of help. A command can remain
+available without a shortcut; definitions with shortcuts must match the current
+context. Duplicate command names or aliases still fail `commands()` validation.
 
 The dispatcher requests focus changes instead of choosing a widget from an app's
 storage. Keep that selection in the app, alongside the meaning of its messages.
