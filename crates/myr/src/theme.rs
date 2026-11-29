@@ -1,4 +1,6 @@
+mod picker;
 pub use myr_layout::theme::{BuiltinTheme, Palette, ThemeColor};
+pub use picker::{ThemeChoice, ThemePicker, ThemePickerResult, ThemeSelection, theme_action};
 use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span},
@@ -26,7 +28,7 @@ pub enum Role {
     CodeLiteral,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Theme {
     pub color: bool,
     pub focus_highlight: Style,
@@ -195,5 +197,27 @@ fn terminal_color(color: ThemeColor) -> Color {
         .get(usize::from(index))
         .copied()
         .unwrap_or(Color::Indexed(index)),
+    }
+}
+
+pub(crate) fn load_source(
+    source: &myr_layout::theme::ThemeSource,
+) -> Result<Palette, crate::layout::Error> {
+    match source {
+        myr_layout::theme::ThemeSource::Palette(palette) => Ok(*palette),
+        myr_layout::theme::ThemeSource::File(file) => {
+            #[cfg(feature = "layout-config")]
+            {
+                let _ = file;
+                myr_language::themes::load(source)
+            }
+            #[cfg(not(feature = "layout-config"))]
+            {
+                Err(crate::layout::Error::new(
+                    &file.source,
+                    "Theme files require the layout-config feature",
+                ))
+            }
+        }
     }
 }

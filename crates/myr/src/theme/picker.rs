@@ -1,0 +1,228 @@
+use super::{BuiltinTheme, Role, Theme};
+use crate::{
+    Widget,
+    actions::ActionDefinition,
+    choice::{ChoiceDialog, ChoiceResult},
+    focus::{Context, PaneId},
+    keys::{Action, Binding, BindingGroup, Key},
+    layout::Error,
+    pane::{self, Pane, Placement},
+    picker::{Item, Picker},
+    table::{Column, Table},
+    widget::{Event, Outcome, View},
+};
+use crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
+use ratatui::{
+    Frame,
+    layout::Rect,
+    widgets::{Paragraph, Wrap},
+};
+use std::time::Instant;
+
+pub fn theme_action() -> ActionDefinition {
+    ActionDefinition::new(Action::Custom("theme"), "Preview and choose a theme")
+        .group(BindingGroup::Display)
+        .command("theme")
+}
+
+/// File-backed choices are loaded by the host before opening the widget.
+#[derive(Clone, Debug)]
+pub struct ThemeChoice {
+    pub name: String,
+    pub description: String,
+    pub theme: Result<Theme, Error>,
+}
+impl ThemeChoice {
+    pub fn builtins(color: bool) -> Vec<Self> {
+        BuiltinTheme::ALL
+            .into_iter()
+            .map(|builtin| Self {
+                name: builtin.name().into(),
+                description: match builtin {
+                    BuiltinTheme::Terminal => "Terminal colors",
+                    BuiltinTheme::Lavender => "Dark · pink and lavender",
+                    BuiltinTheme::Slate => "Dark · blue and cyan",
+                    BuiltinTheme::Paper => "Light · warm paper and purple",
+                }
+                .into(),
+                theme: Ok(Theme::builtin(builtin, color)),
+            })
+            .collect()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ThemeSelection {
+    pub name: String,
+    pub theme: Theme,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ThemePickerResult {
+    Preview(ThemeSelection),
+    Accept(ThemeSelection),
+    Cancel(ThemeSelection),
+}
+impl ThemePickerResult {
+    pub fn selection(&self) -> &ThemeSelection {
+        match self {
+            Self::Preview(s) | Self::Accept(s) | Self::Cancel(s) => s,
+        }
+    }
+    pub fn finished(&self) -> bool {
+        !matches!(self, Self::Preview(_))
+    }
+}
+
+/// Choice focus previews a palette; cancellation restores the exact opening snapshot.
+/// The host applies messages to its theme and refreshes any cached styled content.
+pub struct ThemePicker {
+    dialog: ChoiceDialog<String>,
+    choices: Vec<ThemeChoice>,
+    original: ThemeSelection,
+    error: Option<String>,
+}
+impl ThemePicker {
+    pub fn new(choices: Vec<ThemeChoice>, current: ThemeSelection) -> Result<Self, &'static str> {
+        let mut picker = Picker::new(
+            choices
+                .iter()
+                .map(|c| Item::new(c.name.clone(), &c.name, &c.description))
+                .collect(),
+        )?;
+        if !picker.rows.select(&current.name) {
+            return Err("Current theme must be present in the theme choices");
+        }
+        let table = choices_table(&choices, current.theme);
+        Ok(Self {
+            dialog: ChoiceDialog::new(PaneId("themes"), "Themes", picker, table),
+            choices,
+            original: current,
+            error: None,
+        })
+    }
+    pub fn selected(&self) -> Option<&str> {
+        self.dialog.picker.rows.current().map(String::as_str)
+    }
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+    pub fn render_floating(&mut self, frame: &mut Frame, theme: Theme) {
+        let height = (self.choices.len().min(10) as u16 + 4)
+            .saturating_add(if self.error.is_some() { 3 } else { 0 });
+        let area =
+            pane::clear_overlay(frame, frame.area(), Placement::Center { width: 68, height });
+        Pane::new("Themes")
+            .focused(true)
+            .with_widget(self)
+            .draw(frame, area, theme);
+    }
+    fn selection(&mut self) -> Option<ThemeSelection> {
+        self.error = None;
+        let name = self.dialog.picker.rows.current()?;
+        let choice = self.choices.iter().find(|choice| &choice.name == name)?;
+        match &choice.theme {
+            Ok(theme) => Some(ThemeSelection {
+                name: name.clone(),
+                theme: *theme,
+            }),
+            Err(error) => {
+                self.error = Some(error.to_string());
+                None
+            }
+        }
+    }
+}
+impl Widget for ThemePicker {
+    type Settings = ();
+    type Message = ThemePickerResult;
+    fn configure(&mut self, _: &()) {}
+    fn context(&self, pane: PaneId) -> Option<Context> {
+        Widget::context(&self.dialog, pane)
+    }
+    fn bindings(&self, pane: PaneId) -> Vec<Binding> {
+        let mut bindings = self.dialog.bindings(pane);
+        bindings.extend(
+            [
+                Binding::new(vec![Key::ctrl('j')], Action::Down, "Preview next theme"),
+                Binding::new(vec![Key::ctrl('k')], Action::Up, "Preview previous theme"),
+            ]
+            .map(|b| {
+                b.pane(pane)
+                    .command_scope(crate::keys::CommandScope::Pane)
+                    .modes(&[crate::focus::Mode::Normal, crate::focus::Mode::Filter])
+            }),
+        );
+        bindings
+    }
+    fn render(&mut self, frame: &mut Frame, mut view: View) {
+        self.dialog.table = choices_table(&self.choices, view.theme);
+        if let Some(error) = &self.error {
+            let height = view.area.height.min(3);
+            let area = Rect::new(
+                view.area.x,
+                view.area.bottom() - height,
+                view.area.width,
+                height,
+            );
+            view.area.height -= height;
+            frame.render_widget(
+                Paragraph::new(view.theme.line(error, Role::Negative)).wrap(Wrap { trim: false }),
+                area,
+            );
+        }
+        Widget::render(&mut self.dialog, frame, view);
+    }
+    fn event(&mut self, event: Event, now: Instant) -> Outcome<Self::Message> {
+        let before = self.selected().map(str::to_owned);
+        let event = match event {
+            Event::Key(key) if key.kind == KeyEventKind::Release => return Outcome::Ignored,
+            Event::Key(key) if key.modifiers == KeyModifiers::CONTROL => match key.code {
+                KeyCode::Char('j') => Event::Action(Action::Down, 1),
+                KeyCode::Char('k') => Event::Action(Action::Up, 1),
+                _ => Event::Key(key),
+            },
+            event => event,
+        };
+        match self.dialog.event(event, now) {
+            Outcome::Message(ChoiceResult::Close) => {
+                Outcome::Message(ThemePickerResult::Cancel(self.original.clone()))
+            }
+            Outcome::Message(ChoiceResult::Accept(_)) => {
+                self.selection().map_or(Outcome::Handled, |s| {
+                    Outcome::Message(ThemePickerResult::Accept(s))
+                })
+            }
+            Outcome::Ignored => Outcome::Ignored,
+            _ if before.as_deref() != self.selected() => {
+                self.selection().map_or(Outcome::Handled, |s| {
+                    Outcome::Message(ThemePickerResult::Preview(s))
+                })
+            }
+            _ => Outcome::Handled,
+        }
+    }
+}
+fn choices_table(choices: &[ThemeChoice], theme: Theme) -> Table<String> {
+    Table::new(
+        vec![
+            Column::content("Theme", |c: &ThemeChoice| theme.line(&c.name, Role::Text))
+                .unsortable(),
+            Column::text("Description", |c: &ThemeChoice| {
+                if c.theme.is_err() {
+                    theme.line("Unavailable", Role::Negative)
+                } else {
+                    theme.line(&c.description, Role::Muted)
+                }
+            })
+            .unsortable(),
+        ],
+        choices
+            .iter()
+            .map(|c| (c.name.clone(), c.clone()))
+            .collect(),
+        None,
+    )
+    .expect("Theme picker validates unique names")
+    .without_header()
+}

@@ -248,4 +248,173 @@ mod config {
             BuiltinTheme::Slate.palette()
         );
     }
+    #[test]
+    fn available_themes_include_inline_and_file_palettes_without_hiding_unavailable_files() {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(
+            directory.path().join("dusk.json5"),
+            "{base:'paper',colors:{accent:'#123456'}}",
+        )
+        .unwrap();
+        let doc = parse(&directory.path().join("user.myr").display().to_string(),
+            "app {themes:{inline:{base:'slate'}, dusk:{file:'dusk.json5'}, missing:{file:'missing.json5'}}}").unwrap();
+        let config = app().resolve(&doc.overrides).unwrap();
+        let choices = config.theme_choices(true);
+        assert_eq!(choices.len(), 7);
+        assert_eq!(
+            choices
+                .iter()
+                .find(|c| c.name == "inline")
+                .unwrap()
+                .theme
+                .as_ref()
+                .unwrap()
+                .palette(),
+            BuiltinTheme::Slate.palette()
+        );
+        assert_eq!(
+            choices
+                .iter()
+                .find(|c| c.name == "dusk")
+                .unwrap()
+                .theme
+                .as_ref()
+                .unwrap()
+                .palette()
+                .accent,
+            ThemeColor::Rgb(18, 52, 86)
+        );
+        assert!(
+            choices
+                .iter()
+                .find(|c| c.name == "missing")
+                .unwrap()
+                .theme
+                .is_err()
+        );
+        assert_eq!(config.app().theme_name.value, "terminal");
+    }
+}
+
+mod picker {
+    use super::*;
+    use myr::crossterm::event::{
+        KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+    };
+    use myr::{
+        Widget,
+        theme::{ThemeChoice, ThemePicker, ThemePickerResult, ThemeSelection},
+        widget::{Event, Outcome},
+    };
+    fn opening() -> ThemeSelection {
+        ThemeSelection {
+            name: "terminal".into(),
+            theme: Theme::new(true),
+        }
+    }
+    fn picker() -> ThemePicker {
+        ThemePicker::new(ThemeChoice::builtins(true), opening()).unwrap()
+    }
+    fn key(picker: &mut ThemePicker, key: KeyCode) -> Outcome<ThemePickerResult> {
+        picker.event(
+            Event::Key(KeyEvent::new(key, KeyModifiers::NONE)),
+            Instant::now(),
+        )
+    }
+    #[test]
+    fn focus_previews_keys_and_cancel_restores_the_opening_theme() {
+        let mut picker = picker();
+        myr::keys::Keymap::new(picker.bindings(PaneId("themes"))).unwrap();
+        let Outcome::Message(ThemePickerResult::Preview(value)) =
+            key(&mut picker, KeyCode::Char('j'))
+        else {
+            panic!("Expected preview")
+        };
+        assert_eq!(value.name, "lavender");
+        assert_eq!(value.theme.palette(), BuiltinTheme::Lavender.palette());
+        let result = picker.event(
+            Event::Key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL)),
+            Instant::now(),
+        );
+        assert_eq!(
+            result,
+            Outcome::Message(ThemePickerResult::Preview(opening()))
+        );
+        key(&mut picker, KeyCode::Down);
+        assert_eq!(
+            key(&mut picker, KeyCode::Esc),
+            Outcome::Message(ThemePickerResult::Cancel(opening()))
+        );
+    }
+    #[test]
+    fn filtering_previews_matches_accepts_or_rolls_back_without_a_choice() {
+        let mut picker = picker();
+        key(&mut picker, KeyCode::Char('/'));
+        let result = picker.event(Event::Paste("paper".into()), Instant::now());
+        let Outcome::Message(ThemePickerResult::Preview(selection)) = result else {
+            panic!("Expected filtered preview")
+        };
+        assert_eq!(selection.name, "paper");
+        assert_eq!(key(&mut picker, KeyCode::Enter), Outcome::Handled);
+        assert_eq!(
+            key(&mut picker, KeyCode::Enter),
+            Outcome::Message(ThemePickerResult::Accept(selection))
+        );
+        key(&mut picker, KeyCode::Char('/'));
+        picker.event(Event::Paste("missing".into()), Instant::now());
+        assert!(picker.selected().is_none());
+        key(&mut picker, KeyCode::Esc);
+        assert_eq!(picker.selected(), Some("paper"));
+        assert_eq!(
+            key(&mut picker, KeyCode::Esc),
+            Outcome::Message(ThemePickerResult::Cancel(opening()))
+        );
+    }
+    #[test]
+    fn clicking_a_theme_previews_it_and_unavailable_files_cannot_be_accepted() {
+        let mut choices = ThemeChoice::builtins(true);
+        choices.push(ThemeChoice {
+            name: "broken".into(),
+            description: "Custom file".into(),
+            theme: Err(myr::layout::Error::new(
+                &myr::layout::Source::rust("missing.json5"),
+                "Cannot read theme",
+            )),
+        });
+        let mut picker = ThemePicker::new(choices, opening()).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(100, 24)).unwrap();
+        terminal
+            .draw(|frame| picker.render_floating(frame, opening().theme))
+            .unwrap();
+        let b = terminal.backend().buffer();
+        let pos = (0..24)
+            .flat_map(|y| (0..100).map(move |x| (x, y)))
+            .find(|&(x, y)| {
+                x + 5 < 100
+                    && (0..5)
+                        .map(|offset| b[(x + offset, y)].symbol())
+                        .collect::<String>()
+                        == "paper"
+            })
+            .unwrap();
+        let result = picker.event(
+            Event::Mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: pos.0,
+                row: pos.1,
+                modifiers: KeyModifiers::NONE,
+            }),
+            Instant::now(),
+        );
+        assert!(
+            matches!(result, Outcome::Message(ThemePickerResult::Preview(s)) if s.name == "paper")
+        );
+        assert_eq!(key(&mut picker, KeyCode::Down), Outcome::Handled);
+        assert!(picker.error().unwrap().contains("Cannot read theme"));
+        assert_eq!(key(&mut picker, KeyCode::Enter), Outcome::Handled);
+        assert_eq!(
+            key(&mut picker, KeyCode::Esc),
+            Outcome::Message(ThemePickerResult::Cancel(opening()))
+        );
+    }
 }

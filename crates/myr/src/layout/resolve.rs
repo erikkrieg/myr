@@ -148,6 +148,7 @@ pub struct AppSettings {
 }
 #[derive(Clone, Debug)]
 pub struct Configuration {
+    theme_definitions: Options,
     app: AppSettings,
     screens: BTreeMap<String, ResolvedScreen>,
 }
@@ -157,6 +158,31 @@ impl Configuration {
     }
     pub fn theme(&self, color: bool) -> crate::theme::Theme {
         crate::theme::Theme::from_palette(self.app.theme.value, color)
+    }
+    /// Load choices when opening the picker. An invalid custom file stays visible as an error entry.
+    pub fn theme_choices(&self, color: bool) -> Vec<crate::theme::ThemeChoice> {
+        use crate::theme::{Theme, ThemeChoice};
+        let mut choices = ThemeChoice::builtins(color);
+        for (name, definition) in self
+            .theme_definitions
+            .fields()
+            .expect("Validated theme definitions")
+        {
+            let source = myr_layout::theme::ThemeSource::from_options(definition);
+            let description = if definition.optional("file").is_some() {
+                "Custom · JSON5 file"
+            } else {
+                "Custom palette"
+            };
+            choices.push(ThemeChoice {
+                name: name.clone(),
+                description: description.into(),
+                theme: source
+                    .and_then(|source| crate::theme::load_source(&source))
+                    .map(|palette| Theme::from_palette(palette, color)),
+            });
+        }
+        choices
     }
     /// Select only when creating the first visit; reloading must not navigate.
     pub fn start_screen(&self) -> Option<&ResolvedScreen> {
@@ -214,23 +240,7 @@ fn resolve_with_settings(
         &contract.defaults,
         user,
     )?;
-    let palette = match &model.app().theme.source {
-        myr_layout::theme::ThemeSource::Palette(palette) => *palette,
-        source @ myr_layout::theme::ThemeSource::File(_) => {
-            #[cfg(feature = "layout-config")]
-            {
-                myr_language::themes::load(source)?
-            }
-            #[cfg(not(feature = "layout-config"))]
-            {
-                let _ = source;
-                return Err(Error::new(
-                    &model.app().theme.name.source,
-                    "Theme files require the layout-config feature",
-                ));
-            }
-        }
-    };
+    let palette = crate::theme::load_source(&model.app().theme.source)?;
     let app = AppSettings {
         theme: Setting {
             value: palette,
@@ -267,5 +277,9 @@ fn resolve_with_settings(
             },
         );
     }
-    Ok(Configuration { screens, app })
+    Ok(Configuration {
+        screens,
+        app,
+        theme_definitions: model.app().theme.definitions.clone(),
+    })
 }
