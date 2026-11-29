@@ -1,5 +1,6 @@
 use crate::{
     Widget,
+    actions::ActionCatalog,
     focus::{Context, Focus, Mode, PaneId},
     keys::{Action, Binding, Dispatch, Keymap, Keys},
     pane::PaneHost,
@@ -17,6 +18,39 @@ pub struct ActiveInput {
 impl ActiveInput {
     pub fn bindings(&self) -> impl Iterator<Item = &Binding> {
         self.map.active(self.context)
+    }
+    /// Attach app metadata without restoring shortcuts shadowed by the active widget.
+    /// The app supplies domain-available actions; shortcut scopes select their context.
+    /// Commands without shortcuts remain available in every supplied context.
+    pub fn actions(&self, application: &ActionCatalog) -> ActionCatalog {
+        let mut catalog = ActionCatalog::default();
+        for binding in self.bindings() {
+            catalog.define(binding.clone().into());
+        }
+        for definition in &application.entries {
+            if !definition.shortcuts.is_empty()
+                && !definition
+                    .bindings()
+                    .iter()
+                    .any(|b| b.matches(self.context))
+            {
+                continue;
+            }
+            let existing = catalog
+                .entries
+                .iter()
+                .find(|e| e.action == definition.action);
+            if existing.is_none() && definition.command.is_none() {
+                continue;
+            }
+            let mut metadata = definition.clone();
+            metadata.shortcuts.clear();
+            if metadata.command.is_none() {
+                metadata.command = existing.and_then(|e| e.command.clone());
+            }
+            catalog.define(metadata);
+        }
+        catalog
     }
 }
 

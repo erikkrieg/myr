@@ -91,3 +91,116 @@ fn command_collisions_remain_errors_in_an_action_catalog() {
     ]);
     assert!(catalog.commands().is_err());
 }
+
+#[test]
+fn active_actions_keep_effective_shortcuts_and_command_metadata() {
+    use myr::interaction::InputDispatcher;
+    let pane = PaneId("records");
+    let context = Context {
+        pane,
+        kind: Kind::Rows,
+        mode: Mode::Normal,
+    };
+    let export = Action::Custom("export");
+    let mut application = ActionCatalog::new(vec![
+        ActionDefinition::from(
+            Command::new("export", "Export records", export)
+                .aliases(&["ex"])
+                .with_arguments(),
+        )
+        .scope(CommandScope::Pane)
+        .shortcut(Shortcut::new(vec![Key::char('j')])),
+        ActionDefinition::new(Action::Custom("reload"), "Reload data").command("reload"),
+        ActionDefinition::new(Action::Down, "Next record").scope(CommandScope::Pane),
+    ]);
+    application.entries.push(
+        Binding::new(vec![Key::char('e')], Action::Custom("edit"), "Edit")
+            .pane(PaneId("other"))
+            .command("edit")
+            .into(),
+    );
+    let input = InputDispatcher::new(Keymap::new(application.bindings()).unwrap());
+    let active = input
+        .active(
+            context,
+            vec![
+                Binding::new(vec![Key::char('j')], Action::Down, "Down").command("down"),
+                Binding::new(vec![Key::code(KeyCode::Down)], Action::Down, "Down").command("down"),
+            ],
+        )
+        .unwrap();
+    let catalog = active.actions(&application);
+    let bindings = catalog.bindings();
+    assert_eq!(bindings.len(), 2);
+    assert!(
+        bindings
+            .iter()
+            .all(|b| b.action == Action::Down && b.label == "Next record")
+    );
+    let commands = catalog.commands().unwrap();
+    assert_eq!(commands.invocation("ex all").unwrap().1, "all");
+    assert!(commands.entries().iter().any(|c| c.name == "reload"));
+    assert!(!commands.entries().iter().any(|c| c.name == "edit"));
+    assert_eq!(
+        commands
+            .entries()
+            .iter()
+            .filter(|c| c.name == "down")
+            .count(),
+        1
+    );
+    assert!(
+        catalog
+            .entries
+            .iter()
+            .find(|e| e.action == export)
+            .unwrap()
+            .shortcuts
+            .is_empty()
+    );
+    let help = catalog
+        .help("Pane", "Screen", "App")
+        .lines(Theme::new(false), 120)
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(help.contains("Export records"));
+    assert_eq!(help.matches("Next record").count(), 1);
+    let text = input
+        .active(
+            Context {
+                mode: Mode::Insert,
+                ..context
+            },
+            vec![],
+        )
+        .unwrap()
+        .actions(&application)
+        .commands()
+        .unwrap();
+    assert!(!text.entries().iter().any(|c| c.name == "export"));
+    assert!(text.entries().iter().any(|c| c.name == "reload"));
+}
+
+#[test]
+fn active_actions_preserve_command_collision_errors() {
+    use myr::interaction::InputDispatcher;
+    let input = InputDispatcher::new(Keymap::new(vec![]).unwrap());
+    let active = input
+        .active(
+            Context {
+                pane: PaneId("records"),
+                kind: Kind::Rows,
+                mode: Mode::Normal,
+            },
+            vec![Binding::new(vec![Key::char('j')], Action::Down, "Down").command("down")],
+        )
+        .unwrap();
+    let application = ActionCatalog::new(vec![
+        Command::new("export", "Export", Action::Custom("export"))
+            .aliases(&["down"])
+            .into(),
+    ]);
+    assert!(active.actions(&application).commands().is_err());
+}
