@@ -176,6 +176,18 @@ Use `PaneHost<W>` when one event-loop slot serves multiple retained panes:
 The app supplies the geometry and decides when to retain or discard a widget.
 A pane absent from the fixed focus targets can use floating geometry. Hosts using
 nested floating focus scopes still push/pop those scopes with `Focus`.
+`PaneHost::route_event(&mut focus, &mut widget, event, now)` gives input to the
+widget first, then handles unconsumed pane navigation. In Pane mode it bypasses
+the widget. Decode ignored raw keys with the host keymap and send the resulting
+actions through the same route. Keep application commands and destination opens
+in the host.
+
+Escape first cancels a filter, sort chooser or selection. An idle widget returns
+`Ignored`, allowing the host to close its float and restore screen focus. A
+widget's `Message` passes through unchanged; if it requests closing, the app can
+use `PaneHost::navigate(&mut focus, Action::Escape)`. Navigation changes neither
+domain data nor screen history.
+
 `Event::from_dispatch` converts resolved actions and text keys to widget events;
 pending key sequences produce no event. `Widget::context` works through borrowed
 widgets and `#[derive(Widget)]` wrappers.

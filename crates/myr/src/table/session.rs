@@ -252,6 +252,9 @@ impl<Id: Ord + Clone> Widget for TableSession<Id> {
                 }
             }
             Event::Action(Action::Escape, _) => {
+                if !self.picker.rows.is_visual() && self.picker.rows.marked().is_empty() {
+                    return Outcome::Ignored;
+                }
                 self.picker.rows.clear_marks();
                 self.picker.rows.cancel_visual();
             }

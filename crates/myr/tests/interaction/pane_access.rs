@@ -268,3 +268,160 @@ fn configured_floating_panes_start_closed_and_share_the_existing_host() {
         .collect();
     assert_eq!(text.matches("Floating").count(), 2);
 }
+
+#[test]
+fn routing_cancels_widget_state_before_closing_and_preserves_messages() {
+    use myr::{
+        Widget,
+        crossterm::event::{KeyCode, KeyEvent, KeyModifiers},
+        picker::{Item, Picker},
+        table::{Column, Table, TableOptions, TableSession, TableWidget},
+        widget::{Event, Outcome},
+    };
+    use std::time::Instant;
+    let config = configuration();
+    let layout = config.screen("main").unwrap().layout();
+    let mut focus = Focus::new(layout.panes(), TABLE).unwrap();
+    let mut host = PaneHost::<()>::default();
+    host.arrange(
+        layout,
+        Size::new(40, 20),
+        Rect::new(0, 0, 40, 20),
+        &mut focus,
+    )
+    .unwrap();
+    assert!(host.open(TABLE, layout, Size::new(40, 20), &mut focus));
+    let table = Table::new(
+        vec![
+            Column::text("Name", |s: &String| s.clone().into())
+                .sort_by(|s| s.clone())
+                .default_sort(myr::table::Direction::Ascending),
+        ],
+        vec![(1, "Alpha".into()), (2, "Beta".into())],
+        None,
+    )
+    .unwrap();
+    let mut widget = TableWidget::new(
+        TableSession::new(
+            table,
+            Picker::new(vec![Item::new(1, "Alpha", ""), Item::new(2, "Beta", "")]).unwrap(),
+        )
+        .unwrap(),
+    );
+    widget.configure(&TableOptions {
+        activate: true,
+        multi_select: true,
+        ..Default::default()
+    });
+    let now = Instant::now();
+    for action in [Action::Filter, Action::Visual, Action::Toggle, Action::Sort] {
+        assert_eq!(
+            host.route_event(&mut focus, &mut widget, Event::Action(action, 1), now),
+            Outcome::Handled
+        );
+        assert_eq!(
+            host.route_event(
+                &mut focus,
+                &mut widget,
+                Event::Action(Action::Escape, 1),
+                now
+            ),
+            Outcome::Handled
+        );
+        assert_eq!(host.floating(), Some(TABLE));
+    }
+    assert_eq!(
+        host.route_event(
+            &mut focus,
+            &mut widget,
+            Event::Action(Action::Accept, 1),
+            now
+        ),
+        Outcome::Message(1)
+    );
+    assert_eq!(
+        host.route_event(
+            &mut focus,
+            &mut widget,
+            Event::Action(Action::Custom("pause"), 1),
+            now
+        ),
+        Outcome::Ignored
+    );
+    host.route_event(
+        &mut focus,
+        &mut widget,
+        Event::Action(Action::PaneMode, 1),
+        now,
+    );
+    assert_eq!(host.focus(&focus).context().mode, Mode::Pane);
+    assert_eq!(
+        host.route_event(
+            &mut focus,
+            &mut widget,
+            Event::Key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE)),
+            now
+        ),
+        Outcome::Ignored
+    );
+    assert_eq!(widget.session.picker.rows.current(), Some(&1));
+    host.route_event(
+        &mut focus,
+        &mut widget,
+        Event::Action(Action::Escape, 1),
+        now,
+    );
+    assert_eq!(host.floating(), Some(TABLE));
+    assert_eq!(host.focus(&focus).context().mode, Mode::Normal);
+    host.route_event(
+        &mut focus,
+        &mut widget,
+        Event::Action(Action::Escape, 1),
+        now,
+    );
+    assert_eq!(host.floating(), None);
+    assert_eq!(focus.context().pane, SUMMARY);
+    assert_eq!(
+        host.route_event(
+            &mut focus,
+            &mut widget,
+            Event::Action(Action::Escape, 1),
+            now
+        ),
+        Outcome::Ignored
+    );
+    assert!(host.open(TABLE, layout, Size::new(40, 20), &mut focus));
+    assert_eq!(widget.session.picker.rows.current(), Some(&1));
+}
+#[test]
+fn pane_mode_directional_navigation_bypasses_widget_actions() {
+    use myr::{
+        ratatui::layout::Rect,
+        widget::{Draw, Event, Outcome},
+    };
+    let config = configuration();
+    let layout = config.screen("main").unwrap().layout();
+    let mut focus = Focus::new(layout.panes(), TABLE).unwrap();
+    let mut host = PaneHost::<()>::default();
+    host.arrange(
+        layout,
+        Size::new(120, 20),
+        Rect::new(0, 0, 120, 20),
+        &mut focus,
+    )
+    .unwrap();
+    let mut widget = Draw(|_: &mut myr::ratatui::Frame, _: myr::widget::View| {});
+    for action in [Action::PaneMode, Action::FocusRight, Action::NormalMode] {
+        assert_eq!(
+            host.route_event(
+                &mut focus,
+                &mut widget,
+                Event::Action(action, 1),
+                std::time::Instant::now()
+            ),
+            Outcome::Handled
+        );
+    }
+    assert_eq!(focus.context().pane, NOTE);
+    assert_eq!(focus.context().mode, Mode::Normal);
+}

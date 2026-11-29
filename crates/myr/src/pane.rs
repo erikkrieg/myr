@@ -1,6 +1,7 @@
 mod access;
 pub use access::{pane_chooser, panes_action};
 mod host;
+mod routing;
 pub use host::PaneHost;
 
 use crate::{
