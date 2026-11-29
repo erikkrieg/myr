@@ -28,7 +28,7 @@ sequenceDiagram
     V->>H: Refresh intent
     H->>H: Resource.begin → request ID
     H->>W: Read data (request ID)
-    Note over V: Spinner; retain existing data
+    Note over V: Show spinner and retain existing data
     W-->>H: Result + request ID
     H->>H: Resource.complete
     H-->>V: Accepted data or error

@@ -109,7 +109,7 @@ sequenceDiagram
     participant S as Service / worker
     W->>A: Request a refresh
     A->>S: Start a read with a request ID
-    Note over W: Show loading status; keep old data
+    Note over W: Show loading status and keep old data
     S-->>A: Result + request ID
     A->>A: Is this still the current request?
     A-->>W: Update presentation if accepted
