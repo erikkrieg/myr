@@ -452,6 +452,44 @@ impl Keymap {
     pub fn active(&self, context: Context) -> impl Iterator<Item = &Binding> {
         self.bindings.iter().filter(move |b| b.matches(context))
     }
+    pub(crate) fn with_active_bindings(
+        &self,
+        context: Context,
+        widget: Vec<Binding>,
+    ) -> Result<Self, String> {
+        let mut widget: Vec<_> = widget.into_iter().filter(|b| b.matches(context)).collect();
+        if context.mode == Mode::Pane {
+            widget.clear();
+        }
+        if context.mode.is_text()
+            && !widget
+                .iter()
+                .chain(self.active(context))
+                .any(|b| b.keys == [Key::code(KeyCode::Enter)])
+        {
+            widget.push(
+                Binding::new(
+                    vec![Key::code(KeyCode::Enter)],
+                    Action::Accept,
+                    "Accept input",
+                )
+                .modes(&[context.mode])
+                .pane(context.pane)
+                .command_scope(CommandScope::Pane),
+            );
+        }
+        let mut bindings: Vec<_> = self
+            .active(context)
+            .filter(|host| {
+                !widget
+                    .iter()
+                    .any(|b| b.keys.starts_with(&host.keys) || host.keys.starts_with(&b.keys))
+            })
+            .cloned()
+            .collect();
+        bindings.extend(widget);
+        Self::with_options(bindings, self.options)
+    }
     pub fn commands(
         &self,
         context: Context,

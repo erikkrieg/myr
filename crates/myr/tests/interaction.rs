@@ -1,3 +1,6 @@
+#[path = "interaction/input_dispatch.rs"]
+mod input_dispatch;
+
 #[path = "interaction/table_composition.rs"]
 mod table_composition;
 

@@ -34,7 +34,7 @@ fn data(extra: bool) -> (Table<u8>, Vec<Item<u8>>) {
     .unwrap();
     (table, items)
 }
-fn widget() -> TableWidget<u8> {
+pub(super) fn widget() -> TableWidget<u8> {
     let (table, items) = data(false);
     TableWidget::new(TableSession::new(table, Picker::new(items).unwrap()).unwrap())
 }
