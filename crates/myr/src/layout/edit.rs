@@ -392,8 +392,10 @@ mod tests {
                     .unwrap()
                     .layout()
                     .panes()
-                    .len(),
-                2
+                    .into_iter()
+                    .map(|pane| pane.id)
+                    .collect::<Vec<_>>(),
+                vec![PaneId("table"), PaneId("notes"), crate::theme::THEMES]
             );
             assert_eq!(
                 opened.location,

@@ -874,7 +874,7 @@ fn floating_screen_buffers_show_active_membership_and_sync_sparse_overrides() {
     assert!(parsed.overrides.screens[0].settings.panes.is_empty());
     write(&buffer, "screen Overview {floating:[]}");
     assert!(buffer.sync(&app).unwrap());
-    assert!(
+    assert_eq!(
         app.validate_file(&path)
             .unwrap()
             .configuration
@@ -882,8 +882,9 @@ fn floating_screen_buffers_show_active_membership_and_sync_sparse_overrides() {
             .unwrap()
             .layout()
             .floating()
-            .next()
-            .is_none()
+            .map(|pane| pane.id)
+            .collect::<Vec<_>>(),
+        vec![crate::theme::THEMES]
     );
     write(&buffer, "screen Overview {floating:['notes']}");
     assert!(buffer.sync(&app).unwrap());
