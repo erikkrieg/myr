@@ -1,12 +1,11 @@
-//! Optional floating-list composition with native filter lifecycle.
+//! A selectable list with native filter lifecycle, usable in fixed or floating panes.
+mod widget;
 use crate::{
     focus::{Context, Focus, Kind, Mode, PaneId, Target},
     input::TextInput,
-    input_area::{InputLine, InputPlacement, InputPresentation, InputRegions},
     interaction::FilterSession,
     keys::Action,
     picker::Picker,
-    picker_view::ChoiceListView,
     selection::{Motion, Rows},
     table::Table,
     theme::Theme,
@@ -17,6 +16,7 @@ use ratatui::{
     layout::{Position, Rect},
 };
 
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChoiceResult<Id> {
     None,
     Accept(Id),
@@ -29,6 +29,9 @@ pub struct ChoiceDialog<Id: Ord> {
     focus: Focus,
     pane: PaneId,
     filter: Option<FilterSession<Rows<Id>>>,
+    keys: crate::keys::Keys,
+    area: Rect,
+    filter_control: Rect,
 }
 impl<Id: Ord + Clone> ChoiceDialog<Id> {
     pub fn new(
@@ -44,6 +47,9 @@ impl<Id: Ord + Clone> ChoiceDialog<Id> {
             pane,
             focus: Focus::new(vec![Target::new(pane, Kind::List)], pane).expect("One focus target"),
             filter: None,
+            keys: Default::default(),
+            area: Rect::default(),
+            filter_control: Rect::default(),
         }
     }
     /// Replace choices while retaining the query, selected identity and viewport.
@@ -79,6 +85,10 @@ impl<Id: Ord + Clone> ChoiceDialog<Id> {
         Some(id)
     }
     pub fn begin_filter(&mut self) {
+        if self.filter.is_some() {
+            return;
+        }
+        self.keys.reset();
         self.filter = Some(FilterSession::new(
             self.picker.query.value(),
             self.picker.rows.clone(),
@@ -169,33 +179,15 @@ impl<Id: Ord + Clone> ChoiceDialog<Id> {
         )])
     }
     pub fn render_content(&mut self, frame: &mut Frame, view: crate::widget::View) {
+        self.area = view.outer;
         self.focus.set_area(self.pane, view.outer);
         crate::Widget::render(&mut self.table.view(&mut self.picker.rows), frame, view);
     }
     pub fn render(&mut self, frame: &mut Frame, area: Rect, theme: Theme) {
-        let mut inputs = InputRegions::new(InputPlacement::bottom_border(), area);
-        ChoiceListView {
-            table: &self.table,
-            title: &self.title,
-            pane: self.pane,
-            active: true,
-        }
-        .render(
-            frame,
-            area,
-            &mut self.picker,
-            &mut self.focus,
-            &mut inputs,
-            theme,
-        );
-        if let Some(filter) = &self.filter {
-            InputLine {
-                title: "Filter",
-                prefix: "/ ",
-                presentation: InputPresentation::BottomBorder,
-                active: true,
-            }
-            .render_on_border(frame, area, &filter.input, theme);
-        }
+        let title = self.title.clone();
+        crate::pane::Pane::new(&title)
+            .focused(true)
+            .with_widget(self)
+            .draw(frame, area, theme);
     }
 }

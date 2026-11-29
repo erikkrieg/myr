@@ -156,3 +156,93 @@ fn multi_choice_commits_hidden_marks_and_filter_enter_only_applies_the_filter() 
         matches!(dialog.multi_action(Action::Accept),ChoiceResult::Accept(ids) if ids==vec![1,2])
     );
 }
+
+#[test]
+fn choice_widget_owns_filter_keys_paste_mouse_and_outcomes() {
+    use myr::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use myr::{
+        Widget,
+        choice::{ChoiceDialog, ChoiceResult},
+        pane::Pane,
+        widget::{Event, Outcome},
+    };
+    let picker = Picker::new(
+        (0..20)
+            .map(|id| Item::new(id, format!("Option {id}"), ""))
+            .collect(),
+    )
+    .unwrap();
+    let table = Table::new(
+        vec![Column::text("Name", |v: &u32| format!("Option {v}").into()).unsortable()],
+        (0..20).map(|i| (i, i)).collect(),
+        None,
+    )
+    .unwrap()
+    .without_header();
+    let mut choice = ChoiceDialog::new(TABLE, "choices", picker, table);
+    let now = Instant::now();
+    let send = |choice: &mut ChoiceDialog<u32>, code| {
+        choice.event(Event::Key(KeyEvent::new(code, KeyModifiers::NONE)), now)
+    };
+    send(&mut choice, KeyCode::Char('j'));
+    assert_eq!(
+        send(&mut choice, KeyCode::Enter),
+        Outcome::Message(ChoiceResult::Accept(1))
+    );
+    send(&mut choice, KeyCode::Char('/'));
+    choice.event(Event::Paste("Option 12".into()), now);
+    assert_eq!(choice.picker.rows.ids(), &[12]);
+    send(&mut choice, KeyCode::Char('l'));
+    assert_eq!(choice.picker.query.value(), "Option 12l");
+    send(&mut choice, KeyCode::Esc);
+    assert_eq!(choice.picker.rows.current(), Some(&1));
+    assert_eq!(
+        choice.event(Event::Action(Action::Custom("app"), 1), now),
+        Outcome::Ignored
+    );
+    assert_eq!(
+        send(&mut choice, KeyCode::Esc),
+        Outcome::Message(ChoiceResult::Close)
+    );
+    let mut terminal = Terminal::new(TestBackend::new(50, 14)).unwrap();
+    let area = Rect::new(3, 2, 40, 10);
+    terminal
+        .draw(|f| {
+            Pane::new("choices")
+                .with_widget(&mut choice)
+                .draw(f, area, Theme::new(false))
+        })
+        .unwrap();
+    let mouse = |kind, column, row| {
+        Event::Mouse(MouseEvent {
+            kind,
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+    assert_eq!(
+        choice.event(mouse(MouseEventKind::ScrollDown, 0, 0), now),
+        Outcome::Ignored
+    );
+    assert_eq!(
+        choice.event(mouse(MouseEventKind::ScrollDown, 6, 6), now),
+        Outcome::Handled
+    );
+    assert_eq!(
+        choice.event(mouse(MouseEventKind::Down(MouseButton::Left), 6, 3), now),
+        Outcome::Handled
+    );
+    assert_eq!(choice.context().mode, Mode::Filter);
+    for width in [0, 1, 3, 20] {
+        terminal
+            .draw(|f| {
+                Pane::new("choices").with_widget(&mut choice).draw(
+                    f,
+                    Rect::new(0, 0, width, 4),
+                    Theme::new(false),
+                )
+            })
+            .unwrap();
+    }
+}

@@ -150,46 +150,10 @@ impl<Id: Ord + Clone> TableWidget<Id> {
     }
     fn sort_event(&mut self, event: Event, now: Instant) -> Outcome<Id> {
         let (dialog, sorts) = self.sort.as_mut().expect("Active sort picker");
-        let result = match event {
-            Event::Key(key) if key.kind == KeyEventKind::Release => return Outcome::Handled,
-            Event::Key(key) if key.code == KeyCode::Enter => dialog.action(Action::Accept),
-            Event::Key(key) if key.code == KeyCode::Esc => dialog.action(Action::Escape),
-            Event::Key(key) if dialog.context().mode == Mode::Filter => {
-                dialog.text(key);
-                ChoiceResult::None
-            }
-            Event::Key(key) => {
-                let keymap = Keymap::with_options(
-                    Keymap::standard(),
-                    KeymapOptions {
-                        counted_motions: false,
-                    },
-                )
-                .expect("Standard bindings");
-                match self.keys.feed(&keymap, dialog.context(), key, now) {
-                    Dispatch::Action(action, _) => dialog.action(action),
-                    _ => ChoiceResult::None,
-                }
-            }
-            Event::Action(action, _) => dialog.action(action),
-            Event::Paste(text) => {
-                dialog.paste(&text);
-                ChoiceResult::None
-            }
-            Event::Mouse(mouse) => {
-                if self
-                    .sort_area
-                    .contains(Position::new(mouse.column, mouse.row))
-                {
-                    if let Some(delta) = crate::scroll::wheel_delta(mouse) {
-                        dialog.picker.rows.scroll(delta);
-                    } else if mouse.kind == MouseEventKind::Down(MouseButton::Left) {
-                        dialog.focus_at(Position::new(mouse.column, mouse.row));
-                    }
-                }
-                ChoiceResult::None
-            }
-        };
+        let result = dialog
+            .event(event, now)
+            .message()
+            .unwrap_or(ChoiceResult::None);
         match result {
             ChoiceResult::Accept(index) => {
                 if let Some(sort) = sorts.get(index) {
@@ -245,12 +209,7 @@ impl<Id: Ord + Clone> Widget for TableWidget<Id> {
     }
     fn bindings(&self, pane: PaneId) -> Vec<Binding> {
         if let Some((dialog, _)) = &self.sort {
-            return Keymap::standard()
-                .into_iter()
-                .filter(|b| b.kind == Some(Kind::List) || b.action == Action::Escape)
-                .filter(|b| b.modes.contains(&dialog.context().mode))
-                .map(|b| b.pane(pane))
-                .collect();
+            return dialog.bindings(pane);
         }
         let mut bindings: Vec<_> = Keymap::standard()
             .into_iter()

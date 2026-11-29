@@ -8,6 +8,7 @@
 - [Compose the two](#compose-the-two)
 - [The widget contract](#the-widget-contract)
 - [Tables include their interaction](#tables-include-their-interaction)
+- [Choice lists include their interaction](#choice-lists-include-their-interaction)
 - [Settings belong to the widget contract](#settings-belong-to-the-widget-contract)
 - [Fixed and floating are placements](#fixed-and-floating-are-placements)
 - [Give panes discoverable focus keys](#give-panes-discoverable-focus-keys)
@@ -114,6 +115,18 @@ cancel uses the latest records. App-filtered projections use
 These Rust options do not register a `.myr` schema or expose column configuration.
 The app decides which settings to decode and forwards them through `configure`.
 For custom controls, keep using the lower-level `TableSession` or `Table::view`.
+
+## Choice lists include their interaction
+
+`ChoiceDialog` also implements `Widget`. Compose it with `Pane::with_widget`,
+forward `Event` values and use `bindings(pane_id)` for help. It handles list
+motions, `/` filtering, text editing, paste and mouse input. Escape cancels an
+active filter before requesting close; Enter accepts the filter before accepting
+a choice. The app receives `ChoiceResult::Accept(id)` or `ChoiceResult::Close`
+and decides what happens next.
+
+The convenience `render(frame, area, theme)` still draws a focused floating
+chooser. Use the widget interface when the same choices can occupy a fixed pane.
 
 ## Settings belong to the widget contract
 
