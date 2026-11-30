@@ -2369,3 +2369,6 @@ fn configured_pane_title_keeps_the_exact_hotkey_after_unicode_text() {
 
 #[path = "interaction/form_session.rs"]
 mod form_session;
+
+#[path = "interaction/action_buttons.rs"]
+mod action_buttons;

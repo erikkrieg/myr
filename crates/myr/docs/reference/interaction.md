@@ -201,6 +201,19 @@ for immediate actions. Both default to false; click activation also requires
 `TableOptions::activate`. Hover reporting must be enabled in the terminal runner.
 Filtering and the sort picker keep ownership of input while open.
 
+### Action buttons inside a pane
+
+Wrap a widget with `button::ActionPanel::new(content, buttons)`. Each `ActionButton`
+has a label, an `Action`, and an optional `.shortcut(Key)`. The panel wraps buttons
+at terminal-cell boundaries and keeps the selected button visible in short panes.
+Tab switches between content and buttons; `j/k` or left/right arrows select a
+button, and Enter or a click activates it. Pane navigation remains available.
+
+Route it through `InputDispatcher`. `ActionPanelMessage::Content(message)` carries
+child messages; `Action(action)` requests application work. Shortcuts appear in
+active input/help and yield to child text/filter modes. This is widget composition,
+not an additional pane or layout entity.
+
 ## Forms
 
 `FormSession` composes fields, focus, and a scoped keymap. The host retains it and
