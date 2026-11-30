@@ -1,3 +1,6 @@
+mod input;
+pub use input::ConfiguredInput;
+
 use super::{ApplicationDefinition, Configuration};
 use crate::{
     actions::ActionCatalog,
@@ -394,6 +397,8 @@ fn framework_result<M>(
 
 #[cfg(test)]
 mod tests {
+    mod composition;
+
     use super::*;
     use crate::{
         focus::{Kind, PaneId},

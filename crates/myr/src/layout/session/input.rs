@@ -1,0 +1,88 @@
+use super::ConfigSession;
+use crate::{
+    Widget,
+    focus::{Context, Focus, PaneId},
+    interaction::{ActiveInput, InputDispatcher, InputResult},
+    pane::PaneHost,
+    widget::Event,
+};
+use std::time::Instant;
+
+/// Borrowed input composition for framework panes and application widgets.
+///
+/// Obtain this through [`ConfigSession::input`]. The selector is called only for
+/// app-owned panes, with the actual focused pane ID. It may return a borrowed
+/// widget or a [`WidgetRef`](crate::widget::WidgetRef) over app-owned state.
+/// Framework panes never fall through to the selector, even for ignored input.
+/// Opening/closing framework panes still uses [`super::ConfigView`] through
+/// [`Application::configuration`](crate::terminal::Application::configuration).
+pub struct ConfiguredInput<'a> {
+    session: &'a mut ConfigSession,
+    dispatcher: &'a mut InputDispatcher,
+    panes: &'a mut PaneHost<()>,
+    focus: &'a mut Focus,
+}
+
+impl ConfigSession {
+    /// Compose framework input with the host dispatcher and a lazy app selector.
+    pub fn input<'a>(
+        &'a mut self,
+        dispatcher: &'a mut InputDispatcher,
+        panes: &'a mut PaneHost<()>,
+        focus: &'a mut Focus,
+    ) -> ConfiguredInput<'a> {
+        ConfiguredInput {
+            session: self,
+            dispatcher,
+            panes,
+            focus,
+        }
+    }
+}
+
+impl ConfiguredInput<'_> {
+    /// Return the focused widget's mode and kind, preserving host Pane mode.
+    pub fn context<W: Widget>(&self, select: impl FnOnce(PaneId) -> W) -> Context {
+        let host = self.panes.focus(self.focus).context();
+        if ConfigSession::owns_pane(host.pane) {
+            self.session.context(host)
+        } else {
+            InputDispatcher::context_for(host, &select(host.pane))
+        }
+    }
+
+    /// Discover the same widget and host bindings used by [`Self::event`].
+    /// Binding validation errors propagate to the host without trying another widget.
+    pub fn active<W: Widget>(
+        &mut self,
+        select: impl FnOnce(PaneId) -> W,
+    ) -> Result<ActiveInput, String> {
+        let host = self.panes.focus(self.focus).context();
+        self.session
+            .active_input(self.dispatcher, host)
+            .unwrap_or_else(|| self.dispatcher.active_for(host, &select(host.pane)))
+    }
+
+    /// Dispatch once to the focused framework pane or the selected app widget.
+    ///
+    /// App messages, unconsumed actions (including counts), errors and mouse focus
+    /// requests are returned unchanged. The host decides their effects and whether
+    /// to redispatch a mouse event after selecting the requested pane.
+    pub fn event<W: Widget>(
+        &mut self,
+        event: Event,
+        now: Instant,
+        select: impl FnOnce(PaneId) -> W,
+    ) -> Result<InputResult<W::Message>, String> {
+        let pane = self.panes.focus(self.focus).context().pane;
+        if ConfigSession::owns_pane(pane) {
+            return self
+                .session
+                .event(self.dispatcher, self.panes, self.focus, event, now)
+                .expect("Framework pane belongs to ConfigSession")
+                .map(|result| result.map_message(|never| match never {}));
+        }
+        self.dispatcher
+            .event(self.panes, self.focus, &mut select(pane), event, now)
+    }
+}

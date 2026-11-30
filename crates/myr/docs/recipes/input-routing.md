@@ -96,3 +96,43 @@ The dispatcher requests focus changes instead of choosing a widget from an app's
 storage. Keep that selection in the app, alongside the meaning of its messages.
 For heterogeneous widgets, `InputResult::map_message` maps their messages into an
 application enum while preserving focus requests and unhandled actions.
+
+## Include framework panes
+
+With `layout-config`, keep returning `ConfigView` from
+`Application::configuration` for framework pane lifecycle. Use
+`ConfigSession::input` to compose framework panes with your app widgets:
+
+```rust,ignore
+let result = session
+    .input(&mut input, &mut panes, &mut focus)
+    .event(event, now, |id| select_widget(id, &mut views))?;
+```
+
+*Integration fragment: `select_widget` returns a retained widget or a `WidgetRef`
+that borrows your app's `views`. Handle `InputResult` as above.*
+
+The selector runs only for an app-owned pane. Framework panes consume their own
+input and return unhandled host actions without touching the app widget. Use this
+path for actions returned by help or commands as well as direct widget events.
+Mouse focus requests still return to your app so it can apply its focus policy.
+
+| Method on `session.input(...)` | Use |
+| --- | --- |
+| `event(event, now, select_widget)` | Dispatch input and receive typed app messages, actions or focus requests |
+| `active(select_widget)` | Discover the effective bindings for help and commands |
+| `context(select_widget)` | Read the current mode and pane for your status bar |
+
+For contextual help, compose the active bindings with your action metadata, then
+include framework commands:
+
+```rust,ignore
+let active = session
+    .input(&mut input, &mut panes, &mut focus)
+    .active(|id| select_widget(id, &mut views))?;
+let actions = session.actions(active.actions(&app_actions));
+```
+
+All three methods use the actual host focus and preserve Pane mode. Widget selection,
+messages and domain effects stay in your app. The lower-level `InputDispatcher`
+and `ConfigSession::event` / `active_input` APIs remain available for custom hosts.

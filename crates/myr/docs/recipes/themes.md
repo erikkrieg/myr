@@ -154,9 +154,9 @@ Use the same active input for dispatch and discovery:
 | Integration | App supplies |
 | --- | --- |
 | `ConfigView::input` | The host dispatcher, including its global shortcuts |
-| `session.active_input(&input, context)` | Use the returned snapshot for help/commands; `None` selects your app widget instead |
+| `session.input(...).active(select_widget)` | Supply an app widget selector; Myr chooses framework bindings when appropriate |
 | `Application::action(action, count)` | Handle resolved app intent directly, without replaying the key into another widget |
-| `session.event(...)` | Try framework content first when dispatching actions returned by your command pane |
+| `session.input(...).event(event, now, select_widget)` | Route input and command-pane actions through the same composition |
 
 Include `session.actions(app_actions)` in the command/help catalog and forward
 otherwise unhandled actions to `session.action(action)`. Picker navigation,
@@ -164,9 +164,11 @@ filtering, preview, cancellation and saving stay inside Myr. Pane mode uses the
 host's navigation bindings. Unknown picker keys cannot reach an underlying app
 widget. Temporarily visiting help preserves the picker query and selected theme.
 
-Use `session.theme()` when drawing custom app chrome and `session.context(context)`
-for the active input mode in a status bar. At your normal safe reload
-boundary, call `session.publish(configuration)`. Drain `session.take_update()` to
+Use `session.theme()` when drawing custom app chrome and
+`session.input(...).context(select_widget)` for the active input mode in a status
+bar. See [input composition](input-routing.md#include-framework-panes).
+
+At your normal safe reload boundary, call `session.publish(configuration)`. Drain `session.take_update()` to
 apply any custom settings included in a framework save. Pause external publication
 while `session.active()` so reload cannot interrupt an in-progress preview.
 

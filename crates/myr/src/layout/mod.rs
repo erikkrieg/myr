@@ -36,7 +36,7 @@ mod settings;
 #[cfg(feature = "layout-config")]
 pub use runtime::ConfigRuntime;
 #[cfg(feature = "layout-config")]
-pub use session::{ConfigSession, ConfigView};
+pub use session::{ConfigSession, ConfigView, ConfiguredInput};
 
 pub use grid::*;
 #[cfg(feature = "layout-config")]
