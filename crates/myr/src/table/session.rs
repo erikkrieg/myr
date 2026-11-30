@@ -92,6 +92,7 @@ impl<Id: Ord + Clone> TableSession<Id> {
         mut picker: Picker<Id>,
         visible: Vec<Id>,
     ) -> Result<(), &'static str> {
+        let initial_selection = self.picker.rows.current().is_none();
         let mut rows = self.picker.rows.clone();
         if visible
             .iter()
@@ -101,7 +102,6 @@ impl<Id: Ord + Clone> TableSession<Id> {
         }
         rows.retain_marks(|id| picker.item(id).is_some());
         rows.set_visible(visible)?;
-        let initial_sort = self.sort.is_none();
         if let Some(sort) = self.sort
             && table
                 .sort_ranks
@@ -112,7 +112,7 @@ impl<Id: Ord + Clone> TableSession<Id> {
         }
         if table.sorting_enabled() {
             table.sort(&mut rows, self.sort)?;
-            if initial_sort {
+            if initial_selection {
                 rows.move_cursor(Motion::First);
             }
         }

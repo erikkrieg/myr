@@ -84,7 +84,8 @@ columns cannot be sorted even by a direct API call.
 
 A new table or grouping should start at its first sorted row. Filtering and refresh
 should preserve the current record and chosen sort. Equal keys retain their previous
-relative order.
+relative order. `TableSession::replace` and `replace_items` select the first sorted
+row when an empty view receives data; hosts do not need to reset the cursor.
 
 ## Retain table interaction
 

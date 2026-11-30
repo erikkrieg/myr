@@ -151,3 +151,60 @@ fn application_filtering_accepts_a_search_index_larger_than_the_rendered_project
     session.replace(table, picker, vec![1, 2, 3]).unwrap();
     assert_eq!(session.picker.rows.ids(), &[1, 3, 2]);
 }
+
+#[test]
+fn first_population_uses_sorted_order_and_refresh_retains_selection() {
+    for (direction, first) in [(Direction::Ascending, 1), (Direction::Descending, 2)] {
+        let (table, _) = data();
+        let mut session = TableSession::new(table, Picker::new(vec![]).unwrap()).unwrap();
+        session
+            .set_sort(Sort {
+                column: 1,
+                direction,
+            })
+            .unwrap();
+        let (table, picker) = data();
+        let reversed = picker.items().iter().rev().cloned().collect();
+        session.replace_items(table, reversed).unwrap();
+        assert_eq!(session.picker.rows.current(), Some(&first));
+        session.picker.rows.select(&3);
+        session.picker.rows.mark(1);
+        let (table, picker) = data();
+        session
+            .replace_items(table, picker.items().to_vec())
+            .unwrap();
+        assert_eq!(session.picker.rows.current(), Some(&3));
+        assert_eq!(
+            session.sort,
+            Some(Sort {
+                column: 1,
+                direction
+            })
+        );
+        assert!(session.picker.rows.marked().contains(&1));
+        let (table, _) = data();
+        session.replace_items(table, vec![]).unwrap();
+        assert!(session.picker.rows.current().is_none());
+        let (table, picker) = data();
+        session
+            .replace_items(table, picker.items().iter().rev().cloned().collect())
+            .unwrap();
+        assert_eq!(session.picker.rows.current(), Some(&first));
+    }
+}
+
+#[test]
+fn an_empty_filtered_table_selects_first_match_after_refresh() {
+    let (table, _) = data();
+    let mut session = TableSession::new(table, Picker::new(vec![]).unwrap()).unwrap();
+    action(&mut session, Action::Filter);
+    session.event(Event::Paste("Al".into()), Instant::now());
+    let (table, picker) = data();
+    session
+        .replace_items(table, picker.items().iter().rev().cloned().collect())
+        .unwrap();
+    assert_eq!(session.picker.rows.ids(), &[1, 2]);
+    assert_eq!(session.picker.rows.current(), Some(&1));
+    assert_eq!(session.picker.query.value(), "Al");
+    assert_eq!(session.mode(), Mode::Filter);
+}
