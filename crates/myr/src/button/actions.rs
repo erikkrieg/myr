@@ -97,6 +97,24 @@ impl<W: Widget> Widget for ActionPanel<W> {
     fn configure(&mut self, settings: &Self::Settings) {
         self.content.configure(settings);
     }
+    fn validate_settings(
+        &self,
+        settings: &crate::layout::ResolvedWidgetSettings,
+    ) -> Result<(), crate::layout::Error>
+    where
+        Self::Settings: 'static,
+    {
+        self.content.validate_settings(settings)
+    }
+    fn configure_resolved(
+        &mut self,
+        settings: &crate::layout::ResolvedWidgetSettings,
+    ) -> Result<(), crate::layout::Error>
+    where
+        Self::Settings: 'static,
+    {
+        self.content.configure_resolved(settings)
+    }
     fn context(&self, pane: PaneId) -> Option<Context> {
         if self.buttons_focused {
             Some(Context {

@@ -137,6 +137,10 @@ impl ResolvedScreen {
     pub fn layout_source(&self) -> &Source {
         &self.layout_source
     }
+    /// Settings for every registered pane, including panes omitted from the grid.
+    pub fn panes(&self) -> impl Iterator<Item = (PaneId, &PaneSettings)> {
+        self.panes.iter().map(|(id, settings)| (*id, settings))
+    }
     pub fn pane(&self, id: PaneId) -> Option<&PaneSettings> {
         self.panes.get(&id)
     }

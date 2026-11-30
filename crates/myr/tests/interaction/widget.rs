@@ -394,9 +394,12 @@ fn mapped_widget_ref_borrows_state_and_preserves_typed_configuration() {
         label: String::new(),
         last_area: Rect::default(),
     };
-    counter.configure(&"Configured".to_owned());
+    let screen = counter_settings_screen();
+    let settings = &screen.pane(PaneId("counter")).unwrap().widget;
     {
         let mut mapped = WidgetRef::new(&mut counter, |n| format!("Count {n}"));
+        settings.validate(&mapped).unwrap();
+        settings.configure(&mut mapped).unwrap();
         let context = mapped.context(PaneId("counter")).unwrap();
         assert_eq!(context.kind, Kind::Input);
         assert_eq!(context.mode, Mode::Insert);
@@ -480,4 +483,120 @@ fn mapped_widget_ref_keeps_discovery_and_dispatch_on_the_selected_widget() {
     }
     assert_eq!(scroll.offset(), 1);
     assert_eq!(counter.count, 0);
+}
+
+fn counter_settings_screen() -> myr::layout::ResolvedScreen {
+    use myr::{
+        focus::{Kind, PaneId},
+        layout::*,
+        ratatui::layout::Size,
+    };
+    let panes = PaneCatalog::new(vec![
+        PaneSpec {
+            name: "counter".to_owned().into(),
+            id: PaneId("counter"),
+            kind: Kind::Display,
+            minimum: Size::new(1, 1),
+            widget: WidgetSettings::new(Options::default(), |_| Ok("Configured".to_owned())),
+            defaults: PanePatch::default(),
+        },
+        PaneSpec {
+            name: "hidden".to_owned().into(),
+            id: PaneId("hidden"),
+            kind: Kind::Display,
+            minimum: Size::new(1, 1),
+            widget: WidgetSettings::default(),
+            defaults: PanePatch::default(),
+        },
+    ])
+    .unwrap();
+    let app = ApplicationDefinition::new(
+        panes,
+        vec![ScreenSpec::new(
+            "main",
+            LayoutSpec::new(GridSpec::rows(&[&["counter"]])),
+        )],
+    );
+    app.resolve(&Overrides::default())
+        .unwrap()
+        .screen("main")
+        .unwrap()
+        .clone()
+}
+
+#[test]
+fn mapped_settings_reject_the_wrong_contract_without_mutating_borrowed_state() {
+    use myr::{focus::PaneId, widget::WidgetRef};
+    let screen = counter_settings_screen();
+    assert!(screen.panes().any(|(id, _)| id == PaneId("hidden")));
+    assert!(
+        !screen
+            .layout()
+            .panes()
+            .iter()
+            .any(|p| p.id == PaneId("hidden"))
+    );
+    let wrong = &screen.pane(PaneId("hidden")).unwrap().widget;
+    let mut counter = Counter {
+        count: 7,
+        label: "Retained".into(),
+        last_area: Rect::default(),
+    };
+    {
+        let inner = WidgetRef::new(&mut counter, |n| n);
+        let mut outer = WidgetRef::new(inner, |n| n.to_string());
+        let validation = wrong.validate(&outer).unwrap_err();
+        let application = wrong.configure(&mut outer).unwrap_err();
+        assert_eq!(
+            validation.message,
+            "Widget settings registration has a different Rust type"
+        );
+        assert_eq!(application.message, validation.message);
+        assert_eq!(application.source, wrong.values.source);
+    }
+    assert_eq!(counter.count, 7);
+    assert_eq!(counter.label, "Retained");
+}
+
+#[test]
+fn action_panel_forwards_settings_through_nested_borrowed_views() {
+    use myr::{button::ActionPanel, focus::PaneId, widget::WidgetRef};
+    let screen = counter_settings_screen();
+    let settings = &screen.pane(PaneId("counter")).unwrap().widget;
+    let mut counter = Counter {
+        count: 7,
+        label: "Retained".into(),
+        last_area: Rect::default(),
+    };
+    {
+        let inner = WidgetRef::new(&mut counter, |n| n);
+        let mut panel = ActionPanel::new(inner, vec![]);
+        let mut outer = WidgetRef::new(&mut panel, |m| m);
+        settings.validate(&outer).unwrap();
+        settings.configure(&mut outer).unwrap();
+    }
+    assert_eq!(counter.count, 7);
+    assert_eq!(counter.label, "Configured");
+}
+
+#[test]
+#[cfg(feature = "derive")]
+fn derived_widget_forwards_resolved_settings_to_its_erased_delegate() {
+    use myr::{focus::PaneId, widget::WidgetRef};
+    #[derive(myr::Widget)]
+    struct Wrapper<W>(#[widget] W);
+    let screen = counter_settings_screen();
+    let settings = &screen.pane(PaneId("counter")).unwrap().widget;
+    let mut counter = Counter {
+        count: 7,
+        label: "Retained".into(),
+        last_area: Rect::default(),
+    };
+    {
+        let mut wrapper = Wrapper(WidgetRef::new(&mut counter, |n| n));
+        settings.validate(&wrapper).unwrap();
+        settings.configure(&mut wrapper).unwrap();
+    }
+    assert_eq!(counter.count, 7);
+    assert_eq!(counter.label, "Configured");
 }

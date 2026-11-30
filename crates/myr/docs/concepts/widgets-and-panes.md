@@ -325,11 +325,12 @@ descriptions also accept owned strings.
 
 When a screen chooses between a table, text, help, or custom content, return a
 `widget::WidgetRef<AppMessage>` from that selection. It forwards rendering,
-context, bindings and events to the selected widget, mapping its messages into
-one application type:
+context, bindings, events and decoded settings to the selected widget, mapping
+its messages into one application type:
 
 ```rust,ignore
-let selected = myr::widget::WidgetRef::new(&mut table, AppMessage::Open);
+let mut selected = myr::widget::WidgetRef::new(&mut table, AppMessage::Open);
+screen.pane(records_id).unwrap().widget.configure(&mut selected)?;
 let active = input.active_for(focus.context(), &selected)?;
 let available_actions = active.actions(&app_actions);
 ```
@@ -337,6 +338,30 @@ let available_actions = active.actions(&app_actions);
 Use the same selection function when passing a widget to `InputDispatcher::event`.
 Retained widgets are borrowed; temporary views can borrow app models. The adapter
 boxes only the view and message mapping. It does not create a model registry or
-own the app's data. Apply the widget's typed settings before wrapping it;
-`WidgetRef` itself has no settings. Unsupported events and Pane-mode precedence
-keep their usual behavior.
+own the app's data. Configuration reaches the underlying widget's typed
+`configure` method, including through nested `WidgetRef`, `ActionPanel`, and
+`#[derive(Widget)]` wrappers. A mismatched settings registration returns a
+source-located error before calling that method.
+
+For a live configuration change, check every selected widget before applying
+settings. `ResolvedScreen::panes()` includes omitted panes, so their retained
+widgets receive settings too:
+
+```rust,ignore
+for (id, settings) in screen.panes() {
+    if !ConfigSession::owns_pane(id) {
+        settings.widget.validate(&widgets.select(id, &model))?;
+    }
+}
+for (id, settings) in screen.panes() {
+    if !ConfigSession::owns_pane(id) {
+        settings.widget.configure(&mut widgets.select(id, &model))?;
+    }
+}
+```
+
+`select` is the app's existing widget selector used for input and rendering.
+`ConfigSession` handles its own framework panes. Widgets must preserve drafts,
+selection and scroll state when applying settings; the app still owns when to
+create a fresh draft. Settings types must be `'static` for decoded configuration,
+but widgets and their data can remain borrowed.

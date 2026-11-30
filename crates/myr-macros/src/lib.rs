@@ -76,6 +76,14 @@ fn expand(mut input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
             fn editor_finished(&mut self, result: ::std::io::Result<::std::process::ExitStatus>) -> ::myr::widget::Outcome<Self::Message> {
                 ::myr::Widget::editor_finished(&mut self.#member, result)
             }
+            fn validate_settings(&self, settings: &::myr::layout::ResolvedWidgetSettings) -> Result<(), ::myr::layout::Error>
+            where Self::Settings: 'static {
+                ::myr::Widget::validate_settings(&self.#member, settings)
+            }
+            fn configure_resolved(&mut self, settings: &::myr::layout::ResolvedWidgetSettings) -> Result<(), ::myr::layout::Error>
+            where Self::Settings: 'static {
+                ::myr::Widget::configure_resolved(&mut self.#member, settings)
+            }
             fn configure(&mut self, settings: &Self::Settings) {
                 ::myr::Widget::configure(&mut self.#member, settings);
             }

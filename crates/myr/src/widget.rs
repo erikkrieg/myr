@@ -2,6 +2,7 @@
 use crate::{
     focus::{Context, PaneId},
     keys::{Action, Binding, Dispatch},
+    layout::{Error, ResolvedWidgetSettings},
     theme::Theme,
 };
 use crossterm::event::{KeyEvent, MouseButton, MouseEvent};
@@ -82,6 +83,22 @@ pub trait Widget {
     }
     /// Settings are validated before application; applying them must preserve interaction state.
     fn configure(&mut self, settings: &Self::Settings);
+    /// Check the registered settings type without changing widget state.
+    /// Adapters forward this to their selected widget.
+    fn validate_settings(&self, settings: &ResolvedWidgetSettings) -> Result<(), Error>
+    where
+        Self::Settings: 'static,
+    {
+        settings.require::<Self::Settings>().map(|_| ())
+    }
+    /// Apply decoded configuration, including through a type-erased widget view.
+    fn configure_resolved(&mut self, settings: &ResolvedWidgetSettings) -> Result<(), Error>
+    where
+        Self::Settings: 'static,
+    {
+        self.configure(settings.require::<Self::Settings>()?);
+        Ok(())
+    }
 }
 
 impl<W: Widget + ?Sized> Widget for &mut W {
@@ -117,13 +134,26 @@ impl<W: Widget + ?Sized> Widget for &mut W {
     fn configure(&mut self, settings: &Self::Settings) {
         (**self).configure(settings);
     }
+    fn validate_settings(&self, settings: &ResolvedWidgetSettings) -> Result<(), Error>
+    where
+        Self::Settings: 'static,
+    {
+        (**self).validate_settings(settings)
+    }
+    fn configure_resolved(&mut self, settings: &ResolvedWidgetSettings) -> Result<(), Error>
+    where
+        Self::Settings: 'static,
+    {
+        (**self).configure_resolved(settings)
+    }
 }
 
 /// A short-lived, type-erased view over a widget and an application message mapping.
 ///
 /// Pass retained widgets by mutable reference, or pass a temporary widget that borrows
-/// app data. Apply typed settings before constructing this view; its settings are `()`.
-/// The view forwards rendering, input context and bindings to the same widget.
+/// app data. [`ResolvedWidgetSettings::configure`] forwards decoded settings to
+/// that widget, retaining its settings type even through nested adapters.
+/// Rendering, input context, bindings and configuration all use the same selection.
 pub struct WidgetRef<'a, M> {
     inner: Box<dyn Widget<Settings = (), Message = M> + 'a>,
 }
@@ -131,6 +161,7 @@ impl<'a, M: 'a> WidgetRef<'a, M> {
     pub fn new<W, F>(widget: W, map: F) -> Self
     where
         W: Widget + 'a,
+        W::Settings: 'static,
         F: FnMut(W::Message) -> M + 'a,
     {
         Self {
@@ -142,7 +173,10 @@ struct Mapped<W, F> {
     widget: W,
     map: F,
 }
-impl<W: Widget, F: FnMut(W::Message) -> M, M> Widget for Mapped<W, F> {
+impl<W: Widget, F: FnMut(W::Message) -> M, M> Widget for Mapped<W, F>
+where
+    W::Settings: 'static,
+{
     type Settings = ();
     type Message = M;
     fn render(&mut self, frame: &mut Frame, view: View) {
@@ -181,6 +215,12 @@ impl<W: Widget, F: FnMut(W::Message) -> M, M> Widget for Mapped<W, F> {
         }
     }
     fn configure(&mut self, _: &()) {}
+    fn validate_settings(&self, settings: &ResolvedWidgetSettings) -> Result<(), Error> {
+        self.widget.validate_settings(settings)
+    }
+    fn configure_resolved(&mut self, settings: &ResolvedWidgetSettings) -> Result<(), Error> {
+        self.widget.configure_resolved(settings)
+    }
 }
 impl<M> Widget for WidgetRef<'_, M> {
     type Settings = ();
@@ -213,6 +253,12 @@ impl<M> Widget for WidgetRef<'_, M> {
         self.inner.editor_finished(result)
     }
     fn configure(&mut self, _: &()) {}
+    fn validate_settings(&self, settings: &ResolvedWidgetSettings) -> Result<(), Error> {
+        self.inner.validate_settings(settings)
+    }
+    fn configure_resolved(&mut self, settings: &ResolvedWidgetSettings) -> Result<(), Error> {
+        self.inner.configure_resolved(settings)
+    }
 }
 
 /// Adapt custom rendering without forcing the host to introduce a persistent view object.

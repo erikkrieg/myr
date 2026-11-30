@@ -82,15 +82,26 @@ impl ResolvedSettings {
     pub fn get<T: Any>(&self) -> Option<&T> {
         self.decoded.downcast_ref()
     }
-    pub fn configure<W: crate::Widget>(&self, widget: &mut W) -> Result<(), Error>
+    pub(crate) fn require<T: Any>(&self) -> Result<&T, Error> {
+        self.get::<T>().ok_or_else(|| {
+            self.values
+                .error("Widget settings registration has a different Rust type")
+        })
+    }
+    /// Check the selected widget's settings type without applying changes.
+    /// Validate all selected widgets before configuring a candidate screen.
+    pub fn validate<W: crate::Widget + ?Sized>(&self, widget: &W) -> Result<(), Error>
     where
         W::Settings: 'static,
     {
-        let settings = self.get::<W::Settings>().ok_or_else(|| {
-            self.values
-                .error("Widget settings registration has a different Rust type")
-        })?;
-        widget.configure(settings);
-        Ok(())
+        widget.validate_settings(self)
+    }
+    /// Apply decoded settings to a concrete widget or a borrowed `WidgetRef`.
+    /// A type mismatch returns an error without calling the widget's `configure`.
+    pub fn configure<W: crate::Widget + ?Sized>(&self, widget: &mut W) -> Result<(), Error>
+    where
+        W::Settings: 'static,
+    {
+        widget.configure_resolved(self)
     }
 }
