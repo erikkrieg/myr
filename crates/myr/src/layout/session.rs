@@ -7,8 +7,7 @@ use crate::{
 };
 use crate::{
     focus::{Focus, PaneId},
-    interaction::{InputDispatcher, InputResult},
-    keys::{DefaultBindings, Keymap},
+    interaction::{ActiveInput, InputDispatcher, InputResult},
     pane::{PaneHost, Presentation},
     theme::THEMES,
 };
@@ -22,6 +21,7 @@ pub struct ConfigView<'a> {
     pub host: &'a mut PaneHost<()>,
     pub focus: &'a mut Focus,
     pub terminal: Size,
+    pub input: &'a mut InputDispatcher,
 }
 impl ConfigView<'_> {
     pub(crate) fn sync(&mut self) {
@@ -38,49 +38,42 @@ impl ConfigView<'_> {
                     .open(id, self.screen.layout(), self.terminal, self.focus);
             }
             self.session.close_requested = false;
+            self.session.picker = None;
         }
         let focused = self.host.focus(self.focus).context().pane == THEMES;
         if focused && !self.session.was_focused && !self.session.active() {
-            self.session.begin();
+            if self.session.picker.is_none() {
+                self.session.begin();
+            } else {
+                self.session.previewing = true;
+                if let Some(selection) = self.session.picker.as_mut().unwrap().selection() {
+                    self.session.selection = selection;
+                }
+            }
         } else if !focused && self.session.active() {
             self.session.selection = self.session.picker.as_ref().unwrap().original();
             self.session.previewing = false;
         }
-        if !focused {
+        if !focused && self.session.picker.is_none() {
             self.session.return_pane = Some(self.host.focus(self.focus).context().pane);
         }
         self.session.was_focused = focused;
     }
-    pub(crate) fn event(&mut self, event: &Event) -> bool {
+    pub(crate) fn event(&mut self, event: &Event) -> Option<InputResult<std::convert::Infallible>> {
         self.sync();
-        if !self.session.active() {
-            if self.host.focus(self.focus).context().pane != THEMES {
-                return false;
+        let event = widget_event(event)?;
+        let result =
+            self.session
+                .event(self.input, self.host, self.focus, event, Instant::now())?;
+        let result = match result {
+            Ok(result) => result,
+            Err(error) => {
+                self.session.picker.as_mut().unwrap().set_error(error);
+                InputResult::Handled
             }
-            self.session.begin();
-        }
-        let can_delegate = matches!(event, Event::Key(_));
-        let Some(event) = widget_event(event) else {
-            return true;
-        };
-        let result = self.session.input.event(
-            self.host,
-            self.focus,
-            self.session.picker.as_mut().unwrap(),
-            event,
-            Instant::now(),
-        );
-        let consumed = match result {
-            Ok(InputResult::Message(result)) => {
-                self.session.result(result);
-                true
-            }
-            Ok(InputResult::Focus(_, _)) => false,
-            Ok(InputResult::Ignored | InputResult::Action(_, _)) => !can_delegate,
-            _ => true,
         };
         self.sync();
-        consumed
+        Some(result)
     }
 }
 fn widget_event(event: &Event) -> Option<WidgetEvent> {
@@ -106,7 +99,6 @@ pub struct ConfigSession {
     previewing: bool,
     open_requested: bool,
     close_requested: bool,
-    input: InputDispatcher,
     return_pane: Option<PaneId>,
     was_focused: bool,
 }
@@ -132,10 +124,6 @@ impl ConfigSession {
             was_focused: false,
             open_requested: false,
             close_requested: false,
-            input: InputDispatcher::new(
-                Keymap::new(Keymap::defaults([DefaultBindings::Common]))
-                    .expect("Framework bindings"),
-            ),
         }
     }
     pub fn theme(&self) -> Theme {
@@ -170,6 +158,51 @@ impl ConfigSession {
             host
         }
     }
+    /// Discover the focused framework widget with the same host bindings used for dispatch.
+    /// `None` leaves discovery to the application's retained widget.
+    pub fn active_input(
+        &mut self,
+        input: &InputDispatcher,
+        host: crate::focus::Context,
+    ) -> Option<Result<ActiveInput, String>> {
+        if !Self::owns_pane(host.pane) {
+            return None;
+        }
+        if self.picker.is_none() {
+            self.refresh_picker();
+        }
+        Some(input.active_for(host, self.picker.as_ref().unwrap()))
+    }
+    /// Dispatch to framework content without falling through to an app widget.
+    /// Use this for commands returned from a host command pane as well as direct events.
+    pub fn event(
+        &mut self,
+        input: &mut InputDispatcher,
+        host: &mut PaneHost<()>,
+        focus: &mut Focus,
+        event: WidgetEvent,
+        now: Instant,
+    ) -> Option<Result<InputResult<std::convert::Infallible>, String>> {
+        if !Self::owns_pane(host.focus(focus).context().pane) {
+            return None;
+        }
+        if self.picker.is_none() {
+            self.begin();
+        }
+        Some(
+            input
+                .event(host, focus, self.picker.as_mut().unwrap(), event, now)
+                .map(|result| match result {
+                    InputResult::Message(result) => {
+                        self.result(result);
+                        InputResult::Handled
+                    }
+                    InputResult::Action(action, count) => InputResult::Action(action, count),
+                    InputResult::Focus(id, mouse) => InputResult::Focus(id, mouse),
+                    InputResult::Ignored | InputResult::Handled => InputResult::Handled,
+                }),
+        )
+    }
     pub fn configuration(&self) -> &Configuration {
         &self.configuration
     }
@@ -188,6 +221,9 @@ impl ConfigSession {
             theme: configuration.theme(self.selection.theme.color),
         };
         self.configuration = configuration;
+        if !self.previewing {
+            self.picker = None;
+        }
     }
     /// A framework save can include concurrent user edits; let the host apply custom settings too.
     pub fn take_update(&mut self) -> Option<Configuration> {
@@ -218,10 +254,9 @@ impl ConfigSession {
     fn begin(&mut self) {
         self.refresh_picker();
         self.previewing = true;
-        self.input.reset();
     }
     #[cfg(test)]
-    fn event(&mut self, event: &Event) -> bool {
+    fn picker_event(&mut self, event: &Event) -> bool {
         if !self.active() {
             return false;
         }
@@ -252,7 +287,6 @@ impl ConfigSession {
         if result.finished() {
             self.previewing = false;
             self.close_requested = true;
-            self.input.reset();
         }
     }
 }
@@ -297,6 +331,7 @@ mod tests {
         host: PaneHost<()>,
         focus: Focus,
         screen: ResolvedScreen,
+        input: InputDispatcher,
     }
     impl Host {
         fn new() -> Self {
@@ -309,6 +344,13 @@ mod tests {
                 host: PaneHost::default(),
                 focus,
                 screen,
+                input: InputDispatcher::new(
+                    crate::keys::Keymap::new(crate::keys::Keymap::defaults([
+                        crate::keys::DefaultBindings::Common,
+                        crate::keys::DefaultBindings::PaneNavigation,
+                    ]))
+                    .unwrap(),
+                ),
             }
         }
     }
@@ -336,6 +378,7 @@ mod tests {
                 host: &mut self.host,
                 focus: &mut self.focus,
                 terminal: Size::new(80, 24),
+                input: &mut self.input,
             })
         }
         fn draw(&mut self, frame: &mut Frame) {
@@ -359,6 +402,10 @@ mod tests {
             }
         }
         fn event(&mut self, _: Event) -> bool {
+            self.events += 1;
+            true
+        }
+        fn action(&mut self, _: Action, _: usize) -> bool {
             self.events += 1;
             true
         }
@@ -386,7 +433,7 @@ mod tests {
         assert_eq!(context.mode, crate::focus::Mode::Filter);
         terminal::dispatch(&mut host, key(KeyCode::Esc));
         terminal::dispatch(&mut host, key(KeyCode::Char('G')));
-        assert_eq!(host.session.selection.name, "paper");
+        assert_eq!(host.session.selection.name, "dracula");
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
         terminal.draw(|f| terminal::draw(&mut host, f)).unwrap();
         assert_eq!(
@@ -402,7 +449,7 @@ mod tests {
         host.session.action(Action::Custom("theme"));
         assert_eq!(
             host.session.picker.as_ref().unwrap().selected(),
-            Some("paper")
+            Some("dracula")
         );
     }
     #[test]
@@ -411,13 +458,13 @@ mod tests {
         let path = dir.path().join("ui.myr");
         let mut state = session(Some(path.clone()));
         state.action(Action::Custom("theme"));
-        state.event(&key(KeyCode::Char('G')));
+        state.picker_event(&key(KeyCode::Char('G')));
         assert!(!path.exists());
         std::fs::write(&path, "// preserve\napp {interval: 42}\n").unwrap();
-        state.event(&key(KeyCode::Enter));
+        state.picker_event(&key(KeyCode::Enter));
         assert!(!state.active());
         let update = state.take_update().unwrap();
-        assert_eq!(update.app().theme_name.value, "paper");
+        assert_eq!(update.app().theme_name.value, "dracula");
         let saved = std::fs::read_to_string(&path).unwrap();
         assert!(saved.contains("interval: 42"));
         assert!(saved.starts_with("// preserve"));
@@ -430,7 +477,7 @@ mod tests {
                 .app()
                 .theme_name
                 .value,
-            "paper"
+            "dracula"
         );
     }
     #[test]
@@ -440,13 +487,13 @@ mod tests {
         let mut state = session(Some(path.clone()));
         let original = state.theme();
         state.action(Action::Custom("theme"));
-        state.event(&key(KeyCode::Char('G')));
+        state.picker_event(&key(KeyCode::Char('G')));
         std::fs::write(&path, "app {").unwrap();
-        state.event(&key(KeyCode::Enter));
+        state.picker_event(&key(KeyCode::Enter));
         assert!(state.picker.as_ref().unwrap().error().is_some());
         assert!(state.take_update().is_none());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "app {");
-        state.event(&key(KeyCode::Esc));
+        state.picker_event(&key(KeyCode::Esc));
         assert!(!state.active());
         assert_eq!(state.theme(), original);
     }
@@ -491,6 +538,17 @@ mod tests {
     #[test]
     fn unhandled_global_shortcuts_reach_the_host() {
         let mut host = Host::new();
+        host.input.set_keymap(
+            crate::keys::Keymap::new(vec![
+                crate::keys::Binding::new(
+                    vec![crate::keys::Key::ctrl('c')],
+                    Action::Custom("quit"),
+                    "Quit",
+                )
+                .modes(&[crate::focus::Mode::Normal, crate::focus::Mode::Filter]),
+            ])
+            .unwrap(),
+        );
         host.session.action(Action::Custom("theme"));
         terminal::dispatch(
             &mut host,
@@ -498,6 +556,111 @@ mod tests {
         );
         assert_eq!(host.events, 1);
         assert!(host.session.active());
+    }
+    #[test]
+    fn framework_discovery_and_dispatch_share_host_bindings_in_filter_and_pane_modes() {
+        use crate::{
+            focus::Mode,
+            keys::{Binding, DefaultBindings, Key, Keymap},
+        };
+        let mut host = Host::new();
+        let mut bindings =
+            Keymap::defaults([DefaultBindings::Common, DefaultBindings::PaneNavigation]);
+        bindings.push(
+            Binding::new(vec![Key::ctrl('x')], Action::Custom("host"), "Host action").modes(&[
+                Mode::Normal,
+                Mode::Filter,
+                Mode::Pane,
+            ]),
+        );
+        host.input.set_keymap(Keymap::new(bindings).unwrap());
+        host.session.action(Action::Custom("theme"));
+        terminal::dispatch(&mut host, key(KeyCode::Char('/')));
+        let active = host
+            .session
+            .active_input(&host.input, host.host.focus(&host.focus).context())
+            .unwrap()
+            .unwrap();
+        assert_eq!(active.context.mode, Mode::Filter);
+        assert!(
+            active
+                .bindings()
+                .any(|b| b.action == Action::Custom("host"))
+        );
+        assert!(active.bindings().any(|b| b.label == "Preview next theme"));
+        assert!(
+            active
+                .bindings()
+                .any(|b| b.action == Action::Custom("themePaletteDown"))
+        );
+        terminal::dispatch(
+            &mut host,
+            Event::Key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL)),
+        );
+        assert_eq!(host.events, 1);
+        assert_eq!(
+            host.session
+                .context(host.host.focus(&host.focus).context())
+                .mode,
+            Mode::Filter
+        );
+        host.host.focus_mut(&mut host.focus).set_mode(Mode::Pane);
+        let active = host
+            .session
+            .active_input(&host.input, host.host.focus(&host.focus).context())
+            .unwrap()
+            .unwrap();
+        assert_eq!(active.context.mode, Mode::Pane);
+        assert!(
+            !active
+                .bindings()
+                .any(|b| b.action == Action::Custom("themePaletteDown"))
+        );
+        terminal::dispatch(&mut host, key(KeyCode::Esc));
+        assert_eq!(
+            host.session
+                .context(host.host.focus(&host.focus).context())
+                .mode,
+            Mode::Filter
+        );
+        terminal::dispatch(&mut host, key(KeyCode::Esc));
+        terminal::dispatch(&mut host, key(KeyCode::Char('z')));
+        assert_eq!(
+            host.events, 1,
+            "Unknown picker keys must not reach app widgets"
+        );
+    }
+    #[test]
+    fn leaving_for_help_and_returning_preserves_picker_filter() {
+        let mut host = Host::new();
+        host.session.action(Action::Custom("theme"));
+        terminal::dispatch(&mut host, key(KeyCode::Char('/')));
+        terminal::dispatch(&mut host, Event::Paste("slate".into()));
+        assert_eq!(
+            host.session.picker.as_ref().unwrap().selected(),
+            Some("slate")
+        );
+        host.host.close(&mut host.focus);
+        host.configuration().unwrap().sync();
+        assert!(!host.session.active());
+        host.host.open(
+            THEMES,
+            host.screen.layout(),
+            Size::new(80, 24),
+            &mut host.focus,
+        );
+        host.configuration().unwrap().sync();
+        assert_eq!(
+            host.session.picker.as_ref().unwrap().selected(),
+            Some("slate")
+        );
+        assert_eq!(
+            host.session
+                .context(host.host.focus(&host.focus).context())
+                .mode,
+            crate::focus::Mode::Filter
+        );
+        assert_eq!(host.session.selection.name, "slate");
     }
     #[test]
     fn configured_float_restores_existing_focus() {

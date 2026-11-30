@@ -113,6 +113,7 @@ struct App {
     focus: Focus,
     keys: Keys,
     keymap: Keymap,
+    input: myr::interaction::InputDispatcher,
     table: Table<usize>,
     rows: Rows<usize>,
     response: Vec<Line<'static>>,
@@ -168,6 +169,20 @@ impl App {
             )
         });
         bindings.extend(PANES.bindings());
+        bindings.push(
+            myr::keys::Binding::new(
+                vec![myr::keys::Key::ctrl('c')],
+                Action::Custom("quit"),
+                "Quit",
+            )
+            .modes(&[
+                Mode::Normal,
+                Mode::Filter,
+                Mode::Insert,
+                Mode::Command,
+                Mode::Pane,
+            ]),
+        );
         bindings.extend(
             myr::logs::bindings(DIAGNOSTICS)
                 .into_iter()
@@ -215,6 +230,7 @@ impl App {
             screen,
             focus,
             keys: Keys::default(),
+            input: myr::interaction::InputDispatcher::new(Keymap::new(bindings.clone())?),
             keymap: Keymap::new(bindings)?,
             table,
             rows: Rows::new((0..REQUEST_DATA.len()).collect())?,
@@ -401,7 +417,26 @@ impl Application for App {
             host: &mut self.access,
             focus: &mut self.focus,
             terminal: self.terminal_size,
+            input: &mut self.input,
         })
+    }
+    fn action(&mut self, action: Action, _: usize) -> bool {
+        match action {
+            Action::Commands => self.key(KeyCode::Char(':').into()),
+            Action::Custom("quit") => self.quit = true,
+            Action::FocusPane(id) => {
+                self.access.open(
+                    id,
+                    self.screen.layout(),
+                    self.terminal_size,
+                    &mut self.focus,
+                );
+            }
+            _ => {
+                self.config.action(action);
+            }
+        }
+        true
     }
     fn theme(&self) -> Theme {
         self.config.theme()

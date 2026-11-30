@@ -273,6 +273,9 @@ mod tests {
         runtime
             .session_mut()
             .action(crate::keys::Action::Custom("theme"));
+        let mut input = crate::interaction::InputDispatcher::new(
+            crate::keys::Keymap::new(crate::keys::Keymap::standard()).unwrap(),
+        );
         for event in [
             Event::Key(KeyCode::Char('/').into()),
             Event::Paste("paper".into()),
@@ -285,6 +288,7 @@ mod tests {
                 host: &mut host,
                 focus: &mut focus,
                 terminal: Size::new(120, 35),
+                input: &mut input,
             }
             .event(&event);
         }

@@ -188,7 +188,7 @@ impl ThemePicker {
             .with_widget(self)
             .draw(frame, area, theme);
     }
-    fn selection(&mut self) -> Option<ThemeSelection> {
+    pub(crate) fn selection(&mut self) -> Option<ThemeSelection> {
         self.error = None;
         let name = self.dialog.picker.rows.current()?;
         let choice = self.choices.iter().find(|choice| &choice.name == name)?;

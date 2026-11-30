@@ -34,6 +34,11 @@ pub trait Application {
     }
     fn draw(&mut self, frame: &mut Frame);
     fn event(&mut self, event: Event) -> bool;
+    /// An unconsumed host action resolved while a framework pane owns focus.
+    /// Route intent directly; do not replay its raw key into an underlying widget.
+    fn action(&mut self, _action: crate::keys::Action, _count: usize) -> bool {
+        false
+    }
     fn tick(&mut self, _now: Instant) -> bool {
         false
     }
@@ -207,10 +212,20 @@ pub fn draw(app: &mut impl Application, frame: &mut Frame) {
 /// Framework panes consume their input before it reaches application widgets.
 pub fn dispatch(app: &mut impl Application, event: Event) -> bool {
     #[cfg(feature = "layout-config")]
-    if let Some(mut view) = app.configuration()
-        && view.event(&event)
-    {
-        return true;
+    if let Some(result) = app.configuration().and_then(|mut view| view.event(&event)) {
+        use crate::interaction::InputResult;
+        match result {
+            InputResult::Action(action, count) => {
+                let changed = app.action(action, count);
+                if let Some(mut view) = app.configuration() {
+                    view.sync();
+                }
+                return changed;
+            }
+            InputResult::Focus(_, _) => (),
+            InputResult::Message(never) => match never {},
+            InputResult::Handled | InputResult::Ignored => return true,
+        }
     }
     let changed = app.event(event);
     #[cfg(feature = "layout-config")]

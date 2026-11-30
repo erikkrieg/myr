@@ -139,17 +139,28 @@ Themes change colors; they do not change layouts or key bindings.
 ## Connect themes to your app
 
 Use a `layout::ConfigSession` for the published configuration and user path.
-Expose the current screen, content area, `PaneHost` and `Focus` through
+Expose the current screen, terminal size, `PaneHost`, `Focus`, and shared
+`InputDispatcher` through
 `Application::configuration`, returning a `layout::ConfigView`. The terminal
 runner then routes framework interactions automatically. In your normal pane renderer,
 call `session.draw_pane(frame, id, settings, presentation)` first. A `true` result
 means Myr drew that pane; otherwise draw your app's widget. This keeps framework
 panes in the same drawing order as app panes and overlays.
 
-Include `session.actions(app_actions)` in the usual command/help catalog and
-forward otherwise unhandled actions to `session.action(action)`. These are general
-framework integration points; there is no theme command handler, picker result
-match, save callback or special overlay in the app.
+Use the same active input for dispatch and discovery:
+
+| Integration | App supplies |
+| --- | --- |
+| `ConfigView::input` | The host dispatcher, including its global shortcuts |
+| `session.active_input(&input, context)` | Use the returned snapshot for help/commands; `None` selects your app widget instead |
+| `Application::action(action, count)` | Handle resolved app intent directly, without replaying the key into another widget |
+| `session.event(...)` | Try framework content first when dispatching actions returned by your command pane |
+
+Include `session.actions(app_actions)` in the command/help catalog and forward
+otherwise unhandled actions to `session.action(action)`. Picker navigation,
+filtering, preview, cancellation and saving stay inside Myr. Pane mode uses the
+host's navigation bindings. Unknown picker keys cannot reach an underlying app
+widget. Temporarily visiting help preserves the picker query and selected theme.
 
 Use `session.theme()` when drawing custom app chrome and `session.context(context)`
 for the active input mode in a status bar. At your normal safe reload
