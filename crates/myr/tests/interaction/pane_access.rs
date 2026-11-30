@@ -425,3 +425,96 @@ fn pane_mode_directional_navigation_bypasses_widget_actions() {
     assert_eq!(focus.context().pane, NOTE);
     assert_eq!(focus.context().mode, Mode::Normal);
 }
+
+#[test]
+fn passive_panes_render_but_cannot_be_focused_or_opened() {
+    let catalog = PaneCatalog::new(
+        [TABLE, NOTE, SUMMARY]
+            .into_iter()
+            .map(|id| PaneSpec {
+                name: id.0.to_owned().into(),
+                id,
+                kind: if id == TABLE {
+                    Kind::Display
+                } else {
+                    Kind::Passive
+                },
+                minimum: Size::new(1, 1),
+                widget: WidgetSettings::default(),
+                defaults: PanePatch::default(),
+            })
+            .collect(),
+    )
+    .unwrap();
+    let mut spec = LayoutSpec::new(GridSpec::rows(&[&["table", "summary"]]));
+    spec.variants.push((
+        Condition::Compare(Dimension::Cols, Comparison::Less, 60).into(),
+        GridSpec::rows(&[&["table"]]).into(),
+    ));
+    let config = resolve(
+        &catalog,
+        &[ScreenSpec::new("main", spec).with_floating(&["note"])],
+        &Overrides::default(),
+    )
+    .unwrap();
+    let screen = config.screen("main").unwrap();
+    let mut focus = Focus::new(screen.layout().panes(), TABLE).unwrap();
+    let mut host = PaneHost::<()>::default();
+    for width in [80, 40, 80] {
+        let terminal = Size::new(width, 20);
+        let targets = host
+            .arrange(
+                screen.layout(),
+                terminal,
+                Rect::new(0, 0, width, 20),
+                &mut focus,
+            )
+            .unwrap();
+        assert_eq!(targets.iter().any(|p| p.id == SUMMARY), width == 80);
+        if let Some(summary) = targets.iter().find(|p| p.id == SUMMARY) {
+            assert_eq!(focus.target_at(summary.area.as_position()), None);
+        }
+        focus.cycle(false);
+        focus.cycle(true);
+        focus.move_to(myr::focus::Direction::Right);
+        assert!(!focus.focus(SUMMARY));
+        assert!(!host.open(SUMMARY, screen.layout(), terminal, &mut focus));
+        assert!(!host.open(NOTE, screen.layout(), terminal, &mut focus));
+        assert_eq!(focus.context().pane, TABLE);
+        assert!(host.floating().is_none());
+        let mut chooser = pane_chooser(screen, terminal, Theme::new(false));
+        let mut output = Terminal::new(TestBackend::new(70, 12)).unwrap();
+        output
+            .draw(|f| chooser.render(f, f.area(), Theme::new(false)))
+            .unwrap();
+        let text: String = output
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect();
+        assert!(text.contains("table"));
+        assert!(!text.contains("summary"));
+        assert!(!text.contains("note"));
+    }
+}
+
+#[test]
+fn passive_focus_scopes_reject_invalid_activation_and_keep_valid_fallbacks() {
+    use myr::focus::Target;
+    let active = Target::new(TABLE, Kind::Display);
+    let passive = Target::new(SUMMARY, Kind::Passive);
+    let next = Target::new(NOTE, Kind::Input);
+    assert!(Focus::new(vec![passive], SUMMARY).is_err());
+    assert!(Focus::new(vec![passive, active], SUMMARY).is_err());
+    let mut focus = Focus::new(vec![passive, active], TABLE).unwrap();
+    assert!(focus.push(vec![passive], SUMMARY, Mode::Normal).is_err());
+    assert_eq!(focus.context().pane, TABLE);
+    focus.replace_targets(vec![passive, next]).unwrap();
+    assert_eq!(focus.context().pane, NOTE);
+    focus.set_mode(Mode::Insert);
+    assert!(focus.replace_targets(vec![passive]).is_err());
+    assert_eq!(focus.context().pane, NOTE);
+    assert_eq!(focus.context().mode, Mode::Insert);
+}

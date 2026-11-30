@@ -40,6 +40,10 @@ correspond to an available action.
   numeric Normal/Visual keys, including numeric pane shortcuts.
 - `Kind::Rows` supports marks/ranges; `Kind::List` is single-select;
   `Kind::Display` can focus without row/open actions.
+- Use `Kind::Passive` in `PaneSpec` for status summaries with no input. These panes
+  still render in configured grids, but cannot take focus or open as floats.
+  Tab, directional navigation, mouse hit testing and `:panes` skip them.
+  A focus scope must contain an interactive target; its initial target cannot be passive.
 - `Binding::command_scope` is separate from the context where a keybinding is active.
   Pane-specific bindings do not automatically become pane commands.
 - `Binding::command("editScreen")` supplies a command name independently of its description.
@@ -110,7 +114,8 @@ to off. Terminal cleanup restores reporting on normal, signal, and panic exits.
 | Input | Expected action |
 | --- | --- |
 | Click an enterable body row | Select it, then dispatch the same action as Enter |
-| Click pane chrome or passive content | Focus only |
+| Click interactive pane chrome or empty body space | Focus only |
+| Click a `Kind::Passive` pane | No action; keyboard focus stays put |
 | Vertical wheel | Scroll the hovered pane without changing keyboard focus |
 | Horizontal wheel / drag | Do not navigate screens or change focus |
 

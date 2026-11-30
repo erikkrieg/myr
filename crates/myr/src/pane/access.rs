@@ -33,7 +33,7 @@ impl<W> PaneHost<W> {
         let Some(pane) = layout
             .availability(terminal)
             .into_iter()
-            .find(|p| p.target.id == id)
+            .find(|p| p.target.id == id && p.target.kind.is_focusable())
         else {
             return false;
         };
@@ -102,7 +102,7 @@ pub(super) fn pane_entries(screen: &ResolvedScreen, terminal: Size) -> Vec<PaneE
         .layout()
         .availability(terminal)
         .into_iter()
-        .filter(|pane| pane.target.id != super::PANE_CHOOSER)
+        .filter(|pane| pane.target.id != super::PANE_CHOOSER && pane.target.kind.is_focusable())
         .map(|pane| {
             let title = screen
                 .pane(pane.target.id)
