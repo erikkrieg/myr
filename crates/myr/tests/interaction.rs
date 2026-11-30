@@ -2372,3 +2372,6 @@ mod form_session;
 
 #[path = "interaction/action_buttons.rs"]
 mod action_buttons;
+
+#[path = "interaction/confirmation.rs"]
+mod confirmation;

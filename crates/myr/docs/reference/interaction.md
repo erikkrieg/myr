@@ -214,6 +214,17 @@ child messages; `Action(action)` requests application work. Shortcuts appear in
 active input/help and yield to child text/filter modes. This is widget composition,
 not an additional pane or layout entity.
 
+### Confirm an application decision
+
+`Confirmation::new(message, choices, cancel_id)` displays typed, labeled choices.
+The cancellation ID must be present and is selected by default. Use
+`.with_initial(&id)` to explicitly choose a different initial action. Enter/click
+returns that choice; Escape or Parent returns the cancellation ID. Filtering,
+sorting and multiselection are disabled.
+
+Place it in an ordinary fixed or floating pane. The app handles the returned ID,
+including validation, saving and pending navigation; the widget performs no I/O.
+
 ## Forms
 
 `FormSession` composes fields, focus, and a scoped keymap. The host retains it and

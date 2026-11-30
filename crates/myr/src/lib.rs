@@ -70,3 +70,5 @@ pub mod widget;
 #[cfg(feature = "derive")]
 pub use myr_macros::Widget;
 pub use widget::Widget;
+
+pub mod confirmation;
