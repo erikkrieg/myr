@@ -6,7 +6,7 @@ use crate::{
     pane::PaneHost,
     widget::{Event, Outcome},
 };
-use crossterm::event::{KeyEventKind, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{KeyEventKind, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
 use std::time::Instant;
 
@@ -137,7 +137,7 @@ impl InputDispatcher {
         let context = Self::context_for(host_context, widget);
         if let Event::Mouse(mouse) = &event {
             let target = focus.target_at(Position::new(mouse.column, mouse.row));
-            if mouse.kind == MouseEventKind::Down(MouseButton::Left)
+            if matches!(mouse.kind, MouseEventKind::Down(_))
                 && let Some(pane) = target.filter(|pane| *pane != context.pane)
             {
                 self.reset();

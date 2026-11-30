@@ -112,144 +112,147 @@ fn displayed_bindings_control_dispatch_sequences_counts_and_domain_actions() {
 }
 #[test]
 fn pane_mode_bypasses_widget_filter_and_mouse_respects_focus_scope() {
-    let mut widget = super::table_composition::widget();
-    let mut focus = focus();
-    let mut host = PaneHost::<()>::default();
-    let mut input = InputDispatcher::new(
-        Keymap::new(Keymap::defaults([
-            DefaultBindings::Common,
-            DefaultBindings::PaneNavigation,
-        ]))
-        .unwrap(),
-    );
-    for event in [
-        key(KeyCode::Char('/')),
-        Event::Paste("al".into()),
-        Event::Action(Action::PaneMode, 1),
-    ] {
+    for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
+        let mut widget = super::table_composition::widget();
+        let mut focus = focus();
+        let mut host = PaneHost::<()>::default();
+        let mut input = InputDispatcher::new(
+            Keymap::new(Keymap::defaults([
+                DefaultBindings::Common,
+                DefaultBindings::PaneNavigation,
+            ]))
+            .unwrap(),
+        );
+        for event in [
+            key(KeyCode::Char('/')),
+            Event::Paste("al".into()),
+            Event::Action(Action::PaneMode, 1),
+        ] {
+            input
+                .event(&mut host, &mut focus, &mut widget, event, Instant::now())
+                .unwrap();
+        }
+        let active = input.active_for(focus.context(), &widget).unwrap();
+        assert_eq!(active.context.mode, Mode::Pane);
+        assert!(!active.bindings().any(|b| b.action == Action::Sort));
         input
-            .event(&mut host, &mut focus, &mut widget, event, Instant::now())
+            .event(
+                &mut host,
+                &mut focus,
+                &mut widget,
+                key(KeyCode::Char('l')),
+                Instant::now(),
+            )
             .unwrap();
+        assert_eq!(focus.context().pane, OTHER);
+        assert_eq!(widget.session.picker.query.value(), "al");
+        input
+            .event(
+                &mut host,
+                &mut focus,
+                &mut widget,
+                key(KeyCode::Esc),
+                Instant::now(),
+            )
+            .unwrap();
+        assert_eq!(focus.context().mode, Mode::Normal);
+        focus.focus(TABLE);
+        let mouse = MouseEvent {
+            kind: MouseEventKind::Down(button),
+            column: 35,
+            row: 1,
+            modifiers: KeyModifiers::NONE,
+        };
+        assert_eq!(
+            input
+                .event(
+                    &mut host,
+                    &mut focus,
+                    &mut widget,
+                    Event::Mouse(mouse),
+                    Instant::now()
+                )
+                .unwrap(),
+            InputResult::Focus(OTHER, mouse)
+        );
+        assert_eq!(focus.context().pane, TABLE);
+        assert_eq!(
+            input
+                .event(
+                    &mut host,
+                    &mut focus,
+                    &mut widget,
+                    Event::Mouse(MouseEvent {
+                        kind: MouseEventKind::ScrollDown,
+                        ..mouse
+                    }),
+                    Instant::now()
+                )
+                .unwrap(),
+            InputResult::Ignored
+        );
+        let config = resolve(
+            &PaneCatalog::new(
+                [TABLE, OTHER]
+                    .into_iter()
+                    .map(|id| PaneSpec {
+                        name: id.0.to_string().into(),
+                        id,
+                        kind: Kind::Rows,
+                        minimum: Size::new(1, 1),
+                        widget: WidgetSettings::default(),
+                        defaults: Default::default(),
+                    })
+                    .collect(),
+            )
+            .unwrap(),
+            &[
+                ScreenSpec::new("main", LayoutSpec::new(GridSpec::rows(&[&["other"]])))
+                    .with_floating(&["table"]),
+            ],
+            &Overrides::default(),
+        )
+        .unwrap();
+        let layout = config.screen("main").unwrap().layout();
+        host.open(TABLE, layout, Size::new(60, 10), &mut focus);
+        host.focus_mut(&mut focus)
+            .set_area(TABLE, Rect::new(0, 0, 30, 10));
+        assert_eq!(
+            input
+                .event(
+                    &mut host,
+                    &mut focus,
+                    &mut widget,
+                    Event::Mouse(mouse),
+                    Instant::now()
+                )
+                .unwrap(),
+            InputResult::Ignored
+        );
+        input
+            .event(
+                &mut host,
+                &mut focus,
+                &mut widget,
+                key(KeyCode::Esc),
+                Instant::now(),
+            )
+            .unwrap();
+        assert_eq!(host.floating(), Some(TABLE));
+        assert_eq!(widget.session.picker.query.value(), "");
+        input
+            .event(
+                &mut host,
+                &mut focus,
+                &mut widget,
+                key(KeyCode::Esc),
+                Instant::now(),
+            )
+            .unwrap();
+        assert_eq!(host.floating(), None);
     }
-    let active = input.active_for(focus.context(), &widget).unwrap();
-    assert_eq!(active.context.mode, Mode::Pane);
-    assert!(!active.bindings().any(|b| b.action == Action::Sort));
-    input
-        .event(
-            &mut host,
-            &mut focus,
-            &mut widget,
-            key(KeyCode::Char('l')),
-            Instant::now(),
-        )
-        .unwrap();
-    assert_eq!(focus.context().pane, OTHER);
-    assert_eq!(widget.session.picker.query.value(), "al");
-    input
-        .event(
-            &mut host,
-            &mut focus,
-            &mut widget,
-            key(KeyCode::Esc),
-            Instant::now(),
-        )
-        .unwrap();
-    assert_eq!(focus.context().mode, Mode::Normal);
-    focus.focus(TABLE);
-    let mouse = MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Left),
-        column: 35,
-        row: 1,
-        modifiers: KeyModifiers::NONE,
-    };
-    assert_eq!(
-        input
-            .event(
-                &mut host,
-                &mut focus,
-                &mut widget,
-                Event::Mouse(mouse),
-                Instant::now()
-            )
-            .unwrap(),
-        InputResult::Focus(OTHER, mouse)
-    );
-    assert_eq!(focus.context().pane, TABLE);
-    assert_eq!(
-        input
-            .event(
-                &mut host,
-                &mut focus,
-                &mut widget,
-                Event::Mouse(MouseEvent {
-                    kind: MouseEventKind::ScrollDown,
-                    ..mouse
-                }),
-                Instant::now()
-            )
-            .unwrap(),
-        InputResult::Ignored
-    );
-    let config = resolve(
-        &PaneCatalog::new(
-            [TABLE, OTHER]
-                .into_iter()
-                .map(|id| PaneSpec {
-                    name: id.0.to_string().into(),
-                    id,
-                    kind: Kind::Rows,
-                    minimum: Size::new(1, 1),
-                    widget: WidgetSettings::default(),
-                    defaults: Default::default(),
-                })
-                .collect(),
-        )
-        .unwrap(),
-        &[
-            ScreenSpec::new("main", LayoutSpec::new(GridSpec::rows(&[&["other"]])))
-                .with_floating(&["table"]),
-        ],
-        &Overrides::default(),
-    )
-    .unwrap();
-    let layout = config.screen("main").unwrap().layout();
-    host.open(TABLE, layout, Size::new(60, 10), &mut focus);
-    host.focus_mut(&mut focus)
-        .set_area(TABLE, Rect::new(0, 0, 30, 10));
-    assert_eq!(
-        input
-            .event(
-                &mut host,
-                &mut focus,
-                &mut widget,
-                Event::Mouse(mouse),
-                Instant::now()
-            )
-            .unwrap(),
-        InputResult::Ignored
-    );
-    input
-        .event(
-            &mut host,
-            &mut focus,
-            &mut widget,
-            key(KeyCode::Esc),
-            Instant::now(),
-        )
-        .unwrap();
-    assert_eq!(host.floating(), Some(TABLE));
-    assert_eq!(widget.session.picker.query.value(), "");
-    input
-        .event(
-            &mut host,
-            &mut focus,
-            &mut widget,
-            key(KeyCode::Esc),
-            Instant::now(),
-        )
-        .unwrap();
-    assert_eq!(host.floating(), None);
 }
+
 #[test]
 fn text_keys_paste_and_enter_reach_the_widget_and_bindings_validate() {
     struct Input {
@@ -386,4 +389,84 @@ fn widget_context_drives_discovery_and_dispatch_until_pane_mode_takes_over() {
         .unwrap();
     assert_eq!(focus.context().pane, OTHER);
     assert_eq!(widget.session.picker.query.value(), "j");
+}
+
+#[test]
+fn every_button_focuses_then_delivers_once_and_skips_non_focusable_panes() {
+    struct Clicks(usize);
+    impl Widget for Clicks {
+        type Settings = ();
+        type Message = MouseEvent;
+        fn configure(&mut self, _: &()) {}
+        fn render(&mut self, _: &mut Frame, _: View) {}
+        fn event(&mut self, event: Event, _: Instant) -> Outcome<MouseEvent> {
+            if let Event::Mouse(mouse) = event {
+                self.0 += 1;
+                Outcome::Message(mouse)
+            } else {
+                Outcome::Ignored
+            }
+        }
+    }
+    for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
+        let mut focus = focus();
+        let mut host = PaneHost::<()>::default();
+        let mut input = InputDispatcher::new(Keymap::new(vec![]).unwrap());
+        let mut origin = Clicks(0);
+        let mut destination = Clicks(0);
+        let mouse = MouseEvent {
+            kind: MouseEventKind::Down(button),
+            column: 35,
+            row: 1,
+            modifiers: KeyModifiers::NONE,
+        };
+        assert_eq!(
+            input
+                .event(
+                    &mut host,
+                    &mut focus,
+                    &mut origin,
+                    Event::Mouse(mouse),
+                    Instant::now()
+                )
+                .unwrap(),
+            InputResult::Focus(OTHER, mouse)
+        );
+        assert_eq!(origin.0, 0);
+        focus.focus(OTHER);
+        assert_eq!(
+            input
+                .event(
+                    &mut host,
+                    &mut focus,
+                    &mut destination,
+                    Event::Mouse(mouse),
+                    Instant::now()
+                )
+                .unwrap(),
+            InputResult::Message(mouse)
+        );
+        assert_eq!(destination.0, 1);
+        focus
+            .replace_targets(vec![
+                Target::new(TABLE, Kind::Rows),
+                Target::new(OTHER, Kind::Display).with_focusable(false),
+            ])
+            .unwrap();
+        focus.set_area(TABLE, Rect::new(0, 0, 30, 10));
+        focus.set_area(OTHER, Rect::new(30, 0, 30, 10));
+        assert_eq!(
+            input
+                .event(
+                    &mut host,
+                    &mut focus,
+                    &mut origin,
+                    Event::Mouse(mouse),
+                    Instant::now()
+                )
+                .unwrap(),
+            InputResult::Ignored
+        );
+        assert_eq!(origin.0, 0);
+    }
 }
