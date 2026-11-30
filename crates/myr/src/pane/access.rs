@@ -94,10 +94,15 @@ pub fn pane_chooser(
     terminal: Size,
     _theme: Theme,
 ) -> ChoiceDialog<PaneId> {
-    let entries: Vec<_> = screen
+    choices(&pane_entries(screen, terminal))
+}
+pub(super) type PaneEntry = (PaneId, (String, &'static str));
+pub(super) fn pane_entries(screen: &ResolvedScreen, terminal: Size) -> Vec<PaneEntry> {
+    screen
         .layout()
         .availability(terminal)
         .into_iter()
+        .filter(|pane| pane.target.id != super::PANE_CHOOSER)
         .map(|pane| {
             let title = screen
                 .pane(pane.target.id)
@@ -118,7 +123,9 @@ pub fn pane_chooser(
             };
             (pane.target.id, (title, status))
         })
-        .collect();
+        .collect()
+}
+pub(super) fn choices(entries: &[PaneEntry]) -> ChoiceDialog<PaneId> {
     let picker = Picker::new(
         entries
             .iter()
@@ -139,10 +146,10 @@ pub fn pane_chooser(
                 .role(Role::Muted)
                 .unsortable(),
         ],
-        entries,
+        entries.to_vec(),
         None,
     )
     .expect("Unique pane IDs")
     .without_header();
-    ChoiceDialog::new(PaneId("pane-chooser"), "Panes", picker, table)
+    ChoiceDialog::new(super::PANE_CHOOSER, "Panes", picker, table)
 }

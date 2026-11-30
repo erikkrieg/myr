@@ -411,6 +411,9 @@ impl App {
 }
 impl Application for App {
     fn configuration(&mut self) -> Option<layout::ConfigView<'_>> {
+        if self.overlay.is_some() {
+            return None;
+        }
         Some(layout::ConfigView {
             session: &mut self.config,
             screen: &self.screen,

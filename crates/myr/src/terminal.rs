@@ -202,6 +202,7 @@ pub fn draw(app: &mut impl Application, frame: &mut Frame) {
     let theme = app.theme();
     #[cfg(feature = "layout-config")]
     let theme = app.configuration().map_or(theme, |mut view| {
+        view.terminal = frame.area().as_size();
         view.sync();
         view.session.theme()
     });

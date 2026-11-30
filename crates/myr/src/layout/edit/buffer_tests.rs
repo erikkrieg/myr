@@ -884,7 +884,7 @@ fn floating_screen_buffers_show_active_membership_and_sync_sparse_overrides() {
             .floating()
             .map(|pane| pane.id)
             .collect::<Vec<_>>(),
-        vec![crate::theme::THEMES]
+        vec![crate::theme::THEMES, crate::pane::PANE_CHOOSER]
     );
     write(&buffer, "screen Overview {floating:['notes']}");
     assert!(buffer.sync(&app).unwrap());

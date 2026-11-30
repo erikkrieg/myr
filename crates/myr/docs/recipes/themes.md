@@ -145,7 +145,9 @@ Expose the current screen, terminal size, `PaneHost`, `Focus`, and shared
 runner then routes framework interactions automatically. In your normal pane renderer,
 call `session.draw_pane(frame, id, settings, presentation)` first. A `true` result
 means Myr drew that pane; otherwise draw your app's widget. This keeps framework
-panes in the same drawing order as app panes and overlays.
+panes in the same drawing order as app panes and overlays. If an app-owned
+modal overlay temporarily owns input outside `PaneHost`, return `None` from
+`Application::configuration` while that overlay is open.
 
 Use the same active input for dispatch and discovery:
 

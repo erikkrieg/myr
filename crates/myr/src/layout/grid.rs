@@ -123,10 +123,12 @@ impl Layout {
                 .map(|(condition, grid)| (condition.clone(), Grid::bind(grid, catalog)))
                 .collect(),
         };
-        if let Some(pane) = catalog.get("themes")
-            && !result.panes().iter().any(|target| target.id == pane.id)
-        {
-            result.floating.push(Target::new(pane.id, pane.kind));
+        for name in ["themes", "panes"] {
+            if let Some(pane) = catalog.get(name)
+                && !result.panes().iter().any(|target| target.id == pane.id)
+            {
+                result.floating.push(Target::new(pane.id, pane.kind));
+            }
         }
         result
     }

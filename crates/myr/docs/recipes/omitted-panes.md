@@ -8,10 +8,24 @@ The same APIs work with Rust definitions and `.myr` configuration.
 
 ## Offer a pane chooser
 
-Add `pane::panes_action()` to your action catalog. It supplies the `:panes` command
-and **Screen → Pane navigation** help metadata. Handle `Action::Custom("panes")`
-by presenting `pane::pane_chooser(screen, terminal_size, theme)` as a floating
-`ChoiceDialog<PaneId>`.
+With [configuration sessions](themes.md#connect-themes-to-your-app) connected,
+Myr supplies `:panes`, its **Screen → Pane navigation** help entry, and the
+chooser's focus lifecycle. Include `session.actions(...)` in discovery and let
+`session.action(...)` handle framework commands. No chooser overlay or result
+handler is needed in your app.
+
+The registered pane is named `panes`. It opens floating by default, with the same
+title, border and floating settings as other panes:
+
+```text
+pane panes { title: 'switch pane', floating: {width: 64, height: 18} }
+```
+
+To keep it visible, place it in a grid: `screen workspace [documents panes]`.
+The same retained chooser works in either placement. Escape cancels its filter
+first, then returns to the pane that opened it. Selecting a choice focuses that
+pane without adding screen history. Resizing or reloading updates the choices
+while retaining the query, selected identity and viewport.
 
 The chooser lists panes used by any grid variant and the screen's `floating` list:
 
@@ -21,8 +35,9 @@ The chooser lists panes used by any grid variant and the screen's `floating` lis
 | Omitted · opens floating | Open the retained pane in a temporary float |
 | Floating | Open a pane declared optional by the screen |
 
-`/` filters by title, pane ID, or placement. The chooser returns an ID; it neither
-constructs a widget nor loads data. To build your own chooser, use
+`/` filters by title, pane ID, or placement. The chooser never constructs an app
+widget or loads domain data. For a custom integration, `pane::pane_chooser` still
+returns a `ChoiceDialog<PaneId>` and leaves result handling to you. Use
 `screen.layout().availability(terminal_size)` for membership in the selected grid.
 This reports grid membership even when the terminal is too small to render it.
 
@@ -50,8 +65,8 @@ placement branch is needed; `PaneHost::open` uses the resolved screen membership
 ## Present the same widget
 
 Retain one `PaneHost<()>` alongside each screen's ordinary `Focus` when your
-widgets live in application fields. On
-`ChoiceResult::Accept(id)`, pass that choice to the access controller:
+widgets live in application fields. `ConfigSession` calls `open` for chooser
+results. Your own focus actions can use the same method:
 
 ```rust
 access.open(id, screen.layout(), terminal_size, &mut screen_focus);

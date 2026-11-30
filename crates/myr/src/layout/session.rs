@@ -1,6 +1,7 @@
 use super::{ApplicationDefinition, Configuration};
 use crate::{
     actions::ActionCatalog,
+    choice::ChoiceResult,
     keys::Action,
     theme::{Theme, ThemePicker, ThemePickerResult, ThemeSelection, theme_action},
     widget::Event as WidgetEvent,
@@ -8,7 +9,7 @@ use crate::{
 use crate::{
     focus::{Focus, PaneId},
     interaction::{ActiveInput, InputDispatcher, InputResult},
-    pane::{PaneHost, Presentation},
+    pane::{PANE_CHOOSER, PaneChooser, PaneHost, Presentation},
     theme::THEMES,
 };
 use crossterm::event::{Event, KeyEventKind};
@@ -25,6 +26,49 @@ pub struct ConfigView<'a> {
 }
 impl ConfigView<'_> {
     pub(crate) fn sync(&mut self) {
+        self.session.chooser.update(self.screen, self.terminal);
+        if self.session.chooser_open_requested {
+            let origin = self.host.focus(self.focus).context().pane;
+            if origin != PANE_CHOOSER {
+                self.session.chooser_origin = Some(origin);
+            }
+            self.host.open(
+                PANE_CHOOSER,
+                self.screen.layout(),
+                self.terminal,
+                self.focus,
+            );
+            self.session.chooser_open_requested = false;
+        }
+        if self.session.chooser_close_requested {
+            let destination = self
+                .session
+                .chooser_target
+                .take()
+                .or(self.session.chooser_origin.take());
+            if !destination.is_some_and(|id| {
+                self.host
+                    .open(id, self.screen.layout(), self.terminal, self.focus)
+            }) {
+                self.host.close(self.focus);
+                if self.host.focus(self.focus).context().pane == PANE_CHOOSER {
+                    for pane in self.screen.layout().availability(self.terminal) {
+                        if pane.in_grid
+                            && pane.target.id != PANE_CHOOSER
+                            && self.focus.focus_visible(pane.target.id)
+                        {
+                            break;
+                        }
+                    }
+                }
+            }
+            self.session.chooser_close_requested = false;
+        }
+        let current = self.host.focus(self.focus).context().pane;
+        if current == PANE_CHOOSER && self.session.chooser_origin.is_none() {
+            self.session.chooser_origin = self.session.last_pane.filter(|id| *id != PANE_CHOOSER);
+        }
+        self.session.last_pane = Some(current);
         if self.session.open_requested {
             self.session.return_pane = Some(self.host.focus(self.focus).context().pane);
             self.host
@@ -68,7 +112,11 @@ impl ConfigView<'_> {
         let result = match result {
             Ok(result) => result,
             Err(error) => {
-                self.session.picker.as_mut().unwrap().set_error(error);
+                if self.host.focus(self.focus).context().pane == PANE_CHOOSER {
+                    self.session.chooser.set_error(error);
+                } else {
+                    self.session.picker.as_mut().unwrap().set_error(error);
+                }
                 InputResult::Handled
             }
         };
@@ -95,6 +143,12 @@ pub struct ConfigSession {
     configuration: Configuration,
     selection: ThemeSelection,
     picker: Option<ThemePicker>,
+    chooser: PaneChooser,
+    chooser_origin: Option<PaneId>,
+    chooser_target: Option<PaneId>,
+    chooser_open_requested: bool,
+    chooser_close_requested: bool,
+    last_pane: Option<PaneId>,
     update: Option<Configuration>,
     previewing: bool,
     open_requested: bool,
@@ -118,6 +172,12 @@ impl ConfigSession {
             path,
             configuration,
             picker: None,
+            chooser: PaneChooser::default(),
+            chooser_origin: None,
+            chooser_target: None,
+            chooser_open_requested: false,
+            chooser_close_requested: false,
+            last_pane: None,
             update: None,
             previewing: false,
             return_pane: None,
@@ -140,6 +200,10 @@ impl ConfigSession {
         if !Self::owns_pane(id) {
             return false;
         }
+        if id == PANE_CHOOSER {
+            self.chooser.draw(frame, settings, presentation);
+            return true;
+        }
         if self.picker.is_none() {
             self.refresh_picker();
         }
@@ -150,7 +214,10 @@ impl ConfigSession {
         true
     }
     pub fn context(&self, host: crate::focus::Context) -> crate::focus::Context {
-        if Self::owns_pane(host.pane)
+        if host.pane == PANE_CHOOSER {
+            return InputDispatcher::context_for(host, &self.chooser);
+        }
+        if host.pane == THEMES
             && let Some(picker) = &self.picker
         {
             InputDispatcher::context_for(host, picker)
@@ -165,6 +232,9 @@ impl ConfigSession {
         input: &InputDispatcher,
         host: crate::focus::Context,
     ) -> Option<Result<ActiveInput, String>> {
+        if host.pane == PANE_CHOOSER {
+            return Some(input.active_for(host, &self.chooser));
+        }
         if !Self::owns_pane(host.pane) {
             return None;
         }
@@ -183,6 +253,22 @@ impl ConfigSession {
         event: WidgetEvent,
         now: Instant,
     ) -> Option<Result<InputResult<std::convert::Infallible>, String>> {
+        if host.focus(focus).context().pane == PANE_CHOOSER {
+            return Some(
+                input
+                    .event(host, focus, &mut self.chooser, event, now)
+                    .map(|result| {
+                        framework_result(result, |result| match result {
+                            ChoiceResult::Accept(id) => {
+                                self.chooser_target = Some(id);
+                                self.chooser_close_requested = true;
+                            }
+                            ChoiceResult::Close => self.chooser_close_requested = true,
+                            ChoiceResult::None => (),
+                        })
+                    }),
+            );
+        }
         if !Self::owns_pane(host.focus(focus).context().pane) {
             return None;
         }
@@ -192,15 +278,7 @@ impl ConfigSession {
         Some(
             input
                 .event(host, focus, self.picker.as_mut().unwrap(), event, now)
-                .map(|result| match result {
-                    InputResult::Message(result) => {
-                        self.result(result);
-                        InputResult::Handled
-                    }
-                    InputResult::Action(action, count) => InputResult::Action(action, count),
-                    InputResult::Focus(id, mouse) => InputResult::Focus(id, mouse),
-                    InputResult::Ignored | InputResult::Handled => InputResult::Handled,
-                }),
+                .map(|result| framework_result(result, |result| self.result(result))),
         )
     }
     pub fn configuration(&self) -> &Configuration {
@@ -212,6 +290,7 @@ impl ConfigSession {
     /// Include framework commands in the host's normal help/command composition.
     pub fn actions(&self, mut actions: ActionCatalog) -> ActionCatalog {
         actions.define(theme_action());
+        actions.define(crate::pane::panes_action());
         actions
     }
     /// Publish an already validated configuration at the host's safe reload boundary.
@@ -230,9 +309,16 @@ impl ConfigSession {
         self.update.take()
     }
     pub fn owns_pane(id: PaneId) -> bool {
-        id == THEMES
+        matches!(id, THEMES | PANE_CHOOSER)
     }
     pub fn action(&mut self, action: Action) -> bool {
+        if matches!(
+            action,
+            Action::Custom("panes") | Action::FocusPane(PANE_CHOOSER)
+        ) {
+            self.chooser_open_requested = true;
+            return true;
+        }
         if !matches!(action, Action::Custom("theme") | Action::FocusPane(THEMES)) {
             return false;
         }
@@ -288,6 +374,21 @@ impl ConfigSession {
             self.previewing = false;
             self.close_requested = true;
         }
+    }
+}
+
+fn framework_result<M>(
+    result: InputResult<M>,
+    message: impl FnOnce(M),
+) -> InputResult<std::convert::Infallible> {
+    match result {
+        InputResult::Message(value) => {
+            message(value);
+            InputResult::Handled
+        }
+        InputResult::Action(action, count) => InputResult::Action(action, count),
+        InputResult::Focus(id, mouse) => InputResult::Focus(id, mouse),
+        InputResult::Ignored | InputResult::Handled => InputResult::Handled,
     }
 }
 
@@ -661,6 +762,138 @@ mod tests {
             crate::focus::Mode::Filter
         );
         assert_eq!(host.session.selection.name, "slate");
+    }
+    #[test]
+    fn pane_chooser_uses_configured_fixed_placement_and_retains_filter_across_resize() {
+        let mut host = Host::new();
+        let document = parse(
+            "user.myr",
+            "pane panes {title:'switch pane',border:false} screen home [body panes]",
+        )
+        .unwrap();
+        let configuration = host
+            .session
+            .definition
+            .resolve(&document.overrides)
+            .unwrap();
+        host.screen = configuration.screen("home").unwrap().clone();
+        host.focus
+            .replace_targets(host.screen.layout().panes())
+            .unwrap();
+        host.session.publish(configuration);
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        terminal.draw(|f| terminal::draw(&mut host, f)).unwrap();
+        let text: String = terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|c| c.symbol())
+            .collect();
+        assert!(text.contains("switch pane"));
+        host.session.action(Action::Custom("panes"));
+        terminal::dispatch(&mut host, key(KeyCode::Char('/')));
+        terminal::dispatch(&mut host, Event::Paste("body".into()));
+        assert_eq!(host.host.floating(), None);
+        assert_eq!(host.focus.context().pane, PANE_CHOOSER);
+        {
+            let mut view = host.configuration().unwrap();
+            view.terminal = Size::new(60, 20);
+            view.sync();
+        }
+        assert_eq!(
+            host.session
+                .context(host.host.focus(&host.focus).context())
+                .mode,
+            crate::focus::Mode::Filter
+        );
+        terminal::dispatch(&mut host, key(KeyCode::Enter));
+        terminal::dispatch(&mut host, key(KeyCode::Enter));
+        assert_eq!(host.focus.context().pane, PaneId("body"));
+        host.session.action(Action::Custom("panes"));
+        terminal::dispatch(&mut host, key(KeyCode::Char('/')));
+        terminal::dispatch(&mut host, key(KeyCode::Esc));
+        assert_eq!(host.focus.context().pane, PANE_CHOOSER);
+        terminal::dispatch(&mut host, key(KeyCode::Esc));
+        assert_eq!(host.focus.context().pane, PaneId("body"));
+    }
+    #[test]
+    fn pane_chooser_restores_a_float_and_can_select_an_omitted_pane() {
+        let mut host = Host::new();
+        host.session.action(Action::Custom("theme"));
+        terminal::dispatch(&mut host, key(KeyCode::Char('j')));
+        let preview = host.session.theme();
+        host.session.action(Action::Custom("panes"));
+        terminal::dispatch(&mut host, key(KeyCode::Esc));
+        assert_eq!(host.host.floating(), Some(THEMES));
+        assert_eq!(host.session.theme(), preview);
+        terminal::dispatch(&mut host, key(KeyCode::Esc));
+        assert_eq!(host.focus.context().pane, PaneId("body"));
+
+        let document = parse(
+            "user.myr",
+            "pane panes {floating:{width:42,height:12}} screen home [body themes] cols < 100 [themes]",
+        )
+        .unwrap();
+        let configuration = host
+            .session
+            .definition
+            .resolve(&document.overrides)
+            .unwrap();
+        host.screen = configuration.screen("home").unwrap().clone();
+        host.focus
+            .replace_targets(host.screen.layout().panes())
+            .unwrap();
+        host.session.publish(configuration);
+        host.session.action(Action::Custom("panes"));
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|f| terminal::draw(&mut host, f)).unwrap();
+        assert_eq!(host.host.floating(), Some(PANE_CHOOSER));
+        assert_eq!(
+            host.host
+                .focus(&host.focus)
+                .target_at(ratatui::layout::Position::new(19, 6)),
+            Some(PANE_CHOOSER)
+        );
+        assert_eq!(
+            host.host
+                .focus(&host.focus)
+                .target_at(ratatui::layout::Position::new(61, 18)),
+            None
+        );
+        terminal::dispatch(&mut host, key(KeyCode::Char('/')));
+        terminal::dispatch(&mut host, Event::Paste("body".into()));
+        terminal::dispatch(&mut host, key(KeyCode::Enter));
+        terminal::dispatch(&mut host, key(KeyCode::Enter));
+        assert_eq!(host.host.floating(), Some(PaneId("body")));
+    }
+    #[test]
+    fn cancelling_fixed_chooser_after_origin_removed_uses_visible_fallback() {
+        let mut host = Host::new();
+        host.session.action(Action::Custom("panes"));
+        host.configuration().unwrap().sync();
+        let document = parse("user.myr", "screen home [panes themes]").unwrap();
+        let config = host
+            .session
+            .definition
+            .resolve(&document.overrides)
+            .unwrap();
+        host.screen = config.screen("home").unwrap().clone();
+        host.focus
+            .replace_targets(host.screen.layout().panes())
+            .unwrap();
+        host.session.publish(config);
+        host.host.close(&mut host.focus);
+        host.host.open(
+            PANE_CHOOSER,
+            host.screen.layout(),
+            Size::new(80, 24),
+            &mut host.focus,
+        );
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|f| terminal::draw(&mut host, f)).unwrap();
+        terminal::dispatch(&mut host, key(KeyCode::Esc));
+        assert_eq!(host.host.focus(&host.focus).context().pane, THEMES);
     }
     #[test]
     fn configured_float_restores_existing_focus() {

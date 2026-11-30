@@ -208,6 +208,9 @@ impl PaneCatalog {
         self.panes
             .entry("themes".into())
             .or_insert_with(crate::theme::ThemePicker::spec);
+        self.panes
+            .entry("panes".into())
+            .or_insert_with(crate::pane::PaneChooser::spec);
     }
     pub fn model(&self) -> Result<myr_layout::PaneCatalog, Error> {
         myr_layout::PaneCatalog::new(

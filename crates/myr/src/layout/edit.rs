@@ -390,7 +390,12 @@ mod tests {
                     .into_iter()
                     .map(|pane| pane.id)
                     .collect::<Vec<_>>(),
-                vec![PaneId("table"), PaneId("notes"), crate::theme::THEMES]
+                vec![
+                    PaneId("table"),
+                    PaneId("notes"),
+                    crate::theme::THEMES,
+                    crate::pane::PANE_CHOOSER
+                ]
             );
             assert_eq!(
                 opened.location,

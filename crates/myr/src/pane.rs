@@ -1,5 +1,7 @@
 mod access;
+mod chooser;
 pub use access::{pane_chooser, panes_action};
+pub use chooser::{PANE_CHOOSER, PaneChooser};
 mod host;
 mod routing;
 pub use host::PaneHost;
