@@ -1,3 +1,5 @@
+mod selection_events;
+pub use selection_events::{SelectionEvent, SelectionTable};
 mod composition;
 pub use composition::{TableOptions, TableWidget};
 mod settings;

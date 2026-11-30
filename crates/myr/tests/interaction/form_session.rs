@@ -1,6 +1,5 @@
 use super::*;
 use myr::{
-    Widget,
     button::Button,
     form::{Field, Form, FormSession},
     interaction::{InputDispatcher, InputResult},

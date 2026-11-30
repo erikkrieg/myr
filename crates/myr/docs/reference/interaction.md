@@ -188,6 +188,19 @@ Custom text wrappers can reuse `myr::text::bindings(pane)`.
 Use `render_text` for wrapped text. Footers remain fixed, and the marker disappears
 when all content fits.
 
+### Selection notifications
+
+Use `TableWidget::with_selection_events()` when another view follows the cursor.
+Its `SelectionEvent::Changed(Option<Id>)` reports keyboard, pointer and filter
+changes; `None` clears a preview when no rows match. `Activated(Id)` reports
+acceptance separately. Changing rows programmatically does not emit an input event.
+
+The wrapper retains the table's `session` and configuration. Opt into
+`with_hover_selection(true)` for hover previews and `with_click_activation(true)`
+for immediate actions. Both default to false; click activation also requires
+`TableOptions::activate`. Hover reporting must be enabled in the terminal runner.
+Filtering and the sort picker keep ownership of input while open.
+
 ## Forms
 
 `FormSession` composes fields, focus, and a scoped keymap. The host retains it and

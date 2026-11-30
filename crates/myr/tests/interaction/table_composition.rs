@@ -5,10 +5,14 @@ use myr::{
     keys::Action,
     pane::Pane,
     picker::{Item, Picker},
-    ratatui::{Terminal, backend::TestBackend, layout::Rect},
+    ratatui::{
+        Terminal,
+        backend::TestBackend,
+        layout::{Position, Rect},
+    },
     table::{Column, Direction, Table, TableOptions, TableSession, TableWidget},
     theme::Theme,
-    widget::{Event, Outcome},
+    widget::{Event, Outcome, View},
 };
 use std::time::Instant;
 const PANE: PaneId = PaneId("devices");
@@ -257,4 +261,86 @@ fn schema_replacement_cancels_stale_sort_without_row_activation() {
         assert!(!w.sort_is_open());
         assert_eq!(w.session.sort, Some(myr::table::Sort::ascending(0)));
     }
+}
+
+#[test]
+fn cursor_notifications_distinguish_filter_hover_and_activation() {
+    use myr::table::SelectionEvent::{Activated, Changed};
+    let mut widget = widget()
+        .with_selection_events()
+        .with_hover_selection(true)
+        .with_click_activation(true);
+    widget.configure(&TableOptions {
+        activate: true,
+        ..Default::default()
+    });
+    let now = Instant::now();
+    assert_eq!(
+        widget.event(Event::Action(Action::Down, 1), now),
+        Outcome::Message(Changed(Some(3)))
+    );
+    assert_eq!(
+        widget.event(Event::Action(Action::Accept, 1), now),
+        Outcome::Message(Activated(3))
+    );
+    widget.event(Event::Action(Action::Filter, 1), now);
+    assert_eq!(
+        widget.event(Event::Paste("no match".into()), now),
+        Outcome::Message(Changed(None))
+    );
+    assert_eq!(
+        widget.event(Event::Action(Action::Escape, 1), now),
+        Outcome::Message(Changed(Some(3)))
+    );
+    let mut terminal =
+        myr::ratatui::Terminal::new(myr::ratatui::backend::TestBackend::new(50, 12)).unwrap();
+    terminal
+        .draw(|frame| {
+            let area = frame.area();
+            widget.render(
+                frame,
+                View {
+                    area,
+                    outer: area,
+                    focused: true,
+                    bordered: false,
+                    theme: Theme::new(false),
+                },
+            );
+        })
+        .unwrap();
+    let rows = &widget.session.picker.rows;
+    let position = (0..12)
+        .flat_map(|y| (0..50).map(move |x| Position::new(x, y)))
+        .find(|p| rows.row_at(*p) == Some(&1))
+        .unwrap();
+    let mouse = |kind| {
+        Event::Mouse(MouseEvent {
+            kind,
+            column: position.x,
+            row: position.y,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+    assert_eq!(
+        widget.event(mouse(MouseEventKind::Moved), now),
+        Outcome::Message(Changed(Some(1)))
+    );
+    assert_eq!(
+        widget.event(mouse(MouseEventKind::Moved), now),
+        Outcome::Handled
+    );
+    assert_eq!(
+        widget.event(mouse(MouseEventKind::Down(MouseButton::Left)), now),
+        Outcome::Message(Activated(1))
+    );
+    let options = TableOptions {
+        activate: false,
+        ..widget.options()
+    };
+    widget.configure(&options);
+    assert_eq!(
+        widget.event(mouse(MouseEventKind::Down(MouseButton::Left)), now),
+        Outcome::Handled
+    );
 }
