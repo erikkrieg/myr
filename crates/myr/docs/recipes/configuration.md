@@ -10,6 +10,7 @@
 - [Expose application settings](#expose-application-settings)
 - [Resolve before rendering](#resolve-before-rendering)
 - [Route user-defined screens](#route-user-defined-screens)
+- [Coordinate the config lifecycle](#coordinate-the-config-lifecycle)
 - [Reload without losing a draft](#reload-without-losing-a-draft)
 - [Place utility panes](#place-utility-panes)
 - [Validate without starting the TUI](#validate-without-starting-the-tui)
@@ -176,6 +177,42 @@ screen 'My overview' [table notes]
 
 The names `table` and `notes` refer to panes registered by that app. Your application's
 catalog determines which panes a user can place.
+
+## Coordinate the config lifecycle
+
+With `layout-config`, `ConfigRuntime` combines startup loading, a watcher, scoped
+editing and a `ConfigSession`. App models and retained widgets stay in your host.
+
+```rust,ignore
+let mut config = ConfigRuntime::load(
+    definition, Some(user_path),
+    Some(WatchOptions { allow_initial_missing: true, ..Default::default() }),
+    true,
+)?;
+// Report config.take_error() if startup used defaults after an invalid user file.
+```
+
+At each tick, call `config.poll(ready)` even while typing. Errors arrive immediately;
+valid candidates wait until `ready` and the theme preview has closed. Choose `ready`
+from your app's input, dialog and draft policy. Stage all host changes, then call
+`config.publish(candidate)`. Rejecting a candidate leaves the published config and
+palette intact. Use `config.session_mut()` in `ConfigView` and for framework drawing.
+
+| Host hook | Runtime operation |
+| --- | --- |
+| Scoped edit command | `edit_command(command, screen_name, pane_name)` |
+| Terminal editor handoff | `take_editor_request()` / `editor_finished(result)` |
+| Explicit reload | `request_reload()` |
+| Recoverable editor drafts | `with_editor(ConfigEditor::with_recovery(path))` |
+
+No path means ephemeral configuration. `watch: None` disables the worker; use
+`WatchOptions { poll_interval: None, .. }` for manual reload without automatic reads.
+The lower-level components remain available for custom lifecycles.
+
+A theme/editor save validates against the registered settings contracts before
+writing. Additional host validation happens when applying the resulting candidate;
+rejecting it retains the last good runtime state but does not undo the saved file.
+Put pure validation into the registered contracts whenever possible.
 
 ## Reload without losing a draft
 

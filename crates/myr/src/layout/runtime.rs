@@ -1,0 +1,343 @@
+use super::{
+    ApplicationDefinition, ConfigEditor, ConfigSession, ConfigWatcher, Configuration, EditScope,
+    Error, Overrides, Source, WatchOptions, read,
+};
+use std::{
+    path::{Path, PathBuf},
+    process::ExitStatus,
+};
+
+/// Coordinates optional user configuration without owning application models or widgets.
+/// Candidates remain unpublished until the host stages its changes and calls `publish`.
+pub struct ConfigRuntime {
+    definition: ApplicationDefinition,
+    path: Option<PathBuf>,
+    session: ConfigSession,
+    published: Configuration,
+    watcher: Option<ConfigWatcher>,
+    editor: ConfigEditor,
+    pending: Option<Configuration>,
+    error: Option<Error>,
+}
+impl ConfigRuntime {
+    /// Invalid user files fall back to embedded defaults and surface through `take_error`/`poll`.
+    /// `watch: None` disables the worker; `poll_interval: None` keeps manual reload available.
+    pub fn load(
+        definition: ApplicationDefinition,
+        path: Option<PathBuf>,
+        watch: Option<WatchOptions>,
+        color: bool,
+    ) -> Result<Self, Error> {
+        let defaults = definition.resolve(&Overrides::default())?;
+        let mut error = None;
+        let published = match path.as_deref() {
+            Some(path) if !path.try_exists().is_ok_and(|exists| !exists) => {
+                match read(path).and_then(|doc| definition.resolve(&doc.overrides)) {
+                    Ok(config) => config,
+                    Err(e) => {
+                        error = Some(e);
+                        defaults
+                    }
+                }
+            }
+            _ => defaults,
+        };
+        let watcher = match (path.as_ref(), watch) {
+            (Some(path), Some(options)) => Some(
+                ConfigWatcher::spawn(path, definition.clone(), options).map_err(|e| {
+                    Error::new(&Source::rust(path.display().to_string()), e.to_string())
+                })?,
+            ),
+            _ => None,
+        };
+        Ok(Self {
+            session: ConfigSession::new(definition.clone(), published.clone(), path.clone(), color),
+            definition,
+            path,
+            published,
+            watcher,
+            editor: ConfigEditor::default(),
+            pending: None,
+            error,
+        })
+    }
+    pub fn with_editor(mut self, editor: ConfigEditor) -> Self {
+        self.editor = editor;
+        self
+    }
+    pub fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+    pub fn session(&self) -> &ConfigSession {
+        &self.session
+    }
+    /// For `ConfigView` and framework pane events. Publish host changes through `ConfigRuntime`.
+    pub fn session_mut(&mut self) -> &mut ConfigSession {
+        &mut self.session
+    }
+    pub fn configuration(&self) -> &Configuration {
+        &self.published
+    }
+    pub fn take_error(&mut self) -> Option<Error> {
+        self.error.take()
+    }
+    pub fn request_reload(&self) -> bool {
+        self.watcher
+            .as_ref()
+            .is_some_and(ConfigWatcher::request_reload)
+    }
+    /// Poll even during input; errors surface immediately, valid updates wait for `ready`.
+    /// The framework theme preview also defers updates automatically.
+    pub fn poll(&mut self, ready: bool) -> Option<Result<Configuration, Error>> {
+        if let Some(result) = self.editor.poll(&self.definition) {
+            match result {
+                Ok(true) => {
+                    self.request_reload();
+                }
+                Err(e) => self.error = Some(e),
+                _ => (),
+            }
+        }
+        if let Some(result) = self.watcher.as_mut().and_then(ConfigWatcher::take_update) {
+            match result {
+                Ok(reload) => self.pending = Some(reload.configuration),
+                Err(e) => {
+                    self.pending = None;
+                    self.error = Some(e);
+                }
+            }
+        }
+        if let Some(candidate) = self.session.take_update() {
+            // A theme save may include concurrent host settings. Reconcile those before
+            // publishing the palette so rejecting them retains the complete last good state.
+            self.session.publish(self.published.clone());
+            self.pending = Some(candidate);
+            self.request_reload();
+        }
+        if let Some(error) = self.error.take() {
+            return Some(Err(error));
+        }
+        if ready && !self.session.active() {
+            self.pending.take().map(Ok)
+        } else {
+            None
+        }
+    }
+    /// Call only after all host validation and presentation staging succeeds.
+    pub fn publish(&mut self, candidate: Configuration) {
+        self.published = candidate.clone();
+        self.session.publish(candidate);
+    }
+    pub fn open_editor(
+        &mut self,
+        scope: EditScope,
+        context: Option<&str>,
+        editor: &str,
+    ) -> Result<(), Error> {
+        let path = self.path.as_deref().ok_or_else(|| {
+            Error::new(&Source::rust("configuration"), "No user configuration path")
+        })?;
+        self.editor
+            .open(&self.definition, path, scope, context, editor)
+    }
+    /// Handle the shared scoped edit commands; unknown commands return false.
+    pub fn edit_command(&mut self, command: &str, screen: &str, pane: &str) -> Result<bool, Error> {
+        if command == "discardConfig" {
+            self.editor.discard()?;
+            return Ok(true);
+        }
+        let Some(scope) = EditScope::from_command(command, screen, pane) else {
+            return Ok(false);
+        };
+        let editor = crate::editor::environment()
+            .map_err(|e| Error::new(&Source::rust("EDITOR"), e.to_string()))?;
+        self.open_editor(scope, Some(screen), &editor)?;
+        Ok(true)
+    }
+    pub fn take_editor_request(&mut self) -> Option<crate::editor::Request> {
+        self.editor
+            .take_command()
+            .map(crate::editor::Request::from_environment)
+    }
+    pub fn editor_finished(&mut self, result: std::io::Result<ExitStatus>) -> Result<bool, Error> {
+        let result = self.editor.finish(&self.definition, result);
+        self.request_reload();
+        result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        focus::{Focus, Kind, PaneId},
+        layout::*,
+        pane::PaneHost,
+    };
+    use ratatui::layout::Size;
+    use std::{
+        fs,
+        time::{Duration, Instant},
+    };
+    fn app() -> ApplicationDefinition {
+        ApplicationDefinition::new(
+            PaneCatalog::new(vec![PaneSpec {
+                name: "main".to_owned().into(),
+                id: PaneId("main"),
+                kind: Kind::Display,
+                minimum: Size::new(1, 1),
+                widget: WidgetSettings::default(),
+                defaults: PanePatch::default(),
+            }])
+            .unwrap(),
+            vec![ScreenSpec::new(
+                "home",
+                LayoutSpec::new(GridSpec::rows(&[&["main"]])),
+            )],
+        )
+    }
+    fn runtime(path: &Path) -> ConfigRuntime {
+        ConfigRuntime::load(
+            app(),
+            Some(path.to_owned()),
+            Some(WatchOptions {
+                allow_initial_missing: true,
+                poll_interval: None,
+                debounce: Duration::ZERO,
+            }),
+            true,
+        )
+        .unwrap()
+    }
+    fn next(runtime: &mut ConfigRuntime) -> Result<Configuration, Error> {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            if let Some(result) = runtime.poll(true) {
+                return result;
+            }
+            assert!(Instant::now() < deadline, "No configuration update");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    #[test]
+    fn config_runtime_defers_updates_rejects_invalid_files_and_recovers() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ui.myr");
+        let mut runtime = runtime(&path);
+        let initial = next(&mut runtime).unwrap();
+        runtime.publish(initial);
+        fs::write(&path, "app {theme:'paper'}").unwrap();
+        runtime.request_reload();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while runtime.pending.is_none() {
+            assert!(runtime.poll(false).is_none());
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(runtime.configuration().app().theme_name.value, "terminal");
+        let candidate = next(&mut runtime).unwrap();
+        assert_eq!(candidate.app().theme_name.value, "paper");
+        // Host rejection is simply not publishing; both layout and palette stay unchanged.
+        assert_eq!(
+            runtime.session().configuration().app().theme_name.value,
+            "terminal"
+        );
+        fs::write(&path, "pane main {border:'bad'}").unwrap();
+        runtime.request_reload();
+        assert!(next(&mut runtime).is_err());
+        fs::write(&path, "app {theme:'slate'}").unwrap();
+        runtime.request_reload();
+        let candidate = next(&mut runtime).unwrap();
+        runtime.publish(candidate);
+        assert_eq!(runtime.configuration().app().theme_name.value, "slate");
+    }
+    #[test]
+    fn config_runtime_invalid_startup_keeps_defaults_and_reports_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ui.myr");
+        fs::write(&path, "screen home [missing]").unwrap();
+        let mut runtime = ConfigRuntime::load(app(), Some(path), None, false).unwrap();
+        assert!(runtime.take_error().is_some());
+        assert!(runtime.poll(true).is_none());
+        assert!(runtime.configuration().screen("home").is_some());
+    }
+    #[test]
+    fn config_runtime_theme_save_waits_for_host_publication() {
+        use crossterm::event::{Event, KeyCode};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ui.myr");
+        let mut runtime = ConfigRuntime::load(app(), Some(path.clone()), None, true).unwrap();
+        let screen = runtime.configuration().screen("home").unwrap().clone();
+        let mut host = PaneHost::default();
+        let mut focus = Focus::new(screen.layout().panes(), PaneId("main")).unwrap();
+        runtime
+            .session_mut()
+            .action(crate::keys::Action::Custom("theme"));
+        for event in [
+            Event::Key(KeyCode::Char('/').into()),
+            Event::Paste("paper".into()),
+            Event::Key(KeyCode::Enter.into()),
+            Event::Key(KeyCode::Enter.into()),
+        ] {
+            ConfigView {
+                session: runtime.session_mut(),
+                screen: &screen,
+                host: &mut host,
+                focus: &mut focus,
+                terminal: Size::new(120, 35),
+            }
+            .event(&event);
+        }
+        assert!(fs::read_to_string(&path).unwrap().contains("paper"));
+        assert!(runtime.poll(false).is_none());
+        assert_eq!(
+            runtime.session().configuration().app().theme_name.value,
+            "terminal"
+        );
+        let saved = runtime.poll(true).unwrap().unwrap();
+        assert_eq!(saved.app().theme_name.value, "paper");
+        runtime.publish(saved);
+        assert_eq!(
+            runtime.session().configuration().app().theme_name.value,
+            "paper"
+        );
+    }
+    #[cfg(unix)]
+    #[test]
+    fn config_runtime_editor_syncs_and_requests_reload() {
+        use std::os::unix::process::ExitStatusExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ui.myr");
+        let mut runtime = runtime(&path);
+        next(&mut runtime).unwrap();
+        runtime
+            .open_editor(
+                EditScope::Pane("main".into()),
+                Some("home"),
+                "unused-editor",
+            )
+            .unwrap();
+        assert!(runtime.take_editor_request().is_some());
+        fs::write(
+            runtime.editor.buffer().unwrap().path(),
+            "pane main {title:'Edited'}",
+        )
+        .unwrap();
+        assert!(
+            runtime
+                .editor_finished(Ok(ExitStatus::from_raw(0)))
+                .unwrap()
+        );
+        let candidate = next(&mut runtime).unwrap();
+        assert_eq!(
+            candidate
+                .screen("home")
+                .unwrap()
+                .pane(PaneId("main"))
+                .unwrap()
+                .title
+                .value,
+            "Edited"
+        );
+    }
+}

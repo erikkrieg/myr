@@ -29,8 +29,12 @@ mod parser;
 mod reload;
 mod resolve;
 #[cfg(feature = "layout-config")]
+mod runtime;
+#[cfg(feature = "layout-config")]
 mod session;
 mod settings;
+#[cfg(feature = "layout-config")]
+pub use runtime::ConfigRuntime;
 #[cfg(feature = "layout-config")]
 pub use session::{ConfigSession, ConfigView};
 
