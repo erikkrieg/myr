@@ -338,6 +338,7 @@ fn pane_patch(node: Options) -> Result<PanePatch, Error> {
         match key.as_str() {
             "title" => patch.title = Some(located(node.string()?)),
             "border" => patch.border = Some(located(node.boolean()?)),
+            "focusable" => patch.focusable = Some(located(node.boolean()?)),
             "floating" => {
                 for (name, value) in fields(node)? {
                     match name.as_str() {

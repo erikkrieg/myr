@@ -1,7 +1,8 @@
-use super::PaneCatalog;
+use super::{PaneCatalog, PaneSettings};
 use crate::focus::{Focus, PaneId, Target};
 pub use myr_layout::{Comparison, Condition, Dimension, GridSpec, LayoutSpec};
 use ratatui::layout::{Rect, Size};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Debug)]
 struct Region {
@@ -29,6 +30,7 @@ pub struct Layout {
     default: Grid,
     variants: Vec<(Condition, Grid)>,
     floating: Vec<Target>,
+    focusable: BTreeMap<PaneId, bool>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TooSmall {
@@ -51,7 +53,11 @@ impl std::fmt::Display for TooSmall {
 }
 impl std::error::Error for TooSmall {}
 impl Grid {
-    fn bind(grid: &myr_layout::Grid, catalog: &PaneCatalog) -> Self {
+    fn bind(
+        grid: &myr_layout::Grid,
+        catalog: &PaneCatalog,
+        settings: &BTreeMap<PaneId, PaneSettings>,
+    ) -> Self {
         Self {
             columns: grid.columns(),
             rows: grid.rows(),
@@ -61,7 +67,8 @@ impl Grid {
                 .map(|region| {
                     let pane = catalog.get(&region.pane).expect("Validated pane catalog");
                     Region {
-                        target: Target::new(pane.id, pane.kind),
+                        target: Target::new(pane.id, pane.kind)
+                            .with_focusable(settings[&pane.id].focusable.value),
                         x: region.x,
                         y: region.y,
                         width: region.width,
@@ -107,30 +114,42 @@ impl Layout {
         layout: &myr_layout::Layout,
         floating: &[String],
         catalog: &PaneCatalog,
+        settings: &BTreeMap<PaneId, PaneSettings>,
     ) -> Self {
         let mut result = Self {
-            default: Grid::bind(layout.default_grid(), catalog),
+            default: Grid::bind(layout.default_grid(), catalog, settings),
+            focusable: settings
+                .iter()
+                .map(|(id, settings)| (*id, settings.focusable.value))
+                .collect(),
             floating: floating
                 .iter()
                 .map(|name| {
                     let pane = catalog.get(name).expect("Validated floating pane");
                     Target::new(pane.id, pane.kind)
+                        .with_focusable(settings[&pane.id].focusable.value)
                 })
                 .collect(),
             variants: layout
                 .variants()
                 .iter()
-                .map(|(condition, grid)| (condition.clone(), Grid::bind(grid, catalog)))
+                .map(|(condition, grid)| (condition.clone(), Grid::bind(grid, catalog, settings)))
                 .collect(),
         };
         for name in ["themes", "panes"] {
             if let Some(pane) = catalog.get(name)
                 && !result.panes().iter().any(|target| target.id == pane.id)
             {
-                result.floating.push(Target::new(pane.id, pane.kind));
+                result.floating.push(
+                    Target::new(pane.id, pane.kind)
+                        .with_focusable(settings[&pane.id].focusable.value),
+                );
             }
         }
         result
+    }
+    pub(crate) fn is_focusable(&self, id: PaneId) -> bool {
+        self.focusable.get(&id).copied().unwrap_or(false)
     }
     /// Conditions use the full terminal size; geometry uses the host's content area.
     pub fn select(&self, terminal: Size) -> &Grid {

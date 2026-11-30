@@ -44,6 +44,7 @@ impl<T> Setting<T> {
 pub struct PanePatch {
     pub title: Option<Located<String>>,
     pub border: Option<Located<bool>>,
+    pub focusable: Option<Located<bool>>,
     pub floating: FloatingPatch,
     pub widget: Options,
 }
@@ -55,6 +56,9 @@ impl PanePatch {
         if patch.border.is_some() {
             self.border.clone_from(&patch.border);
         }
+        if patch.focusable.is_some() {
+            self.focusable.clone_from(&patch.focusable);
+        }
         self.floating.overlay(&patch.floating);
         self.widget.overlay(&patch.widget, Layer::ApplicationPane);
     }
@@ -63,6 +67,7 @@ impl PanePatch {
 pub struct PaneSettings {
     pub title: Setting<String>,
     pub border: Setting<bool>,
+    pub focusable: Setting<bool>,
     pub floating: FloatingSettings,
     pub widget: Options,
 }

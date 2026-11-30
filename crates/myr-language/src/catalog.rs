@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, io::Read, path::Path};
 
 pub const VERSION: u32 = 6;
+pub const FOCUSABLE_HELP: &str = "Whether this pane accepts focus. Defaults to true. False keeps it in the layout while excluding it from keyboard/mouse routing, the pane chooser and floating activation.";
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Catalog {
@@ -250,6 +251,7 @@ impl Catalog {
                 source: settings.border.source.clone(),
                 layer: settings.border.layer,
             },
+            ["focusable"] => setting_node(&settings.focusable, |v| Value::Bool(*v)),
             ["floating", "width"] => {
                 setting_node(&settings.floating.width, |v| Value::Number(v.to_string()))
             }
@@ -275,10 +277,13 @@ impl Catalog {
             value: node.to_json5(),
             source: node.source,
             layer: node.layer,
-            description: self
-                .pane(pane)
-                .and_then(|p| p.settings.iter().find(|s| s.path == path))
-                .map(|s| s.description.clone()),
+            description: if path == ["focusable"] {
+                Some(FOCUSABLE_HELP.into())
+            } else {
+                self.pane(pane)
+                    .and_then(|p| p.settings.iter().find(|s| s.path == path))
+                    .map(|s| s.description.clone())
+            },
         })
     }
 }

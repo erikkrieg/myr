@@ -36,22 +36,16 @@ pub enum Kind {
     Button,
     Preview,
     Display,
-    /// Rendered content with no keyboard or mouse interaction.
-    Passive,
 }
 impl Kind {
-    pub fn is_focusable(self) -> bool {
-        self != Self::Passive
-    }
     fn supports(self, mode: Mode) -> bool {
-        self.is_focusable()
-            && (matches!(mode, Mode::Normal | Mode::Pane)
-                || match self {
-                    Self::Rows => matches!(mode, Mode::Visual | Mode::Filter),
-                    Self::List => mode == Mode::Filter,
-                    Self::Input => matches!(mode, Mode::Insert | Mode::Command),
-                    Self::Button | Self::Preview | Self::Display | Self::Passive => false,
-                })
+        matches!(mode, Mode::Normal | Mode::Pane)
+            || match self {
+                Self::Rows => matches!(mode, Mode::Visual | Mode::Filter),
+                Self::List => mode == Mode::Filter,
+                Self::Input => matches!(mode, Mode::Insert | Mode::Command),
+                Self::Button | Self::Preview | Self::Display => false,
+            }
     }
 }
 
@@ -67,6 +61,8 @@ pub struct Target {
     pub id: PaneId,
     pub kind: Kind,
     pub area: Rect,
+    /// Pane focus policy, independent of the widget kind.
+    pub focusable: bool,
 }
 impl Target {
     pub fn new(id: PaneId, kind: Kind) -> Self {
@@ -74,7 +70,12 @@ impl Target {
             id,
             kind,
             area: Rect::default(),
+            focusable: true,
         }
+    }
+    pub fn with_focusable(mut self, focusable: bool) -> Self {
+        self.focusable = focusable;
+        self
     }
 }
 
@@ -101,11 +102,24 @@ impl Scope {
         {
             return Err("Duplicate pane identity in focus scope");
         }
-        targets.retain(|target| target.kind.is_focusable());
+        let requested = targets
+            .iter()
+            .find(|target| target.id == active)
+            .ok_or("Focus target is missing")?;
+        let active = if requested.focusable {
+            active
+        } else {
+            targets
+                .iter()
+                .find(|target| target.focusable)
+                .ok_or("Focus scope needs at least one focusable target")?
+                .id
+        };
+        targets.retain(|target| target.focusable);
         let index = targets
             .iter()
             .position(|p| p.id == active)
-            .ok_or("Focus target is missing or passive")?;
+            .ok_or("Focus target is missing")?;
         if !targets[index].kind.supports(mode) {
             return Err("Pane does not support this mode");
         }
@@ -180,7 +194,7 @@ impl Focus {
     /// Replace the active scope's targets without discarding retained pane state.
     /// Keep focus/mode when supported; otherwise choose the first target in Normal mode.
     pub fn replace_targets(&mut self, mut targets: Vec<Target>) -> Result<(), &'static str> {
-        targets.retain(|target| target.kind.is_focusable());
+        targets.retain(|target| target.focusable);
         let context = self.context();
         let active = targets
             .iter()

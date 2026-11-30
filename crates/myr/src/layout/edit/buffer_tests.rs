@@ -914,3 +914,47 @@ fn floating_declarations_cannot_escape_screen_pane_edit_scope() {
     );
     assert!(!path.exists());
 }
+
+#[test]
+fn focusable_settings_round_trip_through_effective_scoped_buffers() {
+    let app = application();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("ui.myr");
+    let mut buffer = app
+        .prepare_buffer(&path, EditScope::Pane("table".into()), Some("Overview"))
+        .unwrap();
+    let original = fs::read_to_string(buffer.path()).unwrap();
+    assert!(original.contains("\"focusable\": true"));
+    write(
+        &buffer,
+        &original.replace("\"focusable\": true", "\"focusable\": false"),
+    );
+    assert!(buffer.sync(&app).unwrap());
+    let saved = parse("ui.myr", &fs::read_to_string(&path).unwrap()).unwrap();
+    let patch = &saved.overrides.panes["table"].value;
+    assert!(!patch.focusable.as_ref().unwrap().value);
+    assert!(patch.border.is_none() && patch.title.is_none());
+    assert!(
+        !app.resolve(&saved.overrides)
+            .unwrap()
+            .screen("Overview")
+            .unwrap()
+            .pane(crate::focus::PaneId("table"))
+            .unwrap()
+            .focusable
+            .value
+    );
+    write(&buffer, "pane table {}");
+    assert!(buffer.sync(&app).unwrap());
+    assert!(
+        app.validate_file(&path)
+            .unwrap()
+            .configuration
+            .screen("Overview")
+            .unwrap()
+            .pane(crate::focus::PaneId("table"))
+            .unwrap()
+            .focusable
+            .value
+    );
+}

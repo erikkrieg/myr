@@ -318,6 +318,7 @@ pub fn resolve_with_settings(
         for pane in catalog.panes.values() {
             let mut title = Setting::default(pane.name.value.clone());
             let mut border = Setting::default(true);
+            let mut focusable = Setting::default(true);
             let mut floating = FloatingSettings::default();
             let mut values = pane.widget.clone();
             values.set_layer(Layer::ApplicationPane);
@@ -343,6 +344,7 @@ pub fn resolve_with_settings(
                 if let Some(patch) = patch {
                     title.apply(&patch.title, layer);
                     border.apply(&patch.border, layer);
+                    focusable.apply(&patch.focusable, layer);
                     floating.apply(&patch.floating, layer)?;
                     values.overlay(&patch.widget, layer);
                 }
@@ -356,6 +358,7 @@ pub fn resolve_with_settings(
             let settings = PaneSettings {
                 title,
                 border,
+                focusable,
                 floating,
                 widget: values,
             };

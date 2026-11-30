@@ -190,7 +190,8 @@ It creates no screen history and performs no loads, saves, or domain actions.
 The pane's existing `floating: {position, width, height}` setting controls its
 rectangle. This is separate from the screen's `floating: ['name']` membership.
 An open float survives resize and valid reload until dismissed, even if its pane
-moves into the grid or is removed from screen membership. It is drawn only once.
+moves into the grid or is removed from screen membership. Setting its `focusable`
+option to `false` closes it and restores screen focus. It is drawn only once.
 Invalid candidates leave the last good layout active.
 
 ## Settings
@@ -199,6 +200,7 @@ Invalid candidates leave the last good layout active.
 {
   title: 'documents',
   border: true,
+  focusable: true,
   floating: {position: 'center', width: 90, height: 26},
   previewLines: 8,
 }
@@ -206,9 +208,16 @@ Invalid candidates leave the last good layout active.
 
 | Layer of the UI | Keys |
 | --- | --- |
-| Pane appearance | `title`, `border`, `floating` |
+| Pane settings | `title`, `border`, `focusable`, `floating` |
 | Widget behavior | All other keys, according to the app's declared contract |
 | Screen options | `title`, `panes` (per-pane settings), `floating` (optional pane names) |
+
+`focusable` defaults to `true`. For a status summary, use
+`pane status { focusable: false }`: it stays visible but is skipped by keyboard
+focus, mouse routing and the pane chooser, and cannot open as a float. The setting
+uses normal pane/screen precedence and live reload. For example,
+`screen home { panes: { status: { focusable: true } } }` enables it on one screen.
+Focusability is independent of the widget kind; enabling it does not add actions.
 
 Apps may expose arbitrary nested JSON5, including comments, trailing commas,
 quoted/unquoted keys, hex numbers, `Infinity`, and `NaN`. A typed widget decoder can

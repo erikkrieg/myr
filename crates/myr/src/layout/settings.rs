@@ -6,6 +6,7 @@ pub use myr_layout::{FloatingPatch, FloatingPosition, Layer, PanePatch, Setting}
 pub struct PaneSettings {
     pub title: Setting<String>,
     pub border: Setting<bool>,
+    pub focusable: Setting<bool>,
     pub floating: FloatingSettings,
     pub widget: ResolvedWidgetSettings,
 }

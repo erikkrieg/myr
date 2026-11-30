@@ -19,6 +19,9 @@ pub(super) fn patch_options(patch: &PanePatch) -> Options {
     if let Some(border) = &patch.border {
         result.insert("border".into(), border.value.into());
     }
+    if let Some(focusable) = &patch.focusable {
+        result.insert("focusable".into(), focusable.value.into());
+    }
     let mut floating = std::collections::BTreeMap::new();
     if let Some(position) = &patch.floating.position {
         floating.insert("position", position_name(position.value).into());
@@ -58,6 +61,7 @@ fn pane_options(
     let mut options = Options::object([
         ("title", Options::from(name)),
         ("border", true.into()),
+        ("focusable", true.into()),
         (
             "floating",
             Options::object([

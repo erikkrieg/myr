@@ -135,13 +135,18 @@ impl OpenDocument {
                 return json!(names.into_iter().map(|name| json!({"label":name,"kind":6,"insertText":serde_json::to_string(name).unwrap()})).collect::<Vec<_>>());
             }
         }
-        if let Some((pane, path)) = self.setting_context(offset, false)
-            && let Some(metadata) = self.catalog.as_ref().and_then(|c| c.pane(&pane))
-        {
-            return json!(metadata.settings.iter().filter(|s| s.path.len() == path.len()+1 && s.path.starts_with(&path)).map(|s| {
+        if let Some((pane, path)) = self.setting_context(offset, false) {
+            let mut items = Vec::new();
+            if path.is_empty() {
+                items.push(json!({"label":"focusable","kind":10,"detail":"Boolean","documentation":layout::catalog::FOCUSABLE_HELP}));
+            }
+            if let Some(metadata) = self.catalog.as_ref().and_then(|c| c.pane(&pane)) {
+                items.extend(metadata.settings.iter().filter(|s| s.path.len() == path.len()+1 && s.path.starts_with(&path) && s.path != ["focusable"]).map(|s| {
                     let key = s.path.last().unwrap();
                     json!({"label":key,"kind":10,"documentation":s.description,"detail":format!("{:?}",s.kind),"insertText":serde_json::to_string(key).unwrap()})
-                }).collect::<Vec<_>>());
+                }));
+            }
+            return json!(items);
         }
         let Some(grid) = completion_context(
             &self.text[self
@@ -407,6 +412,9 @@ impl OpenDocument {
         {
             let document = &self.parsed;
             let mut lines = vec![];
+            if path == ["focusable"] {
+                lines.push(layout::catalog::FOCUSABLE_HELP.into());
+            }
             if let Some(setting) = catalog
                 .pane(&pane)
                 .and_then(|p| p.settings.iter().find(|s| s.path == path))
@@ -633,6 +641,59 @@ fn option_path(node: &myr_layout::Options, offset: usize, value: bool) -> Vec<St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn focusable_completion_and_hover_use_shared_pane_settings() {
+        use myr_layout::*;
+        let app = ApplicationDefinition::new(
+            PaneCatalog::new(vec![PaneSpec {
+                name: "notes".to_owned().into(),
+                minimum: Size::new(1, 1),
+                widget: Options::default(),
+                defaults: PanePatch::default(),
+            }])
+            .unwrap(),
+            vec![ScreenSpec::new(
+                "home",
+                LayoutSpec::new(GridSpec::rows(&[&["notes"]])),
+            )],
+        );
+        let catalog = Arc::new(Catalog::new("Synthetic", &app));
+        let text = "pane notes { }";
+        let doc = OpenDocument::new("user.myr", 1, text.into());
+        assert!(
+            doc.completion(position(text, text.find('}').unwrap() - 1))
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["label"] == "focusable")
+        );
+        let text = "pane notes { focusable: false }";
+        let doc = OpenDocument::new("user.myr", 2, text.into()).with_catalog(Some(catalog));
+        assert!(doc.diagnostics().is_empty());
+        let hover = doc
+            .hover(position(text, text.find("false").unwrap() + 1))
+            .to_string();
+        assert!(
+            hover.contains("false")
+                && hover.contains("UserPane")
+                && hover.contains("Defaults to true"),
+            "{hover}"
+        );
+        let formatted = doc.formatting();
+        let formatted = formatted.as_array().unwrap();
+        if let Some(edit) = formatted.first() {
+            let parsed = layout::parse("formatted.myr", edit["newText"].as_str().unwrap()).unwrap();
+            assert!(
+                !parsed.overrides.panes["notes"]
+                    .value
+                    .focusable
+                    .as_ref()
+                    .unwrap()
+                    .value
+            );
+        }
+    }
 
     #[test]
     fn case_warnings_use_shared_catalog_analysis_and_clear_after_exact_override() {

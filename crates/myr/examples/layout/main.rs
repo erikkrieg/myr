@@ -435,6 +435,7 @@ impl Application for App {
                 id,
                 kind: page.active_focus().context().kind,
                 area: bounds,
+                focusable: true,
             };
             render::pane(
                 page,

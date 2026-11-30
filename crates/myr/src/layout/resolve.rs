@@ -271,6 +271,7 @@ fn resolve_with_settings(
                 PaneSettings {
                     title: values.title.clone(),
                     border: values.border.clone(),
+                    focusable: values.focusable.clone(),
                     floating: FloatingSettings(values.floating.clone()),
                     widget: pane.widget.resolve(values.widget.clone())?,
                 },
@@ -281,7 +282,7 @@ fn resolve_with_settings(
             ResolvedScreen {
                 name: screen.name().to_owned(),
                 title: screen.title().clone(),
-                layout: Layout::bind(screen.layout(), &screen.floating().value, catalog),
+                layout: Layout::bind(screen.layout(), &screen.floating().value, catalog, &panes),
                 layout_source: screen.layout_source().clone(),
                 panes,
             },

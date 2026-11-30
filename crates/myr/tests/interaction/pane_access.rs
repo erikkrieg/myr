@@ -434,14 +434,13 @@ fn passive_panes_render_but_cannot_be_focused_or_opened() {
             .map(|id| PaneSpec {
                 name: id.0.to_owned().into(),
                 id,
-                kind: if id == TABLE {
-                    Kind::Display
-                } else {
-                    Kind::Passive
-                },
+                kind: Kind::Display,
                 minimum: Size::new(1, 1),
                 widget: WidgetSettings::default(),
-                defaults: PanePatch::default(),
+                defaults: PanePatch {
+                    focusable: Some((id == TABLE).into()),
+                    ..Default::default()
+                },
             })
             .collect(),
     )
@@ -504,10 +503,16 @@ fn passive_panes_render_but_cannot_be_focused_or_opened() {
 fn passive_focus_scopes_reject_invalid_activation_and_keep_valid_fallbacks() {
     use myr::focus::Target;
     let active = Target::new(TABLE, Kind::Display);
-    let passive = Target::new(SUMMARY, Kind::Passive);
+    let passive = Target::new(SUMMARY, Kind::Display).with_focusable(false);
     let next = Target::new(NOTE, Kind::Input);
     assert!(Focus::new(vec![passive], SUMMARY).is_err());
-    assert!(Focus::new(vec![passive, active], SUMMARY).is_err());
+    assert_eq!(
+        Focus::new(vec![passive, active], SUMMARY)
+            .unwrap()
+            .context()
+            .pane,
+        TABLE
+    );
     let mut focus = Focus::new(vec![passive, active], TABLE).unwrap();
     assert!(focus.push(vec![passive], SUMMARY, Mode::Normal).is_err());
     assert_eq!(focus.context().pane, TABLE);
@@ -517,4 +522,80 @@ fn passive_focus_scopes_reject_invalid_activation_and_keep_valid_fallbacks() {
     assert!(focus.replace_targets(vec![passive]).is_err());
     assert_eq!(focus.context().pane, NOTE);
     assert_eq!(focus.context().mode, Mode::Insert);
+}
+
+#[cfg(feature = "layout-config")]
+#[test]
+fn focusable_settings_follow_layers_and_disable_an_open_float_on_reload() {
+    let catalog = PaneCatalog::new(
+        [TABLE, NOTE, SUMMARY]
+            .into_iter()
+            .map(|id| PaneSpec {
+                name: id.0.to_owned().into(),
+                id,
+                kind: Kind::Display,
+                minimum: Size::new(1, 1),
+                widget: WidgetSettings::default(),
+                defaults: PanePatch::default(),
+            })
+            .collect(),
+    )
+    .unwrap();
+    let app = parse(
+        "app.myr",
+        "pane summary {focusable:false} screen main {floating:['note']} [table summary]",
+    )
+    .unwrap()
+    .application(&catalog)
+    .unwrap();
+    let base = app.resolve(&Overrides::default()).unwrap();
+    assert!(
+        !base
+            .screen("main")
+            .unwrap()
+            .pane(SUMMARY)
+            .unwrap()
+            .focusable
+            .value
+    );
+    assert!(
+        base.screen("main")
+            .unwrap()
+            .pane(TABLE)
+            .unwrap()
+            .focusable
+            .value
+    );
+    for floating in ["['note']", "[]"] {
+        let enabled = parse("user.myr", "pane summary {focusable:true}").unwrap();
+        let enabled = app.resolve(&enabled.overrides).unwrap();
+        let screen = enabled.screen("main").unwrap();
+        assert_eq!(
+            screen.pane(SUMMARY).unwrap().focusable.layer,
+            Layer::UserPane
+        );
+        let mut focus = Focus::new(screen.layout().panes(), SUMMARY).unwrap();
+        let mut host = PaneHost::<()>::default();
+        assert!(host.open(NOTE, screen.layout(), Size::new(80, 20), &mut focus));
+        let disabled = parse("user.myr", &format!("pane summary {{focusable:true}} screen main {{floating:{floating},panes:{{summary:{{focusable:false}},note:{{focusable:false}}}}}}" )).unwrap();
+        let disabled = app.resolve(&disabled.overrides).unwrap();
+        let screen = disabled.screen("main").unwrap();
+        assert_eq!(
+            screen.pane(SUMMARY).unwrap().focusable.layer,
+            Layer::UserScreen
+        );
+        focus.replace_targets(screen.layout().panes()).unwrap();
+        host.arrange(
+            screen.layout(),
+            Size::new(80, 20),
+            Rect::new(0, 0, 80, 20),
+            &mut focus,
+        )
+        .unwrap();
+        assert!(host.floating().is_none());
+        assert_eq!(focus.context().pane, TABLE);
+    }
+    let invalid = parse("bad.myr", "pane summary {focusable:'no'}").unwrap_err();
+    assert_eq!(invalid.message, "Expected true or false");
+    assert_eq!(invalid.source.name, "bad.myr");
 }
