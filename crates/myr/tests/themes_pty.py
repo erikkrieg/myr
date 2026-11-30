@@ -187,6 +187,19 @@ def picker_workflow(binary, artifacts, workbench=False):
             reopened.close()
 
 
+def palette_border(ui):
+    y = next(y for y, line in enumerate(ui.screen.display) if "Palette" in line)
+    line = ui.screen.display[y]
+    left = line.rfind("┌", 0, line.index("Palette"))
+    right = line.index("┐", left)
+    reference = ui.screen.buffer[y + 1][left]
+    expected = (reference.fg, reference.bg, reference.bold, reference.dim)
+    assert reference.data == "│" and reference.dim and not reference.bold
+    for x, row in [*((x, y) for x in range(left, right + 1)), (right, y + 1)]:
+        cell = ui.screen.buffer[row][x]
+        assert (cell.fg, cell.bg, cell.bold, cell.dim) == expected, (x, row, cell)
+
+
 def palette_preview(binary, artifacts):
     for width, monochrome in [(80, False), (120, False), (80, True)]:
         with TemporaryDirectory(prefix="myr-palette-preview-") as directory:
@@ -201,15 +214,19 @@ def palette_preview(binary, artifacts):
                 ui.wait("Palette")
                 ui.wait("#f080cb")
                 ui.wait("codeLiteral")
+                palette_border(ui)
+                ui.screenshot(artifacts, f"palette-lavender-{width}-{'mono' if monochrome else 'color'}", scale=2)
                 palette_row = next(y for y, line in enumerate(ui.screen.display) if "Palette" in line)
                 theme_row = next(y for y, line in enumerate(ui.screen.display) if "lavender" in line and "Dark" in line)
                 assert (palette_row < theme_row) == (width >= 120)
                 ui.send("/catppuccin-latte")
                 ui.wait("#7e29ee")
+                palette_border(ui)
                 ui.screenshot(artifacts, f"palette-latte-{width}-{'mono' if monochrome else 'color'}", scale=2)
                 ui.send("\x1b")
                 ui.send("/custom")
                 ui.wait("accent2     177")
+                palette_border(ui)
                 ui.screenshot(artifacts, f"palette-custom-{width}-{'mono' if monochrome else 'color'}", scale=2)
                 if monochrome:
                     assert b"38;2;" not in ui.raw and b"48;2;" not in ui.raw

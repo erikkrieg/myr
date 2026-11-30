@@ -47,7 +47,7 @@ impl PalettePreview {
             .padding(Padding::uniform(1))
             .style(theme.base_style())
             .border_style(theme.style(Role::Muted))
-            .title(theme.line(" Palette ", Role::Strong));
+            .title(theme.line(" Palette ", Role::Muted));
         let body = group.inner(area);
         frame.render_widget(group, area);
         let lines = match choice {
