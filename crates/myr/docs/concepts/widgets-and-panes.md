@@ -154,6 +154,30 @@ and `view(catalog, route, theme)`. That adapter also completes `goto` destinatio
 and returns `CommandResult::Destination`. Both paths share the same palette;
 command-only apps need no route or screen catalog.
 
+For a command-only app, `UtilityPanes` coordinates help and commands together:
+
+```rust,ignore
+let mut utilities = UtilityPanes::new(HELP, COMMANDS, RECORDS, theme)?;
+utilities.refresh(active_pane, &active_actions, ["Focused pane", "Screen", "App"], theme)?;
+```
+
+Register `HelpPane::spec` and `CommandDialog::spec` as usual. Use `utilities.widget(id)`
+for input/discovery and `utilities.draw(...)` for configured drawing. The host opens
+both through its existing `PaneHost`; users can place either in a grid or float.
+Refresh from the active app widget before opening one and while utilities are unfocused.
+Help and command navigation retains that source, including when switching between them.
+
+`utilities.complete(message)` returns an optional `UtilityReturn`. Its `restore(...)`
+method resumes the originating pane through `PaneHost`, then returns an optional
+`UtilityIntent` for the app to dispatch. Reset the host's key sequence and send plain
+actions through the same widget dispatcher; interpret invocation arguments in app logic.
+Cancellation retains the command draft; acceptance resets it. Help keeps its filter
+and scroll across refreshes. If the origin disappeared, restoration keeps visible focus and drops the intent
+rather than sending it to unrelated content.
+
+Apps with route-aware completion can continue composing `CommandDialog<R>` and
+`CommandView` directly; the helper does not own routes or interpret app commands.
+
 ## Settings belong to the widget contract
 
 Suppose a custom document widget uses a table internally. Its public settings

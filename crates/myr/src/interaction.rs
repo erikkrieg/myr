@@ -1,8 +1,10 @@
 //! Optional compositions. Hosts choose layout, commands and persistence behavior.
 mod command_dialog;
 mod input_dispatch;
+mod utilities;
 pub use command_dialog::{CommandDialog, CommandResult, CommandSettings, CommandView};
 pub use input_dispatch::{ActiveInput, InputDispatcher, InputResult};
+pub use utilities::{UtilityIntent, UtilityMessage, UtilityPanes, UtilityReturn};
 
 use crate::{
     commands::{Commands, arguments},

@@ -1,0 +1,330 @@
+use super::{CommandDialog, CommandResult};
+use crate::{
+    actions::ActionCatalog,
+    commands::Commands,
+    focus::{Focus, PaneId},
+    help::{Help, HelpPane},
+    keys::Action,
+    layout::{Error, Layout, PaneSettings},
+    pane::{PaneHost, Presentation},
+    theme::Theme,
+    widget::WidgetRef,
+};
+use ratatui::{Frame, layout::Size};
+
+/// Optional lifecycle for ordinary help and command-only panes.
+/// Apps still supply the active actions, scope labels, IDs and pane settings.
+pub struct UtilityPanes {
+    pub help: HelpPane,
+    pub commands: CommandDialog,
+    help_id: PaneId,
+    commands_id: PaneId,
+    origin: PaneId,
+}
+pub enum UtilityMessage {
+    Help(Action),
+    Command(CommandResult<()>),
+}
+#[derive(Debug, PartialEq, Eq)]
+pub enum UtilityIntent {
+    Action(Action),
+    Invocation(Action, String),
+}
+pub struct UtilityReturn {
+    pub origin: PaneId,
+    pub intent: Option<UtilityIntent>,
+}
+impl UtilityReturn {
+    /// Resume the originating fixed or floating pane. If it disappeared, keep visible focus
+    /// and drop the intent rather than dispatching it to unrelated content.
+    pub fn restore(
+        self,
+        host: &mut PaneHost<()>,
+        focus: &mut Focus,
+        layout: &Layout,
+        terminal: Size,
+    ) -> Option<UtilityIntent> {
+        if !host.open(self.origin, layout, terminal, focus) {
+            host.close(focus);
+            focus.ensure_visible();
+            return None;
+        }
+        self.intent
+    }
+}
+impl UtilityPanes {
+    pub fn new(
+        help: PaneId,
+        commands: PaneId,
+        origin: PaneId,
+        theme: Theme,
+    ) -> Result<Self, String> {
+        if help == commands || origin == help || origin == commands {
+            return Err(
+                "Utility pane IDs must be distinct from each other and the initial origin".into(),
+            );
+        }
+        Ok(Self {
+            help: HelpPane::new(Help::new(&[])),
+            commands: CommandDialog::from_commands(Commands::new(vec![])?, theme),
+            help_id: help,
+            commands_id: commands,
+            origin,
+        })
+    }
+    pub fn owns(&self, id: PaneId) -> bool {
+        id == self.help_id || id == self.commands_id
+    }
+    pub fn origin(&self) -> PaneId {
+        self.origin
+    }
+    /// Refresh from the active app widget before opening a utility and while it is unfocused.
+    /// Utility-to-utility navigation retains the original context instead of describing itself.
+    pub fn refresh(
+        &mut self,
+        source: PaneId,
+        actions: &ActionCatalog,
+        scopes: [&str; 3],
+        theme: Theme,
+    ) -> Result<(), String> {
+        if self.owns(source) {
+            return Ok(());
+        }
+        let commands = actions.commands()?;
+        self.help
+            .update(actions.help(scopes[0], scopes[1], scopes[2]));
+        self.commands.update_actions(commands, theme);
+        self.origin = source;
+        Ok(())
+    }
+    pub fn widget(&mut self, id: PaneId) -> Option<WidgetRef<'_, UtilityMessage>> {
+        if id == self.help_id {
+            Some(WidgetRef::new(&mut self.help, UtilityMessage::Help))
+        } else if id == self.commands_id {
+            Some(WidgetRef::new(&mut self.commands, UtilityMessage::Command))
+        } else {
+            None
+        }
+    }
+    /// Apply normal pane settings and draw once; no separate overlay or focus stack.
+    pub fn draw(
+        &mut self,
+        frame: &mut Frame,
+        id: PaneId,
+        settings: &PaneSettings,
+        presentation: Presentation,
+    ) -> Option<Result<(), Error>> {
+        if id == self.help_id {
+            Some(self.help.draw(frame, settings, presentation))
+        } else if id == self.commands_id {
+            Some(self.commands.draw(frame, settings, presentation))
+        } else {
+            None
+        }
+    }
+    /// Successful command acceptance clears its draft. Cancellation retains it.
+    pub fn complete(&mut self, message: UtilityMessage) -> Option<UtilityReturn> {
+        let intent = match message {
+            UtilityMessage::Help(Action::Escape)
+            | UtilityMessage::Command(CommandResult::Close) => None,
+            UtilityMessage::Help(action) => Some(UtilityIntent::Action(action)),
+            UtilityMessage::Command(CommandResult::Action(action)) => {
+                self.commands.reset_input();
+                Some(UtilityIntent::Action(action))
+            }
+            UtilityMessage::Command(CommandResult::Invocation(action, args)) => {
+                self.commands.reset_input();
+                Some(UtilityIntent::Invocation(action, args))
+            }
+            UtilityMessage::Command(CommandResult::None | CommandResult::Destination(())) => {
+                return None;
+            }
+        };
+        Some(UtilityReturn {
+            origin: self.origin,
+            intent,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        Widget,
+        commands::Command,
+        crossterm::event::KeyCode,
+        focus::Kind,
+        layout::*,
+        widget::{Event, Outcome},
+    };
+    use std::time::Instant;
+    const HELP: PaneId = PaneId("help");
+    const COMMANDS: PaneId = PaneId("commands");
+    const RECORDS: PaneId = PaneId("records");
+    fn actions() -> ActionCatalog {
+        ActionCatalog::new(vec![
+            Command::new("cd", "Change directory", Action::Custom("cd"))
+                .with_arguments()
+                .into(),
+        ])
+    }
+    fn config(floating: bool) -> Configuration {
+        let panes = PaneCatalog::new(vec![
+            HelpPane::spec("help", HELP),
+            CommandDialog::<()>::spec("commands", COMMANDS),
+            PaneSpec {
+                name: "records".to_owned().into(),
+                id: RECORDS,
+                kind: Kind::Display,
+                minimum: Size::new(1, 1),
+                widget: WidgetSettings::default(),
+                defaults: PanePatch::default(),
+            },
+        ])
+        .unwrap();
+        let mut grid = LayoutSpec::new(GridSpec::rows(&[&["records", "help", "commands"]]));
+        if floating {
+            grid.variants.push((
+                Condition::Compare(Dimension::Cols, Comparison::Less, 50).into(),
+                GridSpec::rows(&[&["help"]]).into(),
+            ));
+            grid.variants.push((
+                Condition::Compare(Dimension::Cols, Comparison::Less, 100).into(),
+                GridSpec::rows(&[&["records"]]).into(),
+            ));
+        }
+        resolve(
+            &panes,
+            &[ScreenSpec::new("home", grid)],
+            &Overrides::default(),
+        )
+        .unwrap()
+    }
+    fn send(utilities: &mut UtilityPanes, id: PaneId, event: Event) -> Option<UtilityMessage> {
+        utilities
+            .widget(id)
+            .unwrap()
+            .event(event, Instant::now())
+            .message()
+    }
+    #[test]
+    fn utility_panes_preserve_cancelled_drafts_and_return_arguments_to_fixed_or_floating_origin() {
+        for width in [120, 80, 40] {
+            let config = config(true);
+            let layout = config.screen("home").unwrap().layout();
+            let size = Size::new(width, 30);
+            let mut host = PaneHost::default();
+            let mut focus = Focus::new(layout.panes(), RECORDS).unwrap();
+            let mut utilities =
+                UtilityPanes::new(HELP, COMMANDS, RECORDS, Theme::new(false)).unwrap();
+            utilities
+                .refresh(
+                    RECORDS,
+                    &actions(),
+                    ["Pane", "Screen", "App"],
+                    Theme::new(false),
+                )
+                .unwrap();
+            host.open(COMMANDS, layout, size, &mut focus);
+            send(
+                &mut utilities,
+                COMMANDS,
+                Event::Paste("cd folder with spaces".into()),
+            );
+            let close = send(&mut utilities, COMMANDS, Event::Key(KeyCode::Esc.into())).unwrap();
+            assert!(
+                utilities
+                    .complete(close)
+                    .unwrap()
+                    .restore(&mut host, &mut focus, layout, size)
+                    .is_none()
+            );
+            assert_eq!(host.focus(&focus).context().pane, RECORDS);
+            host.open(COMMANDS, layout, size, &mut focus);
+            let accepted =
+                send(&mut utilities, COMMANDS, Event::Key(KeyCode::Enter.into())).unwrap();
+            assert_eq!(
+                utilities
+                    .complete(accepted)
+                    .unwrap()
+                    .restore(&mut host, &mut focus, layout, size),
+                Some(UtilityIntent::Invocation(
+                    Action::Custom("cd"),
+                    "folder with spaces".into()
+                ))
+            );
+            assert_eq!(host.focus(&focus).context().pane, RECORDS);
+            // The accepted draft was cleared; an empty query now accepts cd without arguments.
+            let accepted =
+                send(&mut utilities, COMMANDS, Event::Key(KeyCode::Enter.into())).unwrap();
+            assert_eq!(
+                utilities.complete(accepted).unwrap().intent,
+                Some(UtilityIntent::Action(Action::Custom("cd")))
+            );
+        }
+    }
+    #[test]
+    fn utility_panes_never_dispatch_to_a_fallback_when_the_origin_disappears() {
+        let config = config(true);
+        let layout = config.screen("home").unwrap().layout();
+        let mut host = PaneHost::default();
+        let mut focus = Focus::new(layout.panes(), RECORDS).unwrap();
+        let size = Size::new(80, 30);
+        host.open(COMMANDS, layout, size, &mut focus);
+        let returned = UtilityReturn {
+            origin: PaneId("removed"),
+            intent: Some(UtilityIntent::Action(Action::Accept)),
+        };
+        assert!(
+            returned
+                .restore(&mut host, &mut focus, layout, size)
+                .is_none()
+        );
+        assert!(host.floating().is_none());
+        assert_eq!(host.focus(&focus).context().pane, RECORDS);
+    }
+    #[test]
+    fn utility_panes_keep_help_context_and_filter_when_switching_utilities() {
+        let theme = Theme::new(false);
+        let mut utilities = UtilityPanes::new(HELP, COMMANDS, RECORDS, theme).unwrap();
+        utilities
+            .refresh(RECORDS, &actions(), ["Pane", "Screen", "App"], theme)
+            .unwrap();
+        send(&mut utilities, HELP, Event::Action(Action::Filter, 1));
+        send(&mut utilities, HELP, Event::Paste("directory".into()));
+        send(&mut utilities, HELP, Event::Action(Action::Accept, 1));
+        utilities
+            .refresh(HELP, &ActionCatalog::new(vec![]), ["Wrong", "", ""], theme)
+            .unwrap();
+        utilities
+            .refresh(
+                COMMANDS,
+                &ActionCatalog::new(vec![]),
+                ["Wrong", "", ""],
+                theme,
+            )
+            .unwrap();
+        assert_eq!(utilities.origin(), RECORDS);
+        assert_eq!(utilities.help.query(), "directory");
+        assert!(
+            utilities
+                .help
+                .lines(theme, 100)
+                .iter()
+                .any(|l| l.to_string().contains("Change directory"))
+        );
+        let result = send(&mut utilities, HELP, Event::Action(Action::Escape, 1)).unwrap();
+        let returned = utilities.complete(result).unwrap();
+        assert_eq!(returned.origin, RECORDS);
+        assert_eq!(returned.intent, None);
+        assert!(utilities.widget(PaneId("unknown")).is_none());
+        assert!(matches!(
+            utilities
+                .widget(HELP)
+                .unwrap()
+                .event(Event::Paste("ignored".into()), Instant::now()),
+            Outcome::Ignored
+        ));
+    }
+}
