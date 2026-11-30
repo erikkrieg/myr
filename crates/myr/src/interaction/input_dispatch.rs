@@ -6,7 +6,7 @@ use crate::{
     pane::PaneHost,
     widget::{Event, Outcome},
 };
-use crossterm::event::{KeyEventKind, MouseEvent, MouseEventKind};
+use crossterm::event::{KeyEventKind, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
 use std::time::Instant;
 
@@ -75,17 +75,26 @@ impl<M> InputResult<M> {
     }
 }
 
+#[derive(Clone, Copy)]
+struct PointerCapture {
+    context: Context,
+    floating: Option<PaneId>,
+    button: MouseButton,
+}
+
 /// Resolves widget bindings before host bindings and returns unconsumed app actions.
 /// Domain work and selection of the retained widget remain with the host.
 pub struct InputDispatcher {
     keymap: Keymap,
     keys: Keys,
+    pointer: Option<PointerCapture>,
 }
 impl InputDispatcher {
     pub fn new(keymap: Keymap) -> Self {
         Self {
             keymap,
             keys: Keys::default(),
+            pointer: None,
         }
     }
     pub fn set_keymap(&mut self, keymap: Keymap) {
@@ -94,6 +103,20 @@ impl InputDispatcher {
     }
     pub fn reset(&mut self) {
         self.keys.reset();
+    }
+    /// Current owner and button. Capture does not move keyboard focus.
+    pub fn captured_pointer(&self) -> Option<(PaneId, MouseButton)> {
+        self.pointer.map(|p| (p.context.pane, p.button))
+    }
+    /// Clear capture and return its owner for `Event::PointerCancelled` delivery.
+    /// Call before changing routes or replacing retained widgets outside the runner.
+    pub fn take_pointer_capture(&mut self) -> Option<(PaneId, MouseButton)> {
+        self.pointer.take().map(|p| (p.context.pane, p.button))
+    }
+    pub fn pointer_is_valid<W>(&self, host: &PaneHost<W>, screen: &Focus) -> bool {
+        self.pointer.is_none_or(|p| {
+            host.focus(screen).context() == p.context && host.floating() == p.floating
+        })
     }
     pub fn pending_label(&self) -> String {
         self.keys.pending_label()
@@ -136,15 +159,32 @@ impl InputDispatcher {
         let host_context = focus.context();
         let context = Self::context_for(host_context, widget);
         if let Event::Mouse(mouse) = &event {
-            let target = focus.target_at(Position::new(mouse.column, mouse.row));
-            if matches!(mouse.kind, MouseEventKind::Down(_))
-                && let Some(pane) = target.filter(|pane| *pane != context.pane)
-            {
-                self.reset();
-                return Ok(InputResult::Focus(pane, *mouse));
-            }
-            if target != Some(context.pane) {
-                return Ok(InputResult::Ignored);
+            if let Some(capture) = self.pointer {
+                if !self.pointer_is_valid(host, screen) {
+                    return Ok(InputResult::Ignored);
+                }
+                match mouse.kind {
+                    MouseEventKind::Drag(button) if button == capture.button => (),
+                    MouseEventKind::Up(button) if button == capture.button => {
+                        self.pointer = None;
+                    }
+                    _ => return Ok(InputResult::Ignored),
+                }
+            } else {
+                if matches!(mouse.kind, MouseEventKind::Drag(button) | MouseEventKind::Up(button) if widget.captures_pointer(button))
+                {
+                    return Ok(InputResult::Ignored);
+                }
+                let target = focus.target_at(Position::new(mouse.column, mouse.row));
+                if matches!(mouse.kind, MouseEventKind::Down(_))
+                    && let Some(pane) = target.filter(|pane| *pane != context.pane)
+                {
+                    self.reset();
+                    return Ok(InputResult::Focus(pane, *mouse));
+                }
+                if target != Some(context.pane) {
+                    return Ok(InputResult::Ignored);
+                }
             }
         }
         let event = if let Event::Key(key) = event {
@@ -165,7 +205,24 @@ impl InputDispatcher {
             Event::Action(action, count) => InputResult::Action(*action, *count),
             _ => InputResult::Ignored,
         };
-        Ok(match host.route_event(screen, widget, event, now) {
+        let capture = match &event {
+            Event::Mouse(mouse) if host_context.mode != Mode::Pane => match mouse.kind {
+                MouseEventKind::Down(button) if widget.captures_pointer(button) => Some(button),
+                _ => None,
+            },
+            _ => None,
+        };
+        let outcome = host.route_event(screen, widget, event, now);
+        if !matches!(outcome, Outcome::Ignored)
+            && let Some(button) = capture
+        {
+            self.pointer = Some(PointerCapture {
+                context: host_context,
+                floating: host.floating(),
+                button,
+            });
+        }
+        Ok(match outcome {
             Outcome::Ignored => unhandled,
             Outcome::Handled => InputResult::Handled,
             Outcome::Message(message) => InputResult::Message(message),

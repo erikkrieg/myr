@@ -487,6 +487,7 @@ impl<R: Clone + PartialEq> CommandDialog<R> {
     ) -> crate::widget::Outcome<CommandResult<R>> {
         use crate::widget::{Event, Outcome};
         let result = match event {
+            Event::PointerCancelled(_) => return Outcome::Ignored,
             Event::Key(key) => self.key_with(key, destinations, theme),
             Event::Paste(text) => {
                 self.paste_with(&text, destinations, theme);

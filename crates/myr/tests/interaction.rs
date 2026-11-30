@@ -1,3 +1,6 @@
+#[path = "interaction/pointer.rs"]
+mod pointer;
+
 #[path = "interaction/themes.rs"]
 mod themes;
 

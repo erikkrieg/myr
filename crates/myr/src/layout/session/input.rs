@@ -63,6 +63,17 @@ impl ConfiguredInput<'_> {
             .unwrap_or_else(|| self.dispatcher.active_for(host, &select(host.pane)))
     }
 
+    /// Deliver cancellation to the captured app widget before replacing its state.
+    /// The terminal runner also calls `Application::pointer_cancelled` on interruption.
+    pub fn cancel_pointer<W: Widget>(
+        &mut self,
+        now: Instant,
+        select: impl FnOnce(PaneId) -> W,
+    ) -> Option<crate::widget::Outcome<W::Message>> {
+        let (pane, button) = self.dispatcher.take_pointer_capture()?;
+        Some(select(pane).event(Event::PointerCancelled(button), now))
+    }
+
     /// Dispatch once to the focused framework pane or the selected app widget.
     ///
     /// App messages, unconsumed actions (including counts), errors and mouse focus

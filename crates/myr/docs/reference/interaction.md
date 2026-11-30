@@ -9,6 +9,8 @@
 - [Describe actions once](#describe-actions-once)
 - [Place input where it belongs](#place-input-where-it-belongs)
 - [Mouse and scrolling](#mouse-and-scrolling)
+  - [Captured drags](#captured-drags)
+  - [Rows and scrolling](#rows-and-scrolling)
 - [Forms](#forms)
 - [Selection and files](#selection-and-files)
 - [Period picker](#period-picker)
@@ -109,16 +111,58 @@ pane or screen. Overlays clear their own surface and restore underlying content 
 
 ## Mouse and scrolling
 
-`Application::capture_mouse` enables click and wheel reporting globally; it defaults
-to off. Terminal cleanup restores reporting on normal, signal, and panic exits.
+`Application::mouse_tracking` selects terminal reporting:
+
+| `MouseTracking` | Reports |
+| --- | --- |
+| `Disabled` | No mouse events; the default |
+| `Buttons` | Button press/release and wheel events |
+| `Drag` | Button events plus motion while a button is held; also reports terminal focus changes |
+
+Existing `Application::capture_mouse() -> true` selects `Buttons` unless
+`mouse_tracking` is overridden. Terminal cleanup disables reporting on normal,
+signal and panic exits; suspend/resume restores the selected mode.
 
 | Input | Expected action |
 | --- | --- |
 | Click an enterable body row | Select it, then dispatch the same action as Enter |
-| Click interactive pane chrome or empty body space | Focus only |
+| Left, middle or right press on a focusable pane | Focus it, then deliver the same press once; the widget decides its action |
 | Click a pane with `focusable: false` | No action; keyboard focus stays put |
 | Vertical wheel | Scroll the hovered pane without changing keyboard focus |
 | Horizontal wheel / drag | Do not navigate screens or change focus |
+
+### Captured drags
+
+A custom widget opts in with `Widget::captures_pointer(button)`. Capture starts
+only when that widget handles the press or returns a message. The dispatcher
+then delivers matching drag and release events to it, including coordinates
+outside its pane. A different button's release cannot end the capture. Release
+clears capture before delivery. `WidgetRef`, borrowed widgets and `#[derive(Widget)]`
+forward the opt-in.
+
+For apps using `Application::configuration`, implement
+`Application::pointer_cancelled(pane, button)` to forward
+`widget::Event::PointerCancelled(button)` to the named retained widget and apply
+any returned app message. Myr clears capture before this callback.
+
+| Interruption | Behavior |
+| --- | --- |
+| Key press, paste or a new mouse press | Cancel before dispatching the new input |
+| Resize or terminal focus loss | Cancel the current gesture |
+| Focus/mode change, hidden/disabled pane or a different floating scope | Cancel before further input or rendering; also checked after ticks |
+| Editor/terminal suspension or normal/signal exit | Cancel before leaving the terminal session |
+
+The app decides whether cancellation commits or abandons its partial stroke.
+Myr does not own document edits or undo history. Drag/release events without a
+matching captured press are ignored for buttons that opt into capture.
+
+Before replacing retained widgets or changing routes outside the runner, call
+`ConfiguredInput::cancel_pointer(now, selector)` while the old widget is still
+available; handle its returned `Outcome` normally. Lower-level integrations can
+use `InputDispatcher::take_pointer_capture` and deliver cancellation themselves.
+Resetting a key sequence does not silently discard pointer capture.
+
+### Rows and scrolling
 
 `Rows::row_at` returns stable IDs from the table's current hit areas. Headers, totals,
 scrollbars, and empty space never identify a row. Refresh hit areas each render;

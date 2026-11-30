@@ -20,6 +20,7 @@ check:
     just test-lsp
     python3 -B -m unittest discover -s tools -p 'test_*.py'
     python3 -B -m unittest discover -s test_support
+    python3 -B crates/myr/tests/pointer_pty.py
     python3 -B crates/myr/tests/playground_pty.py
     python3 -B crates/myr/tests/background_pty.py
     python3 -B crates/myr/tests/shared_data_pty.py

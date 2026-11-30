@@ -4,7 +4,7 @@ use crate::{
     keys::{Action, Binding, Dispatch},
     theme::Theme,
 };
-use crossterm::event::{KeyEvent, MouseEvent};
+use crossterm::event::{KeyEvent, MouseButton, MouseEvent};
 use ratatui::{Frame, layout::Rect};
 use std::time::Instant;
 
@@ -13,6 +13,8 @@ pub enum Event {
     Action(Action, usize),
     Key(KeyEvent),
     Mouse(MouseEvent),
+    /// The matching release will no longer be delivered. End local gesture state.
+    PointerCancelled(MouseButton),
     Paste(String),
 }
 
@@ -51,6 +53,11 @@ pub trait Widget {
     fn event(&mut self, _event: Event, _now: Instant) -> Outcome<Self::Message> {
         Outcome::Ignored
     }
+    /// Capture an accepted press of this button until release or cancellation.
+    /// False by default; the app still owns gesture meaning and document changes.
+    fn captures_pointer(&self, _button: MouseButton) -> bool {
+        false
+    }
     /// Override for widgets whose input mode is independent of the host's focus mode.
     fn context(&self, _pane: PaneId) -> Option<Context> {
         None
@@ -70,6 +77,9 @@ impl<W: Widget + ?Sized> Widget for &mut W {
     }
     fn event(&mut self, event: Event, now: Instant) -> Outcome<Self::Message> {
         (**self).event(event, now)
+    }
+    fn captures_pointer(&self, button: MouseButton) -> bool {
+        (**self).captures_pointer(button)
     }
     fn context(&self, pane: PaneId) -> Option<Context> {
         (**self).context(pane)
@@ -118,6 +128,9 @@ impl<W: Widget, F: FnMut(W::Message) -> M, M> Widget for Mapped<W, F> {
             Outcome::Message(message) => Outcome::Message((self.map)(message)),
         }
     }
+    fn captures_pointer(&self, button: MouseButton) -> bool {
+        self.widget.captures_pointer(button)
+    }
     fn context(&self, pane: PaneId) -> Option<Context> {
         self.widget.context(pane)
     }
@@ -134,6 +147,9 @@ impl<M> Widget for WidgetRef<'_, M> {
     }
     fn event(&mut self, event: Event, now: Instant) -> Outcome<M> {
         self.inner.event(event, now)
+    }
+    fn captures_pointer(&self, button: MouseButton) -> bool {
+        self.inner.captures_pointer(button)
     }
     fn context(&self, pane: PaneId) -> Option<Context> {
         self.inner.context(pane)

@@ -1,7 +1,10 @@
 use crossterm::{
     SynchronizedUpdate,
     cursor::{Hide, Show},
-    event::{self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, Event},
+    event::{
+        self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
+        EnableFocusChange, Event, KeyEventKind, MouseButton, MouseEventKind,
+    },
     execute,
     style::Print,
     terminal::{
@@ -24,6 +27,15 @@ mod panic;
 pub use panic::{BackgroundOutcome, capture_background_unwind};
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// Terminal mouse reporting. Drag reports motion only while a button is held.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MouseTracking {
+    #[default]
+    Disabled,
+    Buttons,
+    Drag,
+}
 
 /// State updates return whether the frame changed; idle polling never redraws.
 pub trait Application {
@@ -60,6 +72,20 @@ pub trait Application {
     fn capture_mouse(&self) -> bool {
         false
     }
+    /// Defaults to click/wheel reporting when `capture_mouse` is enabled.
+    fn mouse_tracking(&self) -> MouseTracking {
+        if self.capture_mouse() {
+            MouseTracking::Buttons
+        } else {
+            MouseTracking::Disabled
+        }
+    }
+    /// Forward `widget::Event::PointerCancelled(button)` to this retained widget.
+    /// Required when a configured app uses widgets that opt into pointer capture.
+    /// The runner clears capture first; apply any resulting app message normally.
+    fn pointer_cancelled(&mut self, _pane: crate::focus::PaneId, _button: MouseButton) -> bool {
+        false
+    }
 }
 
 struct Session {
@@ -75,6 +101,7 @@ fn restore() {
         EndSynchronizedUpdate,
         DisableBracketedPaste,
         DisableMouseCapture,
+        DisableFocusChange,
         Print("\x1b[?1007r"),
         LeaveAlternateScreen,
         Show
@@ -105,7 +132,7 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
             .signals
             .push(signal_hook::flag::register(signal, flag)?);
     }
-    enter(app.capture_mouse())?;
+    enter(app.mouse_tracking())?;
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
     terminal.clear()?;
     let mut dirty = true;
@@ -132,6 +159,7 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
             && pending.is_none()
             && let Some(request) = app.take_editor_request()
         {
+            cancel_pointer(app, false);
             match crate::editor::Job::start(request) {
                 Ok(job) => editor = Some(job),
                 Err(error) => app.editor_finished(Err(error)),
@@ -141,13 +169,14 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
             .take()
             .or_else(|| app.take_terminal_command().map(|c| (c, false)))
         {
+            cancel_pointer(app, false);
             restore();
             let result = run_command(&mut command, &terminate);
             interrupted.store(false, Ordering::Relaxed);
             if terminate.load(Ordering::Relaxed) {
                 break;
             }
-            enter(app.capture_mouse())?;
+            enter(app.mouse_tracking())?;
             terminal.clear()?;
             if is_editor {
                 app.editor_finished(result);
@@ -175,6 +204,7 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
                     && pending.is_none()
                     && let Some(request) = app.take_editor_request()
                 {
+                    cancel_pointer(app, false);
                     match crate::editor::Job::start(request) {
                         Ok(job) => editor = Some(job),
                         Err(error) => app.editor_finished(Err(error)),
@@ -191,7 +221,9 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
             }
         }
         dirty |= app.tick(Instant::now());
+        dirty |= cancel_pointer(app, true);
     }
+    cancel_pointer(app, false);
     drop(editor);
     drop(session);
     Ok(())
@@ -199,6 +231,7 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
 
 /// Render the app and its framework-managed panes through the same terminal path.
 pub fn draw(app: &mut impl Application, frame: &mut Frame) {
+    cancel_pointer(app, true);
     let theme = app.theme();
     #[cfg(feature = "layout-config")]
     let theme = app.configuration().map_or(theme, |mut view| {
@@ -212,6 +245,13 @@ pub fn draw(app: &mut impl Application, frame: &mut Frame) {
 
 /// Framework panes consume their input before it reaches application widgets.
 pub fn dispatch(app: &mut impl Application, event: Event) -> bool {
+    let interrupts = matches!(event, Event::Key(key) if key.kind != KeyEventKind::Release)
+        || matches!(
+            event,
+            Event::Paste(_) | Event::Resize(..) | Event::FocusLost
+        )
+        || matches!(event, Event::Mouse(mouse) if matches!(mouse.kind, MouseEventKind::Down(_)));
+    let cancelled = cancel_pointer(app, !interrupts);
     #[cfg(feature = "layout-config")]
     if let Some(result) = app.configuration().and_then(|mut view| view.event(&event)) {
         use crate::interaction::InputResult;
@@ -221,7 +261,7 @@ pub fn dispatch(app: &mut impl Application, event: Event) -> bool {
                 if let Some(mut view) = app.configuration() {
                     view.sync();
                 }
-                return changed;
+                return cancel_pointer(app, true) || changed || cancelled;
             }
             InputResult::Focus(_, _) => (),
             InputResult::Message(never) => match never {},
@@ -233,10 +273,48 @@ pub fn dispatch(app: &mut impl Application, event: Event) -> bool {
     if let Some(mut view) = app.configuration() {
         view.sync();
     }
-    changed
+    cancel_pointer(app, true) || changed || cancelled
 }
 
-fn enter(mouse: bool) -> io::Result<()> {
+fn cancel_pointer(app: &mut impl Application, invalid_only: bool) -> bool {
+    #[cfg(feature = "layout-config")]
+    {
+        let captured = app.configuration().and_then(|mut view| {
+            let (pane, _) = view.input.captured_pointer()?;
+            view.sync();
+            let in_grid = view
+                .screen
+                .layout()
+                .select(view.terminal)
+                .panes()
+                .any(|p| p.id == pane);
+            let valid = view.input.pointer_is_valid(view.host, view.focus)
+                && view.screen.layout().is_focusable(pane)
+                && (view.host.floating() == Some(pane) || in_grid);
+            if invalid_only && valid {
+                None
+            } else {
+                view.input.take_pointer_capture()
+            }
+        });
+        if let Some((pane, button)) = captured {
+            return app.pointer_cancelled(pane, button);
+        }
+    }
+    #[cfg(not(feature = "layout-config"))]
+    let _ = (app, invalid_only);
+    false
+}
+
+fn mouse_reporting(writer: &mut impl io::Write, mouse: MouseTracking) -> io::Result<()> {
+    match mouse {
+        MouseTracking::Disabled => Ok(()),
+        MouseTracking::Buttons => execute!(writer, Print("\x1b[?1000h\x1b[?1006h")),
+        MouseTracking::Drag => execute!(writer, Print("\x1b[?1002h\x1b[?1006h"), EnableFocusChange),
+    }
+}
+
+fn enter(mouse: MouseTracking) -> io::Result<()> {
     ACTIVE.store(true, Ordering::Relaxed);
     // Alternate-scroll key synthesis would turn touchpad movements into navigation.
     execute!(
@@ -245,12 +323,11 @@ fn enter(mouse: bool) -> io::Result<()> {
         EnterAlternateScreen,
         Print("\x1b[?1007l"),
         DisableMouseCapture,
+        DisableFocusChange,
         EnableBracketedPaste,
         Hide
     )?;
-    if mouse {
-        execute!(io::stdout(), Print("\x1b[?1000h\x1b[?1006h"))?;
-    }
+    mouse_reporting(&mut io::stdout(), mouse)?;
     enable_raw_mode()
 }
 
@@ -269,5 +346,28 @@ fn run_command(command: &mut Command, terminate: &AtomicBool) -> io::Result<Exit
             return child.wait();
         }
         std::thread::sleep(Duration::from_millis(30));
+    }
+}
+
+#[cfg(test)]
+mod mouse_tests {
+    use super::*;
+    #[test]
+    fn reporting_modes_request_only_the_expected_events_and_restore_all_modes() {
+        for (mode, expected) in [
+            (MouseTracking::Disabled, ""),
+            (MouseTracking::Buttons, "\x1b[?1000h\x1b[?1006h"),
+            (MouseTracking::Drag, "\x1b[?1002h\x1b[?1006h\x1b[?1004h"),
+        ] {
+            let mut bytes = Vec::new();
+            mouse_reporting(&mut bytes, mode).unwrap();
+            assert_eq!(bytes, expected.as_bytes());
+        }
+        let mut bytes = Vec::new();
+        execute!(&mut bytes, DisableMouseCapture, DisableFocusChange).unwrap();
+        let output = String::from_utf8(bytes).unwrap();
+        for mode in [1000, 1002, 1003, 1004, 1006] {
+            assert!(output.contains(&format!("\x1b[?{mode}l")));
+        }
     }
 }
