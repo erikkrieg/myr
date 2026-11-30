@@ -28,13 +28,16 @@ pub use panic::{BackgroundOutcome, capture_background_unwind};
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 
-/// Terminal mouse reporting. Drag reports motion only while a button is held.
+/// Terminal mouse reporting, from button presses to opt-in hover events.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MouseTracking {
     #[default]
     Disabled,
     Buttons,
+    /// Motion while a button is held.
     Drag,
+    /// All pointer motion, including hover, with button and drag events.
+    Motion,
 }
 
 /// State updates return whether the frame changed; idle polling never redraws.
@@ -311,6 +314,9 @@ fn mouse_reporting(writer: &mut impl io::Write, mouse: MouseTracking) -> io::Res
         MouseTracking::Disabled => Ok(()),
         MouseTracking::Buttons => execute!(writer, Print("\x1b[?1000h\x1b[?1006h")),
         MouseTracking::Drag => execute!(writer, Print("\x1b[?1002h\x1b[?1006h"), EnableFocusChange),
+        MouseTracking::Motion => {
+            execute!(writer, Print("\x1b[?1003h\x1b[?1006h"), EnableFocusChange)
+        }
     }
 }
 
@@ -358,6 +364,7 @@ mod mouse_tests {
             (MouseTracking::Disabled, ""),
             (MouseTracking::Buttons, "\x1b[?1000h\x1b[?1006h"),
             (MouseTracking::Drag, "\x1b[?1002h\x1b[?1006h\x1b[?1004h"),
+            (MouseTracking::Motion, "\x1b[?1003h\x1b[?1006h\x1b[?1004h"),
         ] {
             let mut bytes = Vec::new();
             mouse_reporting(&mut bytes, mode).unwrap();
