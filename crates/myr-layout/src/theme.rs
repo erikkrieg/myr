@@ -17,6 +17,39 @@ pub enum ThemeColor {
     /// An explicit color with red, green and blue channels in `0..=255`.
     Rgb(u8, u8, u8),
 }
+const ANSI: [&str; 16] = [
+    "black",
+    "red",
+    "green",
+    "yellow",
+    "blue",
+    "magenta",
+    "cyan",
+    "gray",
+    "darkGray",
+    "lightRed",
+    "lightGreen",
+    "lightYellow",
+    "lightBlue",
+    "lightMagenta",
+    "lightCyan",
+    "white",
+];
+
+impl std::fmt::Display for ThemeColor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match *self {
+            Self::Reset => f.write_str("default"),
+            Self::Ansi(index) => match ANSI.get(usize::from(index)) {
+                Some(name) => f.write_str(name),
+                None => write!(f, "{index}"),
+            },
+            Self::Indexed(index) => write!(f, "{index}"),
+            Self::Rgb(r, g, b) => write!(f, "#{r:02x}{g:02x}{b:02x}"),
+        }
+    }
+}
+
 impl ThemeColor {
     /// WCAG relative-luminance contrast for two explicit RGB colors.
     /// Terminal-owned ANSI, indexed and default colors have unknown contrast.
@@ -60,24 +93,6 @@ impl ThemeColor {
         if text == "default" {
             return Ok(Self::Reset);
         }
-        const ANSI: [&str; 16] = [
-            "black",
-            "red",
-            "green",
-            "yellow",
-            "blue",
-            "magenta",
-            "cyan",
-            "gray",
-            "darkGray",
-            "lightRed",
-            "lightGreen",
-            "lightYellow",
-            "lightBlue",
-            "lightMagenta",
-            "lightCyan",
-            "white",
-        ];
         if let Some(index) = ANSI.iter().position(|name| *name == text) {
             return Ok(Self::Ansi(index as u8));
         }
@@ -327,6 +342,47 @@ pub struct ContrastWarning {
     pub ratio: f64,
 }
 impl Palette {
+    /// All configuration keys and their raw colors, in [`Self::KEYS`] order.
+    pub const fn entries(self) -> [(&'static str, ThemeColor); 16] {
+        // Exhaustive destructuring makes a new palette field require a documentation update.
+        let Palette {
+            text,
+            background,
+            muted,
+            accent,
+            accent2,
+            accent3,
+            accent4,
+            positive,
+            negative,
+            warning,
+            busy,
+            focus,
+            code_key,
+            code_string,
+            code_number,
+            code_literal,
+        } = self;
+        [
+            ("text", text),
+            ("background", background),
+            ("muted", muted),
+            ("accent", accent),
+            ("accent2", accent2),
+            ("accent3", accent3),
+            ("accent4", accent4),
+            ("positive", positive),
+            ("negative", negative),
+            ("warning", warning),
+            ("busy", busy),
+            ("focus", focus),
+            ("codeKey", code_key),
+            ("codeString", code_string),
+            ("codeNumber", code_number),
+            ("codeLiteral", code_literal),
+        ]
+    }
+
     /// General-purpose accent keys in the same order as [`Self::accents`].
     pub const ACCENT_KEYS: [&str; 4] = ["accent", "accent2", "accent3", "accent4"];
     /// Minimum contrast target for accent text on normal and focused surfaces.

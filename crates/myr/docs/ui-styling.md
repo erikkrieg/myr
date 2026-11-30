@@ -13,6 +13,7 @@
 - [Component layout](#component-layout)
   - [Tables and lists](#tables-and-lists)
   - [Forms and input](#forms-and-input)
+  - [Theme picker](#theme-picker)
   - [Text, help, and diagnostics](#text-help-and-diagnostics)
 - [JSON5 syntax highlighting](#json5-syntax-highlighting)
 - [Review a visual change](#review-a-visual-change)
@@ -156,6 +157,14 @@ returns. Wrapped footer lines retain styling.
 
 Bottom-border input preserves both corners and unused border. Reserved rows remain
 empty when inactive. Overlays clear only their own surface. See [input placement](reference/interaction.md#place-input-where-it-belongs).
+
+### Theme picker
+
+The theme list and a labeled palette preview share one pane. Swatches show raw
+palette colors without emphasis modifiers; labels retain the active text style.
+The preview uses two columns when space permits and scrolls independently in small
+panes. Changing themes resets its scroll; filtering and theme selection keep their
+usual keyboard behavior. Monochrome shows color values without colored swatches.
 
 ### Text, help, and diagnostics
 

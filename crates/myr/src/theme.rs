@@ -6,6 +6,7 @@
 
 mod gradient;
 pub use gradient::Gradient;
+mod palette_preview;
 mod picker;
 pub use myr_layout::theme::{BuiltinTheme, ContrastWarning, Palette, ThemeColor};
 pub use picker::{

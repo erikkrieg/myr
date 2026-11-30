@@ -340,6 +340,175 @@ mod picker {
             Instant::now(),
         )
     }
+    fn palette_buffer(
+        picker: &mut ThemePicker,
+        theme: Theme,
+        width: u16,
+        height: u16,
+    ) -> ratatui::buffer::Buffer {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal
+            .draw(|f| {
+                theme.background(f, f.area());
+                myr::pane::Pane::new("Themes")
+                    .focused(true)
+                    .with_widget(&mut *picker)
+                    .draw(f, f.area(), theme);
+            })
+            .unwrap();
+        terminal.backend().buffer().clone()
+    }
+    fn buffer_text(buffer: &ratatui::buffer::Buffer) -> String {
+        buffer.content.iter().map(|c| c.symbol()).collect()
+    }
+    #[test]
+    fn palette_preview_labels_every_color_and_uses_raw_swatches() {
+        for builtin in BuiltinTheme::ALL {
+            let theme = Theme::builtin(builtin, true);
+            let mut picker = ThemePicker::new(
+                ThemeChoice::builtins(true),
+                ThemeSelection {
+                    name: builtin.name().into(),
+                    theme,
+                },
+            )
+            .unwrap();
+            let buffer = palette_buffer(&mut picker, theme, 68, 24);
+            let text = buffer_text(&buffer);
+            assert!(text.contains("Palette"));
+            assert!(
+                theme
+                    .palette()
+                    .entries()
+                    .iter()
+                    .map(|(key, _)| *key)
+                    .eq(myr::theme::Palette::KEYS.iter().copied())
+            );
+            for (key, color) in theme.palette().entries() {
+                let label = format!(" {key:<11} {color}");
+                let (x, y) = (0..24)
+                    .find_map(|y| {
+                        let line: String = (0..68).map(|x| buffer[(x, y)].symbol()).collect();
+                        line.find(&label)
+                            .map(|x| (line[..x].chars().count() as u16, y))
+                    })
+                    .unwrap_or_else(|| panic!("Missing {key} in {}", builtin.name()));
+                let expected = Theme::from_palette(
+                    myr::theme::Palette {
+                        background: color,
+                        ..theme.palette()
+                    },
+                    true,
+                )
+                .base_style()
+                .bg
+                .unwrap();
+                assert_eq!(buffer[(x - 1, y)].symbol(), "]");
+                let actual = if matches!(key, "background" | "focus") {
+                    buffer[(x - 2, y)].bg
+                } else {
+                    buffer[(x - 2, y)].fg
+                };
+                assert_eq!(actual, expected, "{key}");
+                assert!(!buffer[(x - 2, y)].modifier.contains(Modifier::DIM));
+            }
+        }
+    }
+    #[test]
+    fn palette_preview_follows_filter_and_handles_missing_and_monochrome_choices() {
+        let mut palette = BuiltinTheme::Slate.palette();
+        palette.accent2 = ThemeColor::Indexed(177);
+        palette.code_literal = ThemeColor::Rgb(1, 2, 3);
+        let mut choices = ThemeChoice::builtins(true);
+        choices.push(ThemeChoice {
+            name: "custom".into(),
+            description: "Custom".into(),
+            theme: Ok(Theme::from_palette(palette, true)),
+        });
+        choices.push(ThemeChoice {
+            name: "broken".into(),
+            description: "Broken".into(),
+            theme: Err(myr::layout::Error::new(
+                &myr::layout::Source::rust("missing"),
+                "Missing file",
+            )),
+        });
+        let mut picker = ThemePicker::new(choices, opening()).unwrap();
+        key(&mut picker, KeyCode::Char('/'));
+        picker.event(Event::Paste("custom".into()), Instant::now());
+        let buffer = palette_buffer(&mut picker, Theme::new(false), 68, 24);
+        let text = buffer_text(&buffer);
+        assert!(text.contains("accent2     177"));
+        assert!(text.contains("codeLiteral #010203"));
+        assert!(text.contains("[--]"));
+        assert!(
+            buffer
+                .content
+                .iter()
+                .all(|c| !matches!(c.bg, Color::Rgb(..) | Color::Indexed(_))
+                    && !matches!(c.fg, Color::Rgb(..) | Color::Indexed(_)))
+        );
+        key(&mut picker, KeyCode::Esc);
+        key(&mut picker, KeyCode::Char('/'));
+        picker.event(Event::Paste("absent".into()), Instant::now());
+        assert!(
+            buffer_text(&palette_buffer(&mut picker, Theme::new(true), 68, 24))
+                .contains("No matching theme")
+        );
+        key(&mut picker, KeyCode::Esc);
+        key(&mut picker, KeyCode::Char('/'));
+        picker.event(Event::Paste("broken".into()), Instant::now());
+        let text = buffer_text(&palette_buffer(&mut picker, Theme::new(true), 68, 24));
+        assert!(text.contains("Palette unavailable"));
+        assert!(!text.contains("#010203"));
+    }
+    #[test]
+    fn small_palette_scroll_does_not_move_the_theme_cursor_or_consume_filter_text() {
+        let mut picker = picker();
+        let theme = opening().theme;
+        palette_buffer(&mut picker, theme, 40, 16);
+        for _ in 0..8 {
+            key(&mut picker, KeyCode::PageDown);
+        }
+        assert_eq!(picker.selected(), Some("terminal"));
+        assert!(buffer_text(&palette_buffer(&mut picker, theme, 40, 16)).contains("codeLiteral"));
+        key(&mut picker, KeyCode::Char('/'));
+        key(&mut picker, KeyCode::PageUp);
+        picker.event(Event::Paste("slate".into()), Instant::now());
+        assert_eq!(picker.selected(), Some("slate"));
+        let buffer = palette_buffer(
+            &mut picker,
+            Theme::builtin(BuiltinTheme::Slate, true),
+            40,
+            16,
+        );
+        assert!(buffer_text(&buffer).contains("#e1e9f2"));
+        let y = (0..16)
+            .find(|&y| {
+                (0..40)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect::<String>()
+                    .contains("Palette")
+            })
+            .unwrap();
+        picker.event(
+            Event::Mouse(MouseEvent {
+                kind: MouseEventKind::ScrollDown,
+                column: 4,
+                row: y + 1,
+                modifiers: KeyModifiers::NONE,
+            }),
+            Instant::now(),
+        );
+        assert_eq!(picker.selected(), Some("slate"));
+        let text = buffer_text(&palette_buffer(&mut picker, theme, 40, 16));
+        assert!(!text.contains("#e1e9f2"));
+        // Resize without losing the selection or panicking on an empty preview area.
+        for (w, h) in [(20, 6), (1, 1), (68, 24)] {
+            palette_buffer(&mut picker, theme, w, h);
+        }
+        assert_eq!(picker.selected(), Some("slate"));
+    }
     #[test]
     fn low_contrast_is_visible_but_can_be_previewed_and_accepted() {
         let mut palette = BuiltinTheme::Paper.palette();

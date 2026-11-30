@@ -187,6 +187,64 @@ def picker_workflow(binary, artifacts, workbench=False):
             reopened.close()
 
 
+def palette_preview(binary, artifacts):
+    for width, monochrome in [(80, False), (120, False), (80, True)]:
+        with TemporaryDirectory(prefix="myr-palette-preview-") as directory:
+            config = Path(directory) / "user.myr"
+            source = "app {theme:'lavender', themes:{custom:{base:'slate', colors:{accent2:177}}}}"
+            config.write_text(source)
+            ui = Session(binary, width=width, height=28, args=("--user-config", str(config)),
+                         env_overrides={"NO_COLOR": "1"} if monochrome else {})
+            try:
+                ui.wait("Layout playground / Overview")
+                ui.send(":theme\r")
+                ui.wait("Palette")
+                ui.wait("#f080cb")
+                ui.wait("codeLiteral")
+                ui.send("/catppuccin-latte")
+                ui.wait("#7e29ee")
+                ui.screenshot(artifacts, f"palette-latte-{width}-{'mono' if monochrome else 'color'}", scale=2)
+                ui.send("\x1b")
+                ui.send("/custom")
+                ui.wait("accent2     177")
+                ui.screenshot(artifacts, f"palette-custom-{width}-{'mono' if monochrome else 'color'}", scale=2)
+                if monochrome:
+                    assert b"38;2;" not in ui.raw and b"48;2;" not in ui.raw
+                ui.send("\x1b")
+                ui.send("\x1b")
+                assert config.read_text() == source
+                ui.quit()
+            finally:
+                ui.close()
+
+
+def small_palette_preview(binary, artifacts):
+    with TemporaryDirectory(prefix="myr-small-palette-") as directory:
+        config = Path(directory) / "user.myr"
+        source = "app {theme:'terminal'}"
+        config.write_text(source)
+        ui = Session(binary, width=40, height=16, args=("--user-config", str(config)))
+        try:
+            ui.wait("Layout playground / Overview")
+            ui.send(":theme\r")
+            ui.wait("PgUp/PgDn")
+            ui.screenshot(artifacts, "palette-small-top", scale=2)
+            ui.send("\x1b[6~" * 5)
+            ui.wait("codeLiteral")
+            ui.screenshot(artifacts, "palette-small-bottom", scale=2)
+            ui.send("/slate")
+            ui.wait("#e1e9f2")
+            ui.send("\x1b[6~" * 5)
+            ui.wait("codeLiteral")
+            ui.wait("/ slate")
+            ui.send("\x1b")
+            ui.send("\x1b")
+            assert config.read_text() == source
+            ui.quit()
+        finally:
+            ui.close()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artifacts", type=Path)
@@ -196,6 +254,8 @@ if __name__ == "__main__":
     if not args.picker_only:
         showcase(args.binary_dir / "showcase", args.artifacts)
         reload_file(args.binary_dir / "layout", args.artifacts)
+    small_palette_preview(args.binary_dir / "layout", args.artifacts)
+    palette_preview(args.binary_dir / "layout", args.artifacts)
     added_theme_picker(args.binary_dir / "layout", args.artifacts)
     picker_workflow(args.binary_dir / "showcase", args.artifacts, workbench=True)
     picker_workflow(args.binary_dir / "layout", args.artifacts)

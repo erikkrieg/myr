@@ -1,4 +1,4 @@
-use super::{BuiltinTheme, Role, Theme};
+use super::{BuiltinTheme, Role, Theme, palette_preview::PalettePreview};
 use crate::{
     Widget,
     actions::ActionDefinition,
@@ -84,6 +84,7 @@ pub struct ThemePicker {
     choices: Vec<ThemeChoice>,
     original: ThemeSelection,
     error: Option<String>,
+    palette: PalettePreview,
 }
 pub const THEMES: PaneId = PaneId("themes");
 
@@ -100,7 +101,7 @@ impl ThemePicker {
                 title: Some("Themes".to_owned().into()),
                 floating: FloatingPatch {
                     width: Some(68.into()),
-                    height: Some(14.into()),
+                    height: Some(24.into()),
                     ..Default::default()
                 },
                 ..Default::default()
@@ -140,6 +141,7 @@ impl ThemePicker {
             choices,
             original: current,
             error: None,
+            palette: PalettePreview::default(),
         })
     }
     pub fn selected(&self) -> Option<&str> {
@@ -173,15 +175,14 @@ impl ThemePicker {
         self.error = Some(error.into());
     }
     pub fn render_floating(&mut self, frame: &mut Frame, theme: Theme) {
-        let height = (self.choices.len().min(10) as u16 + 4).saturating_add(
-            if self.error.is_some() || self.warning().is_some() {
-                3
-            } else {
-                0
+        let area = pane::clear_overlay(
+            frame,
+            frame.area(),
+            Placement::Center {
+                width: 68,
+                height: 24,
             },
         );
-        let area =
-            pane::clear_overlay(frame, frame.area(), Placement::Center { width: 68, height });
         Pane::new("Themes")
             .focused(true)
             .with_widget(self)
@@ -223,6 +224,25 @@ impl Widget for ThemePicker {
                     .modes(&[crate::focus::Mode::Normal, crate::focus::Mode::Filter])
             }),
         );
+        bindings.extend(
+            [
+                Binding::new(
+                    vec![Key::code(KeyCode::PageDown)],
+                    Action::Custom("themePaletteDown"),
+                    "Scroll palette down",
+                ),
+                Binding::new(
+                    vec![Key::code(KeyCode::PageUp)],
+                    Action::Custom("themePaletteUp"),
+                    "Scroll palette up",
+                ),
+            ]
+            .map(|b| {
+                b.pane(pane)
+                    .command_scope(crate::keys::CommandScope::Pane)
+                    .modes(&[crate::focus::Mode::Normal, crate::focus::Mode::Filter])
+            }),
+        );
         bindings
     }
     fn render(&mut self, frame: &mut Frame, mut view: View) {
@@ -245,9 +265,28 @@ impl Widget for ThemePicker {
                 area,
             );
         }
+        let palette_height = self
+            .palette
+            .preferred_height(view.area.width)
+            .min(view.area.height / 2);
+        let area = Rect::new(
+            view.area.x,
+            view.area.bottom() - palette_height,
+            view.area.width,
+            palette_height,
+        );
+        view.area.height -= palette_height;
+        let selected = self
+            .choices
+            .iter()
+            .find(|c| Some(c.name.as_str()) == self.selected());
+        self.palette.render(frame, area, selected, view.theme);
         Widget::render(&mut self.dialog, frame, view);
     }
     fn event(&mut self, event: Event, now: Instant) -> Outcome<Self::Message> {
+        if self.palette.event(&event) {
+            return Outcome::Handled;
+        }
         let before = self.selected().map(str::to_owned);
         let event = match event {
             Event::Key(key) if key.kind == KeyEventKind::Release => return Outcome::Ignored,

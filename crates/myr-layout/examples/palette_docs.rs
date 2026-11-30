@@ -5,81 +5,6 @@ use myr_layout::theme::{BuiltinTheme, Palette, ThemeColor};
 
 const START: &str = "<!-- BEGIN GENERATED PALETTE VALUES -->";
 const END: &str = "<!-- END GENERATED PALETTE VALUES -->";
-const ANSI_NAMES: [&str; 16] = [
-    "black",
-    "red",
-    "green",
-    "yellow",
-    "blue",
-    "magenta",
-    "cyan",
-    "gray",
-    "darkGray",
-    "lightRed",
-    "lightGreen",
-    "lightYellow",
-    "lightBlue",
-    "lightMagenta",
-    "lightCyan",
-    "white",
-];
-
-fn entries(palette: Palette) -> [(&'static str, ThemeColor); 16] {
-    // Exhaustive destructuring makes a new palette field require a documentation update.
-    let Palette {
-        text,
-        background,
-        muted,
-        accent,
-        accent2,
-        accent3,
-        accent4,
-        positive,
-        negative,
-        warning,
-        busy,
-        focus,
-        code_key,
-        code_string,
-        code_number,
-        code_literal,
-    } = palette;
-    let entries = [
-        ("text", text),
-        ("background", background),
-        ("muted", muted),
-        ("accent", accent),
-        ("accent2", accent2),
-        ("accent3", accent3),
-        ("accent4", accent4),
-        ("positive", positive),
-        ("negative", negative),
-        ("warning", warning),
-        ("busy", busy),
-        ("focus", focus),
-        ("codeKey", code_key),
-        ("codeString", code_string),
-        ("codeNumber", code_number),
-        ("codeLiteral", code_literal),
-    ];
-    assert!(
-        entries
-            .iter()
-            .map(|(key, _)| *key)
-            .eq(Palette::KEYS.iter().copied())
-    );
-    entries
-}
-
-fn label(color: ThemeColor) -> String {
-    match color {
-        ThemeColor::Reset => "default".into(),
-        ThemeColor::Ansi(index) => ANSI_NAMES[usize::from(index)].into(),
-        ThemeColor::Indexed(index) => index.to_string(),
-        ThemeColor::Rgb(r, g, b) => format!("#{r:02x}{g:02x}{b:02x}"),
-    }
-}
-
 fn swatch(color: ThemeColor, background: bool) -> String {
     // ANSI/default colors are illustrative: the actual RGB values belong to the terminal.
     match color {
@@ -89,7 +14,7 @@ fn swatch(color: ThemeColor, background: bool) -> String {
             "#70758a", "#ff98a4", "#96eeb4", "#f6d597", "#cdb5ff", "#f5a7df", "#a1e2ef", "#ffffff",
         ][usize::from(index)]
         .into(),
-        ThemeColor::Rgb(..) => label(color),
+        ThemeColor::Rgb(..) => color.to_string(),
         ThemeColor::Indexed(_) => {
             panic!("Choose and label an illustrative swatch for a new indexed built-in color")
         }
@@ -138,7 +63,7 @@ fn value_table(themes: &[BuiltinTheme]) -> String {
     for (row, key) in Palette::KEYS.iter().enumerate() {
         write!(out, "| `{key}` |").unwrap();
         for theme in themes {
-            write!(out, " `{}` |", label(entries(theme.palette())[row].1)).unwrap();
+            write!(out, " `{}` |", theme.palette().entries()[row].1).unwrap();
         }
         out.push('\n');
     }
@@ -276,7 +201,7 @@ fn illustration() -> String {
             )
             .unwrap();
         }
-        for (row, (key, color)) in entries(palette).into_iter().enumerate() {
+        for (row, (key, color)) in palette.entries().into_iter().enumerate() {
             let y = 60 + row * 58;
             let fill = swatch(color, key == "background");
             writeln!(out, r#"<rect x="{}" y="{y}" width="18" height="18" rx="3" fill="{fill}" stroke="{text}" stroke-opacity="0.35"/>"#, x + 12).unwrap();
@@ -285,7 +210,7 @@ fn illustration() -> String {
                 r#"<text x="{}" y="{}" fill="{text}">{}</text>"#,
                 x + 38,
                 y + 14,
-                xml(&label(color))
+                xml(&color.to_string())
             )
             .unwrap();
             let sample_color = if key == "focus" || key == "background" {
