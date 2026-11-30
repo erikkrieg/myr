@@ -1,3 +1,5 @@
+mod editor;
+pub use editor::{FormOpen, FormSettings};
 mod commands;
 mod select;
 mod session;

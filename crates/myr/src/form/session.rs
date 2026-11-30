@@ -16,6 +16,7 @@ use std::time::Instant;
 /// Optional form controller. Validation, saving and navigation belong to the host.
 pub struct FormSession {
     pub form: Form,
+    editor: super::editor::FormEditor,
     pub focus: Focus,
     keymap: Keymap,
     keys: Keys,
@@ -83,6 +84,7 @@ impl FormSession {
         }
         Ok(Self {
             form,
+            editor: Default::default(),
             focus,
             keymap: Keymap::with_options(bindings, options)?,
             keys: Keys::default(),
@@ -96,6 +98,31 @@ impl FormSession {
         self.host_commands = true;
         self
     }
+    /// Apply the configured entry behavior after the app supplies the form's draft.
+    pub fn open(&mut self) {
+        if self.editor.settings.editor_enabled
+            && self.editor.settings.open == super::FormOpen::Editor
+        {
+            self.edit();
+        }
+    }
+    pub fn editor_error(&self) -> Option<&str> {
+        self.editor.error.as_deref()
+    }
+    /// Open the current draft with `$EDITOR`, retaining malformed edits for retry.
+    pub fn edit(&mut self) {
+        match crate::editor::environment() {
+            Ok(command) => self.edit_with(&command),
+            Err(error) => self.editor.error = Some(error.to_string()),
+        }
+    }
+    pub fn edit_with(&mut self, command: &str) {
+        self.form.cancel_edit(self.focus.context().pane);
+        self.focus.set_mode(Mode::Normal);
+        if let Err(error) = self.editor.begin(&self.form, command) {
+            self.editor.error = Some(error.to_string());
+        }
+    }
     pub fn mode(&self) -> Mode {
         if self.commands.is_some() {
             Mode::Command
@@ -107,7 +134,7 @@ impl FormSession {
         self.keymap.active(self.focus.context()).collect()
     }
     pub fn key(&mut self, key: KeyEvent, now: Instant) -> Option<Action> {
-        if key.kind == crossterm::event::KeyEventKind::Release {
+        if self.editor.active || key.kind == crossterm::event::KeyEventKind::Release {
             return None;
         }
         if let Some(commands) = &mut self.commands {
@@ -115,7 +142,9 @@ impl FormSession {
             if action.is_some() {
                 self.commands = None;
             }
-            return action.filter(|a| *a != Action::Escape);
+            return action
+                .filter(|a| *a != Action::Escape)
+                .and_then(|a| self.action(a, 1).message());
         }
         let context = self.focus.context();
         if context.mode == Mode::Insert {
@@ -145,6 +174,14 @@ impl FormSession {
             }
             return None;
         }
+        if context.mode == Mode::Normal
+            && key.code == KeyCode::Char('e')
+            && key.modifiers.is_empty()
+            && self.editor.settings.editor_enabled
+        {
+            self.edit();
+            return None;
+        }
         match self.keys.feed(&self.keymap, context, key, now) {
             Dispatch::Action(action, count) => match self.action(action, count.unwrap_or(1)) {
                 crate::widget::Outcome::Ignored => Some(action),
@@ -156,6 +193,17 @@ impl FormSession {
     /// Handle resolved actions without synthesizing keyboard events.
     pub fn action(&mut self, action: Action, count: usize) -> crate::widget::Outcome<Action> {
         use crate::widget::Outcome;
+        if self.editor.active {
+            return Outcome::Handled;
+        }
+        if action == Action::Custom("editForm") && self.editor.settings.editor_enabled {
+            self.edit();
+            return Outcome::Handled;
+        }
+        if action == Action::Custom("discardFormEdit") && self.editor.has_draft() {
+            self.editor.discard();
+            return Outcome::Handled;
+        }
         if let Some(commands) = &mut self.commands {
             let outcome = commands.action(action);
             if let Outcome::Message(message) = outcome {
@@ -163,7 +211,7 @@ impl FormSession {
                 return if message == Action::Escape {
                     Outcome::Handled
                 } else {
-                    Outcome::Message(message)
+                    self.action(message, 1)
                 };
             }
             return outcome;
@@ -229,7 +277,9 @@ impl FormSession {
                 }
             }
             Action::Commands if !self.host_commands => {
-                self.commands = Some(Box::new(super::commands::FormCommands::new()));
+                self.commands = Some(Box::new(super::commands::FormCommands::new(
+                    crate::Widget::commands(self),
+                )));
             }
             Action::Save | Action::SaveClose | Action::Custom("submit") => {
                 return Outcome::Message(action);
@@ -239,6 +289,9 @@ impl FormSession {
         Outcome::Handled
     }
     pub fn paste(&mut self, text: &str) {
+        if self.editor.active {
+            return;
+        }
         if let Some(commands) = &mut self.commands {
             commands.paste(text);
         } else if self.focus.context().mode == Mode::Insert {
@@ -246,12 +299,15 @@ impl FormSession {
         }
     }
     pub fn mouse(&mut self, event: MouseEvent) -> Option<Action> {
+        if self.editor.active {
+            return None;
+        }
         if let Some(commands) = &mut self.commands {
             let action = commands.mouse(event);
             if action.is_some() {
                 self.commands = None;
             }
-            return action;
+            return action.and_then(|a| self.action(a, 1).message());
         }
         let pos = Position::new(event.column, event.row);
         match event.kind {
@@ -300,7 +356,22 @@ impl FormSession {
         }
         None
     }
-    pub fn render(&mut self, frame: &mut Frame, area: Rect, active: bool, theme: Theme) {
+    pub fn render(&mut self, frame: &mut Frame, mut area: Rect, active: bool, theme: Theme) {
+        if let Some(error) = &self.editor.error {
+            use ratatui::widgets::{Paragraph, Wrap};
+            let text = Paragraph::new(theme.line(error, crate::theme::Role::Negative))
+                .wrap(Wrap { trim: false });
+            let height = text.line_count(area.width).min(usize::from(area.height)) as u16;
+            frame.render_widget(
+                text,
+                Rect {
+                    y: area.bottom() - height,
+                    height,
+                    ..area
+                },
+            );
+            area.height -= height;
+        }
         self.focus.clear_areas();
         self.form.render(
             frame,
@@ -323,7 +394,7 @@ impl crate::Widget for FormSession {
             mode: self.mode(),
         })
     }
-    type Settings = ();
+    type Settings = super::FormSettings;
     type Message = Action;
     fn render(&mut self, frame: &mut Frame, view: crate::widget::View) {
         self.render(frame, view.area, view.focused, view.theme);
@@ -334,6 +405,9 @@ impl crate::Widget for FormSession {
         now: Instant,
     ) -> crate::widget::Outcome<Action> {
         use crate::widget::{Event, Outcome};
+        if self.editor.active {
+            return Outcome::Handled;
+        }
         let message = match event {
             Event::Key(key) => self.key(key, now),
             Event::Mouse(mouse) => self.mouse(mouse),
@@ -347,19 +421,60 @@ impl crate::Widget for FormSession {
         message.map(Outcome::Message).unwrap_or(Outcome::Handled)
     }
     fn bindings(&self, pane: PaneId) -> Vec<Binding> {
-        self.bindings()
+        let mut bindings: Vec<_> = self
+            .bindings()
             .into_iter()
             .cloned()
             .map(|mut binding| {
                 binding.pane = Some(pane);
                 binding
             })
-            .collect()
+            .collect();
+        if self.editor.settings.editor_enabled && self.mode() == Mode::Normal {
+            bindings.push(
+                Binding::new(
+                    vec![Key::char('e')],
+                    Action::Custom("editForm"),
+                    "Edit form as JSON",
+                )
+                .command("edit")
+                .pane(pane)
+                .command_scope(CommandScope::Pane),
+            );
+        }
+        bindings
     }
     fn commands(&self) -> Vec<crate::commands::Command> {
-        super::commands().to_vec()
+        let mut commands = super::commands().to_vec();
+        if self.editor.settings.editor_enabled {
+            commands.push(crate::commands::Command::new(
+                "edit",
+                "Edit form as JSON",
+                Action::Custom("editForm"),
+            ));
+        }
+        if self.editor.has_draft() {
+            commands.push(crate::commands::Command::new(
+                "discardEdit",
+                "Discard editor draft",
+                Action::Custom("discardFormEdit"),
+            ));
+        }
+        commands
     }
-    fn configure(&mut self, _: &()) {}
+    fn take_editor_request(&mut self) -> Option<crate::editor::Request> {
+        self.editor.take_request()
+    }
+    fn editor_finished(
+        &mut self,
+        result: std::io::Result<std::process::ExitStatus>,
+    ) -> crate::widget::Outcome<Action> {
+        self.editor.finish(&mut self.form, result);
+        crate::widget::Outcome::Handled
+    }
+    fn configure(&mut self, settings: &Self::Settings) {
+        self.editor.settings = *settings;
+    }
 }
 
 #[cfg(test)]

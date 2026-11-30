@@ -24,8 +24,8 @@ pub(super) struct FormCommands {
     error: bool,
 }
 impl FormCommands {
-    pub fn new() -> Self {
-        let catalog = Commands::new(super::commands().into()).unwrap();
+    pub fn new(entries: Vec<crate::commands::Command>) -> Self {
+        let catalog = Commands::new(entries).unwrap();
         let picker = catalog.picker();
         Self {
             catalog,

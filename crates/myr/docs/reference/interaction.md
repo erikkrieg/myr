@@ -12,6 +12,7 @@
   - [Captured drags](#captured-drags)
   - [Rows and scrolling](#rows-and-scrolling)
 - [Forms](#forms)
+  - [Edit forms as JSON](#edit-forms-as-json)
 - [Selection and files](#selection-and-files)
 - [Period picker](#period-picker)
 
@@ -268,6 +269,50 @@ Word deletion works in filters, commands, text fields, and textareas:
 `Alt-Backspace`, `Ctrl-Backspace`, or `Ctrl-w`. On macOS, Option-Delete must be sent
 as Alt/Meta by the terminal. It removes the previous whitespace-delimited word
 and trailing whitespace while preserving text after the caret.
+
+### Edit forms as JSON
+
+Register `FormSettings::layout_settings()` as the form pane's `PaneSpec::widget`
+contract. Both embedded app defaults and user overrides can then declare:
+
+```myr
+pane brush {
+  editor: { enabled: true, open: 'form', mode: 'auto' }
+}
+```
+
+| Setting | Default | Behavior |
+| --- | --- | --- |
+| `editor.enabled` | `false` | Add Normal-mode `e` and `:edit` to the form |
+| `editor.open` | `'form'` | `'editor'` opens JSON immediately when the app calls `FormSession::open()` |
+| `editor.mode` | `'auto'` | Use the current multiplexer, or suspend; also accepts `'suspend'`, `'zellij'`, `'rex'` |
+
+After preparing a draft, apply the resolved pane settings with
+`pane.widget.configure(&mut form)`, then call `form.open()`. Reapplying settings
+preserves the draft and does not launch an editor. For a button that opens a form,
+`ActionButton::editable()` makes `e` / `:edit` invoke its existing action; the
+destination form's entry setting determines whether the form or JSON appears.
+
+The editor receives a private, pretty-printed JSON object: stable field IDs are
+keys and field values are strings, including select values. On successful return,
+Myr validates the complete object before changing the form. App validation and
+persistence still happen through Apply, `:w`, or `:wq`.
+
+> [!NOTE]
+> Invalid JSON, unavailable select choices, a failed editor exit, or a concurrent
+> form change leaves the form unchanged. The pane shows an error and keeps the
+> editor draft. Retry with `e` / `:edit`, or use `:discardEdit` to discard that draft.
+
+Forward `Application::take_editor_request` to
+`ConfiguredInput::take_editor_request(selector)`, and forward `editor_finished`
+to the same input composition. `InputDispatcher::editor_owner()` identifies an
+active widget editor, so hosts with a configuration editor can route completion
+to the correct session. Retain the originating widget until completion, even if
+focus changes. `WidgetRef`, `#[derive(Widget)]`, and `ActionPanel` forward these
+hooks; custom wrappers forward them to their contained form.
+
+See [External editors](../recipes/external-editors.md) for `$EDITOR`, multiplexer
+selection, and the suspend fallback.
 
 ### Fields that open an application selector
 

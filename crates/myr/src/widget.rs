@@ -69,6 +69,17 @@ pub trait Widget {
     fn commands(&self) -> Vec<crate::commands::Command> {
         Vec::new()
     }
+    /// A retained widget may hand a private editor draft to the terminal runner.
+    fn take_editor_request(&mut self) -> Option<crate::editor::Request> {
+        None
+    }
+    /// Complete the originating widget's edit, even if another pane now has focus.
+    fn editor_finished(
+        &mut self,
+        _result: std::io::Result<std::process::ExitStatus>,
+    ) -> Outcome<Self::Message> {
+        Outcome::Ignored
+    }
     /// Settings are validated before application; applying them must preserve interaction state.
     fn configure(&mut self, settings: &Self::Settings);
 }
@@ -93,6 +104,15 @@ impl<W: Widget + ?Sized> Widget for &mut W {
     }
     fn commands(&self) -> Vec<crate::commands::Command> {
         (**self).commands()
+    }
+    fn take_editor_request(&mut self) -> Option<crate::editor::Request> {
+        (**self).take_editor_request()
+    }
+    fn editor_finished(
+        &mut self,
+        result: std::io::Result<std::process::ExitStatus>,
+    ) -> Outcome<Self::Message> {
+        (**self).editor_finished(result)
     }
     fn configure(&mut self, settings: &Self::Settings) {
         (**self).configure(settings);
@@ -147,6 +167,19 @@ impl<W: Widget, F: FnMut(W::Message) -> M, M> Widget for Mapped<W, F> {
     fn commands(&self) -> Vec<crate::commands::Command> {
         self.widget.commands()
     }
+    fn take_editor_request(&mut self) -> Option<crate::editor::Request> {
+        self.widget.take_editor_request()
+    }
+    fn editor_finished(
+        &mut self,
+        result: std::io::Result<std::process::ExitStatus>,
+    ) -> Outcome<Self::Message> {
+        match self.widget.editor_finished(result) {
+            Outcome::Message(message) => Outcome::Message((self.map)(message)),
+            Outcome::Handled => Outcome::Handled,
+            Outcome::Ignored => Outcome::Ignored,
+        }
+    }
     fn configure(&mut self, _: &()) {}
 }
 impl<M> Widget for WidgetRef<'_, M> {
@@ -169,6 +202,15 @@ impl<M> Widget for WidgetRef<'_, M> {
     }
     fn commands(&self) -> Vec<crate::commands::Command> {
         self.inner.commands()
+    }
+    fn take_editor_request(&mut self) -> Option<crate::editor::Request> {
+        self.inner.take_editor_request()
+    }
+    fn editor_finished(
+        &mut self,
+        result: std::io::Result<std::process::ExitStatus>,
+    ) -> Outcome<Self::Message> {
+        self.inner.editor_finished(result)
     }
     fn configure(&mut self, _: &()) {}
 }

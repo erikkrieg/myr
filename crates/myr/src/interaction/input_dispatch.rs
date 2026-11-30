@@ -95,6 +95,7 @@ pub struct InputDispatcher {
     keymap: Keymap,
     keys: Keys,
     pointer: Option<PointerCapture>,
+    editor_owner: Option<PaneId>,
 }
 impl InputDispatcher {
     pub fn new(keymap: Keymap) -> Self {
@@ -102,7 +103,32 @@ impl InputDispatcher {
             keymap,
             keys: Keys::default(),
             pointer: None,
+            editor_owner: None,
         }
+    }
+    /// Retain this widget while its editor is active; focus changes do not change the owner.
+    pub fn editor_owner(&self) -> Option<PaneId> {
+        self.editor_owner
+    }
+    pub fn take_editor_request<W: Widget>(
+        &mut self,
+        pane: PaneId,
+        widget: &mut W,
+    ) -> Option<crate::editor::Request> {
+        if self.editor_owner.is_some() {
+            return None;
+        }
+        let request = widget.take_editor_request()?;
+        self.editor_owner = Some(pane);
+        Some(request)
+    }
+    pub fn editor_finished<W: Widget>(
+        &mut self,
+        result: std::io::Result<std::process::ExitStatus>,
+        select: impl FnOnce(PaneId) -> W,
+    ) -> Option<Outcome<W::Message>> {
+        let owner = self.editor_owner.take()?;
+        Some(select(owner).editor_finished(result))
     }
     pub fn set_keymap(&mut self, keymap: Keymap) {
         self.keymap = keymap;
@@ -169,6 +195,9 @@ impl InputDispatcher {
     ) -> Result<InputResult<V::Message>, String> {
         let focus = host.focus(screen);
         let host_context = focus.context();
+        if self.editor_owner == Some(host_context.pane) {
+            return Ok(InputResult::Handled);
+        }
         let context = Self::context_for(host_context, widget);
         if let Event::Mouse(mouse) = &event {
             if let Some(capture) = self.pointer {

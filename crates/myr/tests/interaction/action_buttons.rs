@@ -108,3 +108,42 @@ fn buttons_wrap_keep_hits_inside_and_compose_keyboard_focus() {
         }
     }
 }
+
+#[test]
+fn editable_button_exposes_edit_command_with_the_same_activation_action() {
+    let action = Action::Custom("openForm");
+    let mut panel = ActionPanel::new(
+        super::table_composition::widget(),
+        vec![ActionButton::new("settings", action).editable()],
+    );
+    panel.event(Event::Action(Action::FocusNext, 1), Instant::now());
+    let input = InputDispatcher::new(Keymap::new(vec![]).unwrap());
+    let active = input
+        .active_for(
+            Context {
+                pane: PaneId("tools"),
+                kind: Kind::Rows,
+                mode: Mode::Normal,
+            },
+            &panel,
+        )
+        .unwrap();
+    let mut app = myr::actions::ActionCatalog::default();
+    app.define(myr::commands::Command::new("settings", "Open settings", action).into());
+    let actions = active.actions(&app);
+    assert!(
+        actions
+            .entries
+            .iter()
+            .any(|e| e.command.as_ref().is_some_and(|c| c.name == "edit") && e.action == action)
+    );
+    assert!(
+        active
+            .bindings()
+            .any(|b| b.keys == [Key::char('e')] && b.action == action)
+    );
+    assert_eq!(
+        panel.event(Event::Action(action, 1), Instant::now()),
+        Outcome::Message(ActionPanelMessage::Action(action))
+    );
+}

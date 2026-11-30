@@ -63,6 +63,24 @@ impl ConfiguredInput<'_> {
             .unwrap_or_else(|| self.dispatcher.active_for(host, &select(host.pane)))
     }
 
+    /// Check the focused app widget for an editor request. Config editing has its own session.
+    pub fn take_editor_request<W: Widget>(
+        &mut self,
+        select: impl FnOnce(PaneId) -> W,
+    ) -> Option<crate::editor::Request> {
+        let pane = self.panes.focus(self.focus).context().pane;
+        if ConfigSession::owns_pane(pane) {
+            return None;
+        }
+        self.dispatcher.take_editor_request(pane, &mut select(pane))
+    }
+    pub fn editor_finished<W: Widget>(
+        &mut self,
+        result: std::io::Result<std::process::ExitStatus>,
+        select: impl FnOnce(PaneId) -> W,
+    ) -> Option<crate::widget::Outcome<W::Message>> {
+        self.dispatcher.editor_finished(result, select)
+    }
     /// Deliver cancellation to the captured app widget before replacing its state.
     /// The terminal runner also calls `Application::pointer_cancelled` on interruption.
     pub fn cancel_pointer<W: Widget>(

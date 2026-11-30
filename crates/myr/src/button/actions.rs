@@ -18,6 +18,7 @@ pub struct ActionButton {
     pub label: String,
     pub action: Action,
     shortcut: Option<Key>,
+    editable: bool,
 }
 impl ActionButton {
     pub fn new(label: impl Into<String>, action: Action) -> Self {
@@ -25,7 +26,13 @@ impl ActionButton {
             label: label.into(),
             action,
             shortcut: None,
+            editable: false,
         }
+    }
+    /// The button opens an app-supplied form; `e` / `:edit` invokes the same action.
+    pub fn editable(mut self) -> Self {
+        self.editable = true;
+        self
     }
     pub fn shortcut(mut self, key: Key) -> Self {
         self.shortcut = Some(key);
@@ -103,9 +110,26 @@ impl<W: Widget> Widget for ActionPanel<W> {
     }
     fn commands(&self) -> Vec<Command> {
         if self.buttons_focused {
-            Vec::new()
+            self.buttons
+                .get(self.selected)
+                .filter(|b| b.editable)
+                .map(|b| vec![Command::new("edit", "Edit selected item", b.action)])
+                .unwrap_or_default()
         } else {
             self.content.commands()
+        }
+    }
+    fn take_editor_request(&mut self) -> Option<crate::editor::Request> {
+        self.content.take_editor_request()
+    }
+    fn editor_finished(
+        &mut self,
+        result: std::io::Result<std::process::ExitStatus>,
+    ) -> Outcome<Self::Message> {
+        match self.content.editor_finished(result) {
+            Outcome::Message(message) => Outcome::Message(ActionPanelMessage::Content(message)),
+            Outcome::Handled => Outcome::Handled,
+            Outcome::Ignored => Outcome::Ignored,
         }
     }
     fn captures_pointer(&self, button: MouseButton) -> bool {
@@ -130,6 +154,18 @@ impl<W: Widget> Widget for ActionPanel<W> {
         } else {
             self.content.bindings(pane)
         };
+        if self.buttons_focused && self.buttons.get(self.selected).is_some_and(|b| b.editable) {
+            bindings.push(
+                Binding::new(
+                    vec![Key::char('e')],
+                    self.buttons[self.selected].action,
+                    "Edit selected item",
+                )
+                .command("edit")
+                .pane(pane)
+                .command_scope(CommandScope::Pane),
+            );
+        }
         let normal = self.context(pane).is_none_or(|c| c.mode == Mode::Normal);
         if !self.buttons.is_empty() && normal {
             bindings.retain(|b| !matches!(b.action, Action::FocusNext | Action::FocusPrevious));

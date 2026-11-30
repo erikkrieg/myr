@@ -70,6 +70,14 @@ impl SelectInput {
             .map(|index| self.options[index].value.as_str())
             .unwrap_or("")
     }
+    pub(super) fn accepts_value(&self, value: &str) -> bool {
+        self.options.iter().any(|o| o.value == value)
+            || (value.is_empty() && !self.placeholder.is_empty())
+    }
+    pub(super) fn set_value(&mut self, value: &str) {
+        self.selected = self.options.iter().position(|o| o.value == value);
+        self.pending = None;
+    }
     /// The highlighted option while open, otherwise the committed value.
     pub fn preview_value(&self) -> &str {
         self.pending

@@ -70,6 +70,12 @@ fn expand(mut input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
             fn commands(&self) -> ::std::vec::Vec<::myr::commands::Command> {
                 ::myr::Widget::commands(&self.#member)
             }
+            fn take_editor_request(&mut self) -> Option<::myr::editor::Request> {
+                ::myr::Widget::take_editor_request(&mut self.#member)
+            }
+            fn editor_finished(&mut self, result: ::std::io::Result<::std::process::ExitStatus>) -> ::myr::widget::Outcome<Self::Message> {
+                ::myr::Widget::editor_finished(&mut self.#member, result)
+            }
             fn configure(&mut self, settings: &Self::Settings) {
                 ::myr::Widget::configure(&mut self.#member, settings);
             }

@@ -288,7 +288,7 @@ fn form_widget_routes_edits_and_emits_save_messages_to_the_host() {
         widget.event(Event::Action(Action::SaveClose, 1), Instant::now()),
         Outcome::Message(Action::SaveClose)
     );
-    widget.configure(&());
+    widget.configure(&myr::form::FormSettings::default());
     assert_eq!(widget.form.value(name), Some("X pasted"));
 }
 
