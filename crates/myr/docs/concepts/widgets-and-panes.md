@@ -14,6 +14,7 @@
 - [Fixed and floating are placements](#fixed-and-floating-are-placements)
 - [Give panes discoverable focus keys](#give-panes-discoverable-focus-keys)
 - [Runtime pane titles and help](#runtime-pane-titles-and-help)
+- [Compose different widget types](#compose-different-widget-types)
 
 </details>
 
@@ -295,3 +296,23 @@ Construction rejects reserved or missing shortcuts; scope validation rejects dup
 IDs and shortcuts. Keep the previous configuration if validation fails. Rebuild help
 from the newly applied bindings when titles change. `Binding` labels and `Command`
 descriptions also accept owned strings.
+
+## Compose different widget types
+
+When a screen chooses between a table, text, help, or custom content, return a
+`widget::WidgetRef<AppMessage>` from that selection. It forwards rendering,
+context, bindings and events to the selected widget, mapping its messages into
+one application type:
+
+```rust,ignore
+let selected = myr::widget::WidgetRef::new(&mut table, AppMessage::Open);
+let active = input.active_for(focus.context(), &selected)?;
+let available_actions = active.actions(&app_actions);
+```
+
+Use the same selection function when passing a widget to `InputDispatcher::event`.
+Retained widgets are borrowed; temporary views can borrow app models. The adapter
+boxes only the view and message mapping. It does not create a model registry or
+own the app's data. Apply the widget's typed settings before wrapping it;
+`WidgetRef` itself has no settings. Unsupported events and Pane-mode precedence
+keep their usual behavior.

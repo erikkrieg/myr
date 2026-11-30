@@ -382,3 +382,102 @@ fn field_activation_uses_one_intent_for_keys_actions_and_clicks_without_editing(
         Outcome::Message(Action::Save)
     );
 }
+
+#[test]
+fn mapped_widget_ref_borrows_state_and_preserves_typed_configuration() {
+    use myr::{
+        focus::{Kind, Mode, PaneId},
+        widget::WidgetRef,
+    };
+    let mut counter = Counter {
+        count: 4,
+        label: String::new(),
+        last_area: Rect::default(),
+    };
+    counter.configure(&"Configured".to_owned());
+    {
+        let mut mapped = WidgetRef::new(&mut counter, |n| format!("Count {n}"));
+        let context = mapped.context(PaneId("counter")).unwrap();
+        assert_eq!(context.kind, Kind::Input);
+        assert_eq!(context.mode, Mode::Insert);
+        assert_eq!(
+            mapped.event(Event::Action(Action::Accept, 1), Instant::now()),
+            Outcome::Message("Count 5".into())
+        );
+        assert_eq!(
+            mapped.event(Event::Action(Action::Down, 1), Instant::now()),
+            Outcome::Ignored
+        );
+        let mut terminal = Terminal::new(TestBackend::new(32, 8)).unwrap();
+        terminal
+            .draw(|frame| {
+                Pane::new("counter").with_widget(&mut mapped).draw(
+                    frame,
+                    frame.area(),
+                    Theme::new(false),
+                )
+            })
+            .unwrap();
+        let content: String = terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|c| c.symbol())
+            .collect();
+        assert!(content.contains("Configured 5"));
+    }
+    assert_eq!(counter.count, 5);
+    assert_eq!(counter.label, "Configured");
+    assert_ne!(counter.last_area, Rect::default());
+}
+
+#[test]
+fn mapped_widget_ref_keeps_discovery_and_dispatch_on_the_selected_widget() {
+    use myr::{
+        crossterm::event::KeyCode,
+        focus::{Focus, Kind, PaneId, Target},
+        interaction::{InputDispatcher, InputResult},
+        keys::{DefaultBindings, Keymap},
+        pane::PaneHost,
+        scroll::ScrollState,
+        text::TextView,
+        widget::WidgetRef,
+    };
+    let id = PaneId("content");
+    let mut counter = Counter {
+        count: 0,
+        label: "Counter".into(),
+        last_area: Rect::default(),
+    };
+    let mut scroll = ScrollState::default();
+    scroll.update(30, 5);
+    let mut focus = Focus::new(vec![Target::new(id, Kind::Display)], id).unwrap();
+    let mut host = PaneHost::<()>::default();
+    let mut input =
+        InputDispatcher::new(Keymap::new(Keymap::defaults([DefaultBindings::Common])).unwrap());
+    for use_text in [false, true] {
+        let mut selected = if use_text {
+            WidgetRef::new(TextView::new(&[], &mut scroll), |never| match never {})
+        } else {
+            WidgetRef::new(&mut counter, |count| count)
+        };
+        let active = input.active_for(focus.context(), &selected).unwrap();
+        assert_eq!(
+            active.bindings().any(|b| b.action == Action::Down),
+            use_text
+        );
+        let result = input
+            .event(
+                &mut host,
+                &mut focus,
+                &mut selected,
+                Event::Key(KeyCode::Char('j').into()),
+                Instant::now(),
+            )
+            .unwrap();
+        assert_eq!(matches!(result, InputResult::Handled), use_text);
+    }
+    assert_eq!(scroll.offset(), 1);
+    assert_eq!(counter.count, 0);
+}

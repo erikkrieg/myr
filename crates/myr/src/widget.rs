@@ -82,6 +82,68 @@ impl<W: Widget + ?Sized> Widget for &mut W {
     }
 }
 
+/// A short-lived, type-erased view over a widget and an application message mapping.
+///
+/// Pass retained widgets by mutable reference, or pass a temporary widget that borrows
+/// app data. Apply typed settings before constructing this view; its settings are `()`.
+/// The view forwards rendering, input context and bindings to the same widget.
+pub struct WidgetRef<'a, M> {
+    inner: Box<dyn Widget<Settings = (), Message = M> + 'a>,
+}
+impl<'a, M: 'a> WidgetRef<'a, M> {
+    pub fn new<W, F>(widget: W, map: F) -> Self
+    where
+        W: Widget + 'a,
+        F: FnMut(W::Message) -> M + 'a,
+    {
+        Self {
+            inner: Box::new(Mapped { widget, map }),
+        }
+    }
+}
+struct Mapped<W, F> {
+    widget: W,
+    map: F,
+}
+impl<W: Widget, F: FnMut(W::Message) -> M, M> Widget for Mapped<W, F> {
+    type Settings = ();
+    type Message = M;
+    fn render(&mut self, frame: &mut Frame, view: View) {
+        self.widget.render(frame, view);
+    }
+    fn event(&mut self, event: Event, now: Instant) -> Outcome<M> {
+        match self.widget.event(event, now) {
+            Outcome::Ignored => Outcome::Ignored,
+            Outcome::Handled => Outcome::Handled,
+            Outcome::Message(message) => Outcome::Message((self.map)(message)),
+        }
+    }
+    fn context(&self, pane: PaneId) -> Option<Context> {
+        self.widget.context(pane)
+    }
+    fn bindings(&self, pane: PaneId) -> Vec<Binding> {
+        self.widget.bindings(pane)
+    }
+    fn configure(&mut self, _: &()) {}
+}
+impl<M> Widget for WidgetRef<'_, M> {
+    type Settings = ();
+    type Message = M;
+    fn render(&mut self, frame: &mut Frame, view: View) {
+        self.inner.render(frame, view);
+    }
+    fn event(&mut self, event: Event, now: Instant) -> Outcome<M> {
+        self.inner.event(event, now)
+    }
+    fn context(&self, pane: PaneId) -> Option<Context> {
+        self.inner.context(pane)
+    }
+    fn bindings(&self, pane: PaneId) -> Vec<Binding> {
+        self.inner.bindings(pane)
+    }
+    fn configure(&mut self, _: &()) {}
+}
+
 /// Adapt custom rendering without forcing the host to introduce a persistent view object.
 pub struct Draw<F>(pub F);
 impl<F: FnMut(&mut Frame, View)> Widget for Draw<F> {
