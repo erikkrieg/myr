@@ -820,7 +820,7 @@ impl Keys {
         if map.options.counted_motions
             && self.pending.is_empty()
             && matches!(context.mode, Mode::Normal | Mode::Visual)
-            && matches!(context.kind, Kind::Rows | Kind::List)
+            && matches!(context.kind, Kind::Rows | Kind::List | Kind::Display)
             && key.modifiers.is_empty()
             && let KeyCode::Char(c) = key.code
             && let Some(n) = c.to_digit(10)

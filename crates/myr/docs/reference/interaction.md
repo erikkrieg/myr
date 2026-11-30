@@ -127,6 +127,13 @@ Keyboard Enter remains immediate.
 keeps its cursor visible; textarea scrolling preserves the caret/draft. `Form::scroll_at`
 scrolls a nested control before the enclosing form.
 
+`TextView` contributes pane-scoped scrolling bindings through `Widget`: `j`/`k`
+and arrows, `gg`/`G`, and `Ctrl-u`/`Ctrl-d`. Use `InputDispatcher` to share those
+bindings between input, contextual help, and commands. Counted scrolling works
+when enabled in the host keymap; Pane mode retains navigation precedence. The app
+supplies content and retained `ScrollState`, without borrowing table bindings.
+Custom text wrappers can reuse `myr::text::bindings(pane)`.
+
 `ScrollState` / `ScrollMetrics` reserve a gutter for a non-draggable overflow marker.
 Use `render_text` for wrapped text. Footers remain fixed, and the marker disappears
 when all content fits.
