@@ -10,7 +10,7 @@ use ratatui::{
     layout::{Position, Rect},
     style::Style,
     text::{Line, Span},
-    widgets::Paragraph,
+    widgets::{Block, Borders, Padding, Paragraph},
 };
 
 #[derive(Default)]
@@ -22,11 +22,11 @@ pub(super) struct PalettePreview {
 
 impl PalettePreview {
     fn columns(width: u16) -> usize {
-        usize::from(width.saturating_sub(2) / 30).clamp(1, 2)
+        usize::from(width.saturating_sub(2) / 29).clamp(1, 2)
     }
 
     pub fn preferred_height(&self, width: u16) -> u16 {
-        2 + 16 / Self::columns(width) as u16
+        4 + 16 / Self::columns(width.saturating_sub(4)) as u16
     }
 
     pub fn render(
@@ -42,10 +42,14 @@ impl PalettePreview {
             self.scroll = ScrollState::default();
             self.selected = selected.map(str::to_owned);
         }
-        if area.height < 2 {
-            return;
-        }
-        let body = Rect::new(area.x, area.y + 2, area.width, area.height - 2);
+        let group = Block::default()
+            .borders(Borders::ALL)
+            .padding(Padding::uniform(1))
+            .style(theme.base_style())
+            .border_style(theme.style(Role::Muted))
+            .title(theme.line(" Palette ", Role::Strong));
+        let body = group.inner(area);
+        frame.render_widget(group, area);
         let lines = match choice {
             Some(ThemeChoice {
                 theme: Ok(selected),
@@ -87,17 +91,14 @@ impl PalettePreview {
             None => vec![theme.line("No matching theme", Role::Muted)],
         };
         self.scroll.render_text(frame, body, lines, theme);
-        let mut heading = theme.line("Palette", Role::Strong);
-        if self.scroll.metrics().overflows() {
-            heading
-                .spans
-                .extend(theme.hint_line(&[("PgUp/PgDn", "scroll")]).spans);
-            heading.spans.insert(1, Span::raw(" · "));
+        if self.scroll.metrics().overflows() && area.height >= 2 && area.width >= 2 {
+            let hint = theme.hint_line(&[("PgUp/PgDn", "scroll")]);
+            let width = (hint.width() as u16).min(area.width - 2);
+            frame.render_widget(
+                Paragraph::new(hint).style(theme.base_style()),
+                Rect::new(area.x + 1, area.bottom() - 1, width, 1),
+            );
         }
-        frame.render_widget(
-            Paragraph::new(heading),
-            Rect::new(area.x, area.y + 1, area.width, 1),
-        );
     }
 
     pub fn event(&mut self, event: &Event) -> bool {

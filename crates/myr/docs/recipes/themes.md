@@ -43,10 +43,11 @@ See [palette swatches and contrast adaptations](../reference/palettes.md) to com
 
 Run `:theme` to open Myr's theme pane. It floats by default; users can place it
 in a screen grid or change its appearance through ordinary pane settings.
-The **Palette** section follows the highlighted theme, showing all 16 labeled
-swatches and their configuration values. It includes custom palettes. On smaller
-panes, use `PgUp` / `PgDn` or wheel over the palette to scroll its colors; `j` / `k`
-still select themes. Monochrome retains the labels and values without colored swatches.
+The bordered **Palette** group takes the right third of wide pickers and stacks
+below the theme list in narrower ones. It follows the highlighted theme, showing
+all 16 labeled swatches and their configuration values, including custom palettes.
+If the colors need more space, use `PgUp` / `PgDn` or wheel over the palette to
+scroll its colors; `j` / `k` still select themes. Monochrome retains the labels and values without colored swatches.
 
 | Input | Result |
 | --- | --- |
@@ -187,7 +188,7 @@ work globally and inside a screen's `panes` block:
 pane themes {
   title: 'Appearance',
   border: true,
-  floating: { width: 68, height: 24 },
+  floating: { width: 104, height: 24 },
 }
 ```
 

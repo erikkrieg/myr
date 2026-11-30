@@ -415,6 +415,38 @@ mod picker {
         }
     }
     #[test]
+    fn palette_group_uses_the_right_third_and_stacks_on_resize() {
+        let theme = Theme::builtin(BuiltinTheme::Lavender, true);
+        let mut picker = ThemePicker::new(
+            ThemeChoice::builtins(true),
+            ThemeSelection {
+                name: "lavender".into(),
+                theme,
+            },
+        )
+        .unwrap();
+        let wide = palette_buffer(&mut picker, theme, 104, 24);
+        // The outer pane has two columns of padding on each side: 100 content columns.
+        assert_eq!(wide[(69, 1)].symbol(), "┌");
+        assert_eq!(wide[(101, 1)].symbol(), "┐");
+        assert_eq!(wide[(69, 22)].symbol(), "└");
+        assert_eq!(wide[(101, 22)].symbol(), "┘");
+        assert_eq!(wide[(70, 3)].symbol(), " ");
+        assert_eq!(wide[(71, 2)].symbol(), " ");
+        assert_eq!(wide[(71, 3)].symbol(), "[");
+        assert!(buffer_text(&wide).contains("codeLiteral"));
+        key(&mut picker, KeyCode::Char('/'));
+        picker.event(Event::Paste("slate".into()), Instant::now());
+        let narrow = palette_buffer(&mut picker, theme, 68, 24);
+        assert_eq!(narrow[(2, 11)].symbol(), "┌");
+        assert_eq!(narrow[(65, 11)].symbol(), "┐");
+        assert!(buffer_text(&narrow).contains("Filter: slate"));
+        assert_eq!(picker.selected(), Some("slate"));
+        let wide = palette_buffer(&mut picker, theme, 104, 24);
+        assert_eq!(wide[(69, 1)].symbol(), "┌");
+        assert!(buffer_text(&wide).contains("Filter: slate"));
+    }
+    #[test]
     fn palette_preview_follows_filter_and_handles_missing_and_monochrome_choices() {
         let mut palette = BuiltinTheme::Slate.palette();
         palette.accent2 = ThemeColor::Indexed(177);

@@ -162,9 +162,13 @@ empty when inactive. Overlays clear only their own surface. See [input placement
 
 The theme list and a labeled palette preview share one pane. Swatches show raw
 palette colors without emphasis modifiers; labels retain the active text style.
-The preview uses two columns when space permits and scrolls independently in small
-panes. Changing themes resets its scroll; filtering and theme selection keep their
-usual keyboard behavior. Monochrome shows color values without colored swatches.
+The preview sits in a bordered group with one cell of inner padding. At 96 or more
+content columns, the list takes two-thirds of the width and the palette takes the
+right third. Below that width, the palette stacks beneath the list. Its swatches
+use two columns when the group is wide enough and scroll independently when needed.
+This group is widget content, with no separate pane identity or focus target.
+Changing themes resets its scroll; filtering and theme selection keep their usual
+keyboard behavior. Monochrome shows color values without colored swatches.
 
 ### Text, help, and diagnostics
 

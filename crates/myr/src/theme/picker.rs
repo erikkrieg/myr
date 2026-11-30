@@ -100,7 +100,7 @@ impl ThemePicker {
             defaults: PanePatch {
                 title: Some("Themes".to_owned().into()),
                 floating: FloatingPatch {
-                    width: Some(68.into()),
+                    width: Some(104.into()),
                     height: Some(24.into()),
                     ..Default::default()
                 },
@@ -179,7 +179,7 @@ impl ThemePicker {
             frame,
             frame.area(),
             Placement::Center {
-                width: 68,
+                width: 104,
                 height: 24,
             },
         );
@@ -265,17 +265,30 @@ impl Widget for ThemePicker {
                 area,
             );
         }
-        let palette_height = self
-            .palette
-            .preferred_height(view.area.width)
-            .min(view.area.height / 2);
-        let area = Rect::new(
-            view.area.x,
-            view.area.bottom() - palette_height,
-            view.area.width,
-            palette_height,
-        );
-        view.area.height -= palette_height;
+        let area = if view.area.width >= 96 {
+            let width = view.area.width / 3;
+            let area = Rect::new(
+                view.area.right() - width,
+                view.area.y,
+                width,
+                view.area.height,
+            );
+            view.area.width = view.area.width.saturating_sub(width + 1);
+            area
+        } else {
+            let height = self
+                .palette
+                .preferred_height(view.area.width)
+                .min(view.area.height.saturating_sub(5));
+            let area = Rect::new(
+                view.area.x,
+                view.area.bottom() - height,
+                view.area.width,
+                height,
+            );
+            view.area.height -= height;
+            area
+        };
         let selected = self
             .choices
             .iter()
