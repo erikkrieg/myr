@@ -78,6 +78,26 @@ impl FormCommands {
         }
         None
     }
+    pub fn action(&mut self, action: Action) -> crate::widget::Outcome<Action> {
+        use crate::widget::Outcome;
+        match action {
+            Action::Escape => Outcome::Message(Action::Escape),
+            Action::Accept | Action::FocusNext => {
+                if let Some(index) = self.picker.rows.current() {
+                    let command = &self.catalog.entries()[*index];
+                    if action == Action::Accept {
+                        return Outcome::Message(command.action);
+                    }
+                    self.input.set(command.name);
+                    self.refresh();
+                } else {
+                    self.error = true;
+                }
+                Outcome::Handled
+            }
+            _ => Outcome::Ignored,
+        }
+    }
     pub fn mouse(&mut self, event: MouseEvent) -> Option<Action> {
         match event.kind {
             MouseEventKind::Down(MouseButton::Left) => {

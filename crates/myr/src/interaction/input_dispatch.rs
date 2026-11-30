@@ -14,6 +14,7 @@ use std::time::Instant;
 pub struct ActiveInput {
     pub context: Context,
     map: Keymap,
+    commands: Vec<crate::commands::Command>,
 }
 impl ActiveInput {
     pub fn bindings(&self) -> impl Iterator<Item = &Binding> {
@@ -49,6 +50,12 @@ impl ActiveInput {
                 metadata.command = existing.and_then(|e| e.command.clone());
             }
             catalog.define(metadata);
+        }
+        for command in &self.commands {
+            catalog.define(
+                crate::actions::ActionDefinition::from(command.clone())
+                    .scope(crate::keys::CommandScope::Pane),
+            );
         }
         catalog
     }
@@ -129,6 +136,7 @@ impl InputDispatcher {
         Ok(ActiveInput {
             context,
             map: self.keymap.with_active_bindings(context, widget_bindings)?,
+            commands: Vec::new(),
         })
     }
     /// Pane navigation takes precedence over a widget-owned text input mode.
@@ -145,7 +153,11 @@ impl InputDispatcher {
         widget: &V,
     ) -> Result<ActiveInput, String> {
         let context = Self::context_for(host, widget);
-        self.active(context, widget.bindings(context.pane))
+        let mut active = self.active(context, widget.bindings(context.pane))?;
+        if context.mode != Mode::Pane {
+            active.commands = widget.commands();
+        }
+        Ok(active)
     }
     pub fn event<W, V: Widget + ?Sized>(
         &mut self,

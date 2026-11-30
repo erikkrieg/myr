@@ -91,7 +91,7 @@ impl FormSession {
             commands: None,
         })
     }
-    /// Delegate command presentation to a host that includes `form::commands()` in its catalog.
+    /// Delegate command presentation to the host. Composed input discovers form commands automatically.
     pub fn with_host_commands(mut self) -> Self {
         self.host_commands = true;
         self
@@ -146,38 +146,97 @@ impl FormSession {
             return None;
         }
         match self.keys.feed(&self.keymap, context, key, now) {
-            Dispatch::Action(Action::Accept | Action::Insert, _) => {
+            Dispatch::Action(action, count) => match self.action(action, count.unwrap_or(1)) {
+                crate::widget::Outcome::Ignored => Some(action),
+                result => result.message(),
+            },
+            _ => None,
+        }
+    }
+    /// Handle resolved actions without synthesizing keyboard events.
+    pub fn action(&mut self, action: Action, count: usize) -> crate::widget::Outcome<Action> {
+        use crate::widget::Outcome;
+        if let Some(commands) = &mut self.commands {
+            let outcome = commands.action(action);
+            if let Outcome::Message(message) = outcome {
+                self.commands = None;
+                return if message == Action::Escape {
+                    Outcome::Handled
+                } else {
+                    Outcome::Message(message)
+                };
+            }
+            return outcome;
+        }
+        let context = self.focus.context();
+        if context.mode == Mode::Insert {
+            match action {
+                Action::Accept => {
+                    if !self.form.accept(context.pane) {
+                        self.focus.set_mode(Mode::Normal);
+                    }
+                }
+                Action::Escape | Action::NormalMode => {
+                    self.form.cancel_edit(context.pane);
+                    self.focus.set_mode(Mode::Normal);
+                }
+                Action::FocusNext | Action::FocusPrevious => {
+                    self.form.cancel_edit(context.pane);
+                    if let Some(next) = self
+                        .form
+                        .cycle_field(context.pane, action == Action::FocusPrevious)
+                    {
+                        self.focus.focus(next);
+                        self.focus.set_mode(Mode::Normal);
+                    }
+                }
+                Action::Save | Action::SaveClose => return Outcome::Message(action),
+                _ => return Outcome::Ignored,
+            }
+            return Outcome::Handled;
+        }
+        match action {
+            Action::Accept | Action::Insert => {
                 if context.pane == self.submit {
-                    return Some(Action::Custom("submit"));
+                    return Outcome::Message(Action::Custom("submit"));
+                }
+                if action == Action::Accept
+                    && let Some((intent, _)) = self.form.activation(context.pane)
+                {
+                    return Outcome::Message(intent);
                 }
                 self.form.begin_edit(context.pane);
                 self.focus.set_mode(Mode::Insert);
             }
-            Dispatch::Action(Action::NextField | Action::Down, _) => {
-                if let Some(next) = self.form.adjacent_field(context.pane, false) {
-                    self.focus.focus(next);
+            Action::NextField | Action::Down | Action::PreviousField | Action::Up => {
+                for _ in 0..count {
+                    if let Some(next) = self.form.adjacent_field(
+                        self.focus.context().pane,
+                        matches!(action, Action::PreviousField | Action::Up),
+                    ) {
+                        self.focus.focus(next);
+                    } else {
+                        break;
+                    }
                 }
             }
-            Dispatch::Action(Action::PreviousField | Action::Up, _) => {
-                if let Some(next) = self.form.adjacent_field(context.pane, true) {
-                    self.focus.focus(next);
-                }
-            }
-            Dispatch::Action(Action::FocusNext | Action::FocusPrevious, _) => {
+            Action::FocusNext | Action::FocusPrevious => {
                 if let Some(next) = self
                     .form
-                    .cycle_field(context.pane, key.code == KeyCode::BackTab)
+                    .cycle_field(context.pane, action == Action::FocusPrevious)
                 {
                     self.focus.focus(next);
                 }
             }
-            Dispatch::Action(Action::Commands, _) if !self.host_commands => {
+            Action::Commands if !self.host_commands => {
                 self.commands = Some(Box::new(super::commands::FormCommands::new()));
             }
-            Dispatch::Action(action, _) => return Some(action),
-            _ => (),
+            Action::Save | Action::SaveClose | Action::Custom("submit") => {
+                return Outcome::Message(action);
+            }
+            _ => return Outcome::Ignored,
         }
-        None
+        Outcome::Handled
     }
     pub fn paste(&mut self, text: &str) {
         if let Some(commands) = &mut self.commands {
@@ -282,25 +341,23 @@ impl crate::Widget for FormSession {
                 self.paste(&text);
                 None
             }
-            Event::Action(Action::Accept, _) if self.mode() == Mode::Normal => {
-                let target = self.focus.context().pane;
-                if target == self.submit {
-                    Some(Action::Custom("submit"))
-                } else if let Some((action, _)) = self.form.activation(target) {
-                    Some(action)
-                } else {
-                    self.form.begin_edit(target);
-                    self.focus.set_mode(Mode::Insert);
-                    None
-                }
-            }
-            Event::Action(action @ (Action::Save | Action::SaveClose), _) => Some(action),
+            Event::Action(action, count) => return self.action(action, count),
             _ => return Outcome::Ignored,
         };
         message.map(Outcome::Message).unwrap_or(Outcome::Handled)
     }
-    fn bindings(&self, _: PaneId) -> Vec<Binding> {
-        self.bindings().into_iter().cloned().collect()
+    fn bindings(&self, pane: PaneId) -> Vec<Binding> {
+        self.bindings()
+            .into_iter()
+            .cloned()
+            .map(|mut binding| {
+                binding.pane = Some(pane);
+                binding
+            })
+            .collect()
+    }
+    fn commands(&self) -> Vec<crate::commands::Command> {
+        super::commands().to_vec()
     }
     fn configure(&mut self, _: &()) {}
 }

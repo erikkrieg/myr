@@ -67,6 +67,9 @@ fn expand(mut input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
             fn bindings(&self, pane: ::myr::focus::PaneId) -> ::std::vec::Vec<::myr::keys::Binding> {
                 ::myr::Widget::bindings(&self.#member, pane)
             }
+            fn commands(&self) -> ::std::vec::Vec<::myr::commands::Command> {
+                ::myr::Widget::commands(&self.#member)
+            }
             fn configure(&mut self, settings: &Self::Settings) {
                 ::myr::Widget::configure(&mut self.#member, settings);
             }

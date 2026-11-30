@@ -65,6 +65,10 @@ pub trait Widget {
     fn bindings(&self, _pane: PaneId) -> Vec<Binding> {
         Vec::new()
     }
+    /// Commands available from the current widget state, including commands without shortcuts.
+    fn commands(&self) -> Vec<crate::commands::Command> {
+        Vec::new()
+    }
     /// Settings are validated before application; applying them must preserve interaction state.
     fn configure(&mut self, settings: &Self::Settings);
 }
@@ -86,6 +90,9 @@ impl<W: Widget + ?Sized> Widget for &mut W {
     }
     fn bindings(&self, pane: PaneId) -> Vec<Binding> {
         (**self).bindings(pane)
+    }
+    fn commands(&self) -> Vec<crate::commands::Command> {
+        (**self).commands()
     }
     fn configure(&mut self, settings: &Self::Settings) {
         (**self).configure(settings);
@@ -137,6 +144,9 @@ impl<W: Widget, F: FnMut(W::Message) -> M, M> Widget for Mapped<W, F> {
     fn bindings(&self, pane: PaneId) -> Vec<Binding> {
         self.widget.bindings(pane)
     }
+    fn commands(&self) -> Vec<crate::commands::Command> {
+        self.widget.commands()
+    }
     fn configure(&mut self, _: &()) {}
 }
 impl<M> Widget for WidgetRef<'_, M> {
@@ -156,6 +166,9 @@ impl<M> Widget for WidgetRef<'_, M> {
     }
     fn bindings(&self, pane: PaneId) -> Vec<Binding> {
         self.inner.bindings(pane)
+    }
+    fn commands(&self) -> Vec<crate::commands::Command> {
+        self.inner.commands()
     }
     fn configure(&mut self, _: &()) {}
 }

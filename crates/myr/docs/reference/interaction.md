@@ -218,7 +218,14 @@ are display-only and never become stored values.
 The built-in command picker provides `:w` (Save) and `:wq` (SaveClose). The form
 neither persists nor closes itself. After successful persistence, call `mark_saved`;
 only then honor SaveClose. `with_host_commands()` lets an app provide its own
-command UI using the same `form::commands()` defaults.
+command UI. `InputDispatcher::active_for(...).actions(...)` includes the active
+widget's `commands()` automatically, with pane scope. Form commands take precedence
+over application save commands while the form is focused.
+
+`FormSession` accepts `Event::Action` directly and maps its field bindings to the
+containing pane. Custom wrappers forward `context`, `bindings`, `commands`, and
+`event`; `WidgetRef` and `#[derive(Widget)]` already do this. Applications do not
+need to translate actions into synthetic keys or list all form pane IDs.
 
 Word deletion works in filters, commands, text fields, and textareas:
 `Alt-Backspace`, `Ctrl-Backspace`, or `Ctrl-w`. On macOS, Option-Delete must be sent

@@ -2366,3 +2366,6 @@ fn configured_pane_title_keeps_the_exact_hotkey_after_unicode_text() {
     assert_eq!(hints.len(), 1);
     assert_eq!(hints[0].symbol(), "r");
 }
+
+#[path = "interaction/form_session.rs"]
+mod form_session;
