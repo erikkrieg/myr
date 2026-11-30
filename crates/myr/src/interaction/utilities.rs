@@ -20,6 +20,7 @@ pub struct UtilityPanes {
     help_id: PaneId,
     commands_id: PaneId,
     origin: PaneId,
+    initialized: bool,
 }
 pub enum UtilityMessage {
     Help(Action),
@@ -59,10 +60,8 @@ impl UtilityPanes {
         origin: PaneId,
         theme: Theme,
     ) -> Result<Self, String> {
-        if help == commands || origin == help || origin == commands {
-            return Err(
-                "Utility pane IDs must be distinct from each other and the initial origin".into(),
-            );
+        if help == commands {
+            return Err("Help and commands must use distinct pane IDs".into());
         }
         Ok(Self {
             help: HelpPane::new(Help::new(&[])),
@@ -70,6 +69,7 @@ impl UtilityPanes {
             help_id: help,
             commands_id: commands,
             origin,
+            initialized: false,
         })
     }
     pub fn owns(&self, id: PaneId) -> bool {
@@ -87,7 +87,7 @@ impl UtilityPanes {
         scopes: [&str; 3],
         theme: Theme,
     ) -> Result<(), String> {
-        if self.owns(source) {
+        if self.owns(source) && self.initialized {
             return Ok(());
         }
         let commands = actions.commands()?;
@@ -95,6 +95,7 @@ impl UtilityPanes {
             .update(actions.help(scopes[0], scopes[1], scopes[2]));
         self.commands.update_actions(commands, theme);
         self.origin = source;
+        self.initialized = true;
         Ok(())
     }
     pub fn widget(&mut self, id: PaneId) -> Option<WidgetRef<'_, UtilityMessage>> {
@@ -283,6 +284,30 @@ mod tests {
         );
         assert!(host.floating().is_none());
         assert_eq!(host.focus(&focus).context().pane, RECORDS);
+    }
+    #[test]
+    fn utility_panes_can_start_with_help_as_the_only_context() {
+        let theme = Theme::new(false);
+        let mut utilities = UtilityPanes::new(HELP, COMMANDS, HELP, theme).unwrap();
+        utilities
+            .refresh(HELP, &actions(), ["Pane", "Screen", "App"], theme)
+            .unwrap();
+        assert!(
+            utilities
+                .help
+                .lines(theme, 100)
+                .iter()
+                .any(|l| l.to_string().contains("Change directory"))
+        );
+        utilities
+            .refresh(COMMANDS, &ActionCatalog::new(vec![]), ["", "", ""], theme)
+            .unwrap();
+        assert_eq!(utilities.origin(), HELP);
+        let accepted = send(&mut utilities, COMMANDS, Event::Key(KeyCode::Enter.into())).unwrap();
+        assert_eq!(
+            utilities.complete(accepted).unwrap().intent,
+            Some(UtilityIntent::Action(Action::Custom("cd")))
+        );
     }
     #[test]
     fn utility_panes_keep_help_context_and_filter_when_switching_utilities() {
