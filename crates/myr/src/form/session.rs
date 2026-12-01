@@ -106,6 +106,14 @@ impl FormSession {
             self.edit();
         }
     }
+    /// Includes retained external-editor work that has not become valid form fields.
+    pub fn is_dirty(&self) -> bool {
+        self.form.is_dirty() || self.has_editor_draft()
+    }
+    /// Hosts that submit outside `event`/`action` must resolve or discard this draft first.
+    pub fn has_editor_draft(&self) -> bool {
+        self.editor.has_draft()
+    }
     pub fn editor_error(&self) -> Option<&str> {
         self.editor.error.as_deref()
     }
@@ -194,6 +202,14 @@ impl FormSession {
     pub fn action(&mut self, action: Action, count: usize) -> crate::widget::Outcome<Action> {
         use crate::widget::Outcome;
         if self.editor.active {
+            return Outcome::Handled;
+        }
+        if self.has_editor_draft()
+            && matches!(
+                action,
+                Action::Save | Action::SaveClose | Action::Custom("submit")
+            )
+        {
             return Outcome::Handled;
         }
         if action == Action::Custom("editForm") && self.editor.settings.editor_enabled {
@@ -341,7 +357,7 @@ impl FormSession {
                         self.focus.set_mode(Mode::Insert);
                     }
                     if target == self.submit {
-                        return Some(Action::Custom("submit"));
+                        return self.action(Action::Custom("submit"), 1).message();
                     }
                 }
             }

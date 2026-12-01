@@ -79,3 +79,9 @@ Enable the form pane's editor settings as described in
 A shared field remains a string. All field IDs are required, and Myr validates
 keys and select choices before changing any field. Domain validation and saving
 still run in the app after returning from the editor.
+
+Use `FormSession::is_dirty()` when asking whether to discard work. It includes a
+retained invalid editor draft as well as changed fields. Save actions are consumed
+while an editor draft remains unresolved. If an app submits through another path
+(such as a quit confirmation), check `has_editor_draft()` first and return to the
+form for retry or `:discardEdit`; do not save the old field values instead.

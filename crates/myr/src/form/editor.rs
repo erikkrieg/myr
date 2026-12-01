@@ -311,6 +311,27 @@ mod tests {
         });
         assert!(dispatcher.editor_owner().is_none());
         assert!(session.editor_error().unwrap().contains("Draft kept"));
+        assert!(session.is_dirty());
+        assert!(session.has_editor_draft());
+        session
+            .focus
+            .set_area(PaneId("save"), ratatui::layout::Rect::new(0, 0, 12, 1));
+        assert_eq!(
+            session.mouse(crossterm::event::MouseEvent {
+                kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+                column: 1,
+                row: 0,
+                modifiers: crossterm::event::KeyModifiers::NONE,
+            }),
+            None
+        );
+        for action in [
+            crate::keys::Action::Save,
+            crate::keys::Action::SaveClose,
+            crate::keys::Action::Custom("submit"),
+        ] {
+            assert_eq!(session.action(action, 1), crate::widget::Outcome::Handled);
+        }
         assert_eq!(session.form.value(PaneId("name")), Some("before"));
         session.edit_with("unused-editor");
         let request = session.take_editor_request().unwrap();
@@ -350,5 +371,10 @@ mod tests {
         session.action(crate::keys::Action::Custom("discardFormEdit"), 1);
         assert!(session.editor_error().is_none());
         assert!(!path.exists());
+        assert!(!session.has_editor_draft());
+        assert_eq!(
+            session.action(crate::keys::Action::Save, 1),
+            crate::widget::Outcome::Message(crate::keys::Action::Save)
+        );
     }
 }
