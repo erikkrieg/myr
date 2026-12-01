@@ -125,6 +125,19 @@ fn escape_enter_enters_once_and_preserves_marks_between_panes() {
     assert_eq!(app.label(), "SCREEN · NORMAL");
 }
 #[test]
+fn navigation_remains_at_screen_when_reload_removes_selected_pane() {
+    let mut app = App::new(NavigationKeys::EscapeEnter, false);
+    app.key(KeyCode::Char('l'));
+    assert_eq!(app.focus.context().pane, OTHER);
+    app.focus
+        .replace_targets(vec![Target::new(TABLE, Kind::Rows)])
+        .unwrap();
+    assert_eq!(app.focus.context().pane, TABLE);
+    assert_eq!(app.label(), "SCREEN · NORMAL");
+    assert_eq!(app.key(KeyCode::Enter), InputResult::Handled);
+    assert_eq!(app.key(KeyCode::Enter), InputResult::Message(1));
+}
+#[test]
 fn escape_unwinds_filter_visual_and_sort_before_screen_scope() {
     let mut app = App::new(NavigationKeys::EscapeEnter, false);
     app.key(KeyCode::Enter);

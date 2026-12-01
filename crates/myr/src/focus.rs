@@ -211,7 +211,7 @@ impl Focus {
         self.focus(id)
     }
     /// Replace the active scope's targets without discarding retained pane state.
-    /// Keep focus/mode when supported; otherwise choose the first target in Normal mode.
+    /// Keep focus/mode when supported. Screen navigation remains active if its target disappears.
     pub fn replace_targets(&mut self, mut targets: Vec<Target>) -> Result<(), &'static str> {
         targets.retain(|target| target.focusable);
         let context = self.context();
@@ -220,7 +220,11 @@ impl Focus {
             .find(|p| p.id == context.pane)
             .or_else(|| targets.first())
             .ok_or("Focus scope needs at least one target")?;
-        let mode = if active.id == context.pane && active.kind.supports(context.mode) {
+        let screen_navigation =
+            context.mode == Mode::Pane && self.navigation_keys == Some(NavigationKeys::EscapeEnter);
+        let mode = if screen_navigation
+            || (active.id == context.pane && active.kind.supports(context.mode))
+        {
             context.mode
         } else {
             Mode::Normal
