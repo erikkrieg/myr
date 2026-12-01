@@ -85,7 +85,7 @@ user-defined screens. Unknown names reject the configuration.
 | --- | --- |
 | `startScreen` | Used when the host creates its first visit; reload never navigates |
 | `theme` or selected theme file | The host applies the new palette and refreshes cached styling |
-| `floatingOverlay` | Applies live, including while a floating pane is open |
+| `floatingOverlay` | Applies at the host's safe reload boundary |
 | Custom app setting | The host decides whether to apply it live or on the next launch |
 | Invalid app or widget setting | Reject the whole candidate; retain the last good configuration |
 
@@ -94,6 +94,8 @@ active floating pane. The pane keeps its normal colors and contrast. This applie
 to app panes and framework panes such as help, commands, and themes; placing the
 same pane in the screen grid does not dim its neighbors. Closing the float
 restores the background. User `app { floatingOverlay: false }` disables the effect.
+Reloads follow the app's normal safe boundary; an active theme preview defers
+configuration changes until the picker closes.
 RGB themes blend background content toward the theme's surface color; ANSI and
 monochrome content uses the terminal's dim attribute.
 
