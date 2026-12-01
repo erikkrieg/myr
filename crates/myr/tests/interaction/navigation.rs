@@ -386,3 +386,57 @@ fn navigation_keeps_explicit_widget_horizontal_actions() {
     );
     assert!(!active.bindings().any(|b| b.action == Action::Parent));
 }
+
+#[test]
+fn navigation_keeps_explicit_screen_actions_in_dispatch_and_help() {
+    let mut app = App::new(NavigationKeys::EscapeEnter, false);
+    app.input.set_keymap(
+        Keymap::new(vec![
+            Binding::new(
+                vec![Key::char('h')],
+                Action::Custom("previousPage"),
+                "Previous page",
+            )
+            .modes(&[Mode::Pane])
+            .pane(TABLE)
+            .command_scope(myr::keys::CommandScope::Screen),
+            Binding::new(
+                vec![Key::char('l')],
+                Action::Custom("nextPage"),
+                "Next page",
+            )
+            .modes(&[Mode::Pane])
+            .pane(TABLE)
+            .command_scope(myr::keys::CommandScope::Screen),
+        ])
+        .unwrap(),
+    );
+    assert_eq!(
+        app.key(KeyCode::Char('l')),
+        InputResult::Action(Action::Custom("nextPage"), 1)
+    );
+    assert_eq!(app.focus.context().pane, TABLE);
+    let active = app
+        .input
+        .active_for(app.focus.context(), &app.table)
+        .unwrap();
+    assert!(
+        active
+            .bindings()
+            .any(|b| b.label == "Next page" && b.keys == [Key::char('l')])
+    );
+    assert!(
+        !active
+            .bindings()
+            .any(|b| b.keys == [Key::char('l')] && b.action == Action::FocusRight)
+    );
+    app.key(KeyCode::Right);
+    assert_eq!(app.focus.context().pane, OTHER);
+    app.key(KeyCode::Char('h'));
+    assert_eq!(app.focus.context().pane, TABLE);
+    app.key(KeyCode::Enter);
+    assert_eq!(
+        app.key(KeyCode::Char('h')),
+        InputResult::Action(Action::Left, 1)
+    );
+}

@@ -605,6 +605,17 @@ impl Keymap {
             vec![]
         };
         for (key, action, label) in replacements {
+            let directional = matches!(
+                action,
+                Action::FocusLeft | Action::FocusRight | Action::FocusUp | Action::FocusDown
+            );
+            if directional
+                && bindings
+                    .iter()
+                    .any(|b| b.keys.first() == Some(&key) && b.action != action)
+            {
+                continue;
+            }
             bindings.retain(|b| b.keys.first() != Some(&key));
             if key != Key::code(KeyCode::Esc) || back_to_parent {
                 bindings.push(
