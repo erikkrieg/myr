@@ -569,6 +569,7 @@ impl Keymap {
         });
         let replacements = if context.mode == Mode::Pane {
             vec![
+                (Key::char(':'), Action::Commands, "Commands"),
                 (Key::char('h'), Action::FocusLeft, "Focus pane to the left"),
                 (Key::char('j'), Action::FocusDown, "Focus pane below"),
                 (Key::char('k'), Action::FocusUp, "Focus pane above"),

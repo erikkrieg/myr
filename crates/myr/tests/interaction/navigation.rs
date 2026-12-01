@@ -67,6 +67,10 @@ impl App {
 fn escape_enter_enters_once_and_preserves_marks_between_panes() {
     let mut app = App::new(NavigationKeys::EscapeEnter, true);
     assert_eq!(app.label(), "SCREEN · NORMAL");
+    assert_eq!(
+        app.key(KeyCode::Char(':')),
+        InputResult::Action(Action::Commands, 1)
+    );
     let active = app
         .input
         .active_for(app.focus.context(), &app.table)
