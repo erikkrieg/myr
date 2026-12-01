@@ -376,3 +376,64 @@ fn command_reset_keeps_configuration_and_updated_catalog() {
     dialog.reset_input();
     assert_eq!(dialog.selected(), None);
 }
+
+#[test]
+fn command_escape_clears_input_errors_and_selection_but_catalog_refresh_does_not() {
+    use myr::{
+        Widget,
+        interaction::{CommandDialog, CommandResult},
+        widget::{Event, Outcome},
+    };
+    for escape in [
+        Event::Key(KeyCode::Esc.into()),
+        Event::Action(Action::Escape, 1),
+    ] {
+        let theme = Theme::new(false);
+        let mut dialog = CommandDialog::from_commands(
+            Commands::new(vec![
+                Command::new("help", "Help", Action::Help),
+                Command::new("cd", "Change directory", Action::Custom("cd")).with_arguments(),
+            ])
+            .unwrap(),
+            theme,
+        );
+        dialog.event(Event::Paste("cd unfinished path".into()), Instant::now());
+        dialog.update_actions(
+            Commands::new(vec![
+                Command::new("help", "Help", Action::Help),
+                Command::new("cd", "Updated directory command", Action::Custom("cd"))
+                    .with_arguments(),
+            ])
+            .unwrap(),
+            theme,
+        );
+        assert!(
+            matches!(dialog.event(Event::Action(Action::Accept, 1), Instant::now()),
+            Outcome::Message(CommandResult::Invocation(Action::Custom("cd"), ref args)) if args == "unfinished path")
+        );
+        dialog.set_error("Previous error");
+        assert!(matches!(
+            dialog.event(escape, Instant::now()),
+            Outcome::Message(CommandResult::Close)
+        ));
+        assert_eq!(dialog.selected(), Some(0));
+        let mut terminal = Terminal::new(TestBackend::new(60, 12)).unwrap();
+        terminal
+            .draw(|frame| dialog.render(frame, frame.area(), theme))
+            .unwrap();
+        let text: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect();
+        assert!(!text.contains("unfinished path"));
+        assert!(!text.contains("Previous error"));
+        assert!(text.contains("Updated directory command"));
+        assert!(matches!(
+            dialog.event(Event::Action(Action::Accept, 1), Instant::now()),
+            Outcome::Message(CommandResult::Action(Action::Help))
+        ));
+    }
+}

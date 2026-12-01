@@ -123,11 +123,14 @@ impl UtilityPanes {
             None
         }
     }
-    /// Successful command acceptance clears its draft. Cancellation retains it.
+    /// Command acceptance and cancellation clear the input for the next opening.
     pub fn complete(&mut self, message: UtilityMessage) -> Option<UtilityReturn> {
         let intent = match message {
-            UtilityMessage::Help(Action::Escape)
-            | UtilityMessage::Command(CommandResult::Close) => None,
+            UtilityMessage::Help(Action::Escape) => None,
+            UtilityMessage::Command(CommandResult::Close) => {
+                self.commands.reset_input();
+                None
+            }
             UtilityMessage::Help(action) => Some(UtilityIntent::Action(action)),
             UtilityMessage::Command(CommandResult::Action(action)) => {
                 self.commands.reset_input();
@@ -210,7 +213,7 @@ mod tests {
             .message()
     }
     #[test]
-    fn utility_panes_preserve_cancelled_drafts_and_return_arguments_to_fixed_or_floating_origin() {
+    fn utility_panes_clear_cancelled_drafts_and_return_arguments_to_fixed_or_floating_origin() {
         for width in [120, 80, 40] {
             let config = config(true);
             let layout = config.screen("home").unwrap().layout();
@@ -243,6 +246,16 @@ mod tests {
             );
             assert_eq!(host.focus(&focus).context().pane, RECORDS);
             host.open(COMMANDS, layout, size, &mut focus);
+            let empty = send(&mut utilities, COMMANDS, Event::Key(KeyCode::Enter.into())).unwrap();
+            assert_eq!(
+                utilities.complete(empty).unwrap().intent,
+                Some(UtilityIntent::Action(Action::Custom("cd")))
+            );
+            send(
+                &mut utilities,
+                COMMANDS,
+                Event::Paste("cd folder with spaces".into()),
+            );
             let accepted =
                 send(&mut utilities, COMMANDS, Event::Key(KeyCode::Enter.into())).unwrap();
             assert_eq!(

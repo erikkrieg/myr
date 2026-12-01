@@ -130,7 +130,10 @@ impl<R: Clone + PartialEq> CommandDialog<R> {
             .and_then(|i| self.menu.choices.get(*i))
             .cloned();
         match key.code {
-            KeyCode::Esc => return CommandResult::Close,
+            KeyCode::Esc => {
+                self.reset_input();
+                return CommandResult::Close;
+            }
             KeyCode::Char('j') if key.modifiers == KeyModifiers::CONTROL => {
                 self.picker.rows.move_cursor(Motion::Down(1));
             }
@@ -498,7 +501,11 @@ impl<R: Clone + PartialEq> CommandDialog<R> {
                 destinations,
                 theme,
             ),
-            Event::Action(Action::Escape, _) => CommandResult::Close,
+            Event::Action(Action::Escape, _) => self.key_with(
+                KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+                destinations,
+                theme,
+            ),
             Event::Action(Action::Accept, _) => self.key_with(
                 KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
                 destinations,

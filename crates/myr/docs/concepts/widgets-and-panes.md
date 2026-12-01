@@ -145,8 +145,8 @@ Render with `Pane::with_widget`, forward events and handle `CommandResult::Actio
 preserving the input and a still-available selection. The palette handles aliases,
 arguments, completion, navigation and input editing; the app performs each action.
 Call `reset_input()` after a successful command to clear its query, error and
-selection while retaining the catalog and presentation. Leave the draft intact
-on `Close` when cancellation should preserve unfinished input.
+selection while retaining the catalog and presentation. Escape clears the input,
+error and selection before returning `Close`, so reopening starts empty.
 Register `CommandDialog::<()>::spec` and call `draw` to apply `.myr` pane settings.
 
 Apps with screen navigation use `CommandDialog::new(commands, catalog, route, theme)`
@@ -171,7 +171,7 @@ Help and command navigation retains that source, including when switching betwee
 method resumes the originating pane through `PaneHost`, then returns an optional
 `UtilityIntent` for the app to dispatch. Reset the host's key sequence and send plain
 actions through the same widget dispatcher; interpret invocation arguments in app logic.
-Cancellation retains the command draft; acceptance resets it. Help keeps its filter
+Cancellation and acceptance reset the command input. Help keeps its filter
 and scroll across refreshes. If the origin disappeared, restoration keeps visible focus and drops the intent
 rather than sending it to unrelated content.
 
