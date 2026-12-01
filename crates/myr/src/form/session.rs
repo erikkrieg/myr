@@ -391,6 +391,12 @@ impl FormSession {
             );
             area.height -= height;
         }
+        let command_area = self.commands.as_ref().map(|commands| {
+            let height = commands.height().min(area.height);
+            let bottom = Rect::new(area.x, area.bottom() - height, area.width, height);
+            area.height -= height;
+            bottom
+        });
         self.focus.clear_areas();
         self.form.render(
             frame,
@@ -399,8 +405,8 @@ impl FormSession {
             active && self.commands.is_none(),
             theme,
         );
-        if let Some(commands) = &mut self.commands {
-            commands.render(frame, area, theme);
+        if let (Some(commands), Some(command_area)) = (&mut self.commands, command_area) {
+            commands.render(frame, command_area, theme);
         }
     }
 }

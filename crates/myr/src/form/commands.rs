@@ -3,7 +3,6 @@ use crate::{
     input::TextInput,
     input_area::{InputLine, InputPresentation},
     keys::Action,
-    pane::{self, Pane, Placement},
     picker::Picker,
     selection::Motion,
     theme::{Role, Theme},
@@ -116,29 +115,33 @@ impl FormCommands {
             _ => None,
         }
     }
+    pub fn height(&self) -> u16 {
+        2 + self.picker.rows.ids().len().min(3) as u16 + u16::from(self.error)
+    }
     pub fn render(&mut self, frame: &mut Frame, area: Rect, theme: Theme) {
-        let area = pane::clear_overlay(
-            frame,
-            area,
-            Placement::Center {
-                width: 56,
-                height: 6,
+        let separator = area.height.min(1);
+        frame.render_widget(
+            Paragraph::new(theme.line("─".repeat(area.width as usize), Role::Muted)),
+            Rect {
+                height: separator,
+                ..area
             },
         );
-        let body = Pane::new("commands")
-            .focused(true)
-            .render(frame, area, theme);
+        let body = Rect::new(
+            area.x,
+            area.y + separator,
+            area.width,
+            area.height - separator,
+        );
         let areas = Layout::vertical([
             Constraint::Min(0),
             Constraint::Length(u16::from(self.error)),
             Constraint::Length(1),
         ])
         .split(body);
-        let row =
-            self.catalog
-                .table(theme)
-                .render(frame, areas[0], &mut self.picker.rows, true, theme);
-        pane::row_marker(frame, area, row, theme);
+        self.catalog
+            .table(theme)
+            .render(frame, areas[0], &mut self.picker.rows, true, theme);
         if self.error {
             frame.render_widget(
                 Paragraph::new(theme.line("No matching command", Role::Negative)),

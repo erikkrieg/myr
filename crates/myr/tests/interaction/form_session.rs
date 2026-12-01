@@ -142,3 +142,38 @@ fn composed_form_local_commands_accept_and_cancel_without_editing_fields() {
     assert_eq!(form.mode(), Mode::Normal);
     assert_eq!(form.form.value(NAME), Some("original"));
 }
+
+#[test]
+fn local_form_commands_reserve_a_footer_and_keep_fields_visible() {
+    let mut form = FormSession::new(
+        Form::new(vec![Field::new(NAME, "Name", "original")])
+            .unwrap()
+            .with_submit(Button::new(SAVE, "save", 's').unwrap())
+            .unwrap(),
+        SAVE,
+        's',
+    )
+    .unwrap();
+    form.action(Action::Commands, 1);
+    form.paste("wq");
+    for width in [26, 80] {
+        let mut terminal = Terminal::new(TestBackend::new(width, 14)).unwrap();
+        terminal
+            .draw(|frame| form.render(frame, frame.area(), true, Theme::new(false)))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let row = |y| {
+            (0..width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+        };
+        assert!(row(1).contains("original"));
+        assert!(row(13).contains(": wq"));
+        let text: String = buffer.content().iter().map(|c| c.symbol()).collect();
+        assert!(text.contains("Save and close"));
+        assert!(!text.contains("commands"), "No nested command pane");
+    }
+    assert_eq!(form.form.value(NAME), Some("original"));
+    form.action(Action::Escape, 1);
+    assert_eq!(form.mode(), Mode::Normal);
+}

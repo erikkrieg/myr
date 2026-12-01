@@ -254,7 +254,8 @@ flowchart LR
 Current values belong **in fields**. Labels name the field. Empty placeholders
 are display-only and never become stored values.
 
-The built-in command picker provides `:w` (Save) and `:wq` (SaveClose). The form
+The built-in command input and suggestions appear at the bottom of the form pane.
+They provide `:w` (Save) and `:wq` (SaveClose). The form
 neither persists nor closes itself. After successful persistence, call `mark_saved`;
 only then honor SaveClose. `with_host_commands()` lets an app provide its own
 command UI. `InputDispatcher::active_for(...).actions(...)` includes the active
