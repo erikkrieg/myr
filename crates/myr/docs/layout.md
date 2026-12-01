@@ -90,8 +90,9 @@ user-defined screens. Unknown names reject the configuration.
 | Invalid app or widget setting | Reject the whole candidate; retain the last good configuration |
 
 With `animations: true`, yank contracts an accent border toward the focused pane’s
-center, then expands a fill back to its edges. The effect lasts about half a second,
-keeps input responsive, and leaves the pane content and copied text unchanged.
+center, then expands a fill back to its edges. Both phases ease in; the effect lasts
+about a quarter of a second, keeps input responsive, and leaves the pane content
+and copied text unchanged.
 The configured terminal runner schedules extra frames only while the effect is active.
 User `app { animations: false }` overrides an app that enables animations.
 

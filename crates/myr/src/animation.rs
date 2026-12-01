@@ -10,8 +10,8 @@ use ratatui::{
 };
 use std::time::{Duration, Instant};
 
-const PHASE: Duration = Duration::from_millis(240);
-const DURATION: Duration = Duration::from_millis(540);
+const PHASE: Duration = Duration::from_millis(120);
+const DURATION: Duration = Duration::from_millis(270);
 
 #[derive(Default)]
 pub(crate) struct YankAnimation {
@@ -56,12 +56,10 @@ impl YankAnimation {
             return;
         }
         let expanding = elapsed >= PHASE;
-        let progress = elapsed.as_secs_f64() / PHASE.as_secs_f64();
-        let scale = if expanding {
-            (progress - 1.0).min(1.0)
-        } else {
-            1.0 - progress
-        };
+        let phase_elapsed = if expanding { elapsed - PHASE } else { elapsed };
+        let progress = (phase_elapsed.as_secs_f64() / PHASE.as_secs_f64()).min(1.0);
+        let eased = progress * progress;
+        let scale = if expanding { eased } else { 1.0 - eased };
         let area = centered(yank.area, scale).intersection(buffer.area);
         if expanding {
             let style = if theme.color {
@@ -130,10 +128,10 @@ mod tests {
             "home",
             region,
             theme,
-            now + Duration::from_millis(120),
+            now + Duration::from_millis(60),
         );
-        assert_eq!(buffer[(6, 4)].symbol(), "┌");
-        assert_eq!(buffer[(13, 7)].symbol(), "┘");
+        assert_eq!(buffer[(4, 3)].symbol(), "┌");
+        assert_eq!(buffer[(15, 8)].symbol(), "┘");
         assert_eq!(buffer[(2, 2)].symbol(), ".");
         assert_eq!(buffer[(8, 5)].symbol(), ".");
         let mut buffer = frame();
@@ -142,13 +140,13 @@ mod tests {
             "home",
             region,
             theme,
-            now + Duration::from_millis(360),
+            now + Duration::from_millis(180),
         );
         for y in 0..12 {
             for x in 0..20 {
                 let cell = &buffer[(x, y)];
                 assert_eq!(cell.symbol(), ".");
-                if (6..14).contains(&x) && (4..8).contains(&y) {
+                if (8..12).contains(&x) && (5..7).contains(&y) {
                     assert_eq!(cell.bg, theme.style(Role::Accent).fg.unwrap());
                 } else {
                     assert_eq!(cell.bg, Color::Reset);
@@ -208,7 +206,7 @@ mod tests {
         ] {
             let mut effect = YankAnimation::default();
             effect.start("home", PANE, area, now);
-            for ms in [0, 239, 240, 360, 479, 480, 540] {
+            for ms in [0, 119, 120, 180, 239, 240, 270] {
                 let mut buffer = frame();
                 effect.render(
                     &mut buffer,
@@ -217,7 +215,7 @@ mod tests {
                     Theme::new(false),
                     now + Duration::from_millis(ms),
                 );
-                if ms == 360 && area == Rect::new(0, 0, 1, 1) {
+                if ms == 180 && area == Rect::new(0, 0, 1, 1) {
                     assert_eq!(buffer[(0, 0)].bg, Color::White);
                     assert_eq!(buffer[(0, 0)].fg, Color::Black);
                 }

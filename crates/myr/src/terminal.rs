@@ -197,7 +197,7 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
             std::thread::sleep(Duration::from_millis(30));
         }
         let poll_interval = if animation_active(app) {
-            Duration::from_millis(33)
+            Duration::from_millis(16)
         } else {
             Duration::from_millis(100)
         };
