@@ -80,8 +80,11 @@ and rejects cycles or unregistered parents. Parent navigation works even if that
 parent has never been visited; at a root it does nothing.
 
 > [!NOTE]
-> In **Pane mode**, `h` and `l` move focus spatially. In **Normal mode**, `h` visits
-> the parent and `l` activates. Close a floating task before navigating its screen.
+> These are the default `hl` controls. With
+> [`navigationKeys: 'escapeEnter'`](../reference/interaction.md#choose-navigation-keys),
+> screen-level Escape requests the parent, unless `backToParent` is `false`.
+> Enter first enters a pane, then activates its item. Inside the widget, `h` / `l`
+> are local movement. Close a floating task before navigating its screen.
 
 ## Use one path for new visits
 

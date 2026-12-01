@@ -6,6 +6,7 @@
 <summary>Table of contents</summary>
 
 - [Know which mode receives the key](#know-which-mode-receives-the-key)
+- [Choose navigation keys](#choose-navigation-keys)
 - [Describe actions once](#describe-actions-once)
 - [Place input where it belongs](#place-input-where-it-belongs)
 - [Mouse and scrolling](#mouse-and-scrolling)
@@ -24,6 +25,8 @@
 Myr supplies mode-aware dispatch, focus, input widgets, and selection.
 
 ## Know which mode receives the key
+
+The default `navigationKeys: 'hl'` controls are:
 
 | Mode | `j` / `k` | `h` / `l` | Escape |
 | --- | --- | --- | --- |
@@ -55,6 +58,43 @@ correspond to an available action.
 - `Binding::command("editScreen")` supplies a command name independently of its description.
 
 </details>
+
+## Choose navigation keys
+
+Set the profile in the app's embedded `.myr` file or your user override:
+
+```text
+app { navigationKeys: 'escapeEnter' }
+screen home { backToParent: false }
+```
+
+| Scope | `h` / `j` / `k` / `l` | Enter | Escape |
+| --- | --- | --- | --- |
+| **SCREEN · NORMAL** | Select a pane spatially; arrow keys also work | Enter the selected pane | Request the logical parent, if enabled |
+| **PANE · NORMAL** | Move within the widget where supported | Activate the current item or field | Leave a fixed pane; request dismissal of a float |
+| **PANE · INSERT / FILTER / VISUAL / COMMAND** | The active widget's input rules | The active widget's acceptance rules | Exit that interaction first |
+
+Entering a pane does **not** also activate its current item. Leaving a fixed pane
+keeps its draft, marks, filter and scroll position. The selected pane keeps its
+border highlight; the widget cursor becomes active after entering. Mouse clicks
+enter directly and still deliver the click; captured drags stay with their widget.
+Floating dialogs enter directly and return to the originating screen/pane scope.
+
+Inside a widget, `h` and `l` mean local left/right movement where the widget supports
+it. They never fall back to parent/open in this profile. Explicit widget bindings
+are retained, and text modes still type the characters.
+
+`backToParent` is a **screen setting**, default `true`. Set it to `false` for a root
+screen or workspace where Escape should stop at screen navigation. Myr emits
+`Action::Parent`; the app resolves the destination and protects unsaved work.
+Changing pane scope does not add a history entry.
+
+Use `:navigationKeys` to toggle, or `:navigationKeys hl` / `:navigationKeys escapeEnter`
+to choose explicitly. The command saves only that setting in the configured user
+file; without a user path, it lasts for this session. Live changes wait until text
+entry, visual selection, a floating dialog, or a pointer gesture has finished.
+
+For app integration, see [input routing](../recipes/input-routing.md#configure-navigation).
 
 ## Describe actions once
 

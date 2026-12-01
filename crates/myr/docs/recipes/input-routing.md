@@ -136,3 +136,32 @@ let actions = session.actions(active.actions(&app_actions));
 All three methods use the actual host focus and preserve Pane mode. Widget selection,
 messages and domain effects stay in your app. The lower-level `InputDispatcher`
 and `ConfigSession::event` / `active_input` APIs remain available for custom hosts.
+
+## Configure navigation
+
+`ConfigView` supplies the app's `navigationKeys` and the current screen's
+`backToParent` policy to the dispatcher. `ConfigSession::input` applies pending
+changes only at a safe interaction boundary. Keep using its `active` snapshot for
+help so the displayed keys match the selected profile.
+
+Without configured composition, call
+`input.configure_navigation(NavigationKeys::EscapeEnter, back_to_parent, &mut focus)`.
+`event` prepares the active widget automatically; call `prepare` before drawing or
+building discovery when a setting changed without an input event.
+
+Use `input.mode_label(context)` for scope-aware status text. When drawing a selected
+pane, keep its border focused and set `.active(context.mode != Mode::Pane)` on the
+`Pane`; `Presentation.active` provides the same distinction to configured panes.
+The internal `Mode::Pane` represents **SCREEN · NORMAL** in this profile.
+
+An unconsumed Escape from a floating widget returns `InputResult::Action` so the
+app can guard unsaved work before calling `PaneHost::close`. Fixed-pane Escape
+moves to screen navigation without closing the widget. Screen-level parent
+requests are ordinary `Action::Parent` values, not automatic router operations.
+
+`ConfigSession::actions` includes `:navigationKeys`. Forward argument-bearing
+framework invocations through `session.invoke(action, arguments)?` before app
+command handling; the no-argument toggle uses the existing `session.action` path.
+`ConfigRuntime::poll` returns the resulting candidate for host validation and
+publication, and reports save errors. Users can always switch by editing their
+`.myr` file instead.

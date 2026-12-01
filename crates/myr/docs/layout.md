@@ -60,6 +60,7 @@ app {
   startScreen: 'home',
   theme: 'lavender',
   floatingOverlay: false,
+  navigationKeys: 'hl',
   banner: 'My workspace',
 }
 ```
@@ -70,6 +71,7 @@ app {
 | `theme` | Myr | Built-in or custom theme name; defaults to `terminal` |
 | `themes` | Myr | Named inline palettes or reusable JSON5 file references; see [Themes](recipes/themes.md) |
 | `floatingOverlay` | Myr | Boolean, default `false`; dims content behind the active floating pane |
+| `navigationKeys` | Myr | `hl` (default) or `escapeEnter`; see [navigation controls](reference/interaction.md#choose-navigation-keys) |
 | All other keys | Application | Arbitrary JSON5, validated by the app's settings contract |
 
 `banner` is an example of an app-defined key, not a built-in Myr option. Application
@@ -86,6 +88,7 @@ user-defined screens. Unknown names reject the configuration.
 | `startScreen` | Used when the host creates its first visit; reload never navigates |
 | `theme` or selected theme file | The host applies the new palette and refreshes cached styling |
 | `floatingOverlay` | Applies at the host's safe reload boundary |
+| `navigationKeys` | Switches at an idle interaction boundary, retaining widget state |
 | Custom app setting | The host decides whether to apply it live or on the next launch |
 | Invalid app or widget setting | Reject the whole candidate; retain the last good configuration |
 
@@ -109,6 +112,14 @@ this feedback once and clears it at expiry without continuous animation frames.
 Use [`:editAppConfig`](recipes/editing-config.md) to edit only application settings.
 [`SettingsContract`](recipes/configuration.md#expose-application-settings) connects
 these values to Rust types without giving configuration ownership of app data.
+
+A screen can set `backToParent: false` to stop screen-level Escape from requesting
+its logical parent in the `escapeEnter` profile. It defaults to `true` and can be
+overridden without supplying a grid:
+
+```text
+screen home { backToParent: false }
+```
 
 ## Grids
 
