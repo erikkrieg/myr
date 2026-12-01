@@ -43,6 +43,7 @@ pub struct Table<Id: Ord> {
     sort_ranks: Vec<Option<BTreeMap<Id, usize>>>,
     default_sort: Option<Sort>,
     sorting_enabled: bool,
+    fit_viewport: bool,
 }
 impl<Id: Ord + Clone> Table<Id> {
     pub fn new<R>(
@@ -116,9 +117,16 @@ impl<Id: Ord + Clone> Table<Id> {
             sort_ranks,
             default_sort,
             sorting_enabled: true,
+            fit_viewport: false,
         };
         table.measure_columns();
         Ok(table)
+    }
+    /// Fit columns to cached cells in the current viewport, headers and totals.
+    /// Widths may change as the user scrolls; row identity and sorting are unchanged.
+    pub fn fit_viewport_columns(mut self) -> Self {
+        self.fit_viewport = true;
+        self
     }
     pub fn without_sorting(mut self) -> Self {
         self.sorting_enabled = false;
@@ -325,8 +333,28 @@ impl<Id: Ord + Clone> Table<Id> {
             total: state.ids().len(),
         }
         .content_area(area);
+        let range = state.viewport(body_height);
+        let mut desired = vec![0; self.columns.len()];
+        if self.fit_viewport {
+            for row in state.ids()[range.clone()]
+                .iter()
+                .filter_map(|id| self.rows.get(id))
+                .chain(self.footer.iter())
+            {
+                for (width, cell) in desired.iter_mut().zip(row) {
+                    *width = (*width).max(cell.width());
+                }
+            }
+        }
         let mut active: Vec<_> = (0..self.columns.len()).collect();
         let mut widths = self.widths.clone();
+        if self.fit_viewport {
+            for (i, column) in self.columns.iter().enumerate() {
+                if matches!(column.width, Width::Content) {
+                    widths[i] = desired[i];
+                }
+            }
+        }
         if self.show_header {
             for (width, column) in widths.iter_mut().zip(&self.columns) {
                 *width = (*width).max(column.title.width());
@@ -351,6 +379,24 @@ impl<Id: Ord + Clone> Table<Id> {
             .filter(|i| matches!(self.columns[*i].width, Width::Flexible { .. }))
             .collect();
         let mut extra = area.width as usize - total(&active, &widths);
+        if self.fit_viewport {
+            while extra > 0 {
+                let hungry = flexible
+                    .iter()
+                    .copied()
+                    .filter(|i| widths[*i] < desired[*i])
+                    .collect::<Vec<_>>();
+                if hungry.is_empty() {
+                    break;
+                }
+                let share = (extra / hungry.len()).max(1);
+                for i in hungry {
+                    let grow = (desired[i] - widths[i]).min(share).min(extra);
+                    widths[i] += grow;
+                    extra -= grow;
+                }
+            }
+        }
         for (n, i) in flexible.iter().enumerate() {
             let grow = extra / (flexible.len() - n);
             widths[*i] += grow;
@@ -402,7 +448,6 @@ impl<Id: Ord + Clone> Table<Id> {
                 theme,
             );
         }
-        let range = state.viewport(body_height);
         if state.ids().is_empty() && body_height > 0 {
             frame.render_widget(
                 Paragraph::new(theme.line("No matching rows", Role::Muted)),
@@ -468,3 +513,6 @@ pub fn clip<'a>(line: &Line<'a>, limit: usize) -> Line<'a> {
     spans.push(Span::raw("…"));
     Line::from(spans).style(line.style)
 }
+
+#[cfg(test)]
+mod sizing_tests;

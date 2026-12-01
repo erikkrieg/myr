@@ -10,6 +10,7 @@
 - [Retain table interaction](#retain-table-interaction)
 - [Use stable row identities](#use-stable-row-identities)
 - [Lists can share table spacing](#lists-can-share-table-spacing)
+- [Fit columns to the viewport](#fit-columns-to-the-viewport)
 - [Keep totals aligned](#keep-totals-aligned)
 
 </details>
@@ -145,6 +146,18 @@ Amount  ↓  descending
 `ChoiceListView` combines a host table with picker state, pane styling, and input
 placement. Search and command lists retain relevance order rather than exposing
 a nested sort picker.
+
+## Fit columns to the viewport
+
+`Table::fit_viewport_columns()` opts into widths measured from the current scrolled
+viewport, column headers and all footer rows. Content columns retain their full
+measured width. Flexible columns first share available space toward their measured
+content widths, then share any remaining space. Optional columns are dropped only
+when the columns cannot fit with flexible columns at their minimum widths. Without this option,
+content widths cover all cached rows and flexible columns share spare space equally.
+
+Viewport sizing can move column boundaries when scrolling, filtering or resizing.
+It uses cached cells; it does not reformat data, sort rows or change selection.
 
 ## Keep totals aligned
 
