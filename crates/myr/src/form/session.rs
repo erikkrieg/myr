@@ -375,7 +375,26 @@ impl FormSession {
         }
         None
     }
-    pub fn render(&mut self, frame: &mut Frame, mut area: Rect, active: bool, theme: Theme) {
+    /// Render without pane chrome, reserving one stable row for local command input.
+    /// Use `Widget::render` with a pane's `View` to place input on its border instead.
+    pub fn render(&mut self, frame: &mut Frame, area: Rect, active: bool, theme: Theme) {
+        self.render_view(
+            frame,
+            crate::widget::View {
+                area,
+                outer: area,
+                focused: active,
+                bordered: false,
+                theme,
+            },
+        );
+    }
+    fn render_view(&mut self, frame: &mut Frame, view: crate::widget::View) {
+        let theme = view.theme;
+        let mut area = view.area;
+        if !view.bordered && !self.host_commands {
+            area.height = area.height.saturating_sub(1);
+        }
         if let Some(error) = &self.editor.error {
             use ratatui::widgets::{Paragraph, Wrap};
             let text = Paragraph::new(theme.line(error, crate::theme::Role::Negative))
@@ -391,22 +410,16 @@ impl FormSession {
             );
             area.height -= height;
         }
-        let command_area = self.commands.as_ref().map(|commands| {
-            let height = commands.height().min(area.height);
-            let bottom = Rect::new(area.x, area.bottom() - height, area.width, height);
-            area.height -= height;
-            bottom
-        });
         self.focus.clear_areas();
         self.form.render(
             frame,
             area,
             &mut self.focus,
-            active && self.commands.is_none(),
+            view.focused && self.commands.is_none(),
             theme,
         );
-        if let (Some(commands), Some(command_area)) = (&mut self.commands, command_area) {
-            commands.render(frame, command_area, theme);
+        if let Some(commands) = &mut self.commands {
+            commands.render(frame, view);
         }
     }
 }
@@ -422,7 +435,7 @@ impl crate::Widget for FormSession {
     type Settings = super::FormSettings;
     type Message = Action;
     fn render(&mut self, frame: &mut Frame, view: crate::widget::View) {
-        self.render(frame, view.area, view.focused, view.theme);
+        self.render_view(frame, view);
     }
     fn event(
         &mut self,

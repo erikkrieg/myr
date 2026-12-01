@@ -144,36 +144,98 @@ fn composed_form_local_commands_accept_and_cancel_without_editing_fields() {
 }
 
 #[test]
-fn local_form_commands_reserve_a_footer_and_keep_fields_visible() {
-    let mut form = FormSession::new(
-        Form::new(vec![Field::new(NAME, "Name", "original")])
-            .unwrap()
-            .with_submit(Button::new(SAVE, "save", 's').unwrap())
-            .unwrap(),
-        SAVE,
-        's',
-    )
-    .unwrap();
-    form.action(Action::Commands, 1);
-    form.paste("wq");
+fn local_form_commands_overlay_content_without_reflow_and_use_the_pane_footer() {
+    use myr::{
+        Widget,
+        crossterm::event::{MouseButton, MouseEvent, MouseEventKind},
+        pane::Pane,
+    };
     for width in [26, 80] {
-        let mut terminal = Terminal::new(TestBackend::new(width, 14)).unwrap();
-        terminal
-            .draw(|frame| form.render(frame, frame.area(), true, Theme::new(false)))
+        for bordered in [true, false] {
+            let mut form = FormSession::new(
+                Form::new(vec![
+                    Field::new(NAME, "Name", "original"),
+                    Field::new(PaneId("second"), "Second", "second value"),
+                    Field::new(PaneId("third"), "Third", "third value"),
+                    Field::new(OTHER, "Other", "last value"),
+                ])
+                .unwrap()
+                .with_submit(Button::new(SAVE, "save", 's').unwrap())
+                .unwrap(),
+                SAVE,
+                's',
+            )
             .unwrap();
-        let buffer = terminal.backend().buffer();
-        let row = |y| {
-            (0..width)
-                .map(|x| buffer[(x, y)].symbol())
-                .collect::<String>()
-        };
-        assert!(row(1).contains("original"));
-        assert!(row(13).contains(": wq"));
-        let text: String = buffer.content().iter().map(|c| c.symbol()).collect();
-        assert!(text.contains("Save and close"));
-        assert!(!text.contains("commands"), "No nested command pane");
+            form.focus.focus(OTHER);
+            let mut terminal = Terminal::new(TestBackend::new(width, 18)).unwrap();
+            let render = |form: &mut FormSession, terminal: &mut Terminal<TestBackend>| {
+                terminal
+                    .draw(|frame| {
+                        let mut pane = Pane::new("editor").focused(true);
+                        pane.bordered = bordered;
+                        pane.with_widget(form)
+                            .draw(frame, frame.area(), Theme::new(false));
+                    })
+                    .unwrap();
+            };
+            render(&mut form, &mut terminal);
+            let before = terminal.backend().buffer().clone();
+            form.action(Action::Commands, 1);
+            render(&mut form, &mut terminal);
+            for query in ["", "wq"] {
+                if !query.is_empty() {
+                    form.paste(query);
+                }
+                render(&mut form, &mut terminal);
+                let after = terminal.backend().buffer();
+                for y in 0..8 {
+                    for x in 0..width {
+                        assert_eq!(
+                            after[(x, y)].symbol(),
+                            before[(x, y)].symbol(),
+                            "field moved at {x},{y}"
+                        );
+                    }
+                }
+                let bottom: String = (0..width).map(|x| after[(x, 17)].symbol()).collect();
+                assert!(bottom.contains(&format!(": {query}")), "{bottom}");
+                if bordered {
+                    assert_eq!(after[(0, 17)], before[(0, 17)]);
+                    assert_eq!(after[(width - 1, 17)], before[(width - 1, 17)]);
+                }
+                assert_eq!(form.focus.context().pane, OTHER);
+                assert_eq!(form.form.value(NAME), Some("original"));
+            }
+            let after = terminal.backend().buffer();
+            let row = (0..17)
+                .find(|&y| {
+                    (0..width)
+                        .map(|x| after[(x, y)].symbol())
+                        .collect::<String>()
+                        .contains("wq")
+                })
+                .unwrap();
+            let column = (0..width)
+                .find(|&x| after[(x, row)].symbol() == "w")
+                .unwrap();
+            assert_eq!(
+                form.event(
+                    Event::Mouse(MouseEvent {
+                        kind: MouseEventKind::Down(MouseButton::Left),
+                        column,
+                        row,
+                        modifiers: KeyModifiers::NONE,
+                    }),
+                    Instant::now()
+                ),
+                myr::widget::Outcome::Message(Action::SaveClose)
+            );
+            render(&mut form, &mut terminal);
+            assert_eq!(terminal.backend().buffer(), &before);
+            form.action(Action::Commands, 1);
+            form.action(Action::Escape, 1);
+            render(&mut form, &mut terminal);
+            assert_eq!(terminal.backend().buffer(), &before);
+        }
     }
-    assert_eq!(form.form.value(NAME), Some("original"));
-    form.action(Action::Escape, 1);
-    assert_eq!(form.mode(), Mode::Normal);
 }

@@ -5,7 +5,8 @@ use crate::{
     keys::Action,
     picker::Picker,
     selection::Motion,
-    theme::{Role, Theme},
+    theme::Role,
+    widget::View,
 };
 use crossterm::event::{
     KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
@@ -13,7 +14,7 @@ use crossterm::event::{
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Position, Rect},
-    widgets::Paragraph,
+    widgets::{Clear, Paragraph},
 };
 
 pub(super) struct FormCommands {
@@ -115,45 +116,57 @@ impl FormCommands {
             _ => None,
         }
     }
-    pub fn height(&self) -> u16 {
-        2 + self.picker.rows.ids().len().min(3) as u16 + u16::from(self.error)
-    }
-    pub fn render(&mut self, frame: &mut Frame, area: Rect, theme: Theme) {
-        let separator = area.height.min(1);
-        frame.render_widget(
-            Paragraph::new(theme.line("─".repeat(area.width as usize), Role::Muted)),
-            Rect {
-                height: separator,
-                ..area
-            },
-        );
-        let body = Rect::new(
-            area.x,
-            area.y + separator,
-            area.width,
-            area.height - separator,
-        );
+    pub fn render(&mut self, frame: &mut Frame, view: View) {
+        let theme = view.theme;
+        let bottom = if view.bordered {
+            view.outer.bottom().saturating_sub(1)
+        } else {
+            view.area.bottom().saturating_sub(1)
+        };
+        let height = (1 + self.picker.rows.ids().len().min(3) as u16 + u16::from(self.error))
+            .min(bottom.saturating_sub(view.area.y));
+        let surface = Rect::new(
+            view.area.x,
+            bottom.saturating_sub(height),
+            view.area.width,
+            height,
+        )
+        .intersection(view.outer);
+        frame.render_widget(Clear, surface);
+        theme.background(frame, surface);
         let areas = Layout::vertical([
+            Constraint::Length(1),
             Constraint::Min(0),
             Constraint::Length(u16::from(self.error)),
-            Constraint::Length(1),
         ])
-        .split(body);
-        self.catalog
-            .table(theme)
-            .render(frame, areas[0], &mut self.picker.rows, true, theme);
+        .split(surface);
+        frame.render_widget(
+            Paragraph::new(theme.line("─".repeat(areas[0].width as usize), Role::Muted)),
+            areas[0],
+        );
+        self.catalog.table(theme).render(
+            frame,
+            areas[1],
+            &mut self.picker.rows,
+            view.focused,
+            theme,
+        );
         if self.error {
             frame.render_widget(
                 Paragraph::new(theme.line("No matching command", Role::Negative)),
-                areas[1],
+                areas[2],
             );
         }
-        InputLine {
+        let input = InputLine {
             title: "Command",
             prefix: ": ",
             presentation: InputPresentation::Reserved,
-            active: true,
+            active: view.focused,
+        };
+        if view.bordered {
+            input.render_on_border(frame, view.outer, &self.input, theme);
+        } else {
+            input.render(frame, view.area, &self.input, theme);
         }
-        .render(frame, areas[2], &self.input, theme);
     }
 }
