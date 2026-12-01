@@ -180,13 +180,17 @@ impl Theme {
             .remove_modifier(Modifier::DIM | Modifier::REVERSED)
     }
     pub fn on_marked(self, line: &mut Line<'_>) {
-        if !self.color {
-            self.on_cursor(line);
-            return;
-        }
-        line.style.bg = self.cursor().bg;
+        let style = Style::default()
+            .fg(if self.color {
+                terminal_color(self.palette.accent)
+            } else {
+                Color::Black
+            })
+            .bg(self.cursor().bg.unwrap_or(Color::Reset))
+            .remove_modifier(Modifier::DIM | Modifier::REVERSED);
+        line.style = line.style.patch(style);
         for span in &mut line.spans {
-            span.style.bg = self.cursor().bg;
+            span.style = span.style.patch(style);
         }
     }
     pub fn on_cursor(self, line: &mut Line<'_>) {

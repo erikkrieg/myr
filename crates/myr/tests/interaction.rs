@@ -351,7 +351,7 @@ fn placement_stays_inside_even_tiny_or_offset_viewports() {
     }
 }
 #[test]
-fn table_marks_full_rows_preserving_semantic_colors_and_cursor_identity() {
+fn table_marks_full_rows_with_colors_and_no_extra_cursor() {
     for color in [true, false] {
         for palette in [
             myr::theme::BuiltinTheme::Terminal,
@@ -389,8 +389,7 @@ fn table_marks_full_rows_preserving_semantic_colors_and_cursor_identity() {
                     for y in 2..5 {
                         let cursor = focused && y == rows.cursor() as u16 + 2;
                         let marked = y < 4;
-                        assert_eq!(buffer[(0, y)].symbol(), if cursor { "›" } else { " " });
-                        assert_eq!(buffer[(1, y)].symbol(), if marked { "✓" } else { " " });
+                        assert_eq!(buffer[(0, y)].symbol(), "A");
                         for x in 0..80 {
                             assert_eq!(
                                 buffer[(x, y)].bg,
@@ -401,17 +400,25 @@ fn table_marks_full_rows_preserving_semantic_colors_and_cursor_identity() {
                                 }
                             );
                         }
-                        if color {
+                        if marked {
+                            let selected = if color {
+                                theme.style(Role::Accent).fg.unwrap()
+                            } else {
+                                Color::Black
+                            };
+                            assert_eq!(buffer[(0, y)].fg, selected);
+                            assert_eq!(buffer[(78, y)].fg, selected);
+                        } else if color {
                             assert_eq!(buffer[(78, y)].fg, theme.style(Role::Warning).fg.unwrap());
                         }
                     }
-                    assert_eq!(buffer[(3, 0)].symbol(), "N");
-                    assert_eq!(buffer[(3, 2)].symbol(), "A");
+                    assert_eq!(buffer[(0, 0)].symbol(), "N");
+                    assert_eq!(buffer[(0, 2)].symbol(), "A");
                     assert_eq!(buffer[(79, 0)].symbol(), "t");
                     assert_eq!(buffer[(79, 7)].symbol(), "6");
                     assert_eq!(rows.row_at(Position::new(0, 2)), Some(&1));
                     assert_eq!(rows.marked(), &BTreeSet::from([1, 2]));
-                    assert!(!buffer[(3, 3)].modifier.contains(Modifier::BOLD));
+                    assert!(!buffer[(0, 3)].modifier.contains(Modifier::BOLD));
                 }
             }
             rows.clear_marks();
@@ -425,7 +432,11 @@ fn table_marks_full_rows_preserving_semantic_colors_and_cursor_identity() {
                 .unwrap();
             assert!(rows.marked().is_empty());
             for y in 2..4 {
-                assert_eq!(terminal.backend().buffer()[(1, y)].symbol(), "✓");
+                assert_eq!(
+                    terminal.backend().buffer()[(0, y)].bg,
+                    theme.cursor().bg.unwrap()
+                );
+                assert_eq!(terminal.backend().buffer()[(0, y)].symbol(), "A");
             }
             rows.cancel_visual();
             terminal

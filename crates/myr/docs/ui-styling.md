@@ -67,7 +67,7 @@ in individual views.
 | State | Treatment |
 | --- | --- |
 | Focused item | Focus background, bold primary text, dim secondary text |
-| Marked table row | Full-row focus background and an accent checkmark; retain semantic text colors |
+| Marked table row | Accent foreground across all cells and a full-row focus background |
 | Focused pane | Accent border/title; foreground mnemonic |
 | Unfocused pane | Dim border/title |
 | Monochrome focus | White background, black/dark-gray text |
@@ -86,12 +86,11 @@ background. Fill existing padding with the focus background. The cursor border
 marker reserves no table space. Redraw the pane to restore its border when the row
 moves. Borderless tables can omit this decoration.
 
-While marks or a visual range exist, tables reserve a three-cell selection gutter
-for all rows, headers and totals. `✓` identifies marked rows; `›` identifies the
-focused cursor, including `›✓` when it is marked. Marked rows keep their background
-when pane focus moves away. These indicators also distinguish selection in
-monochrome. Clearing the marks or cancelling the last visual range removes the
-gutter; data and numeric column alignment remain shared by headers, rows and totals.
+Marked rows and visual ranges use accent text over the focus background, including
+account/status colors supplied by the host. The same treatment remains when pane
+focus moves away. Monochrome uses black text on white. Selection adds no font
+emphasis, icons or gutter; headers, rows and totals keep their alignment. The
+existing cursor border marker still identifies the focused row.
 
 ## Keybind hints
 
