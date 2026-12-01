@@ -470,3 +470,100 @@ fn every_button_focuses_then_delivers_once_and_skips_non_focusable_panes() {
         assert_eq!(origin.0, 0);
     }
 }
+
+#[test]
+fn sort_overlay_routes_mouse_outside_owner_and_bypasses_parent_buttons() {
+    use myr::{
+        button::{ActionButton, ActionPanel},
+        pane::Pane,
+        widget::WidgetRef,
+    };
+    let mut panel = ActionPanel::new(
+        super::table_composition::widget(),
+        vec![ActionButton::new("Create", Action::Custom("create")).shortcut(Key::char('n'))],
+    );
+    let mut input = InputDispatcher::new(Keymap::new(vec![]).unwrap());
+    let mut host = PaneHost::<()>::default();
+    let mut focus = focus();
+    let now = Instant::now();
+    input
+        .event(
+            &mut host,
+            &mut focus,
+            &mut panel,
+            key(KeyCode::Char('s')),
+            now,
+        )
+        .unwrap();
+    assert!(panel.overlay_active());
+    let mut terminal = Terminal::new(TestBackend::new(90, 24)).unwrap();
+    terminal
+        .draw(|f| {
+            Pane::new("table")
+                .focused(true)
+                .with_widget(&mut panel)
+                .draw(f, Rect::new(0, 0, 30, 24), Theme::new(false))
+        })
+        .unwrap();
+    let popup = myr::pane::Placement::Center {
+        width: 64,
+        height: 7,
+    }
+    .area(Rect::new(0, 0, 90, 24));
+    // This part of the popup is over the other pane, outside the table's hit area.
+    let click = |x, y| {
+        Event::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: x,
+            row: y,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+    {
+        let mut adapted = WidgetRef::new(&mut panel, |m| m);
+        assert!(adapted.overlay_active());
+        let copied = adapted.copy_text().unwrap();
+        assert!(copied.contains("descending"));
+        assert!(!copied.contains("Alpha"));
+        assert_eq!(
+            input
+                .event(
+                    &mut host,
+                    &mut focus,
+                    &mut adapted,
+                    click(40, popup.y + 3),
+                    now
+                )
+                .unwrap(),
+            InputResult::Handled
+        );
+    }
+    assert_eq!(focus.context().pane, TABLE);
+    // Clicking beneath the dialog, Tab, and button shortcuts cannot activate the parent.
+    let button = panel.button_area(Action::Custom("create")).unwrap();
+    for event in [
+        click(35, 0),
+        click(button.x, button.y),
+        key(KeyCode::Tab),
+        key(KeyCode::Char('n')),
+    ] {
+        assert_eq!(
+            input
+                .event(&mut host, &mut focus, &mut panel, event, now)
+                .unwrap(),
+            InputResult::Handled
+        );
+        assert!(panel.overlay_active());
+    }
+    input
+        .event(&mut host, &mut focus, &mut panel, key(KeyCode::Enter), now)
+        .unwrap();
+    assert!(!panel.overlay_active());
+    assert_eq!(panel.content.session.picker.rows.ids(), &[2, 3, 1]);
+    assert!(matches!(
+        input
+            .event(&mut host, &mut focus, &mut panel, click(35, 0), now)
+            .unwrap(),
+        InputResult::Focus(OTHER, _)
+    ));
+}

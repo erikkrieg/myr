@@ -13,7 +13,7 @@ use crate::{
 use crossterm::event::{KeyCode, KeyEventKind, MouseButton, MouseEventKind};
 use ratatui::{
     Frame,
-    layout::{Margin, Position, Rect},
+    layout::{Position, Rect},
     widgets::Paragraph,
 };
 use std::time::Instant;
@@ -176,11 +176,20 @@ impl<Id: Ord + Clone> TableWidget<Id> {
 impl<Id: Ord + Clone> Widget for TableWidget<Id> {
     type Settings = TableOptions;
     type Message = Id;
+    fn overlay_active(&self) -> bool {
+        self.sort.is_some()
+    }
     fn copy_regions(&self) -> Option<Vec<ratatui::layout::Rect>> {
-        Some(self.session.picker.rows.copy_regions())
+        Some(match &self.sort {
+            Some((dialog, _)) => dialog.picker.rows.copy_regions(),
+            None => self.session.picker.rows.copy_regions(),
+        })
     }
     fn copy_text(&self) -> Option<String> {
-        Some(self.session.table.copy_text(&self.session.picker.rows))
+        Some(match &self.sort {
+            Some((dialog, _)) => dialog.table.copy_text(&dialog.picker.rows),
+            None => self.session.table.copy_text(&self.session.picker.rows),
+        })
     }
     fn configure(&mut self, options: &TableOptions) {
         if self.options == *options {
@@ -349,16 +358,17 @@ impl<Id: Ord + Clone> Widget for TableWidget<Id> {
         if let (Some(input), Some(filter)) = (input, &self.session.filter) {
             input.render(frame, &filter.input, "/ ", view.focused, view.theme);
         }
-        if let Some((dialog, sorts)) = &mut self.sort {
-            self.sort_area = pane::clear_overlay(
-                frame,
-                view.outer.inner(Margin::new(1, 1)),
-                Placement::Center {
-                    width: 64,
-                    height: (sorts.len() + 5).min(24) as u16,
-                },
-            );
-            dialog.render(frame, self.sort_area, view.theme);
+        if view.focused
+            && let Some((dialog, sorts)) = &mut self.sort
+        {
+            self.sort_area = Placement::Center {
+                width: 64,
+                height: (sorts.len() + 5).min(24) as u16,
+            }
+            .area(frame.area());
+            pane::overlays::draw(frame, self.sort_area, |frame, area| {
+                dialog.render(frame, area, view.theme);
+            });
         }
     }
     fn event(&mut self, event: Event, now: Instant) -> Outcome<Id> {

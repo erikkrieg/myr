@@ -344,3 +344,129 @@ fn cursor_notifications_distinguish_filter_hover_and_activation() {
         Outcome::Handled
     );
 }
+
+#[cfg(feature = "layout-config")]
+#[test]
+fn sort_overlay_uses_screen_bounds_backdrop_and_final_layer() {
+    use myr::{
+        focus::{Focus, Kind},
+        interaction::InputDispatcher,
+        keys::Keymap,
+        layout::{self, ConfigSession, ConfigView, PaneCatalog, PaneSpec, ResolvedScreen},
+        pane::PaneHost,
+        ratatui::{Frame, layout::Size, style::Modifier, widgets::Paragraph},
+        terminal::{self, Application},
+    };
+    struct App {
+        widget: TableWidget<u8>,
+        session: ConfigSession,
+        screen: ResolvedScreen,
+        host: PaneHost<()>,
+        focus: Focus,
+        input: InputDispatcher,
+    }
+    impl App {
+        fn new(overlay: bool) -> Self {
+            let catalog = PaneCatalog::new(vec![PaneSpec {
+                name: PANE.0.to_owned().into(),
+                id: PANE,
+                kind: Kind::Rows,
+                minimum: Size::new(1, 1),
+                widget: Default::default(),
+                defaults: Default::default(),
+            }])
+            .unwrap();
+            let definition = layout::parse(
+                "app.myr",
+                &format!("app {{ floatingOverlay: {overlay} }} screen home [devices]"),
+            )
+            .unwrap()
+            .application(&catalog)
+            .unwrap();
+            let config = definition.resolve(&Default::default()).unwrap();
+            let screen = config.screen("home").unwrap().clone();
+            Self {
+                widget: widget(),
+                focus: Focus::new(screen.layout().panes(), PANE).unwrap(),
+                screen,
+                session: ConfigSession::new(definition, config, None, false),
+                host: PaneHost::default(),
+                input: InputDispatcher::new(Keymap::new(vec![]).unwrap()),
+            }
+        }
+    }
+    impl Application for App {
+        fn configuration(&mut self) -> Option<ConfigView<'_>> {
+            Some(ConfigView {
+                session: &mut self.session,
+                screen: &self.screen,
+                host: &mut self.host,
+                focus: &mut self.focus,
+                input: &mut self.input,
+                terminal: Size::new(120, 24),
+            })
+        }
+        fn draw(&mut self, f: &mut Frame) {
+            let area = Rect::new(0, 0, f.area().width / 3, f.area().height);
+            self.focus.set_area(PANE, area);
+            Pane::new("devices")
+                .focused(true)
+                .with_widget(&mut self.widget)
+                .draw(f, area, self.session.theme());
+            let neighbor = Rect::new(
+                area.right(),
+                0,
+                f.area().width - area.width,
+                f.area().height,
+            );
+            f.render_widget(
+                Paragraph::new("neighbor\n".repeat(24)).style(self.session.theme().base_style()),
+                neighbor,
+            );
+        }
+        fn event(&mut self, _: myr::crossterm::event::Event) -> bool {
+            false
+        }
+        fn finished(&self) -> bool {
+            false
+        }
+    }
+    for (width, height) in [(120, 24), (40, 12)] {
+        let mut plain = App::new(false);
+        let mut dimmed = App::new(true);
+        let mut a = Terminal::new(TestBackend::new(width, height)).unwrap();
+        let mut b = Terminal::new(TestBackend::new(width, height)).unwrap();
+        a.draw(|f| terminal::draw(&mut plain, f)).unwrap();
+        let original = a.backend().buffer().clone();
+        for app in [&mut plain, &mut dimmed] {
+            key(&mut app.widget, KeyCode::Char('s'));
+        }
+        a.draw(|f| terminal::draw(&mut plain, f)).unwrap();
+        b.draw(|f| terminal::draw(&mut dimmed, f)).unwrap();
+        let outer = myr::pane::Placement::Center {
+            width: 64,
+            height: 7,
+        }
+        .area(Rect::new(0, 0, width, height));
+        assert_eq!(a.backend().buffer()[(outer.x, outer.y)].symbol(), "┌");
+        assert!(text(&a).contains("Amount ↑ · ascending"));
+        assert!(text(&a).contains("Amount ↓ · descending"));
+        for y in 0..height {
+            for x in 0..width {
+                let left = &a.backend().buffer()[(x, y)];
+                let right = &b.backend().buffer()[(x, y)];
+                assert_eq!(left.symbol(), right.symbol());
+                if outer.contains(Position::new(x, y)) {
+                    assert_eq!(left, right);
+                } else {
+                    assert!(right.modifier.contains(Modifier::DIM));
+                }
+            }
+        }
+        for app in [&mut plain, &mut dimmed] {
+            key(&mut app.widget, KeyCode::Esc);
+        }
+        b.draw(|f| terminal::draw(&mut dimmed, f)).unwrap();
+        assert_eq!(b.backend().buffer(), &original);
+    }
+}

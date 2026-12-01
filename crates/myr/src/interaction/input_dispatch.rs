@@ -185,9 +185,10 @@ impl InputDispatcher {
             commands: Vec::new(),
         })
     }
-    /// Pane navigation takes precedence over a widget-owned text input mode.
+    /// Pane navigation takes precedence over a widget-owned text input mode,
+    /// unless the widget has an active screen overlay.
     pub fn context_for<V: Widget + ?Sized>(host: Context, widget: &V) -> Context {
-        if host.mode == Mode::Pane {
+        if host.mode == Mode::Pane && !widget.overlay_active() {
             host
         } else {
             widget.context(host.pane).unwrap_or(host)
@@ -231,7 +232,7 @@ impl InputDispatcher {
                     }
                     _ => return Ok(InputResult::Ignored),
                 }
-            } else {
+            } else if !widget.overlay_active() {
                 if matches!(mouse.kind, MouseEventKind::Drag(button) | MouseEventKind::Up(button) if widget.captures_pointer(button))
                 {
                     return Ok(InputResult::Ignored);

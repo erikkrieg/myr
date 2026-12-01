@@ -271,11 +271,13 @@ pub fn draw(app: &mut impl Application, frame: &mut Frame) {
         view.sync();
         view.session.theme()
     });
+    let overlays = crate::pane::overlays::FrameOverlays::begin();
     theme.background(frame, frame.area());
     app.draw(frame);
+    let _foreground = overlays.finish(frame);
     #[cfg(feature = "layout-config")]
     if let Some(mut view) = app.configuration() {
-        view.finish_frame(frame);
+        view.finish_frame(frame, _foreground);
     }
 }
 

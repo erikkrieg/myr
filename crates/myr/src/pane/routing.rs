@@ -18,7 +18,7 @@ impl<W> PaneHost<W> {
         event: Event,
         now: Instant,
     ) -> Outcome<V::Message> {
-        if self.focus(screen).context().mode != Mode::Pane {
+        if widget.overlay_active() || self.focus(screen).context().mode != Mode::Pane {
             let outcome = widget.event(event.clone(), now);
             if !matches!(outcome, Outcome::Ignored) {
                 return outcome;

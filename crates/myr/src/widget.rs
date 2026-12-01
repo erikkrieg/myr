@@ -65,6 +65,11 @@ pub trait Widget {
     fn event(&mut self, _event: Event, _now: Instant) -> Outcome<Self::Message> {
         Outcome::Ignored
     }
+    /// A screen-level popup currently owns this widget's input. While active, mouse
+    /// events bypass underlying pane hit testing and parent widget controls.
+    fn overlay_active(&self) -> bool {
+        false
+    }
     /// Capture an accepted press of this button until release or cancellation.
     /// False by default; the app still owns gesture meaning and document changes.
     fn captures_pointer(&self, _button: MouseButton) -> bool {
@@ -126,6 +131,9 @@ impl<W: Widget + ?Sized> Widget for &mut W {
     }
     fn copy_regions(&self) -> Option<Vec<Rect>> {
         (**self).copy_regions()
+    }
+    fn overlay_active(&self) -> bool {
+        (**self).overlay_active()
     }
     fn captures_pointer(&self, button: MouseButton) -> bool {
         (**self).captures_pointer(button)
@@ -212,6 +220,9 @@ where
     fn copy_regions(&self) -> Option<Vec<Rect>> {
         self.widget.copy_regions()
     }
+    fn overlay_active(&self) -> bool {
+        self.widget.overlay_active()
+    }
     fn captures_pointer(&self, button: MouseButton) -> bool {
         self.widget.captures_pointer(button)
     }
@@ -259,6 +270,9 @@ impl<M> Widget for WidgetRef<'_, M> {
     }
     fn copy_regions(&self) -> Option<Vec<Rect>> {
         self.inner.copy_regions()
+    }
+    fn overlay_active(&self) -> bool {
+        self.inner.overlay_active()
     }
     fn captures_pointer(&self, button: MouseButton) -> bool {
         self.inner.captures_pointer(button)

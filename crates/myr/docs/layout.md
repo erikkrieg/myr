@@ -94,6 +94,8 @@ active floating pane. The pane keeps its normal colors and contrast. This applie
 to app panes and framework panes such as help, commands, and themes; placing the
 same pane in the screen grid does not dim its neighbors. Closing the float
 restores the background. User `app { floatingOverlay: false }` disables the effect.
+Table sort pickers use the same backdrop. They are centered on the screen and
+drawn above other panes, even when the table occupies only part of the screen.
 Reloads follow the app's normal safe boundary; an active theme preview defers
 configuration changes until the picker closes.
 RGB themes blend background content toward the theme's surface color; ANSI and

@@ -61,6 +61,9 @@ impl<Id: Ord> DerefMut for SelectionTable<Id> {
 impl<Id: Ord + Clone> Widget for SelectionTable<Id> {
     type Settings = TableOptions;
     type Message = SelectionEvent<Id>;
+    fn overlay_active(&self) -> bool {
+        self.table.overlay_active()
+    }
     fn copy_text(&self) -> Option<String> {
         self.table.copy_text()
     }

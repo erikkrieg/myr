@@ -3,6 +3,7 @@ mod chooser;
 pub use access::{pane_chooser, panes_action};
 pub use chooser::{PANE_CHOOSER, PaneChooser};
 mod host;
+pub(crate) mod overlays;
 mod routing;
 pub use host::PaneHost;
 

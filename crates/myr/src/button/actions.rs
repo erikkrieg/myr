@@ -116,7 +116,7 @@ impl<W: Widget> Widget for ActionPanel<W> {
         self.content.configure_resolved(settings)
     }
     fn context(&self, pane: PaneId) -> Option<Context> {
-        if self.buttons_focused {
+        if self.buttons_focused && !self.content.overlay_active() {
             Some(Context {
                 pane,
                 kind: Kind::Button,
@@ -127,7 +127,7 @@ impl<W: Widget> Widget for ActionPanel<W> {
         }
     }
     fn commands(&self) -> Vec<Command> {
-        if self.buttons_focused {
+        if self.buttons_focused && !self.content.overlay_active() {
             self.buttons
                 .get(self.selected)
                 .filter(|b| b.editable)
@@ -156,10 +156,16 @@ impl<W: Widget> Widget for ActionPanel<W> {
     fn copy_regions(&self) -> Option<Vec<ratatui::layout::Rect>> {
         self.content.copy_regions()
     }
+    fn overlay_active(&self) -> bool {
+        self.content.overlay_active()
+    }
     fn captures_pointer(&self, button: MouseButton) -> bool {
         !self.buttons_focused && self.content.captures_pointer(button)
     }
     fn bindings(&self, pane: PaneId) -> Vec<Binding> {
+        if self.content.overlay_active() {
+            return self.content.bindings(pane);
+        }
         let mut bindings = if self.buttons_focused {
             [
                 (Key::code(KeyCode::Left), Action::Up, "Previous button"),
@@ -240,7 +246,7 @@ impl<W: Widget> Widget for ActionPanel<W> {
             frame,
             View {
                 area: body,
-                focused: view.focused && !self.buttons_focused,
+                focused: view.focused && (!self.buttons_focused || self.content.overlay_active()),
                 ..view
             },
         );
@@ -269,6 +275,13 @@ impl<W: Widget> Widget for ActionPanel<W> {
         }
     }
     fn event(&mut self, event: Event, now: Instant) -> Outcome<Self::Message> {
+        if self.content.overlay_active() {
+            return match self.content.event(event, now) {
+                Outcome::Message(message) => Outcome::Message(ActionPanelMessage::Content(message)),
+                Outcome::Handled => Outcome::Handled,
+                Outcome::Ignored => Outcome::Ignored,
+            };
+        }
         if let Event::Mouse(mouse) = &event
             && mouse.kind == MouseEventKind::Down(MouseButton::Left)
         {

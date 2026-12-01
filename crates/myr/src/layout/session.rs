@@ -109,7 +109,11 @@ impl ConfigView<'_> {
     pub(crate) fn highlight_deadline(&self) -> Option<Instant> {
         self.session.yank_highlight.deadline()
     }
-    pub(crate) fn finish_frame(&mut self, frame: &mut Frame) {
+    pub(crate) fn finish_frame(
+        &mut self,
+        frame: &mut Frame,
+        overlay: Option<ratatui::layout::Rect>,
+    ) {
         let focus = self.host.focus(self.focus);
         let regions: Vec<_> = focus
             .areas()
@@ -149,8 +153,13 @@ impl ConfigView<'_> {
         }
         let theme = self.session.theme();
         if self.session.configuration.app().floating_overlay.value
-            && let Some(id) = self.host.floating()
-            && let Some((_, outer)) = focus.areas().find(|(pane, _)| *pane == id)
+            && let Some(outer) = overlay.or_else(|| {
+                let id = self.host.floating()?;
+                focus
+                    .areas()
+                    .find(|(pane, _)| *pane == id)
+                    .map(|(_, area)| area)
+            })
         {
             theme.floating_overlay(frame.buffer_mut(), outer);
         }
