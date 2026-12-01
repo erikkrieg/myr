@@ -4,6 +4,8 @@ use crate::{Error, Layer, Options, Setting, Value};
 pub struct AppSettings {
     /// Validated screen name, consumed at startup; reload does not navigate.
     pub start_screen: Setting<Option<String>>,
+    /// Optional interaction animations; disabled unless the app or user enables them.
+    pub animations: Setting<bool>,
     pub custom: Options,
     pub theme: crate::theme::ThemeSettings,
 }
@@ -35,8 +37,14 @@ impl AppSettings {
         } else {
             Setting::default(None)
         };
+        let animations = fields
+            .remove("animations")
+            .map(|node| node.boolean())
+            .transpose()?
+            .unwrap_or_else(|| Setting::default(false));
         Ok(Self {
             start_screen,
+            animations,
             custom,
             theme,
         })
@@ -57,6 +65,14 @@ impl AppSettings {
                     .map_or(Value::Null, Value::String),
                 source: self.start_screen.source.clone(),
                 layer: self.start_screen.layer,
+            },
+        );
+        fields.insert(
+            "animations".into(),
+            Options {
+                value: Value::Bool(self.animations.value),
+                source: self.animations.source.clone(),
+                layer: self.animations.layer,
             },
         );
         fields.insert(

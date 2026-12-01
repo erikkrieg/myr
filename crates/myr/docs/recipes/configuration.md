@@ -111,7 +111,7 @@ let definition = layout::parse("app.myr", include_str!("app.myr"))?
 ```
 
 Contract defaults sit below embedded values. The decoder receives only custom keys;
-Myr validates and removes `startScreen`, `theme`, and `themes` first. Use
+Myr validates and removes `startScreen`, `theme`, `themes`, and `animations` first. Use
 `SettingsContract::typed::<T>` for a Serde contract instead, or `SettingsContract::open` to retain untyped JSON5.
 Without registration, application settings remain open. Existing widget contracts
 use the same machinery through the `WidgetSettings` alias.

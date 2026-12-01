@@ -26,6 +26,8 @@
 //! `period-picker` adds a date-range form. All are optional.
 pub mod actions;
 pub mod activation;
+#[cfg(feature = "layout-config")]
+mod animation;
 pub mod button;
 pub mod chart;
 pub mod choice;

@@ -271,6 +271,56 @@ mod runtime {
         }
     }
     #[test]
+    fn clipboard_animation_is_opt_in_preserves_copied_content_and_stops_when_disabled() {
+        let mut app = App::new();
+        let mut terminal = Terminal::new(TestBackend::new(40, 8)).unwrap();
+        terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
+        let baseline = terminal.backend().buffer().clone();
+        terminal::dispatch(&mut app, TerminalEvent::Key(key('y')));
+        terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
+        assert_eq!(terminal.backend().buffer(), &baseline);
+        let config = app.session.configuration().clone();
+        // Resolve a complete configuration rather than mutating the published snapshot.
+        let catalog = PaneCatalog::new(
+            [LEFT, RIGHT, POPUP]
+                .map(|id| PaneSpec {
+                    name: id.0.to_owned().into(),
+                    id,
+                    kind: Kind::Display,
+                    minimum: Size::new(1, 1),
+                    widget: Default::default(),
+                    defaults: Default::default(),
+                })
+                .into(),
+        )
+        .unwrap();
+        let definition = layout::parse(
+            "app.myr",
+            "app {animations:true} screen home {floating:['popup']} [left right]",
+        )
+        .unwrap()
+        .application(&catalog)
+        .unwrap();
+        let enabled = definition.resolve(&Default::default()).unwrap();
+        app.session.publish(enabled);
+        terminal::dispatch(&mut app, TerminalEvent::Key(key('y')));
+        terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
+        assert_ne!(terminal.backend().buffer(), &baseline);
+        assert_eq!(
+            app.input.clipboard().take_copy().as_deref(),
+            Some("left content\nsecond line")
+        );
+        // Another yank during the effect must still read the unanimated snapshot.
+        terminal::dispatch(&mut app, TerminalEvent::Key(key('y')));
+        assert_eq!(
+            app.input.clipboard().take_copy().as_deref(),
+            Some("left content\nsecond line")
+        );
+        app.session.publish(config);
+        terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
+        assert_eq!(terminal.backend().buffer(), &baseline);
+    }
+    #[test]
     fn clipboard_runner_uses_active_pane_interior_and_modal_scope() {
         let mut app = App::new();
         let mut terminal = Terminal::new(TestBackend::new(40, 8)).unwrap();

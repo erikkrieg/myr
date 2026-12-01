@@ -196,7 +196,12 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
         if starting_editor {
             std::thread::sleep(Duration::from_millis(30));
         }
-        if !starting_editor && event::poll(Duration::from_millis(100))? {
+        let poll_interval = if animation_active(app) {
+            Duration::from_millis(33)
+        } else {
+            Duration::from_millis(100)
+        };
+        if !starting_editor && event::poll(poll_interval)? {
             let deadline = Instant::now() + Duration::from_millis(8);
             loop {
                 let event = event::read()?;
@@ -234,12 +239,25 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
             )?;
         }
         dirty |= app.tick(Instant::now());
+        dirty |= animation_active(app);
         dirty |= cancel_pointer(app, true);
     }
     cancel_pointer(app, false);
     drop(editor);
     drop(session);
     Ok(())
+}
+
+fn animation_active(app: &mut impl Application) -> bool {
+    #[cfg(feature = "layout-config")]
+    return app
+        .configuration()
+        .is_some_and(|view| view.animation_active());
+    #[cfg(not(feature = "layout-config"))]
+    {
+        let _ = app;
+        false
+    }
 }
 
 /// Render the app and its framework-managed panes through the same terminal path.
@@ -256,7 +274,7 @@ pub fn draw(app: &mut impl Application, frame: &mut Frame) {
     app.draw(frame);
     #[cfg(feature = "layout-config")]
     if let Some(mut view) = app.configuration() {
-        view.capture_clipboard(frame);
+        view.finish_frame(frame);
     }
 }
 

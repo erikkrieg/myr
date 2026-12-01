@@ -106,7 +106,10 @@ impl ConfigView<'_> {
         }
         self.session.was_focused = focused;
     }
-    pub(crate) fn capture_clipboard(&mut self, frame: &mut Frame) {
+    pub(crate) fn animation_active(&self) -> bool {
+        self.session.configuration.app().animations.value && self.session.yank_animation.active()
+    }
+    pub(crate) fn finish_frame(&mut self, frame: &mut Frame) {
         let focus = self.host.focus(self.focus);
         let regions = focus
             .areas()
@@ -123,9 +126,32 @@ impl ConfigView<'_> {
                 (!area.is_empty()).then_some((id, area))
             })
             .collect();
-        self.input
-            .clipboard()
-            .capture(self.screen.name(), regions, frame.buffer_mut());
+        let focused = focus.context().pane;
+        let region = focus
+            .areas()
+            .find(|(id, _)| *id == focused)
+            .map(|(id, area)| (id, area.intersection(frame.area())));
+        let clipboard = self.input.clipboard();
+        clipboard.capture(self.screen.name(), regions, frame.buffer_mut());
+        let yanked = clipboard.take_yanked();
+        let now = Instant::now();
+        if !self.session.configuration.app().animations.value {
+            self.session.yank_animation.clear();
+            return;
+        }
+        if let Some((pane, area)) = region.filter(|(id, _)| Some(*id) == yanked) {
+            self.session
+                .yank_animation
+                .start(self.screen.name(), pane, area, now);
+        }
+        let theme = self.session.theme();
+        self.session.yank_animation.render(
+            frame.buffer_mut(),
+            self.screen.name(),
+            region,
+            theme,
+            now,
+        );
     }
     pub(crate) fn event(&mut self, event: &Event) -> Option<InputResult<std::convert::Infallible>> {
         self.sync();
@@ -179,6 +205,7 @@ pub struct ConfigSession {
     close_requested: bool,
     return_pane: Option<PaneId>,
     was_focused: bool,
+    yank_animation: crate::animation::YankAnimation,
 }
 impl ConfigSession {
     pub fn new(
@@ -206,6 +233,7 @@ impl ConfigSession {
             previewing: false,
             return_pane: None,
             was_focused: false,
+            yank_animation: Default::default(),
             open_requested: false,
             close_requested: false,
         }

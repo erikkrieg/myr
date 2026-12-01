@@ -198,6 +198,8 @@ impl OpenDocument {
             }
             items.extend(names.into_iter().map(|name| json!({"label":name,"kind":12,"insertText":serde_json::to_string(name).unwrap()})));
             items.push(json!({"label":"null","kind":12,"documentation":"Use the host's default initial screen"}));
+        } else if value && path == ["animations"] {
+            items.extend(["true", "false"].map(|label| json!({"label":label,"kind":12})));
         } else if value
             && (path == ["theme"] || (path.len() == 3 && path[0] == "themes" && path[2] == "base"))
         {
@@ -229,6 +231,7 @@ impl OpenDocument {
             }
         } else {
             if path.is_empty() {
+                items.push(json!({"label":"animations","kind":10,"documentation":layout::catalog::ANIMATIONS_HELP}));
                 items.push(json!({"label":"startScreen","kind":10,"documentation":layout::catalog::START_SCREEN_HELP}));
                 items.push(
                     json!({"label":"theme","kind":10,"documentation":layout::catalog::THEME_HELP}),
@@ -396,6 +399,7 @@ impl OpenDocument {
             }
             let description = match path.first().map(String::as_str) {
                 Some("startScreen") => Some(layout::catalog::START_SCREEN_HELP),
+                Some("animations") => Some(layout::catalog::ANIMATIONS_HELP),
                 Some("theme") => Some(layout::catalog::THEME_HELP),
                 Some("themes") => Some(layout::catalog::THEMES_HELP),
                 _ => None,
@@ -1095,6 +1099,8 @@ mod tests {
         for (draft, label) in [
             ("app { ban", "banner"),
             ("app {", "startScreen"),
+            ("app {", "animations"),
+            ("app {animations: ", "false"),
             ("app {custom: {mo", "mode"),
             ("app {startScreen: ", "home"),
             ("app {custom: {mode: ", "relaxed"),

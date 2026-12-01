@@ -72,6 +72,8 @@ pub struct AppExplanation {
 pub const THEME_HELP: &str = "Active built-in or custom theme name. Built-ins: terminal, lavender, slate, paper, catppuccin-mocha, catppuccin-latte, dracula.";
 pub const THEMES_HELP: &str = "Named custom themes: {base, colors} or {file}. Relative JSON5 file paths use the declaring config directory.";
 
+pub const ANIMATIONS_HELP: &str = "Enable framework interaction animations. Boolean, default false. Applies live; disabling stops an active effect. Yank contracts a border toward the pane center, then expands a highlight back out.";
+
 pub const START_SCREEN_HELP: &str = "Initial screen name, or null for the host default. Applies at startup; live reload does not navigate.";
 
 impl Catalog {
@@ -150,7 +152,10 @@ impl Catalog {
         }
         for setting in &self.app_settings {
             if let Some(name) = setting.path.first()
-                && matches!(name.as_str(), "startScreen" | "theme" | "themes")
+                && matches!(
+                    name.as_str(),
+                    "startScreen" | "theme" | "themes" | "animations"
+                )
             {
                 return Err(self.error(format!(
                     "{name} is a framework setting; application metadata cannot redefine it"
@@ -202,6 +207,8 @@ impl Catalog {
         let node = options.path(&keys)?;
         let description = if keys == ["startScreen"] {
             Some(START_SCREEN_HELP.into())
+        } else if keys == ["animations"] {
+            Some(ANIMATIONS_HELP.into())
         } else if keys == ["theme"] {
             Some(THEME_HELP.into())
         } else if keys.first() == Some(&"themes") {

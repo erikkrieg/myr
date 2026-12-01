@@ -143,6 +143,9 @@ fn parse_document(name: &str, text: &str, recover: bool) -> Recovered {
                 {
                     start.string()?;
                 }
+                if let Some(animations) = options.optional("animations") {
+                    animations.boolean()?;
+                }
                 overrides.app = Some(Located::at(options, keyword.source));
                 return Ok(());
             }

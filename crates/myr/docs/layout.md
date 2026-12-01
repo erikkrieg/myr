@@ -59,6 +59,7 @@ Use one unnamed `app` block per file:
 app {
   startScreen: 'home',
   theme: 'lavender',
+  animations: false,
   banner: 'My workspace',
 }
 ```
@@ -68,6 +69,7 @@ app {
 | `startScreen` | Myr | Exact screen name, or `null` to use the host's startup choice |
 | `theme` | Myr | Built-in or custom theme name; defaults to `terminal` |
 | `themes` | Myr | Named inline palettes or reusable JSON5 file references; see [Themes](recipes/themes.md) |
+| `animations` | Myr | Boolean, default `false`; enables brief interaction effects, currently yank |
 | All other keys | Application | Arbitrary JSON5, validated by the app's settings contract |
 
 `banner` is an example of an app-defined key, not a built-in Myr option. Application
@@ -83,8 +85,15 @@ user-defined screens. Unknown names reject the configuration.
 | --- | --- |
 | `startScreen` | Used when the host creates its first visit; reload never navigates |
 | `theme` or selected theme file | The host applies the new palette and refreshes cached styling |
+| `animations` | Applies live; `false` stops an active effect |
 | Custom app setting | The host decides whether to apply it live or on the next launch |
 | Invalid app or widget setting | Reject the whole candidate; retain the last good configuration |
+
+With `animations: true`, yank contracts an accent border toward the focused pane’s
+center, then expands a fill back to its edges. The effect lasts about half a second,
+keeps input responsive, and leaves the pane content and copied text unchanged.
+The configured terminal runner schedules extra frames only while the effect is active.
+User `app { animations: false }` overrides an app that enables animations.
 
 Use [`:editAppConfig`](recipes/editing-config.md) to edit only application settings.
 [`SettingsContract`](recipes/configuration.md#expose-application-settings) connects

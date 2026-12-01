@@ -150,6 +150,8 @@ pub struct AppSettings {
     pub theme: Setting<crate::theme::Palette>,
     pub theme_name: Setting<String>,
     pub start_screen: Setting<Option<String>>,
+    /// Framework interaction animations, disabled by default.
+    pub animations: Setting<bool>,
     pub custom: ResolvedSettings,
 }
 #[derive(Clone, Debug)]
@@ -263,6 +265,7 @@ fn resolve_with_settings(
         },
         theme_name: model.app().theme.name.clone(),
         start_screen: model.app().start_screen.clone(),
+        animations: model.app().animations.clone(),
         custom: contract.resolve(model.app().custom.clone())?,
     };
     let mut screens = BTreeMap::new();
