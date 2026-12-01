@@ -1,4 +1,4 @@
-use super::Form;
+use super::{Form, Submission, SubmissionError, SubmissionMode};
 use crate::{
     focus::{Focus, Mode, PaneId},
     keys::{
@@ -110,9 +110,51 @@ impl FormSession {
     pub fn is_dirty(&self) -> bool {
         self.form.is_dirty() || self.has_editor_draft()
     }
-    /// Hosts that submit outside `event`/`action` must resolve or discard this draft first.
+    /// Whether external-editor work remains. Use `prepare_submission` before saving.
     pub fn has_editor_draft(&self) -> bool {
         self.editor.has_draft()
+    }
+    /// Snapshot field values after checking that external-editor work is resolved.
+    ///
+    /// `All` includes unchanged defaults and rejects unresolved mixed fields.
+    /// `Changes` omits untouched fields, including mixed values, but preserves explicit clears.
+    /// Selects contribute their accepted value, not an unconfirmed highlighted choice.
+    /// Preparation does not validate domain rules, perform I/O, change focus, or mark the form saved.
+    /// Call `form.mark_saved()` only after successfully persisting the current draft.
+    ///
+    /// ```
+    /// use myr::{button::Button, focus::PaneId, form::{Field, Form, FormSession, SubmissionMode}};
+    /// let title = PaneId("title");
+    /// let save = PaneId("save");
+    /// let form = Form::new(vec![Field::new(title, "Title", "New task")])?
+    ///     .with_submit(Button::new(save, "save", 's')?)?;
+    /// let session = FormSession::new(form, save, 's')?;
+    /// assert!(session.prepare_submission(SubmissionMode::Changes)?.is_empty());
+    /// let submission = session.prepare_submission(SubmissionMode::All)?;
+    /// assert_eq!(submission.values().collect::<Vec<_>>(), [(title, "New task")]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn prepare_submission(&self, mode: SubmissionMode) -> Result<Submission, SubmissionError> {
+        self.submission_readiness()?;
+        let mut values = Vec::new();
+        for field in &self.form.fields {
+            if mode == SubmissionMode::All && field.unresolved() {
+                return Err(SubmissionError::MixedField(field.id));
+            }
+            if mode == SubmissionMode::All || field.changed() {
+                values.push((field.id, field.input.value().to_owned()));
+            }
+        }
+        Ok(Submission { values })
+    }
+    fn submission_readiness(&self) -> Result<(), SubmissionError> {
+        if self.editor.active {
+            Err(SubmissionError::EditorActive)
+        } else if self.has_editor_draft() {
+            Err(SubmissionError::EditorDraftPending)
+        } else {
+            Ok(())
+        }
     }
     pub fn editor_error(&self) -> Option<&str> {
         self.editor.error.as_deref()
@@ -204,11 +246,10 @@ impl FormSession {
         if self.editor.active {
             return Outcome::Handled;
         }
-        if self.has_editor_draft()
-            && matches!(
-                action,
-                Action::Save | Action::SaveClose | Action::Custom("submit")
-            )
+        if matches!(
+            action,
+            Action::Save | Action::SaveClose | Action::Custom("submit")
+        ) && self.submission_readiness().is_err()
         {
             return Outcome::Handled;
         }

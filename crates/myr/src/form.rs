@@ -5,8 +5,10 @@ pub use editor::{FormOpen, FormSettings};
 mod commands;
 mod select;
 mod session;
+mod submission;
 pub use select::{SelectInput, SelectOption};
 pub use session::FormSession;
+pub use submission::{Submission, SubmissionError, SubmissionMode};
 
 /// Default form commands emit intent; hosts validate, persist and close after success.
 pub fn commands() -> [crate::commands::Command; 2] {

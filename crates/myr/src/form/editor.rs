@@ -201,7 +201,7 @@ mod tests {
         Widget,
         button::Button,
         focus::PaneId,
-        form::{Field, FormSession, SelectInput, SelectOption},
+        form::{Field, FormSession, SelectInput, SelectOption, SubmissionError, SubmissionMode},
         interaction::InputDispatcher,
         keys::Keymap,
         widget::WidgetRef,
@@ -304,6 +304,12 @@ mod tests {
             .take_editor_request(owner, &mut WidgetRef::new(&mut session, |a| a))
             .unwrap();
         let path = std::path::PathBuf::from(request.command.get_args().last().unwrap());
+        for mode in [SubmissionMode::All, SubmissionMode::Changes] {
+            assert_eq!(
+                session.prepare_submission(mode),
+                Err(SubmissionError::EditorActive)
+            );
+        }
         std::fs::write(&path, "not JSON").unwrap();
         dispatcher.editor_finished(Ok(ExitStatus::from_raw(0)), |id| {
             assert_eq!(id, owner);
@@ -313,6 +319,12 @@ mod tests {
         assert!(session.editor_error().unwrap().contains("Draft kept"));
         assert!(session.is_dirty());
         assert!(session.has_editor_draft());
+        for mode in [SubmissionMode::All, SubmissionMode::Changes] {
+            assert_eq!(
+                session.prepare_submission(mode),
+                Err(SubmissionError::EditorDraftPending)
+            );
+        }
         session
             .focus
             .set_area(PaneId("save"), ratatui::layout::Rect::new(0, 0, 12, 1));
@@ -342,6 +354,15 @@ mod tests {
         assert!(session.editor_error().is_none());
         assert!(session.form.is_dirty());
         assert_eq!(session.form.value(PaneId("name")), Some("edited"));
+        assert_eq!(
+            session
+                .prepare_submission(SubmissionMode::Changes)
+                .unwrap()
+                .values()
+                .collect::<Vec<_>>(),
+            [(PaneId("name"), "edited"), (PaneId("kind"), "b")]
+        );
+        assert!(session.form.is_dirty());
         assert!(!path.exists());
     }
     #[cfg(unix)]
@@ -357,6 +378,10 @@ mod tests {
         let path = std::path::PathBuf::from(request.command.get_args().last().unwrap());
         std::fs::write(&path, r#"{"name":"edited","kind":"b"}"#).unwrap();
         session.editor_finished(Ok(ExitStatus::from_raw(1 << 8)));
+        assert_eq!(
+            session.prepare_submission(SubmissionMode::All),
+            Err(SubmissionError::EditorDraftPending)
+        );
         assert_eq!(session.form.value(PaneId("name")), Some("before"));
         session.edit_with("unused-editor");
         session.take_editor_request();
@@ -372,6 +397,14 @@ mod tests {
         assert!(session.editor_error().is_none());
         assert!(!path.exists());
         assert!(!session.has_editor_draft());
+        assert_eq!(
+            session
+                .prepare_submission(SubmissionMode::Changes)
+                .unwrap()
+                .values()
+                .collect::<Vec<_>>(),
+            [(PaneId("name"), "concurrent")]
+        );
         assert_eq!(
             session.action(crate::keys::Action::Save, 1),
             crate::widget::Outcome::Message(crate::keys::Action::Save)

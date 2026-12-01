@@ -52,12 +52,25 @@ this distinguishes deliberately clearing a mixed field from leaving it untouched
 
 On `Action::Save`, `Action::SaveClose`, or the submit intent:
 
-1. Collect `form.changes()` — `(PaneId, &str)` pairs for edited fields only.
-2. Validate each target's proposed result in the app. An empty string is an
-   explicit value; decide whether it means clear or fails domain validation.
+1. Call `session.prepare_submission(SubmissionMode::Changes)`. On error, keep the
+   form open for correction; do not save previously extracted values.
+2. Read `submission.values()` — `(PaneId, &str)` pairs — and validate each target's
+   proposed result in the app. An empty string is an explicit clear.
 3. Persist the complete batch. On failure, retain both the draft and original data.
 4. Update app-owned records, then call `form.mark_saved()`.
 5. Close the editor for SaveClose/submit, or leave it open for Save.
+
+| Submission mode | Use when | Values |
+| --- | --- | --- |
+| `Changes` | Updating existing records | Changed fields only; untouched mixed fields are omitted |
+| `All` | Creating a record from form defaults | Every field, including unchanged defaults; unresolved mixed fields return an error |
+
+Use this same preparation call for saves initiated by a quit confirmation or other
+app action. Both modes reject an active external editor or a retained editor draft.
+Preparation returns an owned snapshot and leaves focus, values and dirty state
+unchanged. The snapshot stays unchanged if the user later edits the form. For
+background saves, the app must check that the persisted snapshot still matches the
+current draft before marking that draft saved.
 
 `mark_saved` resets applied baselines and keeps untouched mixed fields mixed. It
 does not write records or run validation. `:w` and `:wq` are supplied by
@@ -82,6 +95,6 @@ still run in the app after returning from the editor.
 
 Use `FormSession::is_dirty()` when asking whether to discard work. It includes a
 retained invalid editor draft as well as changed fields. Save actions are consumed
-while an editor draft remains unresolved. If an app submits through another path
-(such as a quit confirmation), check `has_editor_draft()` first and return to the
-form for retry or `:discardEdit`; do not save the old field values instead.
+while an editor draft remains unresolved. `prepare_submission` applies the same
+readiness check to app-initiated saves. On an editor-draft error, return to the form
+for retry or `:discardEdit`.

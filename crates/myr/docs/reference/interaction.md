@@ -272,6 +272,26 @@ Word deletion works in filters, commands, text fields, and textareas:
 as Alt/Meta by the terminal. It removes the previous whitespace-delimited word
 and trailing whitespace while preserving text after the caret.
 
+### Prepare a form submission
+
+`FormSession::prepare_submission(mode)` returns a `Submission` snapshot without
+validating domain rules, writing data or marking the draft saved. Read its
+`values()` as field ID/string pairs; `is_empty()` identifies an empty changes patch.
+
+| Mode or error | Meaning |
+| --- | --- |
+| `SubmissionMode::All` | Include every field, even unchanged defaults |
+| `SubmissionMode::Changes` | Include only changed fields; preserve explicit empty strings |
+| `SubmissionError::EditorActive` | An external editor is still active |
+| `SubmissionError::EditorDraftPending` | An external-editor draft needs retry or discard |
+| `SubmissionError::MixedField(id)` | `All` cannot provide a single value for this unresolved mixed field |
+
+Unconfirmed select highlights are excluded; submissions use accepted values.
+Preparation preserves text whitespace and leaves focus and dirty state unchanged.
+Use it from every app save path, including save-before-quitting. After successfully
+persisting the current draft, the app calls `form.mark_saved()`.
+See [batch editing](../recipes/batch-editing.md#validate-and-save-a-patch).
+
 ### Edit forms as JSON
 
 Register `FormSettings::layout_settings()` as the form pane's `PaneSpec::widget`
