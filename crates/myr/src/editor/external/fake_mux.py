@@ -11,6 +11,12 @@ root = Path(__file__).parent
 args = sys.argv[1:]
 with (root / 'calls').open('a') as calls:
     calls.write(json.dumps(args) + '\n')
+with (root / 'temp-dirs').open('a') as dirs:
+    dirs.write(json.dumps(os.environ.get('TMPDIR')) + '\n')
+required_temp = root / 'required-temp'
+if required_temp.exists() and os.environ.get('TMPDIR') != required_temp.read_text():
+    print('There is no active session!', file=sys.stderr)
+    sys.exit(1)
 
 
 def spawn(argv):

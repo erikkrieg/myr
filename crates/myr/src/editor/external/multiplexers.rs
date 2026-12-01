@@ -6,6 +6,7 @@ pub(super) enum Target {
         cli: PathBuf,
         session: String,
         origin: u64,
+        temp_dir: Option<PathBuf>,
     },
     Rex {
         cli: PathBuf,
@@ -26,6 +27,7 @@ impl Target {
                         cli: request.zellij.clone(),
                         session,
                         origin,
+                        temp_dir: None,
                     })
             });
         let rex = env::var("REX_SESSION")
@@ -53,20 +55,27 @@ impl Target {
         };
         Ok(target)
     }
-    pub fn open(self, control: &Control, cancel: &AtomicBool) -> io::Result<Pane> {
-        match &self {
+    pub fn open(mut self, control: &Control, cancel: &AtomicBool) -> io::Result<Pane> {
+        match &mut self {
             Self::Zellij {
                 cli,
                 session,
                 origin,
+                temp_dir,
             } => {
-                let panes = zellij_panes(cli, session, cancel)?;
+                let panes = locate_zellij(cli, session, temp_dir, cancel, || {
+                    if env::var_os("ZELLIJ_SOCKET_DIR").is_some() {
+                        None
+                    } else {
+                        host_temp_dir(cancel)
+                    }
+                })?;
                 let tab = panes
                     .as_array()
                     .and_then(|p| p.iter().find(|p| terminal_id(p) == Some(*origin)))
                     .and_then(|p| p["tab_id"].as_u64())
                     .ok_or_else(|| io::Error::other("Originating Zellij pane no longer exists"))?;
-                let mut command = zellij(cli, session);
+                let mut command = zellij(cli, session, temp_dir.as_deref());
                 command
                     .args([
                         "run",
@@ -107,7 +116,7 @@ impl Target {
                     cancel,
                 )?;
                 let identity: Value = serde_json::from_str(&quiet(
-                    Command::new(cli).args(["--autostart=false", "whoami", "--json"]),
+                    Command::new(cli.as_path()).args(["--autostart=false", "whoami", "--json"]),
                     cancel,
                 )?)
                 .map_err(io::Error::other)?;
@@ -161,9 +170,14 @@ impl Pane {
     }
     pub fn running(&self, cancel: &AtomicBool) -> io::Result<bool> {
         match &self.target {
-            Target::Zellij { cli, session, .. } => {
+            Target::Zellij {
+                cli,
+                session,
+                temp_dir,
+                ..
+            } => {
                 let id = self.id.parse::<u64>().map_err(io::Error::other)?;
-                Ok(zellij_panes(cli, session, cancel)?
+                Ok(zellij_panes(cli, session, temp_dir.as_deref(), cancel)?
                     .as_array()
                     .is_some_and(|panes| {
                         panes.iter().any(|p| {
@@ -188,8 +202,13 @@ impl Drop for Pane {
     fn drop(&mut self) {
         let cancel = AtomicBool::new(false);
         match &self.target {
-            Target::Zellij { cli, session, .. } => {
-                let owned = zellij_panes(cli, session, &cancel)
+            Target::Zellij {
+                cli,
+                session,
+                temp_dir,
+                ..
+            } => {
+                let owned = zellij_panes(cli, session, temp_dir.as_deref(), &cancel)
                     .ok()
                     .is_some_and(|panes| {
                         panes.as_array().is_some_and(|panes| {
@@ -204,7 +223,7 @@ impl Drop for Pane {
                     return;
                 }
                 let _ = quiet(
-                    zellij(cli, session).args([
+                    zellij(cli, session, temp_dir.as_deref()).args([
                         "action",
                         "close-pane",
                         "--pane-id",
@@ -226,17 +245,73 @@ impl Drop for Pane {
         }
     }
 }
-fn zellij(cli: &Path, session: &str) -> Command {
+fn zellij(cli: &Path, session: &str, temp_dir: Option<&Path>) -> Command {
     let mut command = Command::new(cli);
     command.args(["--session", session]);
+    if let Some(path) = temp_dir {
+        command.env("TMPDIR", path);
+    }
     command
 }
-fn zellij_panes(cli: &Path, session: &str, cancel: &AtomicBool) -> io::Result<Value> {
+fn zellij_panes(
+    cli: &Path,
+    session: &str,
+    temp_dir: Option<&Path>,
+    cancel: &AtomicBool,
+) -> io::Result<Value> {
     serde_json::from_str(&quiet(
-        zellij(cli, session).args(["action", "list-panes", "--json", "--all"]),
+        zellij(cli, session, temp_dir).args(["action", "list-panes", "--json", "--all"]),
         cancel,
     )?)
     .map_err(io::Error::other)
+}
+// Development shells can replace TMPDIR even though Zellij still uses the host socket directory.
+pub(super) fn locate_zellij(
+    cli: &Path,
+    session: &str,
+    temp_dir: &mut Option<PathBuf>,
+    cancel: &AtomicBool,
+    fallback: impl FnOnce() -> Option<PathBuf>,
+) -> io::Result<Value> {
+    match zellij_panes(cli, session, temp_dir.as_deref(), cancel) {
+        Ok(panes) => Ok(panes),
+        Err(error) => {
+            if temp_dir.is_some() || cancel.load(Ordering::Relaxed) {
+                return Err(error);
+            }
+            let Some(path) = fallback() else {
+                return Err(error);
+            };
+            if path == env::temp_dir() {
+                return Err(error);
+            }
+            let panes = zellij_panes(cli, session, Some(&path), cancel)?;
+            *temp_dir = Some(path);
+            Ok(panes)
+        }
+    }
+}
+fn host_temp_dir(cancel: &AtomicBool) -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        quiet(
+            Command::new("/usr/bin/getconf").arg("DARWIN_USER_TEMP_DIR"),
+            cancel,
+        )
+        .ok()
+        .map(|path| PathBuf::from(path.trim()))
+        .filter(|path| path.is_absolute())
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = cancel;
+        Some(PathBuf::from("/tmp"))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = cancel;
+        None
+    }
 }
 fn terminal_id(pane: &Value) -> Option<u64> {
     (pane["is_plugin"] == false)

@@ -366,6 +366,7 @@ mod tests {
                 cli,
                 session: "test".into(),
                 origin: 3,
+                temp_dir: None,
             }
         }
     }
@@ -400,6 +401,77 @@ mod tests {
             );
             assert!(dir.path().join("closed").exists());
         }
+    }
+    #[test]
+    fn host_temp_fallback_is_retained_without_changing_the_editor_environment() {
+        let (dir, cli) = fixture();
+        let host_temp = dir.path().join("host-temp");
+        fs::create_dir(&host_temp).unwrap();
+        fs::write(
+            dir.path().join("required-temp"),
+            host_temp.to_str().unwrap(),
+        )
+        .unwrap();
+        let flag = AtomicBool::new(false);
+        let mut temp_dir = None;
+        multiplexers::locate_zellij(&cli, "test", &mut temp_dir, &flag, || {
+            Some(host_temp.clone())
+        })
+        .unwrap();
+        assert_eq!(temp_dir.as_ref(), Some(&host_temp));
+        let file = dir.path().join("editor-environment");
+        let mut command = Command::new("/bin/sh");
+        command
+            .args(["-c", r#"printf '%s' "$TMPDIR" > "$1""#, "editor"])
+            .arg(&file)
+            .env("TMPDIR", "app-temp");
+        let control = Control::new(&command).unwrap();
+        let pane = Target::Zellij {
+            cli,
+            session: "test".into(),
+            origin: 3,
+            temp_dir,
+        }
+        .open(&control, &flag)
+        .unwrap();
+        fs::write(control.path.join("go"), "").unwrap();
+        assert!(wait(control, pane, &flag).unwrap().success());
+        assert_eq!(fs::read_to_string(file).unwrap(), "app-temp");
+        assert!(dir.path().join("closed").exists());
+        let temps: Vec<Option<PathBuf>> = fs::read_to_string(dir.path().join("temp-dirs"))
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert!(temps.len() >= 5);
+        assert_ne!(temps[0].as_ref(), Some(&host_temp));
+        assert!(
+            temps[1..]
+                .iter()
+                .all(|temp| temp.as_ref() == Some(&host_temp))
+        );
+    }
+    #[test]
+    fn discovery_does_not_override_working_or_explicit_socket_settings() {
+        let (dir, cli) = fixture();
+        let flag = AtomicBool::new(false);
+        let mut temp_dir = None;
+        multiplexers::locate_zellij(&cli, "test", &mut temp_dir, &flag, || {
+            panic!("Working discovery must not retry")
+        })
+        .unwrap();
+        assert!(temp_dir.is_none());
+        fs::write(dir.path().join("required-temp"), "unreachable").unwrap();
+        assert!(multiplexers::locate_zellij(&cli, "test", &mut temp_dir, &flag, || None).is_err());
+        assert!(temp_dir.is_none());
+        assert!(!dir.path().join("pid").exists());
+        assert_eq!(
+            fs::read_to_string(dir.path().join("calls"))
+                .unwrap()
+                .lines()
+                .count(),
+            2
+        );
     }
     #[test]
     fn ambiguous_launch_failure_never_starts_editor_before_suspend_fallback() {
