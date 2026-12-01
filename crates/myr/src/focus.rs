@@ -1,3 +1,4 @@
+pub use myr_layout::NavigationKeys;
 use ratatui::layout::{Position, Rect};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -135,12 +136,30 @@ impl Scope {
 #[derive(Clone, Debug)]
 pub struct Focus {
     scopes: Vec<Scope>,
+    navigation_keys: Option<NavigationKeys>,
 }
 impl Focus {
     pub fn new(targets: Vec<Target>, active: PaneId) -> Result<Self, &'static str> {
         Ok(Self {
             scopes: vec![Scope::new(targets, active, Mode::Normal)?],
+            navigation_keys: None,
         })
+    }
+    pub(crate) fn navigation_keys(&self) -> Option<NavigationKeys> {
+        self.navigation_keys
+    }
+    pub(crate) fn apply_navigation_keys(&mut self, keys: NavigationKeys) {
+        if self.navigation_keys != Some(keys) {
+            let initial = self.navigation_keys.is_none();
+            self.navigation_keys = Some(keys);
+            if !initial || keys == NavigationKeys::EscapeEnter {
+                self.set_mode(if keys == NavigationKeys::EscapeEnter {
+                    Mode::Pane
+                } else {
+                    Mode::Normal
+                });
+            }
+        }
     }
     fn scope(&self) -> &Scope {
         self.scopes.last().expect("Root focus scope")

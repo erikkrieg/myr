@@ -62,7 +62,9 @@ pub struct Presentation {
 }
 impl Presentation {
     pub fn pane(self, settings: &crate::layout::PaneSettings) -> Pane<'_> {
-        let mut pane = Pane::new(&settings.title.value).focused(self.focused);
+        let mut pane = Pane::new(&settings.title.value)
+            .focused(self.focused)
+            .active(self.active);
         pane.bordered = settings.border.value;
         pane
     }
@@ -110,6 +112,7 @@ pub struct Pane<'a, W = ()> {
     pub footer: Option<Footer<'a>>,
     pub bordered: bool,
     pub focused: bool,
+    pub active: Option<bool>,
 }
 impl<'a> Pane<'a> {
     pub fn new(title: &'a str) -> Self {
@@ -122,6 +125,7 @@ impl<'a> Pane<'a> {
             footer: None,
             bordered: true,
             focused: false,
+            active: None,
         }
     }
     pub fn from_definition(definition: PaneDefinition) -> Self {
@@ -146,6 +150,11 @@ impl<'a> Pane<'a> {
     }
     pub fn focused(mut self, focused: bool) -> Self {
         self.focused = focused;
+        self
+    }
+    /// Keep the selected border while disabling the widget cursor in screen navigation.
+    pub fn active(mut self, active: bool) -> Self {
+        self.active = Some(active);
         self
     }
     pub fn title_right(mut self, content: impl Into<Line<'a>>) -> Self {
@@ -266,6 +275,7 @@ impl<'a> Pane<'a> {
             footer: self.footer,
             bordered: self.bordered,
             focused: self.focused,
+            active: self.active,
         }
     }
 }
@@ -280,6 +290,7 @@ impl<W: crate::Widget> Pane<'_, W> {
             footer: self.footer.clone(),
             bordered: self.bordered,
             focused: self.focused,
+            active: self.active,
         }
         .render(frame, area, theme);
         self.widget.render(
@@ -287,7 +298,7 @@ impl<W: crate::Widget> Pane<'_, W> {
             crate::widget::View {
                 area: inside,
                 outer: area,
-                focused: self.focused,
+                focused: self.focused && self.active.unwrap_or(true),
                 bordered: self.bordered,
                 theme,
             },
@@ -298,7 +309,7 @@ impl<W: crate::Widget> Pane<'_, W> {
         event: crate::widget::Event,
         now: std::time::Instant,
     ) -> crate::widget::Outcome<W::Message> {
-        if self.focused {
+        if self.focused && self.active.unwrap_or(true) {
             self.widget.event(event, now)
         } else {
             crate::widget::Outcome::Ignored

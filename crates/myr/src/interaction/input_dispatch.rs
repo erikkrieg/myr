@@ -1,7 +1,7 @@
 use crate::{
     Widget,
     actions::ActionCatalog,
-    focus::{Context, Focus, Mode, PaneId},
+    focus::{Context, Focus, Mode, NavigationKeys, PaneId},
     keys::{Action, Binding, Dispatch, Keymap, Keys},
     pane::PaneHost,
     widget::{Event, Outcome},
@@ -97,6 +97,9 @@ pub struct InputDispatcher {
     pointer: Option<PointerCapture>,
     editor_owner: Option<PaneId>,
     clipboard: crate::clipboard::Clipboard,
+    navigation_keys: NavigationKeys,
+    requested_navigation: NavigationKeys,
+    back_to_parent: bool,
 }
 impl InputDispatcher {
     pub fn new(keymap: Keymap) -> Self {
@@ -106,6 +109,59 @@ impl InputDispatcher {
             pointer: None,
             editor_owner: None,
             clipboard: Default::default(),
+            navigation_keys: NavigationKeys::Hl,
+            requested_navigation: NavigationKeys::Hl,
+            back_to_parent: true,
+        }
+    }
+    /// Set the requested controls. Changes wait for normal screen interaction;
+    /// an active input, float, pointer gesture or external editor keeps its controls.
+    pub fn configure_navigation(
+        &mut self,
+        keys: NavigationKeys,
+        back_to_parent: bool,
+        screen: &mut Focus,
+    ) {
+        self.requested_navigation = keys;
+        self.back_to_parent = back_to_parent;
+        if screen.navigation_keys().is_none() {
+            screen.apply_navigation_keys(keys);
+        }
+        self.navigation_keys = screen.navigation_keys().unwrap_or(keys);
+    }
+    /// Apply a pending profile at an idle widget boundary. Widget state is retained.
+    pub fn prepare<W, V: Widget + ?Sized>(
+        &mut self,
+        host: &PaneHost<W>,
+        screen: &mut Focus,
+        widget: &V,
+    ) {
+        let context = Self::context_for(host.focus(screen).context(), widget);
+        if host.floating().is_none()
+            && !widget.overlay_active()
+            && matches!(context.mode, Mode::Normal | Mode::Pane)
+            && self.pointer.is_none()
+            && self.editor_owner.is_none()
+        {
+            screen.apply_navigation_keys(self.requested_navigation);
+            if self.navigation_keys != self.requested_navigation {
+                self.reset();
+            }
+            self.navigation_keys = self.requested_navigation;
+        }
+    }
+    /// Status text for the effective controls, including screen versus widget scope.
+    pub fn mode_label(&self, context: Context) -> &'static str {
+        if self.navigation_keys == NavigationKeys::Hl {
+            return context.mode.label();
+        }
+        match context.mode {
+            Mode::Pane => "SCREEN · NORMAL",
+            Mode::Normal => "PANE · NORMAL",
+            Mode::Insert => "PANE · INSERT",
+            Mode::Visual => "PANE · VISUAL",
+            Mode::Filter => "PANE · FILTER",
+            Mode::Command => "PANE · COMMAND",
         }
     }
     /// Pane snapshots and queued clipboard writes. The configured terminal runner manages this.
@@ -179,9 +235,15 @@ impl InputDispatcher {
                     .command_scope(crate::keys::CommandScope::Pane),
             );
         }
+        let map = self.keymap.with_active_bindings(context, widget_bindings)?;
+        let map = if self.navigation_keys == NavigationKeys::EscapeEnter {
+            map.escape_enter(context, self.back_to_parent)?
+        } else {
+            map
+        };
         Ok(ActiveInput {
             context,
-            map: self.keymap.with_active_bindings(context, widget_bindings)?,
+            map,
             commands: Vec::new(),
         })
     }
@@ -214,12 +276,13 @@ impl InputDispatcher {
         event: Event,
         now: Instant,
     ) -> Result<InputResult<V::Message>, String> {
+        self.prepare(host, screen, widget);
         let focus = host.focus(screen);
-        let host_context = focus.context();
+        let mut host_context = focus.context();
         if self.editor_owner == Some(host_context.pane) {
             return Ok(InputResult::Handled);
         }
-        let context = Self::context_for(host_context, widget);
+        let mut context = Self::context_for(host_context, widget);
         if let Event::Mouse(mouse) = &event {
             if let Some(capture) = self.pointer {
                 if !self.pointer_is_valid(host, screen) {
@@ -249,6 +312,20 @@ impl InputDispatcher {
                 }
             }
         }
+        if self.navigation_keys == NavigationKeys::EscapeEnter
+            && matches!(
+                event,
+                Event::Mouse(MouseEvent {
+                    kind: MouseEventKind::Down(_),
+                    ..
+                })
+            )
+            && host_context.mode == Mode::Pane
+        {
+            host.focus_mut(screen).set_mode(Mode::Normal);
+            host_context = host.focus(screen).context();
+            context = Self::context_for(host_context, widget);
+        }
         let event = if let Event::Key(key) = event {
             if key.kind == KeyEventKind::Release {
                 return Ok(InputResult::Ignored);
@@ -263,6 +340,29 @@ impl InputDispatcher {
         } else {
             event
         };
+        if self.navigation_keys == NavigationKeys::EscapeEnter && !widget.overlay_active() {
+            if context.mode == Mode::Pane {
+                if matches!(event, Event::Action(Action::Parent | Action::Escape, _)) {
+                    return Ok(if self.back_to_parent {
+                        InputResult::Action(Action::Parent, 1)
+                    } else {
+                        InputResult::Handled
+                    });
+                }
+                if matches!(event, Event::Action(Action::Accept | Action::NormalMode, _)) {
+                    host.focus_mut(screen).set_mode(Mode::Normal);
+                    self.reset();
+                    return Ok(InputResult::Handled);
+                }
+            } else if context.mode == Mode::Normal
+                && host.floating().is_none()
+                && matches!(event, Event::Action(Action::Escape, _))
+            {
+                screen.set_mode(Mode::Pane);
+                self.reset();
+                return Ok(InputResult::Handled);
+            }
+        }
         if matches!(event, Event::Action(Action::Yank, _))
             && matches!(context.mode, Mode::Normal | Mode::Visual)
         {
@@ -281,7 +381,16 @@ impl InputDispatcher {
             },
             _ => None,
         };
-        let outcome = host.route_event(screen, widget, event, now);
+        // A floating editor's host must be able to guard unsaved work before closing it.
+        let outcome = if self.navigation_keys == NavigationKeys::EscapeEnter
+            && host.floating().is_some()
+            && context.mode == Mode::Normal
+            && matches!(event, Event::Action(Action::Escape, _))
+        {
+            widget.event(event, now)
+        } else {
+            host.route_event(screen, widget, event, now)
+        };
         if !matches!(outcome, Outcome::Ignored)
             && let Some(button) = capture
         {

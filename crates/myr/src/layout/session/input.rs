@@ -42,12 +42,16 @@ impl ConfigSession {
 
 impl ConfiguredInput<'_> {
     /// Return the focused widget's mode and kind, preserving host Pane mode.
-    pub fn context<W: Widget>(&self, select: impl FnOnce(PaneId) -> W) -> Context {
+    pub fn context<W: Widget>(&mut self, select: impl FnOnce(PaneId) -> W) -> Context {
         let host = self.panes.focus(self.focus).context();
         if ConfigSession::owns_pane(host.pane) {
-            self.session.context(host)
+            self.session
+                .prepare_input(self.dispatcher, self.panes, self.focus);
+            self.session.context(self.panes.focus(self.focus).context())
         } else {
-            InputDispatcher::context_for(host, &select(host.pane))
+            let widget = select(host.pane);
+            self.dispatcher.prepare(self.panes, self.focus, &widget);
+            InputDispatcher::context_for(self.panes.focus(self.focus).context(), &widget)
         }
     }
 
@@ -57,10 +61,16 @@ impl ConfiguredInput<'_> {
         &mut self,
         select: impl FnOnce(PaneId) -> W,
     ) -> Result<ActiveInput, String> {
-        let host = self.panes.focus(self.focus).context();
         self.session
-            .active_input(self.dispatcher, host)
-            .unwrap_or_else(|| self.dispatcher.active_for(host, &select(host.pane)))
+            .prepare_input(self.dispatcher, self.panes, self.focus);
+        let host = self.panes.focus(self.focus).context();
+        if let Some(active) = self.session.active_input(self.dispatcher, host) {
+            return active;
+        }
+        let widget = select(host.pane);
+        self.dispatcher.prepare(self.panes, self.focus, &widget);
+        self.dispatcher
+            .active_for(self.panes.focus(self.focus).context(), &widget)
     }
 
     /// Check the focused app widget for an editor request. Config editing has its own session.

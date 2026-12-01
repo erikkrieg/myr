@@ -10,6 +10,8 @@ pub enum Action {
     Yank,
     Up,
     Down,
+    Left,
+    Right,
     First,
     Last,
     HalfUp,
@@ -47,6 +49,8 @@ impl Action {
             Self::Save => "w",
             Self::SaveClose => "wq",
             Self::Yank => "yank",
+            Self::Left => "left",
+            Self::Right => "right",
             Self::Up => "previousRow",
             Self::Down => "nextRow",
             Self::First => "firstRow",
@@ -169,6 +173,8 @@ impl BindingGroup {
     pub(crate) fn for_action(action: Action) -> Self {
         match action {
             Action::Up
+            | Action::Left
+            | Action::Right
             | Action::Down
             | Action::First
             | Action::Last
@@ -546,6 +552,89 @@ impl Keymap {
             .cloned()
             .collect();
         bindings.extend(widget);
+        Self::with_options(bindings, self.options)
+    }
+    pub(crate) fn escape_enter(
+        self,
+        context: Context,
+        back_to_parent: bool,
+    ) -> Result<Self, String> {
+        if context.mode.is_text() {
+            return Ok(self);
+        }
+        let mut bindings = self.bindings;
+        bindings.retain(|binding| {
+            !(matches!(binding.action, Action::Parent | Action::Accept)
+                && matches!(binding.keys.as_slice(), [key] if *key == Key::char('h') || *key == Key::char('l')))
+        });
+        let replacements = if context.mode == Mode::Pane {
+            vec![
+                (Key::char('h'), Action::FocusLeft, "Focus pane to the left"),
+                (Key::char('j'), Action::FocusDown, "Focus pane below"),
+                (Key::char('k'), Action::FocusUp, "Focus pane above"),
+                (
+                    Key::char('l'),
+                    Action::FocusRight,
+                    "Focus pane to the right",
+                ),
+                (
+                    Key::code(KeyCode::Left),
+                    Action::FocusLeft,
+                    "Focus pane to the left",
+                ),
+                (
+                    Key::code(KeyCode::Down),
+                    Action::FocusDown,
+                    "Focus pane below",
+                ),
+                (Key::code(KeyCode::Up), Action::FocusUp, "Focus pane above"),
+                (
+                    Key::code(KeyCode::Right),
+                    Action::FocusRight,
+                    "Focus pane to the right",
+                ),
+                (
+                    Key::code(KeyCode::Enter),
+                    Action::NormalMode,
+                    "Enter focused pane",
+                ),
+                (Key::code(KeyCode::Esc), Action::Parent, "Parent screen"),
+            ]
+        } else {
+            vec![]
+        };
+        for (key, action, label) in replacements {
+            bindings.retain(|b| b.keys.first() != Some(&key));
+            if key != Key::code(KeyCode::Esc) || back_to_parent {
+                bindings.push(
+                    Binding::new(vec![key], action, label)
+                        .modes(&[context.mode])
+                        .command_scope(CommandScope::Screen),
+                );
+            }
+        }
+        if matches!(context.mode, Mode::Normal | Mode::Visual) {
+            for (key, action, label) in [
+                ('h', Action::Left, "Move left"),
+                ('l', Action::Right, "Move right"),
+            ] {
+                let key = Key::char(key);
+                if !bindings.iter().any(|b| b.keys.first() == Some(&key)) {
+                    bindings.push(
+                        Binding::new(vec![key], action, label)
+                            .modes(&[context.mode])
+                            .command_scope(CommandScope::Pane),
+                    );
+                }
+            }
+            if context.mode == Mode::Normal {
+                for b in &mut bindings {
+                    if b.action == Action::Escape {
+                        b.label = "Leave pane / close dialog".into();
+                    }
+                }
+            }
+        }
         Self::with_options(bindings, self.options)
     }
     pub fn commands(

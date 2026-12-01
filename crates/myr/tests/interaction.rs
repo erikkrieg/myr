@@ -1,3 +1,6 @@
+#[path = "interaction/navigation.rs"]
+mod navigation;
+
 #[path = "interaction/clipboard.rs"]
 mod clipboard;
 

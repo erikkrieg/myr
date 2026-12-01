@@ -4,7 +4,18 @@ impl ApplicationDefinition {
     /// Save only `app.theme`, preserving other settings and comments.
     /// Validates the latest file before an atomic write; previews must not call this.
     pub fn save_theme(&self, path: impl AsRef<Path>, name: &str) -> Result<Reload, Error> {
-        let path = buffer::destination(path.as_ref())?;
+        self.save_app_string(path.as_ref(), "theme", name)
+    }
+    /// Save the navigation profile without replacing sibling settings or comments.
+    pub fn save_navigation_keys(
+        &self,
+        path: impl AsRef<Path>,
+        keys: crate::focus::NavigationKeys,
+    ) -> Result<Reload, Error> {
+        self.save_app_string(path.as_ref(), "navigationKeys", keys.name())
+    }
+    fn save_app_string(&self, path: &Path, key: &str, value: &str) -> Result<Reload, Error> {
+        let path = buffer::destination(path)?;
         let source = Source::rust(path.display().to_string());
         let io_error = |error: std::io::Error| Error::new(&source, error.to_string());
         let original = match fs::metadata(&path) {
@@ -13,20 +24,20 @@ impl ApplicationDefinition {
             Err(error) => return Err(io_error(error)),
         };
         let document = parse(&source.name, original.as_deref().unwrap_or(""))?;
-        let quoted = serde_json::to_string(name).expect("String serialization cannot fail");
+        let quoted = serde_json::to_string(value).expect("String serialization cannot fail");
         let text = if let Some(app) = &document.overrides.app {
             let options = parser::options_after(&document, &app.source)?
                 .expect("Parsed app declaration has settings");
-            if let Some(value) = options.optional("theme") {
+            if let Some(value) = options.optional(key) {
                 let mut text = document.text.clone();
                 text.replace_range(value.source.bytes.clone(), &quoted);
                 text
             } else {
-                parser::insert_option(&document, &options, "theme", &quoted)?
+                parser::insert_option(&document, &options, key, &quoted)?
             }
         } else {
             format!(
-                "{}{}app {{ theme: {quoted} }}\n",
+                "{}{}app {{ {key}: {quoted} }}\n",
                 document.text,
                 if document.text.is_empty() || document.text.ends_with('\n') {
                     ""

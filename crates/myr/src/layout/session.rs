@@ -29,6 +29,11 @@ pub struct ConfigView<'a> {
 }
 impl ConfigView<'_> {
     pub(crate) fn sync(&mut self) {
+        self.input.configure_navigation(
+            self.session.configuration.app().navigation_keys.value,
+            self.screen.back_to_parent().value,
+            self.focus,
+        );
         self.session.chooser.update(self.screen, self.terminal);
         if self.session.chooser_open_requested {
             let origin = self.host.focus(self.focus).context().pane;
@@ -218,6 +223,7 @@ pub struct ConfigSession {
     chooser_close_requested: bool,
     last_pane: Option<PaneId>,
     update: Option<Configuration>,
+    error: Option<super::Error>,
     previewing: bool,
     open_requested: bool,
     close_requested: bool,
@@ -248,6 +254,7 @@ impl ConfigSession {
             chooser_close_requested: false,
             last_pane: None,
             update: None,
+            error: None,
             previewing: false,
             return_pane: None,
             was_focused: false,
@@ -293,6 +300,23 @@ impl ConfigSession {
             InputDispatcher::context_for(host, picker)
         } else {
             host
+        }
+    }
+    fn prepare_input(
+        &mut self,
+        input: &mut InputDispatcher,
+        host: &PaneHost<()>,
+        focus: &mut Focus,
+    ) {
+        match host.focus(focus).context().pane {
+            PANE_CHOOSER => input.prepare(host, focus, &self.chooser),
+            THEMES => {
+                if self.picker.is_none() {
+                    self.refresh_picker();
+                }
+                input.prepare(host, focus, self.picker.as_ref().unwrap());
+            }
+            _ => (),
         }
     }
     /// Discover the focused framework widget with the same host bindings used for dispatch.
@@ -359,6 +383,17 @@ impl ConfigSession {
     }
     /// Include framework commands in the host's normal help/command composition.
     pub fn actions(&self, mut actions: ActionCatalog) -> ActionCatalog {
+        actions.define(
+            crate::actions::ActionDefinition::from(
+                crate::commands::Command::new(
+                    "navigationKeys",
+                    "Switch controls: hl / escapeEnter (no argument toggles)",
+                    Action::Custom("navigationKeys"),
+                )
+                .with_arguments(),
+            )
+            .group(crate::keys::BindingGroup::PaneNavigation),
+        );
         actions.define(theme_action());
         actions.define(crate::pane::panes_action());
         actions
@@ -381,7 +416,57 @@ impl ConfigSession {
     pub fn owns_pane(id: PaneId) -> bool {
         matches!(id, THEMES | PANE_CHOOSER)
     }
+    /// Invoke argument-bearing framework commands before forwarding app commands.
+    /// A returned candidate still needs host validation and publication.
+    pub fn invoke(&mut self, action: Action, argument: &str) -> Result<bool, super::Error> {
+        if action != Action::Custom("navigationKeys") {
+            return Ok(false);
+        }
+        use crate::focus::NavigationKeys;
+        let current = self
+            .update
+            .as_ref()
+            .unwrap_or(&self.configuration)
+            .app()
+            .navigation_keys
+            .value;
+        let keys = match argument.trim() {
+            "hl" => NavigationKeys::Hl,
+            "escapeEnter" => NavigationKeys::EscapeEnter,
+            "" if current == NavigationKeys::Hl => NavigationKeys::EscapeEnter,
+            "" => NavigationKeys::Hl,
+            _ => {
+                return Err(super::Error::new(
+                    &super::Source::rust("navigationKeys"),
+                    "Use :navigationKeys hl or :navigationKeys escapeEnter",
+                ));
+            }
+        };
+        let candidate = if let Some(path) = &self.path {
+            self.definition
+                .save_navigation_keys(path, keys)?
+                .configuration
+        } else {
+            let mut config = self.configuration.clone();
+            config.set_navigation_keys(keys);
+            config
+        };
+        self.update = Some(candidate);
+        Ok(true)
+    }
+    /// Errors from framework actions; ConfigRuntime also surfaces these through `poll`.
+    pub fn take_error(&mut self) -> Option<super::Error> {
+        self.error.take()
+    }
     pub fn action(&mut self, action: Action) -> bool {
+        match self.invoke(action, "") {
+            Ok(true) => return true,
+            Err(error) => {
+                self.error = Some(error);
+                return true;
+            }
+            Ok(false) => (),
+        }
         if matches!(
             action,
             Action::Custom("panes") | Action::FocusPane(PANE_CHOOSER)

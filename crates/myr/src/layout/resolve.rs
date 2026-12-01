@@ -166,6 +166,9 @@ pub struct Configuration {
     screens: BTreeMap<String, ResolvedScreen>,
 }
 impl Configuration {
+    pub(crate) fn set_navigation_keys(&mut self, keys: myr_layout::NavigationKeys) {
+        self.app.navigation_keys = Setting::default(keys);
+    }
     pub fn app(&self) -> &AppSettings {
         &self.app
     }

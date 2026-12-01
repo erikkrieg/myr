@@ -887,7 +887,7 @@ impl Playground {
             Custom("pane-mode") => self.visit_example(ExampleMode::Pane),
             Action::Save | Custom("save") => self.save(false),
             Action::SaveClose => self.save(true),
-            Yank | Custom(_) | Refresh(_) => {}
+            Left | Right | Yank | Custom(_) | Refresh(_) => {}
         }
     }
     fn resume_command_input(&mut self) {

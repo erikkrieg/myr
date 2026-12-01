@@ -107,6 +107,9 @@ impl ConfigRuntime {
                 }
             }
         }
+        if let Some(error) = self.session.take_error() {
+            self.error = Some(error);
+        }
         if let Some(candidate) = self.session.take_update() {
             // A theme save may include concurrent host settings. Reconcile those before
             // publishing the palette so rejecting them retains the complete last good state.
@@ -153,6 +156,12 @@ impl ConfigRuntime {
             .map_err(|e| Error::new(&Source::rust("EDITOR"), e.to_string()))?;
         self.open_editor(scope, Some(screen), &editor)?;
         Ok(true)
+    }
+    /// Invoke the shared navigation command; publication follows `poll` / `publish`.
+    pub fn navigation_command(&mut self, argument: &str) -> Result<(), Error> {
+        self.session
+            .invoke(crate::keys::Action::Custom("navigationKeys"), argument)
+            .map(|_| ())
     }
     pub fn take_editor_request(&mut self) -> Option<crate::editor::Request> {
         self.editor
@@ -218,6 +227,72 @@ mod tests {
             assert!(Instant::now() < deadline, "No configuration update");
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+    #[test]
+    fn navigation_command_saves_only_profile_and_waits_for_publication() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ui.myr");
+        fs::write(
+            &path,
+            "// Keep\napp {theme:'paper'}\nscreen home {backToParent:false}\n",
+        )
+        .unwrap();
+        let mut runtime = ConfigRuntime::load(app(), Some(path.clone()), None, true).unwrap();
+        runtime.navigation_command("escapeEnter").unwrap();
+        assert_eq!(
+            runtime.configuration().app().navigation_keys.value,
+            crate::focus::NavigationKeys::Hl
+        );
+        assert!(runtime.poll(false).is_none());
+        let candidate = runtime.poll(true).unwrap().unwrap();
+        assert_eq!(
+            candidate.app().navigation_keys.value,
+            crate::focus::NavigationKeys::EscapeEnter
+        );
+        runtime.publish(candidate);
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(
+            saved.contains("// Keep")
+                && saved.contains("theme:'paper'")
+                && saved.contains("backToParent:false")
+        );
+        assert!(
+            runtime
+                .session_mut()
+                .invoke(crate::keys::Action::Custom("navigationKeys"), "bogus")
+                .is_err()
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), saved);
+        assert!(
+            runtime
+                .session_mut()
+                .action(crate::keys::Action::Custom("navigationKeys"))
+        );
+        assert_eq!(
+            runtime
+                .poll(true)
+                .unwrap()
+                .unwrap()
+                .app()
+                .navigation_keys
+                .value,
+            crate::focus::NavigationKeys::Hl
+        );
+        fs::write(&path, "app {").unwrap();
+        assert!(runtime.navigation_command("escapeEnter").is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "app {");
+        let mut runtime = ConfigRuntime::load(app(), None, None, true).unwrap();
+        runtime.navigation_command("escapeEnter").unwrap();
+        assert_eq!(
+            runtime
+                .poll(true)
+                .unwrap()
+                .unwrap()
+                .app()
+                .navigation_keys
+                .value,
+            crate::focus::NavigationKeys::EscapeEnter
+        );
     }
     #[test]
     fn config_runtime_defers_updates_rejects_invalid_files_and_recovers() {
