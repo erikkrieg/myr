@@ -1,3 +1,6 @@
+#[path = "interaction/clipboard.rs"]
+mod clipboard;
+
 #[path = "interaction/pointer.rs"]
 mod pointer;
 

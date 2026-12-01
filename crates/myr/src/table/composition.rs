@@ -176,6 +176,9 @@ impl<Id: Ord + Clone> TableWidget<Id> {
 impl<Id: Ord + Clone> Widget for TableWidget<Id> {
     type Settings = TableOptions;
     type Message = Id;
+    fn copy_text(&self) -> Option<String> {
+        Some(self.session.table.copy_text(&self.session.picker.rows))
+    }
     fn configure(&mut self, options: &TableOptions) {
         if self.options == *options {
             return;

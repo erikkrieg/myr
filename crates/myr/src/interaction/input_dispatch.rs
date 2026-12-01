@@ -96,6 +96,7 @@ pub struct InputDispatcher {
     keys: Keys,
     pointer: Option<PointerCapture>,
     editor_owner: Option<PaneId>,
+    clipboard: crate::clipboard::Clipboard,
 }
 impl InputDispatcher {
     pub fn new(keymap: Keymap) -> Self {
@@ -104,7 +105,12 @@ impl InputDispatcher {
             keys: Keys::default(),
             pointer: None,
             editor_owner: None,
+            clipboard: Default::default(),
         }
+    }
+    /// Pane selection and queued clipboard writes. The configured terminal runner manages this.
+    pub fn clipboard(&mut self) -> &mut crate::clipboard::Clipboard {
+        &mut self.clipboard
     }
     /// Retain this widget while its editor is active; focus changes do not change the owner.
     pub fn editor_owner(&self) -> Option<PaneId> {
@@ -157,8 +163,22 @@ impl InputDispatcher {
     pub fn active(
         &self,
         context: Context,
-        widget_bindings: Vec<Binding>,
+        mut widget_bindings: Vec<Binding>,
     ) -> Result<ActiveInput, String> {
+        let key = crate::keys::Key::char('y');
+        if matches!(context.mode, Mode::Normal | Mode::Visual)
+            && !widget_bindings
+                .iter()
+                .chain(self.keymap.active(context))
+                .any(|b| b.matches(context) && b.keys.first() == Some(&key))
+        {
+            widget_bindings.push(
+                Binding::new(vec![key], Action::Yank, "Copy pane / selected rows")
+                    .pane(context.pane)
+                    .modes(&[Mode::Normal, Mode::Visual])
+                    .command_scope(crate::keys::CommandScope::Pane),
+            );
+        }
         Ok(ActiveInput {
             context,
             map: self.keymap.with_active_bindings(context, widget_bindings)?,
@@ -242,6 +262,12 @@ impl InputDispatcher {
         } else {
             event
         };
+        if matches!(event, Event::Action(Action::Yank, _))
+            && matches!(context.mode, Mode::Normal | Mode::Visual)
+        {
+            self.clipboard.yank(context.pane, || widget.copy_text());
+            return Ok(InputResult::Handled);
+        }
         let unhandled = match &event {
             Event::Action(action, count) => InputResult::Action(*action, *count),
             _ => InputResult::Ignored,

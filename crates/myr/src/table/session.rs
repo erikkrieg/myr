@@ -209,6 +209,9 @@ impl<Id: Ord + Clone> TableSession<Id> {
     }
 }
 impl<Id: Ord + Clone> Widget for TableSession<Id> {
+    fn copy_text(&self) -> Option<String> {
+        Some(self.table.copy_text(&self.picker.rows))
+    }
     fn context(&self, pane: crate::focus::PaneId) -> Option<crate::focus::Context> {
         Some(crate::focus::Context {
             pane,

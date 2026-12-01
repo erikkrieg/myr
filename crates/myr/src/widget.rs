@@ -51,6 +51,11 @@ pub trait Widget {
     type Message;
 
     fn render(&mut self, frame: &mut Frame, view: View);
+    /// Plain text for yank, including selected items when applicable.
+    /// `None` uses the pane's rendered interior; `Some("")` copies nothing.
+    fn copy_text(&self) -> Option<String> {
+        None
+    }
     fn event(&mut self, _event: Event, _now: Instant) -> Outcome<Self::Message> {
         Outcome::Ignored
     }
@@ -109,6 +114,9 @@ impl<W: Widget + ?Sized> Widget for &mut W {
     }
     fn event(&mut self, event: Event, now: Instant) -> Outcome<Self::Message> {
         (**self).event(event, now)
+    }
+    fn copy_text(&self) -> Option<String> {
+        (**self).copy_text()
     }
     fn captures_pointer(&self, button: MouseButton) -> bool {
         (**self).captures_pointer(button)
@@ -189,6 +197,9 @@ where
             Outcome::Message(message) => Outcome::Message((self.map)(message)),
         }
     }
+    fn copy_text(&self) -> Option<String> {
+        self.widget.copy_text()
+    }
     fn captures_pointer(&self, button: MouseButton) -> bool {
         self.widget.captures_pointer(button)
     }
@@ -230,6 +241,9 @@ impl<M> Widget for WidgetRef<'_, M> {
     }
     fn event(&mut self, event: Event, now: Instant) -> Outcome<M> {
         self.inner.event(event, now)
+    }
+    fn copy_text(&self) -> Option<String> {
+        self.inner.copy_text()
     }
     fn captures_pointer(&self, button: MouseButton) -> bool {
         self.inner.captures_pointer(button)

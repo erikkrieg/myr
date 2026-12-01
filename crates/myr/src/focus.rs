@@ -236,6 +236,14 @@ impl Focus {
             .find(|target| target.area.contains(position))
             .map(|target| target.id)
     }
+    /// Visible geometry in the active focus scope; excludes panes covered by a modal scope.
+    pub fn areas(&self) -> impl Iterator<Item = (PaneId, Rect)> + '_ {
+        self.scope()
+            .targets
+            .iter()
+            .filter(|t| !t.area.is_empty())
+            .map(|t| (t.id, t.area))
+    }
     /// Hosts register only panes rendered in this frame, so hidden targets cannot receive focus.
     pub fn clear_areas(&mut self) {
         for target in &mut self.scope_mut().targets {

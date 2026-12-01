@@ -7,6 +7,7 @@ pub enum Action {
     Refresh(crate::request::RefreshTarget),
     Save,
     SaveClose,
+    Yank,
     Up,
     Down,
     First,
@@ -45,6 +46,7 @@ impl Action {
             Self::Refresh(_) => "refresh",
             Self::Save => "w",
             Self::SaveClose => "wq",
+            Self::Yank => "yank",
             Self::Up => "previousRow",
             Self::Down => "nextRow",
             Self::First => "firstRow",
@@ -172,7 +174,7 @@ impl BindingGroup {
             | Action::Last
             | Action::HalfUp
             | Action::HalfDown => Self::Movement,
-            Action::Toggle | Action::Visual => Self::Selection,
+            Action::Toggle | Action::Visual | Action::Yank => Self::Selection,
             Action::Filter | Action::Commands => Self::Search,
             Action::Sort | Action::Refresh(_) => Self::Display,
             Action::Save

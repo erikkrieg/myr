@@ -34,6 +34,9 @@ impl Cell {
         self.roles.fill(Some(role));
         self
     }
+    pub(crate) fn plain_text(&self) -> String {
+        self.line.to_string()
+    }
     pub(crate) fn width(&self) -> usize {
         self.line.width()
     }

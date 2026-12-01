@@ -122,6 +122,42 @@ impl<Id: Ord + Clone> Table<Id> {
         table.measure_columns();
         Ok(table)
     }
+    /// Tab-separated formatted cells, without truncation, style or pane chrome.
+    /// Copies marked/visual rows (including hidden marks), or all filtered rows.
+    pub fn copy_text(&self, rows: &Rows<Id>) -> String {
+        let selected = if rows.is_visual() || !rows.marked().is_empty() {
+            Some(
+                rows.action_targets()
+                    .into_iter()
+                    .collect::<std::collections::BTreeSet<_>>(),
+            )
+        } else {
+            None
+        };
+        let mut ids: Vec<_> = rows
+            .ids()
+            .iter()
+            .filter(|id| {
+                selected
+                    .as_ref()
+                    .is_none_or(|selected| selected.contains(id))
+            })
+            .collect();
+        if let Some(selected) = &selected {
+            ids.extend(selected.iter().filter(|id| !rows.ids().contains(id)));
+        }
+        ids.into_iter()
+            .filter_map(|id| self.rows.get(id))
+            .map(|cells| {
+                cells
+                    .iter()
+                    .map(Cell::plain_text)
+                    .collect::<Vec<_>>()
+                    .join("\t")
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
     pub fn without_sorting(mut self) -> Self {
         self.sorting_enabled = false;
         self

@@ -29,6 +29,7 @@ pub mod activation;
 pub mod button;
 pub mod chart;
 pub mod choice;
+pub mod clipboard;
 pub mod commands;
 pub mod editor;
 pub mod file_browser;

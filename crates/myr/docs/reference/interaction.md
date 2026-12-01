@@ -9,6 +9,7 @@
 - [Describe actions once](#describe-actions-once)
 - [Place input where it belongs](#place-input-where-it-belongs)
 - [Mouse and scrolling](#mouse-and-scrolling)
+  - [Copy pane text](#copy-pane-text)
   - [Captured drags](#captured-drags)
   - [Rows and scrolling](#rows-and-scrolling)
 - [Forms](#forms)
@@ -121,7 +122,7 @@ pane or screen. Overlays clear their own surface and restore underlying content 
 | `Buttons` | Button press/release and wheel events |
 | `Drag` | Button events plus motion while a button is held; also reports terminal focus changes |
 
-Existing `Application::capture_mouse() -> true` selects `Buttons` unless
+`Application::capture_mouse() -> true` selects `Drag` unless
 `mouse_tracking` is overridden. Terminal cleanup disables reporting on normal,
 signal and panic exits; suspend/resume restores the selected mode.
 
@@ -132,6 +133,40 @@ signal and panic exits; suspend/resume restores the selected mode.
 | Click a pane with `focusable: false` | No action; keyboard focus stays put |
 | Vertical wheel | Scroll the hovered pane without changing keyboard focus |
 | Horizontal wheel / drag | Do not navigate screens or change focus |
+
+### Copy pane text
+
+| Action | Copies |
+| --- | --- |
+| `y` in Normal or Visual mode | The focused widget's text |
+| `y` with table marks or a visual range | Selected rows, including hidden marks |
+| `y` with no table selection | All filtered rows, in display order |
+| Shift-drag, then `y` | The selected text, confined to the starting pane's interior |
+| Ctrl-drag, then `y` | The same selection when the terminal intercepts Shift |
+
+Table cells are tab-separated, with full formatted values and no border, padding,
+header or footer. Hidden marked rows follow the visible selection. Text views
+copy all their lines, including text outside the viewport. Custom widgets default
+to their rendered pane interior and can implement `Widget::copy_text()` to provide
+full content. Widget adapters and `#[derive(Widget)]` forward this method.
+
+Start text selection in Normal mode. Dragging across a pane boundary never includes
+another pane or the border. Escape
+clears the selection. Changing focus, layout, or the selected pane's rendered text
+also clears it. Copying does not move the cursor or clear table marks.
+
+`InputDispatcher` supplies the `y` / `:yank` binding and contextual help, while
+preserving an explicitly assigned `y` binding. Typing `y` in a form or filter still
+enters text. Apps using `Application::configuration` and `terminal::run` get frame
+capture and clipboard delivery automatically. Custom runners can use
+`InputDispatcher::clipboard()` to capture border-free regions and drain `take_copy()`.
+
+> [!NOTE]
+> Terminal-native selection cannot see Myr's pane boundaries. Zellij and some
+> terminal emulators intercept Shift before Myr receives it; use Ctrl-drag in that
+> case. Clipboard writes use OSC 52, so the terminal or multiplexer must allow it.
+> In Zellij, a configured `copy_command` can supply a system clipboard backend.
+> See [Zellij's clipboard options](https://zellij.dev/documentation/options.html).
 
 ### Captured drags
 

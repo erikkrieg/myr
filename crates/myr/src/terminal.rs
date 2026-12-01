@@ -75,10 +75,10 @@ pub trait Application {
     fn capture_mouse(&self) -> bool {
         false
     }
-    /// Defaults to click/wheel reporting when `capture_mouse` is enabled.
+    /// Defaults to drag reporting for pane text selection when `capture_mouse` is enabled.
     fn mouse_tracking(&self) -> MouseTracking {
         if self.capture_mouse() {
-            MouseTracking::Buttons
+            MouseTracking::Drag
         } else {
             MouseTracking::Disabled
         }
@@ -223,6 +223,16 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
                 }
             }
         }
+        #[cfg(feature = "layout-config")]
+        if let Some(text) = app
+            .configuration()
+            .and_then(|view| view.input.clipboard().take_copy())
+        {
+            execute!(
+                io::stdout(),
+                crossterm::clipboard::CopyToClipboard::to_clipboard_from(text)
+            )?;
+        }
         dirty |= app.tick(Instant::now());
         dirty |= cancel_pointer(app, true);
     }
@@ -244,6 +254,10 @@ pub fn draw(app: &mut impl Application, frame: &mut Frame) {
     });
     theme.background(frame, frame.area());
     app.draw(frame);
+    #[cfg(feature = "layout-config")]
+    if let Some(mut view) = app.configuration() {
+        view.capture_clipboard(frame);
+    }
 }
 
 /// Framework panes consume their input before it reaches application widgets.
@@ -255,6 +269,16 @@ pub fn dispatch(app: &mut impl Application, event: Event) -> bool {
         )
         || matches!(event, Event::Mouse(mouse) if matches!(mouse.kind, MouseEventKind::Down(_)));
     let cancelled = cancel_pointer(app, !interrupts);
+    #[cfg(feature = "layout-config")]
+    let cancelled = {
+        let (consumed, changed) = app
+            .configuration()
+            .map_or((false, false), |mut view| view.selection_event(&event));
+        if consumed {
+            return true;
+        }
+        cancelled || changed
+    };
     #[cfg(feature = "layout-config")]
     if let Some(result) = app.configuration().and_then(|mut view| view.event(&event)) {
         use crate::interaction::InputResult;

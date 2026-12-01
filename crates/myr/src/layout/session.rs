@@ -106,6 +106,60 @@ impl ConfigView<'_> {
         }
         self.session.was_focused = focused;
     }
+    pub(crate) fn capture_clipboard(&mut self, frame: &mut Frame) {
+        let focus = self.host.focus(self.focus);
+        let regions = focus
+            .areas()
+            .filter_map(|(id, outer)| {
+                let settings = self.screen.pane(id)?;
+                let area = if settings.border.value {
+                    outer.inner(ratatui::layout::Margin {
+                        horizontal: 2,
+                        vertical: 1,
+                    })
+                } else {
+                    outer
+                };
+                (!area.is_empty()).then_some((id, area))
+            })
+            .collect();
+        let focused = focus.context().pane;
+        let theme = self.session.theme();
+        let clipboard = self.input.clipboard();
+        clipboard.capture(self.screen.name(), regions, focused, frame.buffer_mut());
+        clipboard.highlight(frame.buffer_mut(), theme);
+    }
+    pub(crate) fn selection_event(&mut self, event: &Event) -> (bool, bool) {
+        if self.input.editor_owner().is_some() {
+            return (false, false);
+        }
+        let had_selection = self.input.clipboard().has_selection();
+        match event {
+            Event::Mouse(mouse) => {
+                if let Some(pane) = self.input.clipboard().mouse(*mouse) {
+                    self.host.focus_mut(self.focus).focus_visible(pane);
+                    return (true, true);
+                }
+            }
+            Event::Key(key) if key.kind != KeyEventKind::Release => {
+                if key.code != crossterm::event::KeyCode::Char('y') || !key.modifiers.is_empty() {
+                    let cleared = self.input.clipboard().clear_selection();
+                    if cleared && key.code == crossterm::event::KeyCode::Esc {
+                        return (true, true);
+                    }
+                }
+            }
+            Event::Resize(..) | Event::FocusLost => self.input.clipboard().invalidate(),
+            Event::Paste(_) => {
+                self.input.clipboard().clear_selection();
+            }
+            _ => (),
+        }
+        (
+            false,
+            had_selection && !self.input.clipboard().has_selection(),
+        )
+    }
     pub(crate) fn event(&mut self, event: &Event) -> Option<InputResult<std::convert::Infallible>> {
         self.sync();
         let event = widget_event(event)?;

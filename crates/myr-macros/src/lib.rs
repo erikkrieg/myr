@@ -58,6 +58,9 @@ fn expand(mut input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
             fn event(&mut self, event: ::myr::widget::Event, now: ::std::time::Instant) -> ::myr::widget::Outcome<Self::Message> {
                 ::myr::Widget::event(&mut self.#member, event, now)
             }
+            fn copy_text(&self) -> Option<::std::string::String> {
+                ::myr::Widget::copy_text(&self.#member)
+            }
             fn captures_pointer(&self, button: ::myr::crossterm::event::MouseButton) -> bool {
                 ::myr::Widget::captures_pointer(&self.#member, button)
             }

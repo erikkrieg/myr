@@ -131,10 +131,12 @@ fn active_actions_keep_effective_shortcuts_and_command_metadata() {
         .unwrap();
     let catalog = active.actions(&application);
     let bindings = catalog.bindings();
-    assert_eq!(bindings.len(), 2);
+    assert_eq!(bindings.len(), 3);
+    assert!(bindings.iter().any(|b| b.action == Action::Yank));
     assert!(
         bindings
             .iter()
+            .filter(|b| b.action != Action::Yank)
             .all(|b| b.action == Action::Down && b.label == "Next record")
     );
     let commands = catalog.commands().unwrap();

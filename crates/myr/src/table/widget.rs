@@ -21,6 +21,9 @@ impl<Id: Ord + Clone> Table<Id> {
 impl<Id: Ord + Clone> Widget for TableView<'_, Id> {
     type Settings = ();
     type Message = Id;
+    fn copy_text(&self) -> Option<String> {
+        Some(self.table.copy_text(self.rows))
+    }
     fn render(&mut self, frame: &mut Frame, view: View) {
         let row = self
             .table

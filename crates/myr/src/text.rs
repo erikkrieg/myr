@@ -39,6 +39,15 @@ impl<'a> TextView<'a> {
 impl Widget for TextView<'_> {
     type Settings = TextSettings;
     type Message = Infallible;
+    fn copy_text(&self) -> Option<String> {
+        Some(
+            self.lines
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+    }
     fn render(&mut self, frame: &mut Frame, view: View) {
         self.scroll.render_text_with_wrap(
             frame,
