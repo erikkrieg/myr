@@ -63,8 +63,13 @@ impl ScrollMetrics {
 #[derive(Clone, Debug, Default)]
 pub struct ScrollState {
     metrics: ScrollMetrics,
+    text_area: Option<Rect>,
 }
 impl ScrollState {
+    /// Last rendered text viewport, excluding its scrollbar; absent before rendering.
+    pub fn text_area(&self) -> Option<Rect> {
+        self.text_area
+    }
     pub fn metrics(&self) -> ScrollMetrics {
         self.metrics
     }
@@ -132,6 +137,7 @@ impl ScrollState {
         theme: Theme,
         wrap: bool,
     ) {
+        self.text_area = None;
         if area.is_empty() {
             self.metrics.visible = 0;
             return;
@@ -156,6 +162,7 @@ impl ScrollState {
             usize::from(content.height),
         );
         self.metrics.offset = self.metrics.offset.min(u16::MAX as usize);
+        self.text_area = Some(content);
         frame.render_widget(paragraph.scroll((self.metrics.offset as u16, 0)), content);
         self.metrics.render(frame, area, theme);
     }

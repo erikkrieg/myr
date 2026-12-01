@@ -196,11 +196,12 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
         if starting_editor {
             std::thread::sleep(Duration::from_millis(30));
         }
-        let poll_interval = if animation_active(app) {
-            Duration::from_millis(16)
-        } else {
-            Duration::from_millis(100)
-        };
+        let poll_interval =
+            highlight_deadline(app).map_or(Duration::from_millis(100), |deadline| {
+                deadline
+                    .saturating_duration_since(Instant::now())
+                    .min(Duration::from_millis(100))
+            });
         if !starting_editor && event::poll(poll_interval)? {
             let deadline = Instant::now() + Duration::from_millis(8);
             loop {
@@ -239,7 +240,7 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
             )?;
         }
         dirty |= app.tick(Instant::now());
-        dirty |= animation_active(app);
+        dirty |= highlight_deadline(app).is_some_and(|deadline| Instant::now() >= deadline);
         dirty |= cancel_pointer(app, true);
     }
     cancel_pointer(app, false);
@@ -248,15 +249,15 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
     Ok(())
 }
 
-fn animation_active(app: &mut impl Application) -> bool {
+fn highlight_deadline(app: &mut impl Application) -> Option<Instant> {
     #[cfg(feature = "layout-config")]
     return app
         .configuration()
-        .is_some_and(|view| view.animation_active());
+        .and_then(|view| view.highlight_deadline());
     #[cfg(not(feature = "layout-config"))]
     {
         let _ = app;
-        false
+        None
     }
 }
 

@@ -61,6 +61,12 @@ impl<Id: Ord> DerefMut for SelectionTable<Id> {
 impl<Id: Ord + Clone> Widget for SelectionTable<Id> {
     type Settings = TableOptions;
     type Message = SelectionEvent<Id>;
+    fn copy_text(&self) -> Option<String> {
+        self.table.copy_text()
+    }
+    fn copy_regions(&self) -> Option<Vec<ratatui::layout::Rect>> {
+        self.table.copy_regions()
+    }
     fn configure(&mut self, options: &TableOptions) {
         self.table.configure(options);
     }

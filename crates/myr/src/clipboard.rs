@@ -11,7 +11,7 @@ pub struct Clipboard {
     scope: String,
     panes: BTreeMap<PaneId, String>,
     pending: Option<String>,
-    yanked: Option<PaneId>,
+    yanked: Option<(PaneId, Option<Vec<Rect>>)>,
 }
 impl Clipboard {
     /// Capture border-free interiors in the active focus scope. Retain underlying panes
@@ -30,16 +30,24 @@ impl Clipboard {
     /// Prefer widget-provided text; otherwise use its rendered pane interior.
     /// An empty value leaves the system clipboard unchanged.
     pub fn yank(&mut self, pane: PaneId, widget_text: impl FnOnce() -> Option<String>) {
+        self.yank_regions(pane, widget_text, None);
+    }
+    pub(crate) fn yank_regions(
+        &mut self,
+        pane: PaneId,
+        widget_text: impl FnOnce() -> Option<String>,
+        regions: Option<Vec<Rect>>,
+    ) {
         if let Some(content) = widget_text()
             .or_else(|| self.panes.get(&pane).cloned())
             .filter(|s| !s.is_empty())
         {
             self.pending = Some(content);
-            self.yanked = Some(pane);
+            self.yanked = Some((pane, regions));
         }
     }
     #[cfg(feature = "layout-config")]
-    pub(crate) fn take_yanked(&mut self) -> Option<PaneId> {
+    pub(crate) fn take_yanked(&mut self) -> Option<(PaneId, Option<Vec<Rect>>)> {
         self.yanked.take()
     }
     /// Drain one user-requested write. Never reads or queries the system clipboard.

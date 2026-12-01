@@ -6,36 +6,64 @@ use ratatui::{
     buffer::Buffer,
     layout::Rect,
     style::{Color, Modifier, Style},
-    widgets::{Block, Borders, Widget},
 };
 use std::time::{Duration, Instant};
+use unicode_width::UnicodeWidthStr;
 
-const PHASE: Duration = Duration::from_millis(120);
 const DURATION: Duration = Duration::from_millis(270);
 
 #[derive(Default)]
-pub(crate) struct YankAnimation {
+pub(crate) struct YankHighlight {
     current: Option<Yank>,
 }
 struct Yank {
     scope: String,
-    pane: PaneId,
-    area: Rect,
-    started: Instant,
+    region: (PaneId, Rect),
+    segments: Vec<Segment>,
+    deadline: Instant,
 }
-impl YankAnimation {
-    pub fn active(&self) -> bool {
-        self.current.is_some()
+struct Segment {
+    area: Rect,
+    text: String,
+}
+impl YankHighlight {
+    pub fn deadline(&self) -> Option<Instant> {
+        self.current.as_ref().map(|yank| yank.deadline)
     }
     pub fn clear(&mut self) {
         self.current = None;
     }
-    pub fn start(&mut self, scope: &str, pane: PaneId, area: Rect, now: Instant) {
-        self.current = (!area.is_empty()).then(|| Yank {
+    pub fn start(
+        &mut self,
+        scope: &str,
+        region: (PaneId, Rect),
+        regions: Option<Vec<Rect>>,
+        buffer: &Buffer,
+        now: Instant,
+    ) {
+        let mut segments = Vec::new();
+        for area in regions.unwrap_or_else(|| vec![region.1]) {
+            let area = area.intersection(region.1).intersection(buffer.area);
+            for y in area.y..area.bottom() {
+                let is_text = |x| buffer[(x, y)].symbol().chars().any(|c| !c.is_whitespace());
+                let Some(left) = (area.x..area.right()).find(|x| is_text(*x)) else {
+                    continue;
+                };
+                let last = (left..area.right()).rfind(|x| is_text(*x)).unwrap();
+                let right =
+                    (last + buffer[(last, y)].symbol().width().max(1) as u16).min(area.right());
+                let area = Rect::new(left, y, right - left, 1);
+                segments.push(Segment {
+                    area,
+                    text: text(buffer, area),
+                });
+            }
+        }
+        self.current = (!segments.is_empty()).then(|| Yank {
             scope: scope.into(),
-            pane,
-            area,
-            started: now,
+            region,
+            segments,
+            deadline: now + DURATION,
         });
     }
     pub fn render(
@@ -49,62 +77,41 @@ impl YankAnimation {
         let Some(yank) = &self.current else {
             return;
         };
-        let elapsed = now.saturating_duration_since(yank.started);
-        // A changed screen, focus, or geometry must never animate the replacement pane.
-        if yank.scope != scope || region != Some((yank.pane, yank.area)) || elapsed >= DURATION {
+        // Scrolling or replacing content must not highlight text that wasn't copied.
+        if yank.scope != scope
+            || region != Some(yank.region)
+            || now >= yank.deadline
+            || yank.segments.iter().any(|segment| {
+                segment.area.intersection(buffer.area) != segment.area
+                    || text(buffer, segment.area) != segment.text
+            })
+        {
             self.clear();
             return;
         }
-        let expanding = elapsed >= PHASE;
-        let phase_elapsed = if expanding { elapsed - PHASE } else { elapsed };
-        let progress = (phase_elapsed.as_secs_f64() / PHASE.as_secs_f64()).min(1.0);
-        let eased = progress * progress;
-        let scale = if expanding { eased } else { 1.0 - eased };
-        let area = centered(yank.area, scale).intersection(buffer.area);
-        if expanding {
-            let style = if theme.color {
-                Style::default()
-                    .fg(theme.base_style().bg.unwrap_or(Color::Reset))
-                    .bg(theme.style(Role::Accent).fg.unwrap_or(Color::Reset))
-            } else {
-                Style::default().fg(Color::Black).bg(Color::White)
-            }
-            .remove_modifier(
-                Modifier::DIM
-                    | Modifier::REVERSED
-                    | Modifier::HIDDEN
-                    | Modifier::SLOW_BLINK
-                    | Modifier::RAPID_BLINK,
-            );
-            buffer.set_style(area, style);
+        let style = if theme.color {
+            Style::default()
+                .fg(theme.base_style().bg.unwrap_or(Color::Reset))
+                .bg(theme.style(Role::Accent).fg.unwrap_or(Color::Reset))
         } else {
-            let style = theme.style(Role::Accent);
-            if area.width > 1 && area.height > 1 {
-                Block::default()
-                    .borders(Borders::ALL)
-                    .border_style(style)
-                    .render(area, buffer);
-            } else {
-                for y in area.y..area.bottom() {
-                    for x in area.x..area.right() {
-                        buffer[(x, y)]
-                            .set_symbol(if area.width == 1 { "│" } else { "─" })
-                            .set_style(style);
-                    }
-                }
-            }
+            Style::default().fg(Color::Black).bg(Color::White)
+        }
+        .remove_modifier(
+            Modifier::DIM
+                | Modifier::REVERSED
+                | Modifier::HIDDEN
+                | Modifier::SLOW_BLINK
+                | Modifier::RAPID_BLINK,
+        );
+        for segment in &yank.segments {
+            buffer.set_style(segment.area, style);
         }
     }
 }
-fn centered(area: Rect, scale: f64) -> Rect {
-    let width = ((f64::from(area.width) * scale).round() as u16).clamp(1, area.width);
-    let height = ((f64::from(area.height) * scale).round() as u16).clamp(1, area.height);
-    Rect::new(
-        area.x + (area.width - width) / 2,
-        area.y + (area.height - height) / 2,
-        width,
-        height,
-    )
+fn text(buffer: &Buffer, area: Rect) -> String {
+    (area.x..area.right())
+        .map(|x| buffer[(x, area.y)].symbol())
+        .collect()
 }
 
 #[cfg(test)]
@@ -112,115 +119,124 @@ mod tests {
     use super::*;
     const PANE: PaneId = PaneId("tasks");
     fn frame() -> Buffer {
-        Buffer::with_lines(["...................."; 12])
+        Buffer::with_lines([
+            "┌────────────┐",
+            "│  alpha     │",
+            "│  beta      │",
+            "│            │",
+            "└────────────┘",
+        ])
     }
     #[test]
-    fn yank_contracts_then_fills_without_touching_neighbors_and_finishes() {
-        let mut effect = YankAnimation::default();
+    fn yank_highlight_only_colors_copied_text_and_restores_at_deadline() {
         let now = Instant::now();
-        let pane = Rect::new(2, 2, 16, 8);
-        let region = Some((PANE, pane));
+        let region = (PANE, Rect::new(1, 1, 12, 3));
+        let baseline = frame();
         let theme = Theme::new(true);
-        effect.start("home", PANE, pane, now);
-        let mut buffer = frame();
-        effect.render(
-            &mut buffer,
+        let mut effect = YankHighlight::default();
+        effect.start(
             "home",
             region,
-            theme,
-            now + Duration::from_millis(60),
+            Some(vec![Rect::new(1, 1, 12, 1)]),
+            &baseline,
+            now,
         );
-        assert_eq!(buffer[(4, 3)].symbol(), "┌");
-        assert_eq!(buffer[(15, 8)].symbol(), "┘");
-        assert_eq!(buffer[(2, 2)].symbol(), ".");
-        assert_eq!(buffer[(8, 5)].symbol(), ".");
-        let mut buffer = frame();
-        effect.render(
-            &mut buffer,
-            "home",
-            region,
-            theme,
-            now + Duration::from_millis(180),
-        );
-        for y in 0..12 {
-            for x in 0..20 {
-                let cell = &buffer[(x, y)];
-                assert_eq!(cell.symbol(), ".");
-                if (8..12).contains(&x) && (5..7).contains(&y) {
-                    assert_eq!(cell.bg, theme.style(Role::Accent).fg.unwrap());
-                } else {
-                    assert_eq!(cell.bg, Color::Reset);
-                }
-            }
-        }
-        let mut buffer = frame();
-        effect.render(&mut buffer, "home", region, theme, now + PHASE * 2);
-        assert_eq!(buffer[(2, 2)].bg, theme.style(Role::Accent).fg.unwrap());
-        assert_eq!(buffer[(17, 9)].bg, theme.style(Role::Accent).fg.unwrap());
-        let mut buffer = frame();
-        effect.render(&mut buffer, "home", region, theme, now + DURATION);
-        assert_eq!(buffer, frame());
-        assert!(!effect.active());
-    }
-    #[test]
-    fn yank_cancels_on_focus_visit_resize_or_disable_and_restarts_on_repeat() {
-        let now = Instant::now();
-        let pane = Rect::new(2, 2, 16, 8);
-        let mut effect = YankAnimation::default();
-        for (scope, region) in [
-            ("other", Some((PANE, pane))),
-            ("home", None),
-            ("home", Some((PaneId("other"), pane))),
-            ("home", Some((PANE, Rect::new(1, 1, 16, 8)))),
-        ] {
-            effect.start("home", PANE, pane, now);
+        assert_eq!(effect.deadline(), Some(now + Duration::from_millis(270)));
+        for ms in [0, 100, 269] {
             let mut buffer = frame();
-            effect.render(&mut buffer, scope, region, Theme::new(true), now);
-            assert_eq!(buffer, frame());
-            assert!(!effect.active());
+            effect.render(
+                &mut buffer,
+                "home",
+                Some(region),
+                theme,
+                now + Duration::from_millis(ms),
+            );
+            for y in 0..5 {
+                for x in 0..14 {
+                    assert_eq!(buffer[(x, y)].symbol(), baseline[(x, y)].symbol());
+                    if y == 1 && (3..8).contains(&x) {
+                        assert_eq!(buffer[(x, y)].bg, theme.style(Role::Accent).fg.unwrap());
+                        assert_eq!(buffer[(x, y)].fg, theme.base_style().bg.unwrap());
+                    } else {
+                        assert_eq!(buffer[(x, y)], baseline[(x, y)]);
+                    }
+                }
+            }
         }
-        effect.start("home", PANE, pane, now);
-        effect.clear();
-        assert!(!effect.active());
-        effect.start("home", PANE, pane, now);
-        effect.start("home", PANE, pane, now + PHASE);
         let mut buffer = frame();
+        effect.render(&mut buffer, "home", Some(region), theme, now + DURATION);
+        assert_eq!(buffer, baseline);
+        assert_eq!(effect.deadline(), None);
+    }
+    #[test]
+    fn yank_highlight_cancels_on_focus_resize_screen_or_content_changes() {
+        let now = Instant::now();
+        let region = (PANE, Rect::new(1, 1, 12, 3));
+        for (scope, area) in [
+            ("other", Some(region)),
+            ("home", None),
+            ("home", Some((PaneId("other"), region.1))),
+            ("home", Some((PANE, Rect::new(1, 1, 10, 3)))),
+        ] {
+            let mut effect = YankHighlight::default();
+            effect.start("home", region, None, &frame(), now);
+            let mut buffer = frame();
+            effect.render(&mut buffer, scope, area, Theme::new(true), now);
+            assert_eq!(buffer, frame());
+            assert!(effect.deadline().is_none());
+        }
+        let mut effect = YankHighlight::default();
+        effect.start("home", region, None, &frame(), now);
+        let mut buffer = frame();
+        buffer[(3, 1)].set_symbol("X");
+        let expected = buffer.clone();
+        effect.render(&mut buffer, "home", Some(region), Theme::new(true), now);
+        assert_eq!(buffer, expected);
+        assert!(effect.deadline().is_none());
+    }
+    #[test]
+    fn yank_highlight_handles_unicode_empty_hidden_regions_and_repeat() {
+        let now = Instant::now();
+        let baseline = Buffer::with_lines(["  界e\u{301}   ", "         "]);
+        let region = (PANE, baseline.area);
+        let mut effect = YankHighlight::default();
+        for regions in [
+            vec![],
+            vec![Rect::new(0, 1, 9, 1)],
+            vec![Rect::new(99, 99, 1, 1)],
+        ] {
+            effect.start("home", region, Some(regions), &baseline, now);
+            assert!(effect.deadline().is_none());
+        }
+        effect.start("home", region, None, &baseline, now);
+        effect.start(
+            "home",
+            region,
+            None,
+            &baseline,
+            now + Duration::from_millis(100),
+        );
+        assert_eq!(effect.deadline(), Some(now + Duration::from_millis(370)));
+        let mut buffer = baseline.clone();
         effect.render(
             &mut buffer,
             "home",
-            Some((PANE, pane)),
-            Theme::new(true),
-            now + PHASE,
+            Some(region),
+            Theme::new(false),
+            now + Duration::from_millis(270),
         );
-        assert_eq!(buffer[(2, 2)].symbol(), "┌");
-    }
-    #[test]
-    fn yank_handles_tiny_clipped_and_monochrome_panes() {
-        let now = Instant::now();
-        for area in [
-            Rect::new(0, 0, 0, 0),
-            Rect::new(0, 0, 1, 1),
-            Rect::new(0, 0, 1, 8),
-            Rect::new(0, 0, 16, 1),
-            Rect::new(18, 10, 16, 8),
-        ] {
-            let mut effect = YankAnimation::default();
-            effect.start("home", PANE, area, now);
-            for ms in [0, 119, 120, 180, 239, 240, 270] {
-                let mut buffer = frame();
-                effect.render(
-                    &mut buffer,
-                    "home",
-                    Some((PANE, area)),
-                    Theme::new(false),
-                    now + Duration::from_millis(ms),
-                );
-                if ms == 180 && area == Rect::new(0, 0, 1, 1) {
-                    assert_eq!(buffer[(0, 0)].bg, Color::White);
-                    assert_eq!(buffer[(0, 0)].fg, Color::Black);
+        for x in 0..9 {
+            assert_eq!(buffer[(x, 0)].symbol(), baseline[(x, 0)].symbol());
+            assert_eq!(
+                buffer[(x, 0)].bg,
+                if (2..5).contains(&x) {
+                    Color::White
+                } else {
+                    Color::Reset
                 }
-            }
-            assert!(!effect.active());
+            );
         }
+        effect.clear();
+        assert!(effect.deadline().is_none());
     }
 }

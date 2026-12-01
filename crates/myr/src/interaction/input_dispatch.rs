@@ -265,7 +265,8 @@ impl InputDispatcher {
         if matches!(event, Event::Action(Action::Yank, _))
             && matches!(context.mode, Mode::Normal | Mode::Visual)
         {
-            self.clipboard.yank(context.pane, || widget.copy_text());
+            self.clipboard
+                .yank_regions(context.pane, || widget.copy_text(), widget.copy_regions());
             return Ok(InputResult::Handled);
         }
         let unhandled = match &event {

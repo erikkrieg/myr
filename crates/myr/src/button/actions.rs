@@ -153,6 +153,9 @@ impl<W: Widget> Widget for ActionPanel<W> {
     fn copy_text(&self) -> Option<String> {
         self.content.copy_text()
     }
+    fn copy_regions(&self) -> Option<Vec<ratatui::layout::Rect>> {
+        self.content.copy_regions()
+    }
     fn captures_pointer(&self, button: MouseButton) -> bool {
         !self.buttons_focused && self.content.captures_pointer(button)
     }

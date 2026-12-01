@@ -61,6 +61,9 @@ fn expand(mut input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
             fn copy_text(&self) -> Option<::std::string::String> {
                 ::myr::Widget::copy_text(&self.#member)
             }
+            fn copy_regions(&self) -> Option<::std::vec::Vec<::myr::ratatui::layout::Rect>> {
+                ::myr::Widget::copy_regions(&self.#member)
+            }
             fn captures_pointer(&self, button: ::myr::crossterm::event::MouseButton) -> bool {
                 ::myr::Widget::captures_pointer(&self.#member, button)
             }

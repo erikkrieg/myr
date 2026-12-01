@@ -89,11 +89,12 @@ user-defined screens. Unknown names reject the configuration.
 | Custom app setting | The host decides whether to apply it live or on the next launch |
 | Invalid app or widget setting | Reject the whole candidate; retain the last good configuration |
 
-With `animations: true`, yank contracts an accent border toward the focused pane’s
-center, then expands a fill back to its edges. Both phases ease in; the effect lasts
-about a quarter of a second, keeps input responsive, and leaves the pane content
-and copied text unchanged.
-The configured terminal runner schedules extra frames only while the effect is active.
+With `animations: true`, yank briefly changes the foreground and background colors
+of the visible copied text, then restores them. Tables highlight only copied cells;
+headers, controls, borders, and unselected rows stay unchanged. Offscreen copied
+rows remain on the clipboard without highlighting unrelated visible rows.
+The configured runner draws the highlight once and clears it after about a quarter
+of a second; it does not continuously redraw while the highlight is showing.
 User `app { animations: false }` overrides an app that enables animations.
 
 Use [`:editAppConfig`](recipes/editing-config.md) to edit only application settings.

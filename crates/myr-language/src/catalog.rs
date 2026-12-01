@@ -72,7 +72,7 @@ pub struct AppExplanation {
 pub const THEME_HELP: &str = "Active built-in or custom theme name. Built-ins: terminal, lavender, slate, paper, catppuccin-mocha, catppuccin-latte, dracula.";
 pub const THEMES_HELP: &str = "Named custom themes: {base, colors} or {file}. Relative JSON5 file paths use the declaring config directory.";
 
-pub const ANIMATIONS_HELP: &str = "Enable framework interaction animations. Boolean, default false. Applies live; disabling stops an active effect. Yank contracts a border toward the pane center, then expands a highlight back out.";
+pub const ANIMATIONS_HELP: &str = "Enable framework interaction animations. Boolean, default false. Applies live; disabling stops an active effect. Yank briefly highlights the visible copied text.";
 
 pub const START_SCREEN_HELP: &str = "Initial screen name, or null for the host default. Applies at startup; live reload does not navigate.";
 

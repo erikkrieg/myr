@@ -151,6 +151,11 @@ full content. Widget adapters and `#[derive(Widget)]` forward this method.
 Copying does not move the cursor or clear table marks. Mouse selection remains
 owned by the terminal; it cannot constrain selection to Myr pane boundaries.
 
+With `app { animations: true }`, copied text briefly changes foreground and
+background colors. Custom widgets can return their last rendered content rectangles
+from `Widget::copy_regions()` to exclude controls or identify a selection. An empty
+list suppresses the highlight for copied items that are not visible.
+
 `InputDispatcher` supplies the `y` / `:yank` binding and contextual help, while
 preserving an explicitly assigned `y` binding. Typing `y` in a form or filter still
 enters text. Apps using `Application::configuration` and `terminal::run` get frame

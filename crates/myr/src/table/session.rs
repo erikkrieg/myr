@@ -209,6 +209,9 @@ impl<Id: Ord + Clone> TableSession<Id> {
     }
 }
 impl<Id: Ord + Clone> Widget for TableSession<Id> {
+    fn copy_regions(&self) -> Option<Vec<ratatui::layout::Rect>> {
+        Some(self.picker.rows.copy_regions())
+    }
     fn copy_text(&self) -> Option<String> {
         Some(self.table.copy_text(&self.picker.rows))
     }

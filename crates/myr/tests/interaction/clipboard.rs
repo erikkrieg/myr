@@ -24,6 +24,9 @@ impl Widget for Wrapped {
     fn copy_text(&self) -> Option<String> {
         self.inner.copy_text()
     }
+    fn copy_regions(&self) -> Option<Vec<Rect>> {
+        self.inner.copy_regions()
+    }
     fn configure(&mut self, settings: &Self::Settings) {
         self.inner.configure(settings);
     }
@@ -81,6 +84,102 @@ fn clipboard_table_copy_uses_formatted_values_in_display_order_and_keeps_selecti
         "second\t42\nlong untruncated name\t42"
     );
 }
+#[test]
+fn clipboard_regions_follow_visible_copied_cells_through_composition() {
+    let mut panel = ActionPanel::new(Wrapped { inner: table() }, vec![]);
+    let mut terminal = Terminal::new(TestBackend::new(60, 12)).unwrap();
+    terminal
+        .draw(|f| {
+            panel.render(
+                f,
+                myr::widget::View {
+                    area: Rect::new(1, 1, 58, 10),
+                    outer: f.area(),
+                    focused: true,
+                    bordered: false,
+                    theme: myr::theme::Theme::new(true),
+                },
+            )
+        })
+        .unwrap();
+    let all = panel.copy_regions().unwrap();
+    assert_eq!(all.len(), 6);
+    assert_eq!(
+        all.iter().map(|area| area.y).collect::<Vec<_>>(),
+        vec![4, 4, 5, 5, 6, 6]
+    );
+    panel.content.inner.session.picker.rows.mark(2);
+    let mapped = WidgetRef::new(&mut panel, |_| ());
+    let marked = mapped.copy_regions().unwrap();
+    assert_eq!(marked.len(), 2);
+    assert!(marked.iter().all(|area| area.y == 5));
+    drop(mapped);
+    panel.content.inner.session.picker.rows.clear_marks();
+    panel.content.inner.session.picker.rows.select(&1);
+    panel.content.inner.session.picker.rows.begin_visual();
+    panel
+        .content
+        .inner
+        .session
+        .picker
+        .rows
+        .move_cursor(myr::selection::Motion::Down(1));
+    assert_eq!(panel.copy_regions().unwrap().len(), 4);
+    panel.content.inner.session.picker.rows.cancel_visual();
+    panel.content.inner.session.picker.rows.mark(3);
+    panel
+        .content
+        .inner
+        .session
+        .picker
+        .rows
+        .set_visible(vec![1, 2])
+        .unwrap();
+    terminal
+        .draw(|f| {
+            panel.render(
+                f,
+                myr::widget::View {
+                    area: Rect::new(1, 1, 58, 10),
+                    outer: f.area(),
+                    focused: true,
+                    bordered: false,
+                    theme: myr::theme::Theme::new(true),
+                },
+            )
+        })
+        .unwrap();
+    assert!(panel.copy_regions().unwrap().is_empty());
+    assert_eq!(panel.copy_text().unwrap(), "hidden\t42");
+}
+
+#[test]
+fn clipboard_text_regions_exclude_scrollbars() {
+    let lines = (0..20)
+        .map(|n| Line::from(format!("line {n}")))
+        .collect::<Vec<_>>();
+    let mut scroll = myr::scroll::ScrollState::default();
+    let mut text = myr::text::TextView::new(&lines, &mut scroll);
+    assert!(text.copy_regions().unwrap().is_empty());
+    let mut terminal = Terminal::new(TestBackend::new(20, 5)).unwrap();
+    terminal
+        .draw(|f| {
+            text.render(
+                f,
+                myr::widget::View {
+                    area: f.area(),
+                    outer: f.area(),
+                    focused: true,
+                    bordered: false,
+                    theme: myr::theme::Theme::new(true),
+                },
+            )
+        })
+        .unwrap();
+    assert_eq!(text.copy_regions().unwrap(), vec![Rect::new(0, 0, 18, 5)]);
+    assert!(text.copy_text().unwrap().ends_with("line 19"));
+}
+
 #[test]
 fn clipboard_yank_shares_discovery_obeys_modes_and_preserves_host_bindings() {
     let pane = PaneId("table");
@@ -271,7 +370,7 @@ mod runtime {
         }
     }
     #[test]
-    fn clipboard_animation_is_opt_in_preserves_copied_content_and_stops_when_disabled() {
+    fn clipboard_highlight_is_opt_in_preserves_copied_content_and_stops_when_disabled() {
         let mut app = App::new();
         let mut terminal = Terminal::new(TestBackend::new(40, 8)).unwrap();
         terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();

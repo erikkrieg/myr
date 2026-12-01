@@ -106,12 +106,18 @@ impl ConfigView<'_> {
         }
         self.session.was_focused = focused;
     }
-    pub(crate) fn animation_active(&self) -> bool {
-        self.session.configuration.app().animations.value && self.session.yank_animation.active()
+    pub(crate) fn highlight_deadline(&self) -> Option<Instant> {
+        self.session
+            .configuration
+            .app()
+            .animations
+            .value
+            .then(|| self.session.yank_highlight.deadline())
+            .flatten()
     }
     pub(crate) fn finish_frame(&mut self, frame: &mut Frame) {
         let focus = self.host.focus(self.focus);
-        let regions = focus
+        let regions: Vec<_> = focus
             .areas()
             .filter_map(|(id, outer)| {
                 let settings = self.screen.pane(id)?;
@@ -127,8 +133,9 @@ impl ConfigView<'_> {
             })
             .collect();
         let focused = focus.context().pane;
-        let region = focus
-            .areas()
+        let region = regions
+            .iter()
+            .copied()
             .find(|(id, _)| *id == focused)
             .map(|(id, area)| (id, area.intersection(frame.area())));
         let clipboard = self.input.clipboard();
@@ -136,16 +143,22 @@ impl ConfigView<'_> {
         let yanked = clipboard.take_yanked();
         let now = Instant::now();
         if !self.session.configuration.app().animations.value {
-            self.session.yank_animation.clear();
+            self.session.yank_highlight.clear();
             return;
         }
-        if let Some((pane, area)) = region.filter(|(id, _)| Some(*id) == yanked) {
-            self.session
-                .yank_animation
-                .start(self.screen.name(), pane, area, now);
+        if let Some((pane, regions)) = yanked
+            && let Some(region) = region.filter(|(id, _)| *id == pane)
+        {
+            self.session.yank_highlight.start(
+                self.screen.name(),
+                region,
+                regions,
+                frame.buffer_mut(),
+                now,
+            );
         }
         let theme = self.session.theme();
-        self.session.yank_animation.render(
+        self.session.yank_highlight.render(
             frame.buffer_mut(),
             self.screen.name(),
             region,
@@ -205,7 +218,7 @@ pub struct ConfigSession {
     close_requested: bool,
     return_pane: Option<PaneId>,
     was_focused: bool,
-    yank_animation: crate::animation::YankAnimation,
+    yank_highlight: crate::animation::YankHighlight,
 }
 impl ConfigSession {
     pub fn new(
@@ -233,7 +246,7 @@ impl ConfigSession {
             previewing: false,
             return_pane: None,
             was_focused: false,
-            yank_animation: Default::default(),
+            yank_highlight: Default::default(),
             open_requested: false,
             close_requested: false,
         }

@@ -20,7 +20,7 @@ pub struct Rows<Id: Ord> {
     view: ScrollState,
     marked: BTreeSet<Id>,
     anchor: Option<usize>,
-    rendered_rows: Vec<(Rect, Id)>,
+    rendered_rows: Vec<(Rect, Id, Vec<Rect>)>,
 }
 impl<Id: Ord + Clone> Default for Rows<Id> {
     fn default() -> Self {
@@ -69,15 +69,24 @@ impl<Id: Ord + Clone> Rows<Id> {
     pub fn row_at(&self, position: Position) -> Option<&Id> {
         self.rendered_rows
             .iter()
-            .find(|(area, _)| area.contains(position))
-            .map(|(_, id)| id)
+            .find(|(area, _, _)| area.contains(position))
+            .map(|(_, id, _)| id)
     }
     /// Clear stale hit targets before a layout pass that may hide this table.
     pub fn clear_row_areas(&mut self) {
         self.rendered_rows.clear();
     }
-    pub(crate) fn set_row_area(&mut self, area: Rect, id: Id) {
-        self.rendered_rows.push((area, id));
+    pub(crate) fn set_row_area(&mut self, area: Rect, id: Id, cells: Vec<Rect>) {
+        self.rendered_rows.push((area, id, cells));
+    }
+    pub(crate) fn copy_regions(&self) -> Vec<Rect> {
+        let selected = (self.is_visual() || !self.marked.is_empty())
+            .then(|| self.action_targets().into_iter().collect::<BTreeSet<_>>());
+        self.rendered_rows
+            .iter()
+            .filter(|(_, id, _)| selected.as_ref().is_none_or(|ids| ids.contains(id)))
+            .flat_map(|(_, _, cells)| cells.iter().copied())
+            .collect()
     }
     pub fn ids(&self) -> &[Id] {
         &self.ids

@@ -456,7 +456,16 @@ impl<Id: Ord + Clone> Table<Id> {
                 let marked = state.is_marked(&id);
                 let y = area.y + header_height + offset as u16;
                 render_row(frame, y, values, cursor, marked);
-                state.set_row_area(Rect::new(area.x, y, area.width, 1), id);
+                let mut x = area.x;
+                let cells = active
+                    .iter()
+                    .map(|i| {
+                        let cell = Rect::new(x, y, widths[*i] as u16, 1);
+                        x += cell.width + 2;
+                        cell
+                    })
+                    .collect();
+                state.set_row_area(Rect::new(area.x, y, area.width, 1), id, cells);
                 if cursor {
                     cursor_area = Some(Rect::new(area.x, y, area.width, 1));
                 }

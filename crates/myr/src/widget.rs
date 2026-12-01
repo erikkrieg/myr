@@ -56,6 +56,12 @@ pub trait Widget {
     fn copy_text(&self) -> Option<String> {
         None
     }
+    /// Visible regions of copied text in terminal coordinates from the last render.
+    /// `None` highlights text in the pane interior; an empty list highlights nothing.
+    /// Widgets with selection or their own chrome should return only copied content.
+    fn copy_regions(&self) -> Option<Vec<Rect>> {
+        None
+    }
     fn event(&mut self, _event: Event, _now: Instant) -> Outcome<Self::Message> {
         Outcome::Ignored
     }
@@ -117,6 +123,9 @@ impl<W: Widget + ?Sized> Widget for &mut W {
     }
     fn copy_text(&self) -> Option<String> {
         (**self).copy_text()
+    }
+    fn copy_regions(&self) -> Option<Vec<Rect>> {
+        (**self).copy_regions()
     }
     fn captures_pointer(&self, button: MouseButton) -> bool {
         (**self).captures_pointer(button)
@@ -200,6 +209,9 @@ where
     fn copy_text(&self) -> Option<String> {
         self.widget.copy_text()
     }
+    fn copy_regions(&self) -> Option<Vec<Rect>> {
+        self.widget.copy_regions()
+    }
     fn captures_pointer(&self, button: MouseButton) -> bool {
         self.widget.captures_pointer(button)
     }
@@ -244,6 +256,9 @@ impl<M> Widget for WidgetRef<'_, M> {
     }
     fn copy_text(&self) -> Option<String> {
         self.inner.copy_text()
+    }
+    fn copy_regions(&self) -> Option<Vec<Rect>> {
+        self.inner.copy_regions()
     }
     fn captures_pointer(&self, button: MouseButton) -> bool {
         self.inner.captures_pointer(button)
