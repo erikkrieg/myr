@@ -4,8 +4,10 @@ pub use access::{pane_chooser, panes_action};
 pub use chooser::{PANE_CHOOSER, PaneChooser};
 mod host;
 pub(crate) mod overlays;
+mod render;
 mod routing;
 pub use host::PaneHost;
+pub use render::{PaneFrame, PaneRender};
 
 use crate::{
     focus::Context,

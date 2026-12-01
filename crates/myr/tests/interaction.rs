@@ -1,3 +1,6 @@
+#[path = "interaction/pane_render.rs"]
+mod pane_render;
+
 #[path = "interaction/navigation.rs"]
 mod navigation;
 

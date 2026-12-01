@@ -12,6 +12,7 @@
 - [Commands with or without routes](#commands-with-or-without-routes)
 - [Settings belong to the widget contract](#settings-belong-to-the-widget-contract)
 - [Fixed and floating are placements](#fixed-and-floating-are-placements)
+- [Share the rendering loop](#share-the-rendering-loop)
 - [Give panes discoverable focus keys](#give-panes-discoverable-focus-keys)
 - [Runtime pane titles and help](#runtime-pane-titles-and-help)
 - [Compose different widget types](#compose-different-widget-types)
@@ -270,6 +271,58 @@ widgets and `#[derive(Widget)]` wrappers.
 Register **every** app-created pane, including help, commands, logs, history, and
 editors. A layout should not reject a registered pane because the original app
 screen did not happen to place it there.
+
+## Share the rendering loop
+
+`PaneHost::prepare` registers fixed and floating focus areas and returns an owned
+`PaneFrame`. Its `draw` method renders fixed panes first, then clears and draws the
+active float. The callback can borrow your whole app; the prepared frame holds no
+widget or configuration references.
+
+```rust,ignore
+let panes = self.host.prepare(&self.screen, terminal_size, content, &mut self.focus);
+let entered = self.context().mode != Mode::Pane;
+if panes.error().is_some() {
+    frame.render_widget(Paragraph::new("Enlarge the terminal"), content);
+}
+panes.draw(frame, theme, entered, |frame, render| self.draw_pane(frame, render));
+```
+
+*Drawing fragment: `content` is your rectangle inside the frame, excluding app
+headers and footers. `terminal_size` is the full terminal size used by layout
+conditions. Prepare a fresh frame on every draw.*
+
+Inside `draw_pane`, use `PaneRender::draw_builtin` with `layout-config` enabled:
+
+```rust,ignore
+let settings = self.screen.pane(render.id).unwrap();
+if let Some(result) = render.draw_builtin(
+    frame, settings, self.configuration.session_mut(), Some(&mut self.utilities),
+) {
+    if let Err(error) = result { self.error = Some(error.to_string()); }
+    return;
+}
+render.presentation.pane(settings)
+    .with_widget(self.widgets.select(render.id))
+    .draw(frame, render.presentation.area, render.presentation.theme);
+```
+
+| Part | Owner |
+| --- | --- |
+| Responsive geometry, focus areas, fixed/float order and float clearing | `PaneFrame` |
+| Theme/pane choosers, optional help and commands | `draw_builtin` |
+| Titles with shortcuts, loading indicators, controls, footers and widget selection | App callback |
+| Models, settings application, navigation and persistence | App |
+
+`draw_builtin` returns `None` for app content. Pass `None` for utilities when you
+compose help or commands yourself. An error still counts as handled content, so it
+must not fall through to the app's widget selector. For custom titles, construct
+`Pane::from_definition` and apply `render.presentation` as before.
+
+A fixed-layout size error still allows the active float to draw. The helper does
+not apply settings, create widgets, change history, or apply modal dimming; the
+terminal runner continues to apply configured overlays. The lower-level
+`PaneHost::arrange` and individual pane drawing APIs remain available.
 
 ## Give panes discoverable focus keys
 

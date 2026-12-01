@@ -1,0 +1,124 @@
+use super::{PaneHost, Presentation};
+use crate::{
+    focus::{Focus, PaneId},
+    layout::{ArrangeError, ResolvedScreen},
+    theme::Theme,
+};
+#[cfg(feature = "layout-config")]
+use crate::{
+    interaction::UtilityPanes,
+    layout::{ConfigSession, Error, PaneSettings},
+};
+use ratatui::{
+    Frame,
+    layout::{Rect, Size},
+    widgets::Clear,
+};
+
+/// Geometry prepared for one draw. Owns no widgets or configuration borrows, so the
+/// draw callback can borrow the application's state freely. Rebuild each frame.
+#[must_use]
+pub struct PaneFrame {
+    fixed: Vec<(PaneId, Rect)>,
+    floating: Option<(PaneId, Rect)>,
+    focused: PaneId,
+    error: Option<ArrangeError>,
+}
+
+/// One pane's identity and presentation, supplied in fixed-then-floating order.
+#[derive(Clone, Copy)]
+pub struct PaneRender {
+    pub id: PaneId,
+    pub presentation: Presentation,
+}
+#[cfg(feature = "layout-config")]
+impl PaneRender {
+    /// Draw framework content first, then optional help/commands. `None` leaves
+    /// rendering to the app; `Some(Err(_))` is handled content with a settings error.
+    pub fn draw_builtin(
+        self,
+        frame: &mut Frame,
+        settings: &PaneSettings,
+        session: &mut ConfigSession,
+        utilities: Option<&mut UtilityPanes>,
+    ) -> Option<Result<(), Error>> {
+        if session.draw_pane(frame, self.id, settings, self.presentation) {
+            return Some(Ok(()));
+        }
+        utilities.and_then(|panes| panes.draw(frame, self.id, settings, self.presentation))
+    }
+}
+impl PaneFrame {
+    /// A failed fixed layout does not prevent an active floating pane from drawing.
+    /// The app can paint its own resize message before calling `draw`.
+    pub fn error(&self) -> Option<&ArrangeError> {
+        self.error.as_ref()
+    }
+    /// Draw without resizing app chrome. `entered` is false in screen-level Pane
+    /// mode; other modes let the focused widget show its active treatment.
+    pub fn draw(
+        self,
+        frame: &mut Frame,
+        theme: Theme,
+        entered: bool,
+        mut draw: impl FnMut(&mut Frame, PaneRender),
+    ) {
+        for &(id, area) in &self.fixed {
+            draw(frame, self.pane(id, area, frame.area(), theme, entered));
+        }
+        if let Some((id, area)) = self.floating {
+            frame.render_widget(Clear, area);
+            draw(frame, self.pane(id, area, frame.area(), theme, entered));
+        }
+    }
+    fn pane(
+        &self,
+        id: PaneId,
+        area: Rect,
+        screen: Rect,
+        theme: Theme,
+        entered: bool,
+    ) -> PaneRender {
+        let focused = self.focused == id;
+        PaneRender {
+            id,
+            presentation: Presentation {
+                area,
+                screen,
+                theme,
+                focused,
+                active: focused && entered,
+            },
+        }
+    }
+}
+impl<W> PaneHost<W> {
+    /// Arrange fixed panes and the active float, registering both scopes' hit areas.
+    /// `terminal` selects responsive variants; `area` excludes app headers/footers.
+    /// Supply an area inside the frame and consume the result during the same draw.
+    pub fn prepare(
+        &mut self,
+        screen: &ResolvedScreen,
+        terminal: Size,
+        area: Rect,
+        focus: &mut Focus,
+    ) -> PaneFrame {
+        let (fixed, error) = match self.arrange(screen.layout(), terminal, area, focus) {
+            Ok(targets) => (targets.into_iter().map(|t| (t.id, t.area)).collect(), None),
+            Err(error) => (Vec::new(), Some(error)),
+        };
+        let floating = self.floating().and_then(|id| {
+            screen.pane(id).map(|settings| {
+                let rect = settings.floating.area(area);
+                self.focus_mut(focus).set_area(id, rect);
+                (id, rect)
+            })
+        });
+        PaneFrame {
+            fixed,
+            floating,
+            focused: self.focus(focus).context().pane,
+            error,
+        }
+    }
+}
