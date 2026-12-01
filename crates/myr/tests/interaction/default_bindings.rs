@@ -126,3 +126,213 @@ fn opt_in_screen_and_widget_sets_keep_their_modes_and_scopes() {
         );
     }
 }
+
+#[test]
+fn scoped_overrides_preserve_defaults_in_other_panes_kinds_and_modes() {
+    let page = PaneId("page");
+    let custom = Action::Custom("previousPage");
+    let map = Keymap::new(vec![
+        Binding::new(vec![Key::char('h')], custom, "Previous page")
+            .pane(page)
+            .kind(Kind::Display)
+            .modes(&[Mode::Pane]),
+    ])
+    .unwrap()
+    .with_defaults([
+        DefaultBindings::PaneNavigation,
+        DefaultBindings::ScreenNavigation,
+    ])
+    .unwrap();
+    for (pane, kind, mode, expected) in [
+        (page, Kind::Display, Mode::Pane, custom),
+        (TABLE, Kind::Display, Mode::Pane, Action::FocusLeft),
+        (page, Kind::Rows, Mode::Pane, Action::FocusLeft),
+        (page, Kind::Display, Mode::Normal, Action::Parent),
+    ] {
+        let ctx = Context { pane, kind, mode };
+        let matches: Vec<_> = map
+            .active(ctx)
+            .filter(|b| b.keys == [Key::char('h')])
+            .collect();
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].action, expected);
+        assert_eq!(
+            Keys::default().feed(&map, ctx, key('h'), Instant::now()),
+            Dispatch::Action(expected, None)
+        );
+    }
+}
+
+#[test]
+fn scoped_overrides_resolve_prefixes_without_losing_sequences_elsewhere() {
+    let page = PaneId("page");
+    let map = Keymap::new(vec![
+        Binding::new(vec![Key::char('g')], Action::Custom("go"), "Go").pane(page),
+        Binding::new(
+            vec![Key::char('h'), Key::char('h')],
+            Action::Custom("home"),
+            "Home",
+        )
+        .pane(page)
+        .modes(&[Mode::Pane]),
+    ])
+    .unwrap()
+    .with_defaults([DefaultBindings::Rows, DefaultBindings::PaneNavigation])
+    .unwrap();
+    let ctx = Context {
+        pane: page,
+        ..context(Mode::Normal, Kind::Rows)
+    };
+    let mut keys = Keys::default();
+    assert_eq!(
+        keys.feed(&map, ctx, key('g'), Instant::now()),
+        Dispatch::Action(Action::Custom("go"), None)
+    );
+    for ctx in [
+        context(Mode::Normal, Kind::Rows),
+        Context {
+            mode: Mode::Visual,
+            ..ctx
+        },
+    ] {
+        assert!(matches!(
+            keys.feed(&map, ctx, key('g'), Instant::now()),
+            Dispatch::Pending
+        ));
+        assert_eq!(
+            keys.feed(&map, ctx, key('g'), Instant::now()),
+            Dispatch::Action(Action::First, None)
+        );
+    }
+    let ctx = Context {
+        mode: Mode::Pane,
+        ..ctx
+    };
+    assert!(matches!(
+        keys.feed(&map, ctx, key('h'), Instant::now()),
+        Dispatch::Pending
+    ));
+    assert_eq!(
+        keys.feed(&map, ctx, key('h'), Instant::now()),
+        Dispatch::Action(Action::Custom("home"), None)
+    );
+}
+
+#[test]
+fn default_overrides_keep_explicit_conflicts_and_command_names_validated() {
+    let a = Binding::new(vec![Key::char('?')], Action::Custom("a"), "A");
+    assert!(Keymap::new(vec![a.clone(), a.pane(TABLE)]).is_err());
+    let map = Keymap::new(vec![
+        Binding::new(vec![Key::char('?')], Action::Custom("help"), "Custom help")
+            .command("help")
+            .pane(TABLE),
+    ])
+    .unwrap()
+    .with_defaults([DefaultBindings::Common])
+    .unwrap();
+    assert_eq!(
+        map.command_catalog(
+            context(Mode::Normal, Kind::Rows),
+            myr::keys::CommandScope::Application
+        )
+        .entries()
+        .iter()
+        .filter(|c| c.name == "help")
+        .count(),
+        1
+    );
+    assert!(
+        Keymap::new(vec![
+            Binding::new(
+                vec![Key::char('x')],
+                Action::Custom("help"),
+                "Conflicting help"
+            )
+            .command("help")
+        ])
+        .unwrap()
+        .with_defaults([DefaultBindings::Common])
+        .is_err()
+    );
+}
+
+#[test]
+fn default_overrides_share_effective_bindings_with_widgets_help_and_profiles() {
+    use myr::{actions::ActionCatalog, focus::NavigationKeys, interaction::InputDispatcher};
+    let page = PaneId("page");
+    for profile in [NavigationKeys::Hl, NavigationKeys::EscapeEnter] {
+        let map = Keymap::new(vec![
+            Binding::new(
+                vec![Key::char('h')],
+                Action::Custom("previousPage"),
+                "Previous page",
+            )
+            .pane(page)
+            .modes(&[Mode::Pane]),
+        ])
+        .unwrap()
+        .with_defaults([DefaultBindings::Common, DefaultBindings::PaneNavigation])
+        .unwrap();
+        let mut input = InputDispatcher::new(map);
+        let mut focus = Focus::new(vec![Target::new(page, Kind::Display)], page).unwrap();
+        input.configure_navigation(profile, true, &mut focus);
+        let ctx = Context {
+            pane: page,
+            mode: Mode::Pane,
+            kind: Kind::Display,
+        };
+        let active = input.active(ctx, vec![]).unwrap();
+        assert_eq!(
+            active
+                .bindings()
+                .find(|b| b.keys == [Key::char('h')])
+                .unwrap()
+                .action,
+            Action::Custom("previousPage")
+        );
+        let help = active.actions(&ActionCatalog::default());
+        assert!(
+            help.entries
+                .iter()
+                .any(|a| a.action == Action::Custom("previousPage"))
+        );
+        assert!(!help.entries.iter().any(|a| a.action == Action::FocusLeft
+            && a.bindings().iter().any(|b| b.keys == [Key::char('h')])));
+        let active = input
+            .active(Context { pane: TABLE, ..ctx }, vec![])
+            .unwrap();
+        assert_eq!(
+            active
+                .bindings()
+                .find(|b| b.keys == [Key::char('h')])
+                .unwrap()
+                .action,
+            Action::FocusLeft
+        );
+        let ctx = Context {
+            mode: Mode::Normal,
+            ..ctx
+        };
+        let active = input
+            .active(
+                ctx,
+                vec![
+                    Binding::new(
+                        vec![Key::char('?')],
+                        Action::Custom("widgetHelp"),
+                        "Widget help",
+                    )
+                    .pane(page),
+                ],
+            )
+            .unwrap();
+        assert_eq!(
+            active
+                .bindings()
+                .find(|b| b.keys == [Key::char('?')])
+                .unwrap()
+                .action,
+            Action::Custom("widgetHelp")
+        );
+    }
+}

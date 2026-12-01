@@ -8,6 +8,7 @@
 - [Know which mode receives the key](#know-which-mode-receives-the-key)
 - [Choose navigation keys](#choose-navigation-keys)
 - [Describe actions once](#describe-actions-once)
+  - [Override a default in one context](#override-a-default-in-one-context)
 - [Place input where it belongs](#place-input-where-it-belongs)
 - [Mouse and scrolling](#mouse-and-scrolling)
   - [Copy pane text](#copy-pane-text)
@@ -129,6 +130,43 @@ any of the three views. Shortcut modes/pane/kind control key dispatch; command s
 controls where help appears. Validate derived bindings with `Keymap::new` and
 commands with `commands()`. Destinations remain in `ScreenCatalog` and `goto`
 completion; they need no individual action definitions.
+
+### Override a default in one context
+
+Build the explicit bindings first, then add default sets with `with_defaults`:
+
+```rust
+use myr::{
+    focus::{Mode, PaneId},
+    keys::{Action, Binding, DefaultBindings, Key, Keymap},
+};
+
+let map = Keymap::new(vec![
+    Binding::new(vec![Key::char('h')], Action::Custom("previousPage"), "Previous page")
+        .pane(PaneId("page"))
+        .modes(&[Mode::Pane]),
+])?.with_defaults([
+    DefaultBindings::Common,
+    DefaultBindings::PaneNavigation,
+    DefaultBindings::ScreenNavigation,
+])?;
+# Ok::<(), String>(())
+```
+
+Here `h` turns a page in the `page` pane's screen-navigation mode. Elsewhere, its
+default meaning is preserved. A binding can also restrict its widget `kind`.
+
+| Collision | Result |
+| --- | --- |
+| Explicit binding versus default | Explicit binding wins within its pane/kind/mode scope |
+| Key sequence versus its prefix | Hide the conflicting default sequence in that scope |
+| Two explicit bindings | Reject overlapping keys or prefixes |
+| Active widget versus host | The widget keeps precedence |
+
+Dispatch, help and command discovery use the same effective bindings. Command
+name conflicts remain errors when both commands would be available. For strict
+conflict checking against defaults too, continue concatenating `Keymap::defaults`
+with app bindings and validating the combined list with `Keymap::new`.
 
 ## Place input where it belongs
 

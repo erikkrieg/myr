@@ -448,6 +448,7 @@ pub struct KeymapOptions {
 #[derive(Debug)]
 pub struct Keymap {
     bindings: Vec<Binding>,
+    defaults: Vec<Binding>,
     options: KeymapOptions,
 }
 impl Keymap {
@@ -455,6 +456,47 @@ impl Keymap {
         Self::with_options(bindings, KeymapOptions::default())
     }
     pub fn with_options(bindings: Vec<Binding>, options: KeymapOptions) -> Result<Self, String> {
+        Self::validate(&bindings, options, 0)?;
+        Ok(Self {
+            bindings,
+            defaults: vec![],
+            options,
+        })
+    }
+    /// Add standard defaults beneath the explicit bindings in this map.
+    /// A matching explicit binding hides a default with the same keys or a shared
+    /// prefix only in its pane, kind and mode scope. Widget bindings still take
+    /// precedence. Conflicts between explicit bindings remain errors.
+    /// Calling this again replaces the selected default sets.
+    ///
+    /// ```
+    /// use myr::{focus::{Mode, PaneId}, keys::{Action, Binding, DefaultBindings, Key, Keymap}};
+    /// let map = Keymap::new(vec![
+    ///     Binding::new(vec![Key::char('h')], Action::Custom("previousPage"), "Previous page")
+    ///         .pane(PaneId("page")).modes(&[Mode::Pane]),
+    /// ])?.with_defaults([DefaultBindings::Common, DefaultBindings::PaneNavigation])?;
+    /// # Ok::<(), String>(())
+    /// ```
+    pub fn with_defaults(
+        self,
+        sets: impl IntoIterator<Item = DefaultBindings>,
+    ) -> Result<Self, String> {
+        let mut defaults = Self::defaults(sets);
+        let default_count = defaults.len();
+        defaults.extend(self.bindings);
+        Self::validate(&defaults, self.options, default_count)?;
+        let bindings = defaults.split_off(default_count);
+        Ok(Self {
+            bindings,
+            defaults,
+            options: self.options,
+        })
+    }
+    fn validate(
+        bindings: &[Binding],
+        options: KeymapOptions,
+        default_count: usize,
+    ) -> Result<(), String> {
         for (i, binding) in bindings.iter().enumerate() {
             if binding.keys.is_empty() || binding.modes.is_empty() {
                 return Err("A binding needs keys and modes".into());
@@ -476,7 +518,13 @@ impl Keymap {
             if let Some(name) = binding.command_name {
                 crate::commands::validate_name(name)?;
             }
-            for other in &bindings[..i] {
+            for (j, other) in bindings[..i].iter().enumerate() {
+                let shared_prefix =
+                    binding.keys.starts_with(&other.keys) || other.keys.starts_with(&binding.keys);
+                // Explicit bindings shadow defaults only where both scopes match.
+                if i >= default_count && j < default_count && shared_prefix {
+                    continue;
+                }
                 let scope_overlap =
                     binding.pane.is_none() || other.pane.is_none() || binding.pane == other.pane;
                 let kind_overlap =
@@ -495,12 +543,7 @@ impl Keymap {
                         "Conflicting command names: {name} and {other_name}"
                     ));
                 }
-                if scope_overlap
-                    && kind_overlap
-                    && mode_overlap
-                    && (binding.keys.starts_with(&other.keys)
-                        || other.keys.starts_with(&binding.keys))
-                {
+                if scope_overlap && kind_overlap && mode_overlap && shared_prefix {
                     return Err(format!(
                         "Conflicting keys: {} ({}) and {} ({})",
                         binding.key_label(),
@@ -511,10 +554,24 @@ impl Keymap {
                 }
             }
         }
-        Ok(Self { bindings, options })
+        Ok(())
     }
     pub fn active(&self, context: Context) -> impl Iterator<Item = &Binding> {
-        self.bindings.iter().filter(move |b| b.matches(context))
+        self.defaults
+            .iter()
+            .filter(move |default| {
+                default.matches(context)
+                    && !self.bindings.iter().any(|binding| {
+                        binding.matches(context)
+                            && (binding.keys.starts_with(&default.keys)
+                                || default.keys.starts_with(&binding.keys))
+                    })
+            })
+            .chain(
+                self.bindings
+                    .iter()
+                    .filter(move |binding| binding.matches(context)),
+            )
     }
     pub(crate) fn with_active_bindings(
         &self,
@@ -562,7 +619,7 @@ impl Keymap {
         if context.mode.is_text() {
             return Ok(self);
         }
-        let mut bindings = self.bindings;
+        let mut bindings: Vec<_> = self.active(context).cloned().collect();
         bindings.retain(|binding| {
             !(matches!(binding.action, Action::Parent | Action::Accept)
                 && matches!(binding.keys.as_slice(), [key] if *key == Key::char('h') || *key == Key::char('l')))
