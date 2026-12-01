@@ -2,10 +2,14 @@ use super::ConfigSession;
 use crate::{
     Widget,
     focus::{Context, Focus, PaneId},
-    interaction::{ActiveInput, InputDispatcher, InputResult},
+    interaction::{
+        ActiveInput, InputDispatcher, InputResult, UtilityIntent, UtilityMessage, UtilityPanes,
+    },
+    layout::Layout,
     pane::PaneHost,
     widget::Event,
 };
+use ratatui::layout::Size;
 use std::time::Instant;
 
 /// Borrowed input composition for framework panes and application widgets.
@@ -41,6 +45,40 @@ impl ConfigSession {
 }
 
 impl ConfiguredInput<'_> {
+    /// Complete help or commands, restore the origin, and clear pending keys.
+    /// Framework commands are consumed here; app intent keeps its arguments and
+    /// should be dispatched through the restored widget or handled by the app.
+    /// Cancellation or a missing origin returns `None` without invoking anything.
+    pub fn complete_utility(
+        &mut self,
+        utilities: &mut UtilityPanes,
+        message: UtilityMessage,
+        layout: &Layout,
+        terminal: Size,
+    ) -> Result<Option<UtilityIntent>, String> {
+        let Some(completed) = utilities.complete(message) else {
+            return Ok(None);
+        };
+        let intent = completed.restore(self.panes, self.focus, layout, terminal);
+        self.dispatcher.reset();
+        let Some(intent) = intent else {
+            return Ok(None);
+        };
+        let (action, argument) = match &intent {
+            UtilityIntent::Action(action) => (*action, ""),
+            UtilityIntent::Invocation(action, argument) => (*action, argument.as_str()),
+        };
+        if self
+            .session
+            .invoke(action, argument)
+            .map_err(|e| e.to_string())?
+            || (matches!(intent, UtilityIntent::Action(_)) && self.session.action(action))
+        {
+            return Ok(None);
+        }
+        Ok(Some(intent))
+    }
+
     /// Return the focused widget's mode and kind, preserving host Pane mode.
     pub fn context<W: Widget>(&mut self, select: impl FnOnce(PaneId) -> W) -> Context {
         let host = self.panes.focus(self.focus).context();

@@ -167,13 +167,22 @@ both through its existing `PaneHost`; users can place either in a grid or float.
 Refresh from the active app widget before opening one and while utilities are unfocused.
 Help and command navigation retains that source, including when switching between them.
 
-`utilities.complete(message)` returns an optional `UtilityReturn`. Its `restore(...)`
-method resumes the originating pane through `PaneHost`, then returns an optional
-`UtilityIntent` for the app to dispatch. Reset the host's key sequence and send plain
-actions through the same widget dispatcher; interpret invocation arguments in app logic.
-Cancellation and acceptance reset the command input. Help keeps its filter
-and scroll across refreshes. If the origin disappeared, restoration keeps visible focus and drops the intent
-rather than sending it to unrelated content.
+With `ConfigSession`, complete utility messages through the same input composition:
+
+```rust,ignore
+let intent = session.input(&mut input, &mut host, &mut focus)
+    .complete_utility(&mut utilities, message, screen.layout(), terminal_size)?;
+```
+
+This restores the originating pane, resets pending keys, and handles framework
+commands such as `:theme` and `:navigationKeys`. It returns `None` on cancellation
+or when the origin disappeared. Errors return to the host for display.
+Dispatch a returned `UtilityIntent::Action` through the restored widget; handle
+`UtilityIntent::Invocation` in app logic with its original arguments.
+
+For lower-level composition, `utilities.complete(message)` and
+`UtilityReturn::restore(...)` remain available separately. Acceptance and cancellation
+clear command input; help retains its filter and scroll position.
 
 Apps with route-aware completion can continue composing `CommandDialog<R>` and
 `CommandView` directly; the helper does not own routes or interpret app commands.

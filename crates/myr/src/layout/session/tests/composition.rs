@@ -301,3 +301,154 @@ fn configured_input_returns_mouse_focus_for_host_policy_and_redispatch() {
         .unwrap();
     assert_eq!(result, InputResult::Handled);
 }
+
+#[test]
+fn utility_completion_restores_focus_resets_keys_and_preserves_app_arguments() {
+    use crate::interaction::{CommandResult, UtilityIntent, UtilityMessage, UtilityPanes};
+    let mut host = Host::new();
+    let mut utilities = UtilityPanes::new(
+        PaneId("help"),
+        PaneId("commands"),
+        PaneId("body"),
+        host.session.theme(),
+    )
+    .unwrap();
+    host.input.set_keymap(
+        Keymap::new(vec![Binding::new(
+            vec![Key::char('g'), Key::char('g')],
+            Action::First,
+            "First",
+        )])
+        .unwrap(),
+    );
+    host.input
+        .event(
+            &mut host.host,
+            &mut host.focus,
+            &mut crate::widget::Draw(|_: &mut Frame, _: View| {}),
+            WidgetEvent::Key(KeyCode::Char('g').into()),
+            Instant::now(),
+        )
+        .unwrap();
+    assert!(!host.input.pending_label().is_empty());
+    let expected = UtilityIntent::Invocation(Action::Custom("cd"), "folder with spaces".into());
+    let result = host
+        .session
+        .input(&mut host.input, &mut host.host, &mut host.focus)
+        .complete_utility(
+            &mut utilities,
+            UtilityMessage::Command(CommandResult::Invocation(
+                Action::Custom("cd"),
+                "folder with spaces".into(),
+            )),
+            host.screen.layout(),
+            Size::new(80, 24),
+        )
+        .unwrap();
+    assert_eq!(result, Some(expected));
+    assert!(host.input.pending_label().is_empty());
+    assert_eq!(host.focus.context().pane, PaneId("body"));
+    let result = host
+        .session
+        .input(&mut host.input, &mut host.host, &mut host.focus)
+        .complete_utility(
+            &mut utilities,
+            UtilityMessage::Help(Action::Yank),
+            host.screen.layout(),
+            Size::new(80, 24),
+        )
+        .unwrap();
+    assert_eq!(result, Some(UtilityIntent::Action(Action::Yank)));
+}
+
+#[test]
+fn utility_completion_handles_framework_commands_and_errors_before_app_dispatch() {
+    use crate::interaction::{CommandResult, UtilityMessage, UtilityPanes};
+    let mut host = Host::new();
+    let mut utilities = UtilityPanes::new(
+        PaneId("help"),
+        PaneId("commands"),
+        PaneId("body"),
+        host.session.theme(),
+    )
+    .unwrap();
+    for (argument, valid) in [("escapeEnter", true), ("invalid", false)] {
+        let result = host
+            .session
+            .input(&mut host.input, &mut host.host, &mut host.focus)
+            .complete_utility(
+                &mut utilities,
+                UtilityMessage::Command(CommandResult::Invocation(
+                    Action::Custom("navigationKeys"),
+                    argument.into(),
+                )),
+                host.screen.layout(),
+                Size::new(80, 24),
+            );
+        if valid {
+            assert_eq!(result.unwrap(), None);
+            assert_eq!(
+                host.session
+                    .take_update()
+                    .unwrap()
+                    .app()
+                    .navigation_keys
+                    .value,
+                crate::focus::NavigationKeys::EscapeEnter
+            );
+        } else {
+            assert!(result.unwrap_err().contains("navigationKeys"));
+            assert!(host.session.take_update().is_none());
+        }
+        assert_eq!(host.focus.context().pane, PaneId("body"));
+    }
+    let result = host
+        .session
+        .input(&mut host.input, &mut host.host, &mut host.focus)
+        .complete_utility(
+            &mut utilities,
+            UtilityMessage::Help(Action::Custom("theme")),
+            host.screen.layout(),
+            Size::new(80, 24),
+        )
+        .unwrap();
+    assert_eq!(result, None);
+    host.configuration().unwrap().sync();
+    assert_eq!(host.host.floating(), Some(THEMES));
+}
+
+#[test]
+fn cancelled_or_missing_utility_origin_never_invokes_a_command() {
+    use crate::interaction::{CommandResult, UtilityMessage, UtilityPanes};
+    let mut host = Host::new();
+    for origin in [PaneId("body"), PaneId("removed")] {
+        let mut utilities = UtilityPanes::new(
+            PaneId("help"),
+            PaneId("commands"),
+            origin,
+            host.session.theme(),
+        )
+        .unwrap();
+        let message = if origin == PaneId("body") {
+            UtilityMessage::Command(CommandResult::Close)
+        } else {
+            UtilityMessage::Command(CommandResult::Invocation(
+                Action::Custom("navigationKeys"),
+                "escapeEnter".into(),
+            ))
+        };
+        let result = host
+            .session
+            .input(&mut host.input, &mut host.host, &mut host.focus)
+            .complete_utility(
+                &mut utilities,
+                message,
+                host.screen.layout(),
+                Size::new(80, 24),
+            )
+            .unwrap();
+        assert_eq!(result, None);
+        assert!(host.session.take_update().is_none());
+        assert_eq!(host.focus.context().pane, PaneId("body"));
+    }
+}
