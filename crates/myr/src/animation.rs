@@ -10,7 +10,7 @@ use ratatui::{
 use std::time::{Duration, Instant};
 use unicode_width::UnicodeWidthStr;
 
-const DURATION: Duration = Duration::from_millis(270);
+const DURATION: Duration = Duration::from_millis(120);
 
 #[derive(Default)]
 pub(crate) struct YankHighlight {
@@ -141,8 +141,8 @@ mod tests {
             &baseline,
             now,
         );
-        assert_eq!(effect.deadline(), Some(now + Duration::from_millis(270)));
-        for ms in [0, 100, 269] {
+        assert_eq!(effect.deadline(), Some(now + Duration::from_millis(120)));
+        for ms in [0, 60, 119] {
             let mut buffer = frame();
             effect.render(
                 &mut buffer,
@@ -216,14 +216,14 @@ mod tests {
             &baseline,
             now + Duration::from_millis(100),
         );
-        assert_eq!(effect.deadline(), Some(now + Duration::from_millis(370)));
+        assert_eq!(effect.deadline(), Some(now + Duration::from_millis(220)));
         let mut buffer = baseline.clone();
         effect.render(
             &mut buffer,
             "home",
             Some(region),
             Theme::new(false),
-            now + Duration::from_millis(270),
+            now + Duration::from_millis(120),
         );
         for x in 0..9 {
             assert_eq!(buffer[(x, 0)].symbol(), baseline[(x, 0)].symbol());

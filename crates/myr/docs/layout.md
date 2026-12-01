@@ -93,8 +93,8 @@ With `animations: true`, yank briefly changes the foreground and background colo
 of the visible copied text, then restores them. Tables highlight only copied cells;
 headers, controls, borders, and unselected rows stay unchanged. Offscreen copied
 rows remain on the clipboard without highlighting unrelated visible rows.
-The configured runner draws the highlight once and clears it after about a quarter
-of a second; it does not continuously redraw while the highlight is showing.
+The configured runner draws the highlight once and clears it after 120 ms; it does
+not continuously redraw while the highlight is showing.
 User `app { animations: false }` overrides an app that enables animations.
 
 Use [`:editAppConfig`](recipes/editing-config.md) to edit only application settings.
