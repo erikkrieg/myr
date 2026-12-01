@@ -8,6 +8,7 @@
 - [Give destinations stable identities](#give-destinations-stable-identities)
 - [Parent navigation is not Back](#parent-navigation-is-not-back)
 - [Use one path for new visits](#use-one-path-for-new-visits)
+- [Coordinate configured screens](#coordinate-configured-screens)
 - [Keep drafts safe in history](#keep-drafts-safe-in-history)
 - [Decide what to retain](#decide-what-to-retain)
 
@@ -104,6 +105,31 @@ for network or database work. Seed from cached data or start a background read
 Reopening the exact current route is a no-op. Navigation labels compare the full
 route, including parameters: a document screen does not highlight the Documents
 label merely because Documents is its parent.
+
+## Coordinate configured screens
+
+For an app with resolved layouts, `layout::ScreenSession` coordinates the active
+layout, focus, actions and keymap with your `Router`. Supply a `ScreenSetup`
+callback that builds the actions and bindings for a route; optionally use
+`.focus(pane_id)` to choose its initial pane.
+
+| Call | Effect |
+| --- | --- |
+| `ScreenSession::new` | Prepare UI state for the router's current visit |
+| `navigate` with `ScreenNavigation::{Goto, Back, Forward, Jump}` | Validate UI setup, navigate, then restore that visit's focus and mode |
+| `refresh` | Apply candidate settings to the current visit without adding history |
+
+A failed setup or catalog load leaves the current route and UI intact. Publish a
+configuration candidate only after `refresh` succeeds. Close or guard a floating
+task and finish or cancel captured pointer input before navigating.
+
+The session's public `screen`, `focus`, `input` and `actions` fields work with
+`ConfigView` and configured input composition. Your app still owns the router,
+widgets, loading, typed widget settings and save/discard policy. It can continue
+using the lower-level APIs when it needs a different activation flow.
+
+Focus is saved by visit ID. Replacing a forward history branch drops its saved
+focus alongside those visits; this adds no retention or eviction policy.
 
 ## Keep drafts safe in history
 

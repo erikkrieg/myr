@@ -1,0 +1,253 @@
+use super::*;
+use crate::{
+    focus::{Kind, Mode},
+    keys::Action,
+    layout::*,
+    screen::{Destination, ScreenDefinition, ScreenId},
+};
+use ratatui::layout::Size;
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Location(u8);
+impl Route for Location {
+    fn screen_id(&self) -> ScreenId {
+        ScreenId(if self.0 == 0 { "library" } else { "reader" })
+    }
+}
+struct Catalog;
+impl ScreenCatalog for Catalog {
+    type Route = Location;
+    type State = String;
+    fn definitions(&self) -> &[ScreenDefinition] {
+        &[
+            ScreenDefinition {
+                id: ScreenId("library"),
+                name: "library",
+                description: "",
+                parameters: &[],
+            },
+            ScreenDefinition {
+                id: ScreenId("reader"),
+                name: "reader",
+                description: "",
+                parameters: &[],
+            },
+        ]
+    }
+    fn load(&self, route: &Location) -> Result<String, String> {
+        if route.0 == 99 {
+            Err("Unavailable document".into())
+        } else {
+            Ok(format!("draft {}", route.0))
+        }
+    }
+    fn title(&self, _: &Location, state: &String) -> String {
+        state.clone()
+    }
+    fn resolve(&self, _: &str, _: &Location) -> Result<Location, String> {
+        Err("unused".into())
+    }
+    fn complete(&self, _: &str, _: &Location) -> Vec<Destination<Location>> {
+        vec![]
+    }
+}
+fn configuration(details: bool) -> Configuration {
+    let panes = PaneCatalog::new(
+        ["body", "details"]
+            .map(|name| PaneSpec {
+                id: PaneId(name),
+                name: name.to_owned().into(),
+                kind: Kind::Rows,
+                minimum: Size::new(1, 1),
+                widget: WidgetSettings::default(),
+                defaults: PanePatch::default(),
+            })
+            .to_vec(),
+    )
+    .unwrap();
+    let cells: &[&str] = if details {
+        &["body", "details"]
+    } else {
+        &["body"]
+    };
+    ApplicationDefinition::new(
+        panes,
+        ["library", "reader"]
+            .map(|name| ScreenSpec::new(name, LayoutSpec::new(GridSpec::rows(&[cells]))))
+            .to_vec(),
+    )
+    .resolve(&Overrides::default())
+    .unwrap()
+}
+fn setup(_: &Location, _: &ResolvedScreen) -> Result<ScreenSetup, String> {
+    Ok(ScreenSetup::new(
+        ActionCatalog::default(),
+        Keymap::new(vec![])?,
+    ))
+}
+#[test]
+fn screen_visits_restore_focus_and_modes_without_reloading_widgets() {
+    let config = configuration(true);
+    let mut router = Router::new(Location(0), &Catalog).unwrap();
+    let mut session = ScreenSession::new(&router, &config, setup).unwrap();
+    let host = PaneHost::default();
+    session.focus.focus(PaneId("details"));
+    session.focus.set_mode(Mode::Visual);
+    router.current_mut().state = "retained selection".into();
+    session
+        .navigate(
+            &mut router,
+            ScreenNavigation::Goto(Location(1)),
+            &Catalog,
+            &config,
+            &host,
+            setup,
+        )
+        .unwrap();
+    assert_eq!(session.focus.context().pane, PaneId("body"));
+    session
+        .navigate(
+            &mut router,
+            ScreenNavigation::Back,
+            &Catalog,
+            &config,
+            &host,
+            setup,
+        )
+        .unwrap();
+    assert_eq!(session.focus.context().pane, PaneId("details"));
+    assert_eq!(session.focus.context().mode, Mode::Visual);
+    assert_eq!(router.current().state, "retained selection");
+    session
+        .navigate(
+            &mut router,
+            ScreenNavigation::Forward,
+            &Catalog,
+            &config,
+            &host,
+            setup,
+        )
+        .unwrap();
+    assert_eq!(session.screen.name(), "reader");
+    assert_eq!(router.history().count(), 2);
+    let root = router.history().next().unwrap().id;
+    session
+        .navigate(
+            &mut router,
+            ScreenNavigation::Jump(root),
+            &Catalog,
+            &config,
+            &host,
+            setup,
+        )
+        .unwrap();
+    session
+        .navigate(
+            &mut router,
+            ScreenNavigation::Goto(Location(2)),
+            &Catalog,
+            &config,
+            &host,
+            setup,
+        )
+        .unwrap();
+    assert_eq!(session.saved_focus.len(), 1);
+}
+#[test]
+fn failed_navigation_and_failed_configuration_leave_the_active_ui_intact() {
+    let config = configuration(true);
+    let mut router = Router::new(Location(0), &Catalog).unwrap();
+    let mut session = ScreenSession::new(&router, &config, setup).unwrap();
+    let host = PaneHost::default();
+    session.focus.focus(PaneId("details"));
+    let id = router.current_id();
+    assert!(
+        session
+            .navigate(
+                &mut router,
+                ScreenNavigation::Goto(Location(99)),
+                &Catalog,
+                &config,
+                &host,
+                setup
+            )
+            .is_err()
+    );
+    assert!(
+        session
+            .navigate(
+                &mut router,
+                ScreenNavigation::Goto(Location(1)),
+                &Catalog,
+                &config,
+                &host,
+                |_, _| Err("Bad bindings".into())
+            )
+            .is_err()
+    );
+    assert!(
+        session
+            .refresh(&router, &configuration(false), |_, _| Err(
+                "Bad bindings".into()
+            ))
+            .is_err()
+    );
+    assert_eq!(router.current_id(), id);
+    assert_eq!(router.history().count(), 1);
+    assert_eq!(session.focus.context().pane, PaneId("details"));
+    assert!(session.screen.pane(PaneId("details")).is_some());
+    session
+        .refresh(&router, &configuration(false), setup)
+        .unwrap();
+    assert_eq!(session.focus.context().pane, PaneId("body"));
+    assert_eq!(router.current_id(), id);
+}
+#[test]
+fn navigation_requires_the_host_to_finish_its_floating_task() {
+    let config = configuration(true);
+    let mut router = Router::new(Location(0), &Catalog).unwrap();
+    let mut session = ScreenSession::new(&router, &config, setup).unwrap();
+    let mut host = PaneHost::default();
+    let panes = PaneCatalog::new(
+        ["body", "details"]
+            .map(|name| PaneSpec {
+                id: PaneId(name),
+                name: name.to_owned().into(),
+                kind: Kind::Rows,
+                minimum: Size::new(1, 1),
+                widget: WidgetSettings::default(),
+                defaults: PanePatch::default(),
+            })
+            .to_vec(),
+    )
+    .unwrap();
+    let mut layout = LayoutSpec::new(GridSpec::rows(&[&["body"]]));
+    layout.variants.push((
+        Condition::Compare(Dimension::Cols, Comparison::Greater, 100).into(),
+        GridSpec::rows(&[&["body", "details"]]).into(),
+    ));
+    let small = ApplicationDefinition::new(panes, vec![ScreenSpec::new("library", layout)])
+        .resolve(&Overrides::default())
+        .unwrap();
+    host.open(
+        PaneId("details"),
+        small.screen("library").unwrap().layout(),
+        Size::new(80, 24),
+        &mut session.focus,
+    );
+    assert!(host.floating().is_some());
+    assert!(
+        session
+            .navigate(
+                &mut router,
+                ScreenNavigation::Goto(Location(1)),
+                &Catalog,
+                &config,
+                &host,
+                setup
+            )
+            .is_err()
+    );
+    assert_eq!(router.current().route(), &Location(0));
+    assert_eq!(session.visit, router.current_id());
+    assert!(host.navigate(&mut session.focus, Action::Escape));
+}

@@ -30,11 +30,13 @@ mod reload;
 mod resolve;
 #[cfg(feature = "layout-config")]
 mod runtime;
+mod screen_session;
 #[cfg(feature = "layout-config")]
 mod session;
 mod settings;
 #[cfg(feature = "layout-config")]
 pub use runtime::ConfigRuntime;
+pub use screen_session::{ScreenNavigation, ScreenSession, ScreenSetup};
 #[cfg(feature = "layout-config")]
 pub use session::{ConfigSession, ConfigView, ConfiguredInput};
 
