@@ -108,7 +108,7 @@ impl InputDispatcher {
             clipboard: Default::default(),
         }
     }
-    /// Pane selection and queued clipboard writes. The configured terminal runner manages this.
+    /// Pane snapshots and queued clipboard writes. The configured terminal runner manages this.
     pub fn clipboard(&mut self) -> &mut crate::clipboard::Clipboard {
         &mut self.clipboard
     }

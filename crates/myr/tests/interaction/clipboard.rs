@@ -156,7 +156,7 @@ fn clipboard_yank_shares_discovery_obeys_modes_and_preserves_host_bindings() {
 mod runtime {
     use super::*;
     use myr::{
-        crossterm::event::{Event as TerminalEvent, MouseButton, MouseEvent, MouseEventKind},
+        crossterm::event::Event as TerminalEvent,
         layout::{self, ConfigSession, ConfigView, PaneCatalog, PaneSpec, ResolvedScreen},
         ratatui::{Frame, layout::Size, widgets::Paragraph},
         terminal::{self, Application},
@@ -171,7 +171,6 @@ mod runtime {
         focus: Focus,
         host: PaneHost<()>,
         input: InputDispatcher,
-        clicks: usize,
     }
     impl App {
         fn new() -> Self {
@@ -201,19 +200,7 @@ mod runtime {
                 session: ConfigSession::new(definition, config, None, false),
                 host: PaneHost::default(),
                 input: InputDispatcher::new(Keymap::new(vec![]).unwrap()),
-                clicks: 0,
             }
-        }
-        fn mouse(&mut self, kind: MouseEventKind, x: u16, y: u16, modifiers: KeyModifiers) {
-            terminal::dispatch(
-                self,
-                TerminalEvent::Mouse(MouseEvent {
-                    kind,
-                    column: x,
-                    row: y,
-                    modifiers,
-                }),
-            );
         }
     }
     impl Application for App {
@@ -267,10 +254,6 @@ mod runtime {
         fn event(&mut self, event: TerminalEvent) -> bool {
             let event = match event {
                 TerminalEvent::Key(key) => Event::Key(key),
-                TerminalEvent::Mouse(mouse) => {
-                    self.clicks += 1;
-                    Event::Mouse(mouse)
-                }
                 _ => return false,
             };
             let mut widget = Draw(|_: &mut Frame, _: myr::widget::View| {});
@@ -297,43 +280,7 @@ mod runtime {
             app.input.clipboard().take_copy().as_deref(),
             Some("left content\nsecond line")
         );
-        app.mouse(
-            MouseEventKind::Down(MouseButton::Left),
-            22,
-            1,
-            KeyModifiers::CONTROL,
-        );
-        app.mouse(
-            MouseEventKind::Drag(MouseButton::Left),
-            39,
-            2,
-            KeyModifiers::NONE,
-        );
-        app.mouse(
-            MouseEventKind::Up(MouseButton::Left),
-            39,
-            2,
-            KeyModifiers::NONE,
-        );
-        assert_eq!(app.focus.context().pane, RIGHT);
-        assert_eq!(app.clicks, 0);
-        assert!(
-            terminal::dispatch(&mut app, TerminalEvent::Key(key('!'))),
-            "Clearing a selection must redraw even when the widget ignores a key"
-        );
-        app.mouse(
-            MouseEventKind::Down(MouseButton::Left),
-            22,
-            1,
-            KeyModifiers::CONTROL,
-        );
-        app.mouse(
-            MouseEventKind::Up(MouseButton::Left),
-            39,
-            2,
-            KeyModifiers::NONE,
-        );
-        terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
+        app.focus.focus(RIGHT);
         terminal::dispatch(&mut app, TerminalEvent::Key(key('y')));
         assert_eq!(
             app.input.clipboard().take_copy().as_deref(),
@@ -344,12 +291,6 @@ mod runtime {
                 .open(POPUP, app.screen.layout(), Size::new(40, 8), &mut app.focus)
         );
         terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
-        app.mouse(
-            MouseEventKind::Down(MouseButton::Left),
-            2,
-            1,
-            KeyModifiers::SHIFT,
-        );
         assert_eq!(app.host.focus(&app.focus).context().pane, POPUP);
         terminal::dispatch(&mut app, TerminalEvent::Key(key('y')));
         assert_eq!(

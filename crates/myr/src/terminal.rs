@@ -75,10 +75,10 @@ pub trait Application {
     fn capture_mouse(&self) -> bool {
         false
     }
-    /// Defaults to drag reporting for pane text selection when `capture_mouse` is enabled.
+    /// Defaults to click/wheel reporting when `capture_mouse` is enabled.
     fn mouse_tracking(&self) -> MouseTracking {
         if self.capture_mouse() {
-            MouseTracking::Drag
+            MouseTracking::Buttons
         } else {
             MouseTracking::Disabled
         }
@@ -269,16 +269,6 @@ pub fn dispatch(app: &mut impl Application, event: Event) -> bool {
         )
         || matches!(event, Event::Mouse(mouse) if matches!(mouse.kind, MouseEventKind::Down(_)));
     let cancelled = cancel_pointer(app, !interrupts);
-    #[cfg(feature = "layout-config")]
-    let cancelled = {
-        let (consumed, changed) = app
-            .configuration()
-            .map_or((false, false), |mut view| view.selection_event(&event));
-        if consumed {
-            return true;
-        }
-        cancelled || changed
-    };
     #[cfg(feature = "layout-config")]
     if let Some(result) = app.configuration().and_then(|mut view| view.event(&event)) {
         use crate::interaction::InputResult;
