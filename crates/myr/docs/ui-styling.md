@@ -67,7 +67,7 @@ in individual views.
 | State | Treatment |
 | --- | --- |
 | Focused item | Focus background, bold primary text, dim secondary text |
-| Marked row | Accent name; retain semantic colors under focus |
+| Marked table row | Full-row focus background and an accent checkmark; retain semantic text colors |
 | Focused pane | Accent border/title; foreground mnemonic |
 | Unfocused pane | Dim border/title |
 | Monochrome focus | White background, black/dark-gray text |
@@ -82,9 +82,16 @@ border cell   inner padding   content
 ```
 
 The right-half block occupies the border cell; its outer half keeps the terminal
-background. Fill existing padding with the focus background. No table column is
-reserved, so text alignment stays fixed. Redraw the pane to restore its border when
-the row moves. Borderless tables can omit this decoration.
+background. Fill existing padding with the focus background. The cursor border
+marker reserves no table space. Redraw the pane to restore its border when the row
+moves. Borderless tables can omit this decoration.
+
+While marks or a visual range exist, tables reserve a three-cell selection gutter
+for all rows, headers and totals. `✓` identifies marked rows; `›` identifies the
+focused cursor, including `›✓` when it is marked. Marked rows keep their background
+when pane focus moves away. These indicators also distinguish selection in
+monochrome. Clearing the marks or cancelling the last visual range removes the
+gutter; data and numeric column alignment remain shared by headers, rows and totals.
 
 ## Keybind hints
 

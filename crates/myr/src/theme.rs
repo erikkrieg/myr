@@ -179,6 +179,16 @@ impl Theme {
             .bg(Color::White)
             .remove_modifier(Modifier::DIM | Modifier::REVERSED)
     }
+    pub fn on_marked(self, line: &mut Line<'_>) {
+        if !self.color {
+            self.on_cursor(line);
+            return;
+        }
+        line.style.bg = self.cursor().bg;
+        for span in &mut line.spans {
+            span.style.bg = self.cursor().bg;
+        }
+    }
     pub fn on_cursor(self, line: &mut Line<'_>) {
         for span in &mut line.spans {
             if self.color {

@@ -21,6 +21,7 @@ use crate::{
 use ratatui::{
     Frame,
     layout::{Alignment, Rect},
+    style::Modifier,
     text::{Line, Span},
     widgets::Paragraph,
 };
@@ -333,6 +334,18 @@ impl<Id: Ord + Clone> Table<Id> {
             total: state.ids().len(),
         }
         .content_area(area);
+        let row_area = area;
+        let selection_width = if !state.marked().is_empty() || state.is_visual() {
+            3.min(area.width)
+        } else {
+            0
+        };
+        let area = Rect::new(
+            area.x + selection_width,
+            area.y,
+            area.width - selection_width,
+            area.height,
+        );
         let range = state.viewport(body_height);
         let mut desired = vec![0; self.columns.len()];
         if self.fit_viewport {
@@ -407,18 +420,36 @@ impl<Id: Ord + Clone> Table<Id> {
                 if y >= area.bottom() {
                     return;
                 }
-                let row_area = Rect::new(area.x, y, area.width, 1);
-                if cursor {
-                    frame.render_widget(Paragraph::new("").style(theme.cursor()), row_area);
+                let row_area = Rect::new(row_area.x, y, row_area.width, 1);
+                if cursor || marked {
+                    frame.render_widget(
+                        Paragraph::new("").style(theme.cursor().remove_modifier(Modifier::BOLD)),
+                        row_area,
+                    );
+                }
+                if selection_width > 0 {
+                    let mut marker = theme.line(
+                        format!(
+                            "{}{}",
+                            if cursor { "›" } else { " " },
+                            if marked { "✓" } else { " " }
+                        ),
+                        Role::Accent,
+                    );
+                    if cursor || marked {
+                        theme.on_marked(&mut marker);
+                    }
+                    frame.render_widget(
+                        Paragraph::new(marker),
+                        Rect::new(row_area.x, y, selection_width, 1),
+                    );
                 }
                 let mut x = area.x;
                 for i in &active {
                     let width = widths[*i] as u16;
                     let mut line = clip(&values[*i].resolve(theme), width as usize);
-                    if *i == 0 && marked {
-                        for span in &mut line.spans {
-                            span.style = theme.marked();
-                        }
+                    if marked {
+                        theme.on_marked(&mut line);
                     }
                     if cursor {
                         theme.on_cursor(&mut line);
@@ -463,9 +494,9 @@ impl<Id: Ord + Clone> Table<Id> {
                 let marked = state.is_marked(&id);
                 let y = area.y + header_height + offset as u16;
                 render_row(frame, y, values, cursor, marked);
-                state.set_row_area(Rect::new(area.x, y, area.width, 1), id);
+                state.set_row_area(Rect::new(row_area.x, y, row_area.width, 1), id);
                 if cursor {
-                    cursor_area = Some(Rect::new(area.x, y, area.width, 1));
+                    cursor_area = Some(Rect::new(row_area.x, y, row_area.width, 1));
                 }
             }
         }
