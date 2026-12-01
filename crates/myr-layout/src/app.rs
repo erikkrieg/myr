@@ -1,11 +1,34 @@
 use crate::{Error, Layer, Options, Setting, Value};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NavigationKeys {
+    #[default]
+    Hl,
+    EscapeEnter,
+}
+impl NavigationKeys {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Hl => "hl",
+            Self::EscapeEnter => "escapeEnter",
+        }
+    }
+    pub fn from_options(node: &Options) -> Result<Self, Error> {
+        match node.string()?.value.as_str() {
+            "hl" => Ok(Self::Hl),
+            "escapeEnter" => Ok(Self::EscapeEnter),
+            _ => Err(node.error("Expected navigationKeys 'hl' or 'escapeEnter'")),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct AppSettings {
     /// Validated screen name, consumed at startup; reload does not navigate.
     pub start_screen: Setting<Option<String>>,
     /// Dim content behind the active floating pane; disabled by default.
     pub floating_overlay: Setting<bool>,
+    pub navigation_keys: Setting<NavigationKeys>,
     pub custom: Options,
     pub theme: crate::theme::ThemeSettings,
 }
@@ -42,7 +65,19 @@ impl AppSettings {
             .map(|node| node.boolean())
             .transpose()?
             .unwrap_or_else(|| Setting::default(false));
+        let navigation_keys = fields
+            .remove("navigationKeys")
+            .map(|node| {
+                Ok::<_, Error>(Setting {
+                    value: NavigationKeys::from_options(&node)?,
+                    source: node.source,
+                    layer: node.layer,
+                })
+            })
+            .transpose()?
+            .unwrap_or_else(|| Setting::default(NavigationKeys::Hl));
         Ok(Self {
+            navigation_keys,
             start_screen,
             floating_overlay,
             custom,
@@ -73,6 +108,14 @@ impl AppSettings {
                 value: Value::Bool(self.floating_overlay.value),
                 source: self.floating_overlay.source.clone(),
                 layer: self.floating_overlay.layer,
+            },
+        );
+        fields.insert(
+            "navigationKeys".into(),
+            Options {
+                value: Value::String(self.navigation_keys.value.name().into()),
+                source: self.navigation_keys.source.clone(),
+                layer: self.navigation_keys.layer,
             },
         );
         fields.insert(

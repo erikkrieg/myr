@@ -143,6 +143,9 @@ fn parse_document(name: &str, text: &str, recover: bool) -> Recovered {
                 {
                     start.string()?;
                 }
+                if let Some(keys) = options.optional("navigationKeys") {
+                    NavigationKeys::from_options(keys)?;
+                }
                 if let Some(overlay) = options.optional("floatingOverlay") {
                     overlay.boolean()?;
                 }
@@ -379,6 +382,7 @@ fn screen_patch(node: Options) -> Result<ScreenPatch, Error> {
     for (key, node) in fields(node)? {
         match key.as_str() {
             "title" => patch.title = Some(located(node.string()?)),
+            "backToParent" => patch.back_to_parent = Some(located(node.boolean()?)),
             "floating" => {
                 let source = node.source.clone();
                 let Value::Array(items) = node.value else {

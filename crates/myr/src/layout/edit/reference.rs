@@ -181,6 +181,7 @@ fn screen_options(
             }
         }
     }
+    let mut back_to_parent = Options::from(true);
     let mut floating = Options::array([]);
     for (settings, layer) in [
         (screen.map(|s| &s.settings), Layer::ApplicationScreen),
@@ -192,6 +193,10 @@ fn screen_options(
             Layer::UserScreen,
         ),
     ] {
+        if let Some(value) = settings.and_then(|s| s.back_to_parent.as_ref()) {
+            back_to_parent = Options::from(value.value).at(value.source.clone());
+            back_to_parent.layer = layer;
+        }
         if let Some(value) = settings.and_then(|s| s.floating.as_ref()) {
             floating = Options::array(value.value.iter().map(|name| {
                 let mut item = Options::from(name.value.clone()).at(name.source.clone());
@@ -224,6 +229,7 @@ fn screen_options(
     }
     Ok(Options::object([
         ("title", title),
+        ("backToParent", back_to_parent),
         ("floating", floating),
         ("panes", Options::object(panes)),
     ]))

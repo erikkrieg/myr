@@ -112,9 +112,13 @@ impl OpenDocument {
             if path.is_empty() && !value {
                 return json!([
                     {"label":"title","kind":10},
+                    {"label":"backToParent","kind":10,"documentation":layout::catalog::BACK_TO_PARENT_HELP},
                     {"label":"panes","kind":10},
                     {"label":"floating","kind":10,"documentation":FLOATING_HELP},
                 ]);
+            }
+            if path == ["backToParent"] && value {
+                return json!([{"label":"true","kind":12},{"label":"false","kind":12}]);
             }
             if path == ["floating"] && value {
                 let mut names = std::collections::BTreeSet::new();
@@ -198,6 +202,8 @@ impl OpenDocument {
             }
             items.extend(names.into_iter().map(|name| json!({"label":name,"kind":12,"insertText":serde_json::to_string(name).unwrap()})));
             items.push(json!({"label":"null","kind":12,"documentation":"Use the host's default initial screen"}));
+        } else if value && path == ["navigationKeys"] {
+            items.extend(["hl", "escapeEnter"].map(|name| json!({"label":name,"kind":12,"insertText":serde_json::to_string(name).unwrap()})));
         } else if value && path == ["floatingOverlay"] {
             items.extend(["true", "false"].map(|label| json!({"label":label,"kind":12})));
         } else if value
@@ -231,6 +237,7 @@ impl OpenDocument {
             }
         } else {
             if path.is_empty() {
+                items.push(json!({"label":"navigationKeys","kind":10,"documentation":layout::catalog::NAVIGATION_KEYS_HELP}));
                 items.push(json!({"label":"floatingOverlay","kind":10,"documentation":layout::catalog::FLOATING_OVERLAY_HELP}));
                 items.push(json!({"label":"startScreen","kind":10,"documentation":layout::catalog::START_SCREEN_HELP}));
                 items.push(
@@ -387,6 +394,15 @@ impl OpenDocument {
         )
     }
     pub fn hover(&self, position: Position) -> Value {
+        if let Some(offset) = byte_offset(&self.text, position) {
+            for screen in &self.parsed.overrides.screens {
+                if let Some(value) = &screen.settings.back_to_parent
+                    && value.source.bytes.contains(&offset)
+                {
+                    return json!({"contents":{"kind":"plaintext","value":layout::catalog::BACK_TO_PARENT_HELP}});
+                }
+            }
+        }
         if let Some(offset) = byte_offset(&self.text, position)
             && let Some(app) = &self.parsed.overrides.app
             && app.value.source.bytes.contains(&offset)
@@ -399,6 +415,7 @@ impl OpenDocument {
             }
             let description = match path.first().map(String::as_str) {
                 Some("startScreen") => Some(layout::catalog::START_SCREEN_HELP),
+                Some("navigationKeys") => Some(layout::catalog::NAVIGATION_KEYS_HELP),
                 Some("floatingOverlay") => Some(layout::catalog::FLOATING_OVERLAY_HELP),
                 Some("theme") => Some(layout::catalog::THEME_HELP),
                 Some("themes") => Some(layout::catalog::THEMES_HELP),
@@ -1100,6 +1117,10 @@ mod tests {
             ("app { ban", "banner"),
             ("app {", "startScreen"),
             ("app {", "floatingOverlay"),
+            ("app {", "navigationKeys"),
+            ("app {navigationKeys: ", "escapeEnter"),
+            ("screen home {", "backToParent"),
+            ("screen home {backToParent: ", "false"),
             ("app {floatingOverlay: ", "false"),
             ("app {custom: {mo", "mode"),
             ("app {startScreen: ", "home"),

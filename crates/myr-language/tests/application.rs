@@ -159,3 +159,41 @@ fn floating_overlay_default_off_merge_and_round_trip_as_a_framework_setting() {
     app.settings = Options::object([("floatingOverlay", "yes".into())]);
     assert!(app.resolve(&Overrides::default()).is_err());
 }
+
+#[test]
+fn navigation_settings_defaults_overrides_validation_and_formatting() {
+    let mut app = application();
+    let defaults = app.resolve(&Default::default()).unwrap();
+    assert_eq!(defaults.app().navigation_keys.value, NavigationKeys::Hl);
+    assert!(defaults.screen("home").unwrap().back_to_parent().value);
+    app.settings = Options::object([("navigationKeys", "escapeEnter".into())]);
+    app.screens[0].settings.back_to_parent = Some(false.into());
+    let source = "app {navigationKeys:'hl'} screen home {backToParent:true}";
+    let config = app
+        .resolve(&parse("user", source).unwrap().overrides)
+        .unwrap();
+    assert_eq!(config.app().navigation_keys.layer, Layer::User);
+    assert!(config.app().custom.optional("navigationKeys").is_none());
+    let parent = config.screen("home").unwrap().back_to_parent();
+    assert!(parent.value);
+    assert_eq!(parent.layer, Layer::UserScreen);
+    assert_eq!(&source[parent.source.bytes.clone()], "true");
+    let formatted = format("user", source).unwrap();
+    assert!(
+        app.resolve(&parse("user", &formatted).unwrap().overrides)
+            .unwrap()
+            .screen("home")
+            .unwrap()
+            .back_to_parent()
+            .value
+    );
+    for source in [
+        "app {navigationKeys:'screenFirst'}",
+        "app {navigationKeys:true}",
+        "screen home {backToParent:'true'}",
+    ] {
+        assert!(parse("bad", source).is_err(), "{source}");
+    }
+    app.settings = Options::object([("navigationKeys", "unknown".into())]);
+    assert!(app.resolve(&Default::default()).is_err());
+}

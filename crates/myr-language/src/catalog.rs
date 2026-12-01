@@ -74,6 +74,8 @@ pub const THEMES_HELP: &str = "Named custom themes: {base, colors} or {file}. Re
 
 pub const FLOATING_OVERLAY_HELP: &str = "Dim content behind the active floating pane. Boolean, default false. Applies live to application and framework panes; closing the float restores the background.";
 
+pub const NAVIGATION_KEYS_HELP: &str = "Navigation keys: hl preserves parent/open controls; escapeEnter uses Escape to leave a widget and Enter to enter it, with hjkl moving between panes at screen level. Default hl.";
+pub const BACK_TO_PARENT_HELP: &str = "Allow screen-level Escape to request the logical parent when navigationKeys is escapeEnter. Boolean, default true. Does not dismiss inputs or save/discard drafts.";
 pub const START_SCREEN_HELP: &str = "Initial screen name, or null for the host default. Applies at startup; live reload does not navigate.";
 
 impl Catalog {
@@ -154,7 +156,7 @@ impl Catalog {
             if let Some(name) = setting.path.first()
                 && matches!(
                     name.as_str(),
-                    "startScreen" | "theme" | "themes" | "floatingOverlay"
+                    "startScreen" | "theme" | "themes" | "floatingOverlay" | "navigationKeys"
                 )
             {
                 return Err(self.error(format!(
@@ -207,6 +209,8 @@ impl Catalog {
         let node = options.path(&keys)?;
         let description = if keys == ["startScreen"] {
             Some(START_SCREEN_HELP.into())
+        } else if keys == ["navigationKeys"] {
+            Some(NAVIGATION_KEYS_HELP.into())
         } else if keys == ["floatingOverlay"] {
             Some(FLOATING_OVERLAY_HELP.into())
         } else if keys == ["theme"] {

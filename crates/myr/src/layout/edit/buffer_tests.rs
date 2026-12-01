@@ -958,3 +958,55 @@ fn focusable_settings_round_trip_through_effective_scoped_buffers() {
             .value
     );
 }
+
+#[test]
+fn navigation_settings_scoped_buffers_sync_without_pinning_inherited_values() {
+    let app = application();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    let sibling = "// keep\npane notes {border:false}\n";
+    fs::write(&path, sibling).unwrap();
+    let mut global = app
+        .prepare_buffer(&path, EditScope::Application, None)
+        .unwrap();
+    assert!(
+        fs::read_to_string(global.path())
+            .unwrap()
+            .contains("navigationKeys")
+    );
+    assert!(!global.sync(&app).unwrap());
+    write(&global, "app {navigationKeys:'escapeEnter'}");
+    assert!(global.sync(&app).unwrap());
+    let mut screen = app
+        .prepare_buffer(&path, EditScope::Screen("Overview".into()), None)
+        .unwrap();
+    assert!(
+        fs::read_to_string(screen.path())
+            .unwrap()
+            .contains("backToParent")
+    );
+    assert!(!screen.sync(&app).unwrap());
+    write(&screen, "screen Overview {backToParent:false}");
+    assert!(screen.sync(&app).unwrap());
+    let config = app.validate_file(&path).unwrap().configuration;
+    assert_eq!(
+        config.app().navigation_keys.value,
+        myr_layout::NavigationKeys::EscapeEnter
+    );
+    assert!(!config.screen("Overview").unwrap().back_to_parent().value);
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(saved.starts_with(sibling));
+    let mut pane = app
+        .prepare_buffer(
+            &path,
+            EditScope::ScreenPane {
+                screen: "Overview".into(),
+                pane: "notes".into(),
+            },
+            None,
+        )
+        .unwrap();
+    write(&pane, "screen Overview {backToParent:true}");
+    assert!(pane.sync(&app).is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), saved);
+}

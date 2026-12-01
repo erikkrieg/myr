@@ -47,6 +47,7 @@ impl PaneCatalog {
 #[derive(Clone, Debug, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ScreenPatch {
+    pub back_to_parent: Option<Located<bool>>,
     pub title: Option<Located<String>>,
     pub panes: BTreeMap<String, PanePatch>,
     #[cfg_attr(feature = "serde", serde(default))]
@@ -161,6 +162,7 @@ pub struct ResolvedScreen {
     layout: Layout,
     layout_source: Source,
     floating: Setting<Vec<String>>,
+    back_to_parent: Setting<bool>,
     panes: BTreeMap<String, PaneSettings>,
 }
 impl ResolvedScreen {
@@ -175,6 +177,9 @@ impl ResolvedScreen {
     }
     pub fn layout_source(&self) -> &Source {
         &self.layout_source
+    }
+    pub fn back_to_parent(&self) -> &Setting<bool> {
+        &self.back_to_parent
     }
     pub fn floating(&self) -> &Setting<Vec<String>> {
         &self.floating
@@ -280,6 +285,7 @@ pub fn resolve_with_settings(
             source: floating.source,
             layer: floating.layer,
         };
+        let mut back_to_parent = Setting::default(true);
         let mut title = Setting {
             value: name.to_string(),
             layer: Layer::Framework,
@@ -290,6 +296,7 @@ pub fn resolve_with_settings(
             (over.map(|s| &s.settings), Layer::UserScreen),
         ] {
             if let Some(settings) = settings {
+                back_to_parent.apply(&settings.back_to_parent, layer);
                 if let Some(value) = &settings.title {
                     if value.value.chars().any(char::is_control) {
                         return Err(Error::new(
@@ -372,6 +379,7 @@ pub fn resolve_with_settings(
                 layout,
                 layout_source: spec.default.source.clone(),
                 floating,
+                back_to_parent,
                 panes,
             },
         );

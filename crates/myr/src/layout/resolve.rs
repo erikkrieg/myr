@@ -120,6 +120,7 @@ impl ApplicationDefinition {
 pub struct ResolvedScreen {
     name: String,
     title: Setting<String>,
+    back_to_parent: Setting<bool>,
     layout: Layout,
     layout_source: Source,
     panes: BTreeMap<PaneId, PaneSettings>,
@@ -130,6 +131,9 @@ impl ResolvedScreen {
     }
     pub fn title(&self) -> &Setting<String> {
         &self.title
+    }
+    pub fn back_to_parent(&self) -> &Setting<bool> {
+        &self.back_to_parent
     }
     pub fn layout(&self) -> &Layout {
         &self.layout
@@ -152,6 +156,7 @@ pub struct AppSettings {
     pub start_screen: Setting<Option<String>>,
     /// Dim content behind the active floating pane, disabled by default.
     pub floating_overlay: Setting<bool>,
+    pub navigation_keys: Setting<myr_layout::NavigationKeys>,
     pub custom: ResolvedSettings,
 }
 #[derive(Clone, Debug)]
@@ -266,6 +271,7 @@ fn resolve_with_settings(
         theme_name: model.app().theme.name.clone(),
         start_screen: model.app().start_screen.clone(),
         floating_overlay: model.app().floating_overlay.clone(),
+        navigation_keys: model.app().navigation_keys.clone(),
         custom: contract.resolve(model.app().custom.clone())?,
     };
     let mut screens = BTreeMap::new();
@@ -289,6 +295,7 @@ fn resolve_with_settings(
             ResolvedScreen {
                 name: screen.name().to_owned(),
                 title: screen.title().clone(),
+                back_to_parent: screen.back_to_parent().clone(),
                 layout: Layout::bind(screen.layout(), &screen.floating().value, catalog, &panes),
                 layout_source: screen.layout_source().clone(),
                 panes,
