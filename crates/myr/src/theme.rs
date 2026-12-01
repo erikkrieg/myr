@@ -5,6 +5,8 @@
 //! both respect the theme's color setting.
 
 mod gradient;
+#[cfg(feature = "layout-config")]
+mod overlay;
 pub use gradient::Gradient;
 mod palette_preview;
 mod picker;

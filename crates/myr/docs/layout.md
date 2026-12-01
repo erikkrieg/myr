@@ -59,7 +59,7 @@ Use one unnamed `app` block per file:
 app {
   startScreen: 'home',
   theme: 'lavender',
-  animations: false,
+  floatingOverlay: false,
   banner: 'My workspace',
 }
 ```
@@ -69,7 +69,7 @@ app {
 | `startScreen` | Myr | Exact screen name, or `null` to use the host's startup choice |
 | `theme` | Myr | Built-in or custom theme name; defaults to `terminal` |
 | `themes` | Myr | Named inline palettes or reusable JSON5 file references; see [Themes](recipes/themes.md) |
-| `animations` | Myr | Boolean, default `false`; enables brief interaction effects, currently yank |
+| `floatingOverlay` | Myr | Boolean, default `false`; dims content behind the active floating pane |
 | All other keys | Application | Arbitrary JSON5, validated by the app's settings contract |
 
 `banner` is an example of an app-defined key, not a built-in Myr option. Application
@@ -85,17 +85,22 @@ user-defined screens. Unknown names reject the configuration.
 | --- | --- |
 | `startScreen` | Used when the host creates its first visit; reload never navigates |
 | `theme` or selected theme file | The host applies the new palette and refreshes cached styling |
-| `animations` | Applies live; `false` stops an active effect |
+| `floatingOverlay` | Applies live, including while a floating pane is open |
 | Custom app setting | The host decides whether to apply it live or on the next launch |
 | Invalid app or widget setting | Reject the whole candidate; retain the last good configuration |
 
-With `animations: true`, yank briefly changes the foreground and background colors
-of the visible copied text, then restores them. Tables highlight only copied cells;
-headers, controls, borders, and unselected rows stay unchanged. Offscreen copied
-rows remain on the clipboard without highlighting unrelated visible rows.
-The configured runner draws the highlight once and clears it after 120 ms; it does
-not continuously redraw while the highlight is showing.
-User `app { animations: false }` overrides an app that enables animations.
+With `floatingOverlay: true`, the configured runner dims everything outside the
+active floating pane. The pane keeps its normal colors and contrast. This applies
+to app panes and framework panes such as help, commands, and themes; placing the
+same pane in the screen grid does not dim its neighbors. Closing the float
+restores the background. User `app { floatingOverlay: false }` disables the effect.
+RGB themes blend background content toward the theme's surface color; ANSI and
+monochrome content uses the terminal's dim attribute.
+
+Yank always highlights the visible copied text for 120 ms, then restores it.
+Tables highlight only copied cells, excluding headers, controls, and borders.
+Offscreen copied rows do not highlight unrelated visible rows. The runner draws
+this feedback once and clears it at expiry without continuous animation frames.
 
 Use [`:editAppConfig`](recipes/editing-config.md) to edit only application settings.
 [`SettingsContract`](recipes/configuration.md#expose-application-settings) connects

@@ -370,16 +370,35 @@ mod runtime {
         }
     }
     #[test]
-    fn clipboard_highlight_is_opt_in_preserves_copied_content_and_stops_when_disabled() {
+    fn clipboard_highlight_is_standard_and_preserves_copied_content() {
         let mut app = App::new();
         let mut terminal = Terminal::new(TestBackend::new(40, 8)).unwrap();
         terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
         let baseline = terminal.backend().buffer().clone();
         terminal::dispatch(&mut app, TerminalEvent::Key(key('y')));
         terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
+        assert_ne!(terminal.backend().buffer(), &baseline);
+        assert_eq!(
+            app.input.clipboard().take_copy().as_deref(),
+            Some("left content\nsecond line")
+        );
+        // Another yank during the effect still reads the original snapshot.
+        terminal::dispatch(&mut app, TerminalEvent::Key(key('y')));
+        assert_eq!(
+            app.input.clipboard().take_copy().as_deref(),
+            Some("left content\nsecond line")
+        );
+        app.focus.focus(RIGHT);
+        terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
         assert_eq!(terminal.backend().buffer(), &baseline);
-        let config = app.session.configuration().clone();
-        // Resolve a complete configuration rather than mutating the published snapshot.
+    }
+    #[test]
+    fn floating_overlay_follows_live_configuration_and_actual_float_geometry() {
+        let mut app = App::new();
+        let mut terminal = Terminal::new(TestBackend::new(40, 8)).unwrap();
+        terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
+        let normal = terminal.backend().buffer().clone();
+        let disabled = app.session.configuration().clone();
         let catalog = PaneCatalog::new(
             [LEFT, RIGHT, POPUP]
                 .map(|id| PaneSpec {
@@ -395,29 +414,60 @@ mod runtime {
         .unwrap();
         let definition = layout::parse(
             "app.myr",
-            "app {animations:true} screen home {floating:['popup']} [left right]",
+            "app {floatingOverlay:true} screen home {floating:['popup']} [left right]",
         )
         .unwrap()
         .application(&catalog)
         .unwrap();
         let enabled = definition.resolve(&Default::default()).unwrap();
+        app.session.publish(enabled.clone());
+        terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
+        assert_eq!(
+            terminal.backend().buffer(),
+            &normal,
+            "No overlay for grid panes"
+        );
+        app.host
+            .open(POPUP, app.screen.layout(), Size::new(40, 8), &mut app.focus);
+        app.session.publish(disabled.clone());
+        terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
+        let plain = terminal.backend().buffer().clone();
+        app.session.publish(enabled.clone());
+        terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
+        let dimmed = terminal.backend().buffer().clone();
+        assert_ne!(dimmed, plain);
+        let foreground = Rect::new(5, 2, 28, 5);
+        for y in 0..8 {
+            for x in 0..40 {
+                assert_eq!(dimmed[(x, y)].symbol(), plain[(x, y)].symbol());
+                if foreground.contains((x, y).into()) {
+                    assert_eq!(dimmed[(x, y)], plain[(x, y)]);
+                } else {
+                    assert!(
+                        dimmed[(x, y)]
+                            .modifier
+                            .contains(myr::ratatui::style::Modifier::DIM)
+                    );
+                }
+            }
+        }
+        terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
+        assert_eq!(
+            terminal.backend().buffer(),
+            &dimmed,
+            "No accumulated dimming"
+        );
+        app.session.publish(disabled);
+        terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
+        assert_eq!(
+            terminal.backend().buffer(),
+            &plain,
+            "Disable applies to an open float"
+        );
         app.session.publish(enabled);
-        terminal::dispatch(&mut app, TerminalEvent::Key(key('y')));
+        app.host.close(&mut app.focus);
         terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
-        assert_ne!(terminal.backend().buffer(), &baseline);
-        assert_eq!(
-            app.input.clipboard().take_copy().as_deref(),
-            Some("left content\nsecond line")
-        );
-        // Another yank during the effect must still read the unanimated snapshot.
-        terminal::dispatch(&mut app, TerminalEvent::Key(key('y')));
-        assert_eq!(
-            app.input.clipboard().take_copy().as_deref(),
-            Some("left content\nsecond line")
-        );
-        app.session.publish(config);
-        terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
-        assert_eq!(terminal.backend().buffer(), &baseline);
+        assert_eq!(terminal.backend().buffer(), &normal);
     }
     #[test]
     fn clipboard_runner_uses_active_pane_interior_and_modal_scope() {

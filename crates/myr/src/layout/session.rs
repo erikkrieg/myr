@@ -107,13 +107,7 @@ impl ConfigView<'_> {
         self.session.was_focused = focused;
     }
     pub(crate) fn highlight_deadline(&self) -> Option<Instant> {
-        self.session
-            .configuration
-            .app()
-            .animations
-            .value
-            .then(|| self.session.yank_highlight.deadline())
-            .flatten()
+        self.session.yank_highlight.deadline()
     }
     pub(crate) fn finish_frame(&mut self, frame: &mut Frame) {
         let focus = self.host.focus(self.focus);
@@ -142,10 +136,6 @@ impl ConfigView<'_> {
         clipboard.capture(self.screen.name(), regions, frame.buffer_mut());
         let yanked = clipboard.take_yanked();
         let now = Instant::now();
-        if !self.session.configuration.app().animations.value {
-            self.session.yank_highlight.clear();
-            return;
-        }
         if let Some((pane, regions)) = yanked
             && let Some(region) = region.filter(|(id, _)| *id == pane)
         {
@@ -158,6 +148,12 @@ impl ConfigView<'_> {
             );
         }
         let theme = self.session.theme();
+        if self.session.configuration.app().floating_overlay.value
+            && let Some(id) = self.host.floating()
+            && let Some((_, outer)) = focus.areas().find(|(pane, _)| *pane == id)
+        {
+            theme.floating_overlay(frame.buffer_mut(), outer);
+        }
         self.session.yank_highlight.render(
             frame.buffer_mut(),
             self.screen.name(),

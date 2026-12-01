@@ -121,41 +121,41 @@ fn app_formatting_preserves_comments_and_json5_literals() {
 }
 
 #[test]
-fn animations_default_off_merge_and_round_trip_as_a_framework_setting() {
+fn floating_overlay_default_off_merge_and_round_trip_as_a_framework_setting() {
     let mut app = application();
     let default = app.resolve(&Overrides::default()).unwrap();
-    assert!(!default.app().animations.value);
-    assert_eq!(default.app().animations.layer, Layer::Framework);
+    assert!(!default.app().floating_overlay.value);
+    assert_eq!(default.app().floating_overlay.layer, Layer::Framework);
     app.settings.overlay(
-        &Options::object([("animations", true.into())]),
+        &Options::object([("floatingOverlay", true.into())]),
         Layer::Application,
     );
     let enabled = app.resolve(&Overrides::default()).unwrap();
-    assert!(enabled.app().animations.value);
-    assert!(enabled.app().custom.optional("animations").is_none());
-    let source = "app {animations:false}";
+    assert!(enabled.app().floating_overlay.value);
+    assert!(enabled.app().custom.optional("floatingOverlay").is_none());
+    let source = "app {floatingOverlay:false}";
     let config = app
         .resolve(&parse("user.myr", source).unwrap().overrides)
         .unwrap();
-    assert!(!config.app().animations.value);
-    assert_eq!(config.app().animations.layer, Layer::User);
+    assert!(!config.app().floating_overlay.value);
+    assert_eq!(config.app().floating_overlay.layer, Layer::User);
     assert_eq!(
-        &source[config.app().animations.source.bytes.clone()],
+        &source[config.app().floating_overlay.source.bytes.clone()],
         "false"
     );
     assert!(
         !config
             .app()
             .options()
-            .get("animations")
+            .get("floatingOverlay")
             .unwrap()
             .boolean()
             .unwrap()
             .value
     );
     for value in ["null", "1", "'yes'", "{}"] {
-        assert!(parse("invalid.myr", &format!("app {{animations:{value}}}")).is_err());
+        assert!(parse("invalid.myr", &format!("app {{floatingOverlay:{value}}}")).is_err());
     }
-    app.settings = Options::object([("animations", "yes".into())]);
+    app.settings = Options::object([("floatingOverlay", "yes".into())]);
     assert!(app.resolve(&Overrides::default()).is_err());
 }

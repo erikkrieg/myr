@@ -65,7 +65,7 @@ adds explicit setting descriptions, types, and choices to that model. It is a
 versioned data snapshot, with no callbacks. Undescribed JSON5 keys remain open.
 
 `app { ... }` has its own defaults → user precedence. Myr owns `startScreen`,
-`theme`, `themes`, and `animations`; the runtime exposes custom values through a `SettingsContract`. The host chooses
+`theme`, `themes`, and `floatingOverlay`; the runtime exposes custom values through a `SettingsContract`. The host chooses
 when to apply custom settings and consumes the initial screen only at startup.
 Neither the resolver nor the watcher navigates or owns application data.
 
