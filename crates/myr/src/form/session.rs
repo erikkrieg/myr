@@ -244,6 +244,12 @@ impl FormSession {
             return Outcome::Handled;
         }
         match action {
+            Action::Custom("clearFormField") if self.form.can_clear(context.pane) => {
+                let _ = self.form.set_value(context.pane, "");
+            }
+            Action::Custom("resetFormField") => {
+                self.form.reset_field(context.pane);
+            }
             Action::Accept | Action::Insert => {
                 if context.pane == self.submit {
                     return Outcome::Message(Action::Custom("submit"));
@@ -321,10 +327,7 @@ impl FormSession {
                         self.focus.set_mode(Mode::Normal);
                         return Some(action);
                     }
-                    let chosen = match self.form.field_mut(target) {
-                        Some(super::FieldInput::Select(input)) => input.choose_at(pos),
-                        _ => false,
-                    };
+                    let chosen = self.form.choose_at(target, pos);
                     self.form.cancel_edit(self.focus.context().pane);
                     self.focus.focus(target);
                     self.focus.set_mode(Mode::Normal);
@@ -446,6 +449,20 @@ impl crate::Widget for FormSession {
     }
     fn commands(&self) -> Vec<crate::commands::Command> {
         let mut commands = super::commands().to_vec();
+        if self.mode() == Mode::Normal && self.focus.context().pane != self.submit {
+            if self.form.can_clear(self.focus.context().pane) {
+                commands.push(crate::commands::Command::new(
+                    "clear",
+                    "Clear this field",
+                    Action::Custom("clearFormField"),
+                ));
+            }
+            commands.push(crate::commands::Command::new(
+                "resetField",
+                "Restore this field's opening value",
+                Action::Custom("resetFormField"),
+            ));
+        }
         if self.editor.settings.editor_enabled {
             commands.push(crate::commands::Command::new(
                 "edit",

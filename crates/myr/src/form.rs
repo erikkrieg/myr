@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod batch_tests;
 mod editor;
 pub use editor::{FormOpen, FormSettings};
 mod commands;
@@ -43,6 +45,19 @@ impl FieldInput {
             Self::Select(input) => input.value(),
         }
     }
+    fn accepts(&self, value: &str) -> bool {
+        match self {
+            Self::Select(input) => input.accepts_value(value),
+            _ => true,
+        }
+    }
+    fn set(&mut self, value: &str) {
+        match self {
+            Self::Text(input) => input.set(value),
+            Self::TextArea { input, .. } => *input = TextArea::new(value),
+            Self::Select(input) => input.set_value(value),
+        }
+    }
     fn height(&self) -> u16 {
         match self {
             Self::Text(_) => 3,
@@ -56,6 +71,8 @@ pub struct Field {
     pub label: String,
     pub input: FieldInput,
     original: String,
+    mixed: bool,
+    assigned: bool,
     placeholder: Option<String>,
     activation: Option<(Action, String)>,
 }
@@ -90,6 +107,20 @@ impl Field {
         self.placeholder = Some(text.into());
         self
     }
+    /// Start a batch field with different source values. Editing supplies one value for all records.
+    /// Untouched mixed fields produce no change; they are not an empty string or a select option.
+    pub fn mixed(mut self) -> Self {
+        self.input.set("");
+        self.original.clear();
+        self.mixed = true;
+        self
+    }
+    fn changed(&self) -> bool {
+        self.input.value() != self.original || (self.mixed && self.assigned)
+    }
+    fn unresolved(&self) -> bool {
+        self.mixed && !self.changed()
+    }
     fn with_input(id: PaneId, label: impl Into<String>, input: FieldInput) -> Self {
         let original = input.value().to_owned();
         Self {
@@ -97,6 +128,8 @@ impl Field {
             label: label.into(),
             input,
             original,
+            mixed: false,
+            assigned: false,
             placeholder: None,
             activation: None,
         }
@@ -148,7 +181,11 @@ impl Form {
     }
     pub fn mark_saved(&mut self) {
         for field in &mut self.fields {
-            field.original = field.input.value().to_owned();
+            if field.changed() {
+                field.mixed = false;
+                field.assigned = false;
+                field.original = field.input.value().to_owned();
+            }
         }
     }
     pub fn height(&self) -> u16 {
@@ -194,11 +231,51 @@ impl Form {
             .find(|(_, area)| area.inner(ratatui::layout::Margin::new(1, 1)).contains(pos))
             .and_then(|(id, _)| self.activation(*id).map(|(action, _)| action))
     }
+    /// Current value, or `None` for an untouched mixed field (or unknown ID).
     pub fn value(&self, id: PaneId) -> Option<&str> {
         self.fields
             .iter()
             .find(|field| field.id == id)
+            .filter(|field| !field.unresolved())
             .map(|field| field.input.value())
+    }
+    /// Only edited fields. An empty string means an explicit clear, never "keep".
+    /// Validate and apply this patch to app-owned records before calling `mark_saved`.
+    pub fn changes(&self) -> impl Iterator<Item = (PaneId, &str)> {
+        self.fields
+            .iter()
+            .filter(|field| field.changed())
+            .map(|field| (field.id, field.input.value()))
+    }
+    /// Assign even an empty value to a mixed field. Select values must be available choices.
+    pub fn set_value(&mut self, id: PaneId, value: &str) -> Result<(), String> {
+        let field = self
+            .fields
+            .iter_mut()
+            .find(|field| field.id == id)
+            .ok_or_else(|| format!("Unknown form field {}", id.0))?;
+        if !field.input.accepts(value) {
+            return Err(format!("{value} is not an available choice for {}", id.0));
+        }
+        field.input.set(value);
+        field.assigned = true;
+        Ok(())
+    }
+    /// Restore the opening value, including an untouched mixed state.
+    pub fn reset_field(&mut self, id: PaneId) -> bool {
+        let Some(field) = self.fields.iter_mut().find(|field| field.id == id) else {
+            return false;
+        };
+        let changed = field.changed();
+        field.input.set(&field.original);
+        field.assigned = false;
+        changed
+    }
+    pub(super) fn can_clear(&self, id: PaneId) -> bool {
+        self.fields
+            .iter()
+            .find(|field| field.id == id)
+            .is_some_and(|field| field.input.accepts(""))
     }
     pub fn input_mut(&mut self, id: PaneId) -> Option<&mut TextInput> {
         self.fields
@@ -237,6 +314,11 @@ impl Form {
             }
             Some(FieldInput::Select(input)) => {
                 input.accept();
+                self.fields
+                    .iter_mut()
+                    .find(|f| f.id == id)
+                    .unwrap()
+                    .assigned = true;
                 false
             }
             _ => false,
@@ -244,37 +326,57 @@ impl Form {
     }
     pub fn edit(&mut self, id: PaneId, key: KeyEvent) -> bool {
         self.follow_focus = true;
-        match self.field_mut(id) {
-            Some(FieldInput::Text(input)) => input.edit(key),
-            Some(FieldInput::TextArea { input, .. }) => input.edit(key),
-            Some(FieldInput::Select(input)) => input.edit(key),
-            None => false,
+        let Some(field) = self.fields.iter_mut().find(|field| field.id == id) else {
+            return false;
+        };
+        let changed = match &mut field.input {
+            FieldInput::Text(input) => input.edit(key),
+            FieldInput::TextArea { input, .. } => input.edit(key),
+            FieldInput::Select(input) => return input.edit(key),
+        };
+        if changed || matches!(key.code, KeyCode::Backspace | KeyCode::Delete) {
+            field.assigned = true;
         }
+        changed
     }
     pub fn insert(&mut self, id: PaneId, value: &str) {
         self.follow_focus = true;
-        match self.field_mut(id) {
-            Some(FieldInput::Text(input)) => input.insert(value),
-            Some(FieldInput::TextArea { input, .. }) => input.insert(value),
-            _ => {}
+        if let Some(field) = self.fields.iter_mut().find(|field| field.id == id) {
+            match &mut field.input {
+                FieldInput::Text(input) => input.insert(value),
+                FieldInput::TextArea { input, .. } => input.insert(value),
+                _ => return,
+            }
+            field.assigned |= !value.is_empty();
         }
+    }
+    pub(super) fn choose_at(&mut self, id: PaneId, position: Position) -> bool {
+        let Some(field) = self.fields.iter_mut().find(|field| field.id == id) else {
+            return false;
+        };
+        if let FieldInput::Select(input) = &mut field.input
+            && input.choose_at(position)
+        {
+            field.assigned = true;
+            return true;
+        }
+        false
     }
     pub fn original_value(&self, id: PaneId) -> Option<&str> {
         self.fields
             .iter()
             .find(|field| field.id == id)
+            .filter(|field| !field.mixed)
             .map(|field| field.original.as_str())
     }
     pub fn field_changed(&self, id: PaneId) -> bool {
         self.fields
             .iter()
             .find(|field| field.id == id)
-            .is_some_and(|field| field.input.value() != field.original)
+            .is_some_and(Field::changed)
     }
     pub fn is_dirty(&self) -> bool {
-        self.fields
-            .iter()
-            .any(|field| field.input.value() != field.original)
+        self.fields.iter().any(Field::changed)
     }
     fn visible_fields(&self, start: usize, height: u16) -> usize {
         if height == 0 {
@@ -383,10 +485,22 @@ impl Form {
                 focus.set_area(field.id, *area);
             }
             let focused = active && focus.is_focused(field.id);
-            let input = Pane::new(&field.label)
+            let label = if field.changed() {
+                format!("{} *", field.label)
+            } else {
+                field.label.clone()
+            };
+            let input = Pane::new(&label)
                 .focused(focused)
                 .render(frame, *area, theme);
             let editing = focused && focus.context().mode == Mode::Insert;
+            if !editing && field.unresolved() {
+                frame.render_widget(
+                    Paragraph::new(theme.line("Mixed values — unchanged", Role::Muted)),
+                    input,
+                );
+                continue;
+            }
             if !editing
                 && field.input.value().is_empty()
                 && !matches!(field.input, FieldInput::Select(_))

@@ -13,6 +13,7 @@
   - [Rows and scrolling](#rows-and-scrolling)
 - [Forms](#forms)
   - [Edit forms as JSON](#edit-forms-as-json)
+- [Batch form drafts](#batch-form-drafts)
 - [Selection and files](#selection-and-files)
 - [Period picker](#period-picker)
 
@@ -364,3 +365,11 @@ Invalid presets are ignored when matching. The picker performs no report query o
 model discovery. The pure calendar logic also lives in [myr-period](../../../myr-period).
 
 **Related:** [Utility panes](utility-panes.md) · [External editors](../recipes/external-editors.md)
+
+## Batch form drafts
+
+`Field::mixed()` represents different source values without inventing a selectable
+"keep" value. `Form::changes()` yields only edited fields, including explicit empty
+strings. `FormSession` supplies `:clear` and `:resetField` for the focused field.
+See [batch editing](../recipes/batch-editing.md) for selection, persistence, and JSON
+editor behavior.

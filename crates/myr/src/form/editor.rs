@@ -1,4 +1,4 @@
-use super::{FieldInput, Form};
+use super::Form;
 use crate::{
     editor::{Editor, OpenMode, Request},
     layout::{Options, WidgetSettings},
@@ -54,14 +54,18 @@ impl FormSettings {
     }
 }
 impl Form {
-    /// Stable field IDs map to strings, including select values and multiline text.
+    /// Stable field IDs map to strings. Untouched mixed fields are `null`; `""` explicitly clears.
     pub fn json(&self) -> serde_json::Value {
         self.fields
             .iter()
             .map(|field| {
                 (
                     field.id.0.to_owned(),
-                    serde_json::Value::String(field.input.value().to_owned()),
+                    if field.unresolved() {
+                        serde_json::Value::Null
+                    } else {
+                        serde_json::Value::String(field.input.value().to_owned())
+                    },
                 )
             })
             .collect()
@@ -75,27 +79,32 @@ impl Form {
             return Err("Form JSON must contain exactly the form's field IDs".into());
         }
         for field in &self.fields {
-            let value = object[field.id.0]
-                .as_str()
-                .ok_or_else(|| format!("{} must be a string", field.id.0))?;
-            if let FieldInput::Select(input) = &field.input
-                && !input.accepts_value(value)
-            {
+            if object[field.id.0].is_null() && field.mixed {
+                continue;
+            }
+            let value = object[field.id.0].as_str().ok_or_else(|| {
+                format!(
+                    "{} must be a string (null is only valid for mixed fields)",
+                    field.id.0
+                )
+            })?;
+            if !field.input.accepts(value) {
                 return Err(format!(
-                    "{} is not an available choice for {}",
-                    value, field.id.0
+                    "{value} is not an available choice for {}",
+                    field.id.0
                 ));
             }
         }
         for field in &mut self.fields {
-            let value = object[field.id.0].as_str().unwrap();
-            if field.input.value() == value {
-                continue;
-            }
-            match &mut field.input {
-                FieldInput::Text(input) => input.set(value),
-                FieldInput::TextArea { input, .. } => *input = crate::input::TextArea::new(value),
-                FieldInput::Select(input) => input.set_value(value),
+            if let Some(value) = object[field.id.0].as_str() {
+                if field.input.value() == value && !field.unresolved() {
+                    continue;
+                }
+                field.input.set(value);
+                field.assigned = true;
+            } else {
+                field.input.set(&field.original);
+                field.assigned = false;
             }
         }
         Ok(())
