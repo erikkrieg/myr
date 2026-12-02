@@ -104,11 +104,17 @@ fn choice_list_reuses_viewport_filtering_and_focus_without_a_search_or_preview_p
                     let cursor = buffer
                         .content
                         .iter()
-                        .position(|cell| cell.symbol() == "O" && cell.bg == Color::White)
+                        .position(|cell| {
+                            cell.symbol() == "O" && cell.modifier.contains(Modifier::REVERSED)
+                        })
                         .unwrap();
                     let y = cursor as u16 / width;
                     let last_text_column = width - if metrics.overflows() { 5 } else { 3 };
-                    assert_eq!(buffer[(last_text_column, y)].bg, Color::White);
+                    assert!(
+                        buffer[(last_text_column, y)]
+                            .modifier
+                            .contains(Modifier::REVERSED)
+                    );
                 }
             }
         }

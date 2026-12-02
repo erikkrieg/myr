@@ -161,23 +161,19 @@ fn command_columns_are_aligned_headerless_and_descriptions_stay_dim() {
                 .unwrap();
             let buffer = terminal.backend().buffer();
             assert_eq!(buffer[(0, 0)].symbol(), "s");
-            assert_eq!(
-                buffer[(0, 0)].fg,
-                if color { Color::Reset } else { Color::Black }
-            );
+            assert_eq!(buffer[(0, 0)].fg, Color::Reset);
             assert_eq!(buffer[(12, 0)].symbol(), "S");
-            assert_eq!(
-                buffer[(12, 0)].fg,
-                if color { Color::Reset } else { Color::DarkGray }
-            );
+            assert_eq!(buffer[(12, 0)].fg, Color::Reset);
             assert_eq!(
                 buffer[(12, 0)].bg,
                 if color {
                     Color::Rgb(43, 39, 63)
                 } else {
-                    Color::White
+                    Color::Reset
                 }
             );
+            assert_eq!(buffer[(0, 0)].modifier.contains(Modifier::REVERSED), !color);
+            assert!(buffer[(12, 0)].modifier.contains(Modifier::DIM));
             assert_eq!(buffer[(0, 1)].symbol(), "e");
             assert!(!buffer[(0, 1)].modifier.contains(Modifier::DIM));
             assert_eq!(buffer[(12, 1)].symbol(), "F");

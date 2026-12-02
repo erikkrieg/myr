@@ -33,13 +33,11 @@ fn button_renders_exact_hotkey_and_limits_its_hitbox() {
             if color {
                 Color::Rgb(43, 39, 63)
             } else {
-                Color::White
+                Color::Reset
             }
         );
-        assert_eq!(
-            buffer[(4, 1)].fg,
-            if color { Color::Reset } else { Color::Black }
-        );
+        assert_eq!(buffer[(4, 1)].fg, Color::Reset);
+        assert_eq!(buffer[(4, 1)].modifier.contains(Modifier::REVERSED), !color);
         assert_eq!(focus.target_at(Position::new(9, 1)), Some(SAVE));
         assert_eq!(focus.target_at(Position::new(10, 1)), None);
         assert_eq!(focus.target_at(Position::new(4, 2)), None);

@@ -405,9 +405,7 @@ fn table_marks_full_rows_with_colors_and_no_extra_cursor() {
                         for x in 0..80 {
                             assert_eq!(
                                 buffer[(x, y)].bg,
-                                if marked && !color {
-                                    Color::Black
-                                } else if marked || cursor {
+                                if marked || cursor {
                                     theme.cursor().bg.unwrap()
                                 } else {
                                     Color::Reset
@@ -418,7 +416,7 @@ fn table_marks_full_rows_with_colors_and_no_extra_cursor() {
                             let selected = if color {
                                 theme.style(Role::Accent).fg.unwrap()
                             } else {
-                                Color::White
+                                Color::Reset
                             };
                             for x in 0..80 {
                                 assert_eq!(
@@ -457,7 +455,7 @@ fn table_marks_full_rows_with_colors_and_no_extra_cursor() {
                     if color {
                         theme.cursor().bg.unwrap()
                     } else {
-                        Color::Black
+                        Color::Reset
                     }
                 );
                 assert_eq!(terminal.backend().buffer()[(0, y)].symbol(), "A");
@@ -2314,14 +2312,7 @@ fn keybind_hints_override_parent_emphasis_and_remain_readable_on_cursor() {
                 let buffer = terminal.backend().buffer();
                 for x in [0, 11] {
                     let key = &buffer[(x, 0)];
-                    assert_eq!(
-                        key.fg,
-                        if cursor && !color {
-                            Color::Black
-                        } else {
-                            Color::Reset
-                        }
-                    );
+                    assert_eq!(key.fg, Color::Reset);
                     assert!(key.modifier.contains(Modifier::BOLD));
                     assert!(
                         !key.modifier
@@ -2333,7 +2324,7 @@ fn keybind_hints_override_parent_emphasis_and_remain_readable_on_cursor() {
                             if color {
                                 Color::Rgb(43, 39, 63)
                             } else {
-                                Color::White
+                                Color::Reset
                             }
                         } else {
                             Color::Reset
@@ -2342,11 +2333,11 @@ fn keybind_hints_override_parent_emphasis_and_remain_readable_on_cursor() {
                 }
                 assert_eq!(buffer[(0, 0)].symbol(), "/");
                 assert_eq!(buffer[(11, 0)].symbol(), "s");
-                if cursor && !color {
-                    assert_eq!(buffer[(2, 0)].fg, Color::DarkGray);
-                } else {
-                    assert!(buffer[(2, 0)].modifier.contains(Modifier::DIM));
-                }
+                assert!(buffer[(2, 0)].modifier.contains(Modifier::DIM));
+                assert_eq!(
+                    buffer[(0, 0)].modifier.contains(Modifier::REVERSED),
+                    cursor && !color,
+                );
             }
         }
     }

@@ -72,7 +72,7 @@ in individual views.
 | Marked table row | Accent foreground across all cells and a full-row focus background |
 | Focused pane | Accent border/title; foreground mnemonic |
 | Unfocused pane | Dim border/title |
-| Monochrome focus | White background, black/dark-gray text |
+| Monochrome focus | Reverse video with terminal foreground/background; muted text stays dim |
 
 For a bordered table, `Table::render` returns cursor-row bounds. Pass them with
 the outer pane rectangle to `pane::row_marker`:
@@ -91,8 +91,8 @@ moves. Borderless tables can omit this decoration.
 Marked rows and visual ranges use accent text over the focus background, including
 account/status colors supplied by the host. The same treatment remains when pane
 focus moves away. Monochrome uses reverse video, so selection remains visible
-when `NO_COLOR` suppresses color commands. Selection adds no font
-emphasis, icons or gutter; headers, rows and totals keep their alignment. The
+when `NO_COLOR` suppresses color commands. Selection adds no font emphasis,
+icons or gutter; headers, rows and totals keep their alignment. The
 existing cursor border marker still identifies the focused row.
 
 ## Keybind hints

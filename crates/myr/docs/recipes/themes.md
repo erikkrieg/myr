@@ -191,7 +191,7 @@ An app without configuration can use
 
 > [!NOTE]
 > Pass `false` for `color` when `NO_COLOR` is present. Monochrome keeps the shared
-> bold/dim hierarchy and black-on-white cursor, ignoring palette colors.
+> bold/dim hierarchy and reverse-video cursor, ignoring palette colors.
 > Reusable files require Myr's `layout-config` feature; Rust palettes do not.
 
 ### Configure the pane

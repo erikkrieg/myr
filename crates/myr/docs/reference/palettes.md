@@ -227,7 +227,7 @@ replace built-in names. See [custom palette configuration](../recipes/themes.md#
 - **Focus:** `accent` identifies a focused pane; `focus` fills a selected item.
   Semantic colors can remain visible within the selected row.
 - **Monochrome:** `NO_COLOR` disables palette colors when passed through the theme's
-  color setting. Myr retains bold/dim distinctions and its black-on-white cursor.
+  color setting. Myr retains bold/dim distinctions and its reverse-video cursor.
 - **Gradients:** widgets can derive intermediate colors from any two palette entries.
   Two RGB endpoints interpolate smoothly; ANSI, indexed and default endpoints use
   the nearest endpoint. Gradients introduce no additional theme keys.

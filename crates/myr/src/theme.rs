@@ -183,19 +183,14 @@ impl Theme {
                 .fg(terminal_color(self.palette.text))
                 .bold();
         }
-        Style::default()
-            .fg(Color::Black)
-            .bg(Color::White)
-            .remove_modifier(Modifier::DIM | Modifier::REVERSED)
+        // Explicit colors become SGR resets under NO_COLOR, cancelling attributes.
+        self.base_style()
+            .add_modifier(Modifier::REVERSED)
+            .remove_modifier(Modifier::DIM)
     }
     pub(crate) fn marked_row(self) -> Style {
         if !self.color {
-            // Reverse video survives NO_COLOR, which suppresses ANSI color commands.
-            return Style::default()
-                .fg(Color::White)
-                .bg(Color::Black)
-                .add_modifier(Modifier::REVERSED)
-                .remove_modifier(Modifier::DIM);
+            return self.cursor();
         }
         Style::default()
             .fg(terminal_color(self.palette.accent))
@@ -226,18 +221,10 @@ impl Theme {
                 .patch(span.style)
                 .add_modifier
                 .contains(Modifier::DIM);
-            span.style = span
-                .style
-                .bg(Color::White)
-                .remove_modifier(Modifier::DIM | Modifier::REVERSED);
-            span.style.fg = Some(if muted {
-                Color::DarkGray
-            } else {
-                match span.style.fg {
-                    None | Some(Color::Reset) => Color::Black,
-                    Some(color) => color,
-                }
-            });
+            span.style = span.style.patch(self.cursor());
+            if muted {
+                span.style = span.style.add_modifier(Modifier::DIM);
+            }
         }
         line.style = self.cursor();
     }
