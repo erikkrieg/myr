@@ -448,20 +448,22 @@ impl<Id: Ord + Clone> Table<Id> {
                 }
                 let row_area = Rect::new(area.x, y, area.width, 1);
                 if cursor || marked {
-                    frame.render_widget(
-                        Paragraph::new("").style(theme.cursor().remove_modifier(Modifier::BOLD)),
-                        row_area,
-                    );
+                    let style = if marked {
+                        theme.marked_row()
+                    } else {
+                        theme.cursor().remove_modifier(Modifier::BOLD)
+                    };
+                    frame.render_widget(Paragraph::new("").style(style), row_area);
                 }
                 let mut x = area.x;
                 for i in &active {
                     let width = widths[*i] as u16;
                     let mut line = clip(&values[*i].resolve(theme), width as usize);
-                    if marked {
-                        theme.on_marked(&mut line);
-                    }
                     if cursor {
                         theme.on_cursor(&mut line);
+                    }
+                    if marked {
+                        theme.on_marked(&mut line);
                     }
                     if self.columns[*i].right_aligned {
                         line = line.alignment(Alignment::Right);

@@ -188,15 +188,23 @@ impl Theme {
             .bg(Color::White)
             .remove_modifier(Modifier::DIM | Modifier::REVERSED)
     }
-    pub fn on_marked(self, line: &mut Line<'_>) {
-        let style = Style::default()
-            .fg(if self.color {
-                terminal_color(self.palette.accent)
-            } else {
-                Color::Black
-            })
+    pub(crate) fn marked_row(self) -> Style {
+        if !self.color {
+            // Reverse video survives NO_COLOR, which suppresses ANSI color commands.
+            return Style::default()
+                .fg(Color::White)
+                .bg(Color::Black)
+                .add_modifier(Modifier::REVERSED)
+                .remove_modifier(Modifier::DIM);
+        }
+        Style::default()
+            .fg(terminal_color(self.palette.accent))
             .bg(self.cursor().bg.unwrap_or(Color::Reset))
-            .remove_modifier(Modifier::DIM | Modifier::REVERSED);
+            .remove_modifier(Modifier::DIM | Modifier::REVERSED)
+    }
+    /// Apply selection colors to every span, overriding semantic foregrounds.
+    pub fn on_marked(self, line: &mut Line<'_>) {
+        let style = self.marked_row();
         line.style = line.style.patch(style);
         for span in &mut line.spans {
             span.style = span.style.patch(style);

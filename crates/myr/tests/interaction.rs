@@ -405,7 +405,9 @@ fn table_marks_full_rows_with_colors_and_no_extra_cursor() {
                         for x in 0..80 {
                             assert_eq!(
                                 buffer[(x, y)].bg,
-                                if marked || cursor {
+                                if marked && !color {
+                                    Color::Black
+                                } else if marked || cursor {
                                     theme.cursor().bg.unwrap()
                                 } else {
                                     Color::Reset
@@ -416,8 +418,14 @@ fn table_marks_full_rows_with_colors_and_no_extra_cursor() {
                             let selected = if color {
                                 theme.style(Role::Accent).fg.unwrap()
                             } else {
-                                Color::Black
+                                Color::White
                             };
+                            for x in 0..80 {
+                                assert_eq!(
+                                    buffer[(x, y)].modifier.contains(Modifier::REVERSED),
+                                    !color,
+                                );
+                            }
                             assert_eq!(buffer[(0, y)].fg, selected);
                             assert_eq!(buffer[(78, y)].fg, selected);
                         } else if color {
@@ -446,7 +454,11 @@ fn table_marks_full_rows_with_colors_and_no_extra_cursor() {
             for y in 2..4 {
                 assert_eq!(
                     terminal.backend().buffer()[(0, y)].bg,
-                    theme.cursor().bg.unwrap()
+                    if color {
+                        theme.cursor().bg.unwrap()
+                    } else {
+                        Color::Black
+                    }
                 );
                 assert_eq!(terminal.backend().buffer()[(0, y)].symbol(), "A");
             }

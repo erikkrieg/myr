@@ -90,7 +90,8 @@ moves. Borderless tables can omit this decoration.
 
 Marked rows and visual ranges use accent text over the focus background, including
 account/status colors supplied by the host. The same treatment remains when pane
-focus moves away. Monochrome uses black text on white. Selection adds no font
+focus moves away. Monochrome uses reverse video, so selection remains visible
+when `NO_COLOR` suppresses color commands. Selection adds no font
 emphasis, icons or gutter; headers, rows and totals keep their alignment. The
 existing cursor border marker still identifies the focused row.
 
