@@ -69,7 +69,7 @@ in individual views.
 | State | Treatment |
 | --- | --- |
 | Focused item | Focus background, bold primary text, dim secondary text |
-| Marked row | Accent name; retain semantic colors under focus |
+| Marked table row | Accent foreground across all cells and a full-row focus background |
 | Focused pane | Accent border/title; foreground mnemonic |
 | Unfocused pane | Dim border/title |
 | Monochrome focus | White background, black/dark-gray text |
@@ -84,9 +84,15 @@ border cell   inner padding   content
 ```
 
 The right-half block occupies the border cell; its outer half keeps the terminal
-background. Fill existing padding with the focus background. No table column is
-reserved, so text alignment stays fixed. Redraw the pane to restore its border when
-the row moves. Borderless tables can omit this decoration.
+background. Fill existing padding with the focus background. The cursor border
+marker reserves no table space. Redraw the pane to restore its border when the row
+moves. Borderless tables can omit this decoration.
+
+Marked rows and visual ranges use accent text over the focus background, including
+account/status colors supplied by the host. The same treatment remains when pane
+focus moves away. Monochrome uses black text on white. Selection adds no font
+emphasis, icons or gutter; headers, rows and totals keep their alignment. The
+existing cursor border marker still identifies the focused row.
 
 ## Keybind hints
 

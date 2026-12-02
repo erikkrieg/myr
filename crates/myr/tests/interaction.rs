@@ -363,66 +363,110 @@ fn placement_stays_inside_even_tiny_or_offset_viewports() {
     }
 }
 #[test]
-fn table_uses_row_styling_without_marker_columns() {
+fn table_marks_full_rows_with_colors_and_no_extra_cursor() {
     for color in [true, false] {
-        let theme = Theme::new(color);
-        let table = Table::new(
-            vec![
-                Column::text("Name", |r: &Vec<ratatui::text::Line<'static>>| r[0].clone())
-                    .unsortable(),
-                Column::value("Count", |r: &Vec<ratatui::text::Line<'static>>| {
-                    r[1].clone()
-                })
-                .unsortable(),
-            ],
-            vec![(
-                1,
+        for palette in [
+            myr::theme::BuiltinTheme::Terminal,
+            myr::theme::BuiltinTheme::Lavender,
+            myr::theme::BuiltinTheme::Slate,
+            myr::theme::BuiltinTheme::Paper,
+        ] {
+            let theme = Theme::builtin(palette, color);
+            let table = Table::new(
                 vec![
-                    theme.line("Aster", Role::Text),
-                    theme.line("12", Role::Muted),
+                    Column::text("Name", |_: &u8| "Aster".into())
+                        .role(Role::Text)
+                        .unsortable(),
+                    Column::value("Count", |_: &u8| "12".into())
+                        .role(Role::Warning)
+                        .unsortable(),
                 ],
-            )],
-            None,
-        )
-        .unwrap();
-        let mut rows = Rows::new(vec![1]).unwrap();
-        rows.toggle();
-        let mut terminal = Terminal::new(TestBackend::new(80, 8)).unwrap();
-        terminal
-            .draw(|frame| {
-                table.render(frame, frame.area(), &mut rows, true, theme);
-            })
+                vec![(1, 1), (2, 2), (3, 3)],
+                Some(vec!["Total".into(), "36".into()]),
+            )
             .unwrap();
-        let buffer = terminal.backend().buffer();
-        for x in 0..80 {
-            assert_eq!(
-                buffer[(x, 2)].bg,
-                if color {
-                    Color::Rgb(43, 39, 63)
-                } else {
-                    Color::White
-                },
-                "cell {x}"
+            let mut rows = Rows::new(vec![1, 2, 3]).unwrap();
+            rows.mark(1);
+            rows.mark(2);
+            let mut terminal = Terminal::new(TestBackend::new(80, 8)).unwrap();
+            for focused in [true, false] {
+                for current in [Motion::First, Motion::Last] {
+                    rows.move_cursor(current);
+                    terminal
+                        .draw(|frame| {
+                            table.render(frame, frame.area(), &mut rows, focused, theme);
+                        })
+                        .unwrap();
+                    let buffer = terminal.backend().buffer();
+                    for y in 2..5 {
+                        let cursor = focused && y == rows.cursor() as u16 + 2;
+                        let marked = y < 4;
+                        assert_eq!(buffer[(0, y)].symbol(), "A");
+                        for x in 0..80 {
+                            assert_eq!(
+                                buffer[(x, y)].bg,
+                                if marked || cursor {
+                                    theme.cursor().bg.unwrap()
+                                } else {
+                                    Color::Reset
+                                }
+                            );
+                        }
+                        if marked {
+                            let selected = if color {
+                                theme.style(Role::Accent).fg.unwrap()
+                            } else {
+                                Color::Black
+                            };
+                            assert_eq!(buffer[(0, y)].fg, selected);
+                            assert_eq!(buffer[(78, y)].fg, selected);
+                        } else if color {
+                            assert_eq!(buffer[(78, y)].fg, theme.style(Role::Warning).fg.unwrap());
+                        }
+                    }
+                    assert_eq!(buffer[(0, 0)].symbol(), "N");
+                    assert_eq!(buffer[(0, 2)].symbol(), "A");
+                    assert_eq!(buffer[(79, 0)].symbol(), "t");
+                    assert_eq!(buffer[(79, 7)].symbol(), "6");
+                    assert_eq!(rows.row_at(Position::new(0, 2)), Some(&1));
+                    assert_eq!(rows.marked(), &BTreeSet::from([1, 2]));
+                    assert!(!buffer[(0, 3)].modifier.contains(Modifier::BOLD));
+                }
+            }
+            rows.clear_marks();
+            rows.move_cursor(Motion::First);
+            rows.begin_visual();
+            rows.move_cursor(Motion::Down(1));
+            terminal
+                .draw(|frame| {
+                    table.render(frame, frame.area(), &mut rows, true, theme);
+                })
+                .unwrap();
+            assert!(rows.marked().is_empty());
+            for y in 2..4 {
+                assert_eq!(
+                    terminal.backend().buffer()[(0, y)].bg,
+                    theme.cursor().bg.unwrap()
+                );
+                assert_eq!(terminal.backend().buffer()[(0, y)].symbol(), "A");
+            }
+            rows.cancel_visual();
+            terminal
+                .draw(|frame| {
+                    table.render(frame, frame.area(), &mut rows, true, theme);
+                })
+                .unwrap();
+            assert_eq!(terminal.backend().buffer()[(0, 0)].symbol(), "N");
+            assert_eq!(terminal.backend().buffer()[(0, 2)].symbol(), "A");
+            assert!(
+                !terminal
+                    .backend()
+                    .buffer()
+                    .content
+                    .iter()
+                    .any(|cell| matches!(cell.symbol(), "›" | "✓"))
             );
         }
-        assert_eq!(buffer[(0, 0)].symbol(), "N");
-        assert_eq!(buffer[(0, 2)].symbol(), "A");
-        assert!(
-            !buffer
-                .content
-                .iter()
-                .any(|cell| matches!(cell.symbol(), "›" | "✓"))
-        );
-        assert!(buffer[(0, 2)].modifier.contains(Modifier::BOLD));
-        assert_eq!(
-            buffer[(0, 2)].fg,
-            if color { Color::Magenta } else { Color::Black }
-        );
-        assert_eq!(buffer[(78, 2)].modifier.contains(Modifier::DIM), color);
-        assert_eq!(
-            buffer[(78, 2)].fg,
-            if color { Color::Reset } else { Color::DarkGray }
-        );
     }
 }
 #[test]
