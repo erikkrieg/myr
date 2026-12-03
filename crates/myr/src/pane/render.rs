@@ -1,6 +1,6 @@
 use super::{PaneHost, Presentation};
 use crate::{
-    focus::{Focus, PaneId},
+    focus::{Focus, PaneId, Target},
     layout::{ArrangeError, ResolvedScreen},
     theme::Theme,
 };
@@ -19,7 +19,7 @@ use ratatui::{
 /// draw callback can borrow the application's state freely. Rebuild each frame.
 #[must_use]
 pub struct PaneFrame {
-    fixed: Vec<(PaneId, Rect)>,
+    fixed: Vec<Target>,
     floating: Option<(PaneId, Rect)>,
     focused: PaneId,
     error: Option<ArrangeError>,
@@ -49,6 +49,13 @@ impl PaneRender {
     }
 }
 impl PaneFrame {
+    /// Fixed panes in draw order, including non-focusable panes. Excludes the
+    /// active float. Empty when the fixed layout cannot fit. Composite app content
+    /// can inspect these rectangles without arranging the layout a second time.
+    pub fn fixed_targets(&self) -> &[Target] {
+        &self.fixed
+    }
+
     /// A failed fixed layout does not prevent an active floating pane from drawing.
     /// The app can paint its own resize message before calling `draw`.
     pub fn error(&self) -> Option<&ArrangeError> {
@@ -63,8 +70,11 @@ impl PaneFrame {
         entered: bool,
         mut draw: impl FnMut(&mut Frame, PaneRender),
     ) {
-        for &(id, area) in &self.fixed {
-            draw(frame, self.pane(id, area, frame.area(), theme, entered));
+        for target in &self.fixed {
+            draw(
+                frame,
+                self.pane(target.id, target.area, frame.area(), theme, entered),
+            );
         }
         if let Some((id, area)) = self.floating {
             frame.render_widget(Clear, area);
@@ -104,7 +114,7 @@ impl<W> PaneHost<W> {
         focus: &mut Focus,
     ) -> PaneFrame {
         let (fixed, error) = match self.arrange(screen.layout(), terminal, area, focus) {
-            Ok(targets) => (targets.into_iter().map(|t| (t.id, t.area)).collect(), None),
+            Ok(targets) => (targets, None),
             Err(error) => (Vec::new(), Some(error)),
         };
         let floating = self.floating().and_then(|id| {

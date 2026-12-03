@@ -314,6 +314,11 @@ panes.draw(frame, theme, entered, |frame, render| self.draw_pane(frame, render))
 headers and footers. `terminal_size` is the full terminal size used by layout
 conditions. Prepare a fresh frame on every draw.*
 
+For composite content that needs several pane rectangles together,
+`panes.fixed_targets()` exposes the prepared geometry, including passive panes.
+It excludes the active float and is empty if the fixed layout cannot fit. Reuse
+these targets instead of arranging again or reading only focusable panes from `Focus`.
+
 Inside `draw_pane`, use `PaneRender::draw_builtin` with `layout-config` enabled:
 
 ```rust,ignore

@@ -55,6 +55,9 @@ fn pane_render_orders_and_clears_float_and_registers_both_focus_scopes() {
             frame.render_widget(Paragraph::new("header"), Rect::new(0, 0, 120, 1));
             let panes = host.prepare(screen, frame.area().as_size(), content, &mut focus);
             assert!(panes.error().is_none());
+            assert_eq!(panes.fixed_targets().len(), 1);
+            assert_eq!(panes.fixed_targets()[0].id, BODY);
+            assert_eq!(panes.fixed_targets()[0].area, Rect::new(3, 2, 45, 26));
             panes.draw(frame, Theme::new(false), true, |frame, pane| {
                 let p = pane.presentation;
                 seen.push((pane.id, p.area, p.focused, p.active));
@@ -116,6 +119,7 @@ fn pane_render_keeps_float_on_small_layout_and_updates_empty_geometry() {
     for area in [Rect::new(3, 2, 8, 5), Rect::new(3, 2, 0, 0)] {
         let panes = host.prepare(screen, Size::new(20, 10), area, &mut focus);
         assert!(panes.error().is_some());
+        assert!(panes.fixed_targets().is_empty());
         assert_eq!(focus.target_at(Position::new(3, 2)), None);
         let mut seen = Vec::new();
         terminal
@@ -178,24 +182,31 @@ fn pane_render_routes_builtins_and_leaves_custom_chrome_to_app() {
     let mut app_calls = Vec::new();
     terminal
         .draw(|frame| {
-            host.prepare(&screen, frame.area().as_size(), frame.area(), &mut focus)
-                .draw(frame, theme, true, |frame, render| {
-                    let settings = screen.pane(render.id).unwrap();
-                    if let Some(result) =
-                        render.draw_builtin(frame, settings, &mut session, Some(&mut utilities))
-                    {
-                        result.unwrap();
-                        return;
-                    }
-                    app_calls.push(render.id);
-                    let pane = render
-                        .presentation
-                        .pane(settings)
-                        .title_right(theme.line("loaded", Role::Muted))
-                        .footer(myr::pane::Footer::new("app footer"));
-                    let area = pane.render(frame, render.presentation.area, theme);
-                    frame.render_widget(Paragraph::new("app content"), area);
-                });
+            let panes = host.prepare(&screen, frame.area().as_size(), frame.area(), &mut focus);
+            let body = panes
+                .fixed_targets()
+                .iter()
+                .find(|target| target.id == BODY)
+                .unwrap();
+            assert!(!body.focusable);
+            assert!(!body.area.is_empty());
+            panes.draw(frame, theme, true, |frame, render| {
+                let settings = screen.pane(render.id).unwrap();
+                if let Some(result) =
+                    render.draw_builtin(frame, settings, &mut session, Some(&mut utilities))
+                {
+                    result.unwrap();
+                    return;
+                }
+                app_calls.push(render.id);
+                let pane = render
+                    .presentation
+                    .pane(settings)
+                    .title_right(theme.line("loaded", Role::Muted))
+                    .footer(myr::pane::Footer::new("app footer"));
+                let area = pane.render(frame, render.presentation.area, theme);
+                frame.render_widget(Paragraph::new("app content"), area);
+            });
         })
         .unwrap();
     assert_eq!(app_calls, [BODY]);
