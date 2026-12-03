@@ -36,7 +36,7 @@ impl Sort {
         }
     }
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SortChoice {
     pub sort: Sort,
     pub column_name: String,

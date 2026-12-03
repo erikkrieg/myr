@@ -470,3 +470,57 @@ fn sort_overlay_uses_screen_bounds_backdrop_and_final_layer() {
         assert_eq!(b.backend().buffer(), &original);
     }
 }
+
+#[test]
+fn custom_controls_share_policy_and_a_host_placed_sort_picker() {
+    use myr::table::SortPicker;
+    let mut session = widget().session;
+    let options = TableOptions {
+        multi_select: true,
+        ..Default::default()
+    };
+    let now = Instant::now();
+    assert!(
+        options
+            .bindings(&session, PANE)
+            .iter()
+            .any(|b| b.action == Action::Sort)
+    );
+    assert_eq!(options.hints(&session)[1].1, "Sort: Amount ↑");
+    options.event(&mut session, Event::Action(Action::Filter, 1), now);
+    options.event(&mut session, Event::Paste("Al".into()), now);
+    assert_eq!(
+        options.event(&mut session, Event::Action(Action::Accept, 1), now),
+        Outcome::Handled
+    );
+    assert!(session.filter.is_none());
+    assert_eq!(session.picker.rows.ids(), &[1, 2]);
+    assert_eq!(
+        options.event(&mut session, Event::Action(Action::Accept, 1), now),
+        Outcome::Ignored
+    );
+    options.event(&mut session, Event::Action(Action::Toggle, 1), now);
+    let (mut dialog, selection) = SortPicker::new(PANE, "order", &session)
+        .unwrap()
+        .into_parts();
+    assert_eq!(dialog.picker.rows.current(), Some(&0));
+    let area = Rect::new(3, 4, 40, 10);
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    terminal
+        .draw(|frame| dialog.render(frame, area, Theme::new(true)))
+        .unwrap();
+    assert!(text(&terminal).contains("order"));
+    assert!(dialog.picker.rows.row_at(Position::new(5, 6)).is_some());
+    dialog.action(Action::Down);
+    let myr::choice::ChoiceResult::Accept(index) = dialog.action(Action::Accept) else {
+        panic!("Sort choice");
+    };
+    selection.apply(&mut session, index).unwrap();
+    assert_eq!(session.picker.rows.ids(), &[2, 1]);
+    assert_eq!(session.picker.query.value(), "Al");
+    assert!(session.picker.rows.is_marked(&1));
+    assert!(selection.apply(&mut session, 99).is_err());
+    session.table.set_sorting_enabled(false).unwrap();
+    assert!(selection.apply(&mut session, 0).is_err());
+    assert!(SortPicker::new(PANE, "order", &session).is_none());
+}

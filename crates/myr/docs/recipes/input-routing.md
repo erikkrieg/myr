@@ -165,3 +165,26 @@ command handling; the no-argument toggle uses the existing `session.action` path
 `ConfigRuntime::poll` returns the resulting candidate for host validation and
 publication, and reports save errors. Users can always switch by editing their
 `.myr` file instead.
+
+## Custom table controls
+
+Use `TableWidget` for the complete table presentation. When an app combines table
+controls with report-specific controls, keep a `TableSession` and reuse the same
+policy through `TableOptions`:
+
+| Method | Use |
+| --- | --- |
+| `options.bindings(&session, pane)` | Active bindings for dispatch, help and commands |
+| `options.hints(&session)` | Filter and sort labels for the app's control row |
+| `options.event(&mut session, event, now)` | Row/filter actions with disabled actions suppressed |
+| `SortPicker::new(pane, title, &session)` | Sort choices with the current order selected |
+
+`Action::Sort` is returned as ignored by `options.event`; the host opens the
+picker in its normal pane or overlay. `SortPicker::into_parts` provides a
+`ChoiceDialog` and `SortSelection`. Route the dialog normally, then pass its
+accepted index to `selection.apply(&mut session, index)`. This rejects stale
+choices after a schema change and preserves the query and marked rows.
+
+Filter input placement remains independent: use `InputArea` with pane or screen
+scope. Custom controls own their hit rectangles. Application filters still query
+app-owned data through `Filtering::Application`; Myr does not fetch records.

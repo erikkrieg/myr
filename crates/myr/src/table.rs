@@ -1,7 +1,7 @@
 mod selection_events;
 pub use selection_events::{SelectionEvent, SelectionTable};
 mod composition;
-pub use composition::{TableOptions, TableWidget};
+pub use composition::{SortPicker, SortSelection, TableOptions, TableWidget};
 mod settings;
 pub use settings::{ColumnInfo, TableSettings};
 mod session;
@@ -265,6 +265,10 @@ impl<Id: Ord + Clone> Table<Id> {
                     .unwrap_or(0),
             })
             .collect();
+    }
+    /// Retained totals in column order, before theme resolution and column projection.
+    pub fn footer_cells(&self) -> &[Vec<Cell>] {
+        &self.footer
     }
     fn footer_height(&self) -> usize {
         self.footer

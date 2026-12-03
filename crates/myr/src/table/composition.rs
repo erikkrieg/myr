@@ -1,4 +1,4 @@
-use super::{Sort, Table, TableSession, sort_binding};
+use super::{Table, TableSession, sort_binding};
 use crate::{
     Widget,
     choice::{ChoiceDialog, ChoiceResult},
@@ -40,11 +40,180 @@ impl Default for TableOptions {
     }
 }
 
+impl TableOptions {
+    pub fn sorting_enabled<Id: Ord + Clone>(&self, session: &TableSession<Id>) -> bool {
+        self.sorting && session.table.sorting_enabled()
+    }
+    /// Shared row/filter/sort actions for a custom table presentation and its help.
+    pub fn bindings<Id: Ord + Clone>(
+        &self,
+        session: &TableSession<Id>,
+        pane: PaneId,
+    ) -> Vec<Binding> {
+        let mut bindings: Vec<_> = Keymap::standard()
+            .into_iter()
+            .filter(|b| b.kind == Some(Kind::Rows))
+            .filter(|b| match b.action {
+                Action::Filter => self.filtering,
+                Action::Toggle | Action::Visual => self.multi_select,
+                Action::Accept => self.activate,
+                _ => true,
+            })
+            .map(|b| b.pane(pane))
+            .collect();
+        if self.sorting_enabled(session) {
+            bindings.push(sort_binding(pane));
+        }
+        bindings.push(
+            Binding::new(
+                vec![Key::code(KeyCode::Esc)],
+                Action::Escape,
+                "Cancel table interaction",
+            )
+            .pane(pane)
+            .command_scope(CommandScope::Pane)
+            .modes(&[Mode::Normal, Mode::Visual, Mode::Filter]),
+        );
+        for binding in &mut bindings {
+            if binding.action == Action::Accept {
+                binding.modes.retain(|mode| *mode != Mode::Filter);
+            }
+        }
+        if self.filtering {
+            bindings.push(
+                Binding::new(
+                    vec![Key::code(KeyCode::Enter)],
+                    Action::Accept,
+                    "Accept filter",
+                )
+                .pane(pane)
+                .command_scope(CommandScope::Pane)
+                .modes(&[Mode::Filter]),
+            );
+        }
+        bindings
+    }
+    /// Labels for a host-owned control row. Placement and mouse targets stay with the host.
+    pub fn hints<Id: Ord + Clone>(
+        &self,
+        session: &TableSession<Id>,
+    ) -> Vec<(&'static str, String)> {
+        let mut hints = Vec::new();
+        if self.filtering {
+            let query = session.picker.query.value();
+            hints.push((
+                "/",
+                format!("Filter: {}", if query.is_empty() { "—" } else { query }),
+            ));
+        }
+        if self.sorting_enabled(session)
+            && let Some(label) = session.table.sort_label(session.sort)
+        {
+            hints.push(("s", format!("Sort: {label}")));
+        }
+        hints
+    }
+    /// Route table actions with this policy. Sorting is a host-presented picker;
+    /// handle `Action::Sort` by opening `SortPicker` at the desired location.
+    pub fn event<Id: Ord + Clone>(
+        &self,
+        session: &mut TableSession<Id>,
+        event: Event,
+        now: Instant,
+    ) -> Outcome<Id> {
+        match event {
+            Event::Action(Action::Sort, _) => Outcome::Ignored,
+            Event::Action(Action::Filter, _) if !self.filtering => Outcome::Ignored,
+            Event::Action(Action::Toggle | Action::Visual, _) if !self.multi_select => {
+                Outcome::Ignored
+            }
+            Event::Action(Action::Accept, _) if !self.activate && session.filter.is_none() => {
+                Outcome::Ignored
+            }
+            event => session.event(event, now),
+        }
+    }
+}
+
+/// A sort chooser usable in a host's ordinary pane or overlay.
+/// Use `into_parts` when the host already routes `ChoiceDialog` interactions.
+pub struct SortPicker {
+    pub dialog: ChoiceDialog<usize>,
+    pub selection: SortSelection,
+}
+/// Captured choices checked against the current schema before applying a selection.
+pub struct SortSelection {
+    choices: Vec<super::SortChoice>,
+}
+impl SortSelection {
+    pub fn is_current<Id: Ord + Clone>(&self, session: &TableSession<Id>) -> bool {
+        session.table.sorting_enabled() && self.choices == session.table.sort_choices()
+    }
+    pub fn apply<Id: Ord + Clone>(
+        &self,
+        session: &mut TableSession<Id>,
+        index: usize,
+    ) -> Result<(), &'static str> {
+        if !self.is_current(session) {
+            return Err("Sort choices no longer match the table");
+        }
+        let choice = self.choices.get(index).ok_or("Unknown sort choice")?;
+        session.set_sort(choice.sort)
+    }
+}
+impl SortPicker {
+    pub fn new<Id: Ord + Clone>(
+        pane: PaneId,
+        title: impl Into<String>,
+        session: &TableSession<Id>,
+    ) -> Option<Self> {
+        if !session.table.sorting_enabled() {
+            return None;
+        }
+        let choices = session.table.sort_choices();
+        if choices.is_empty() {
+            return None;
+        }
+        let mut picker = Picker::new(
+            choices
+                .iter()
+                .enumerate()
+                .map(|(i, c)| Item::new(i, &c.label, ""))
+                .collect(),
+        )
+        .expect("Enumerated choices");
+        if let Some(index) = choices
+            .iter()
+            .position(|c| Some(c.sort) == session.sort.or(session.table.default_sort()))
+        {
+            picker.rows.select(&index);
+        }
+        let table = Table::new(
+            vec![super::Column::text("", |label: &String| label.clone().into()).unsortable()],
+            choices
+                .iter()
+                .enumerate()
+                .map(|(i, c)| (i, c.label.clone()))
+                .collect(),
+            None,
+        )
+        .expect("Enumerated choices")
+        .without_header();
+        Some(Self {
+            dialog: ChoiceDialog::new(pane, title, picker, table),
+            selection: SortSelection { choices },
+        })
+    }
+    pub fn into_parts(self) -> (ChoiceDialog<usize>, SortSelection) {
+        (self.dialog, self.selection)
+    }
+}
+
 /// Retained table controls, filter input and sort selection. Domain records stay in the app.
 pub struct TableWidget<Id: Ord> {
     pub session: TableSession<Id>,
     options: TableOptions,
-    sort: Option<(ChoiceDialog<usize>, Vec<Sort>)>,
+    sort: Option<SortPicker>,
     keys: Keys,
     body: Rect,
     filter_control: Rect,
@@ -92,19 +261,10 @@ impl<Id: Ord + Clone> TableWidget<Id> {
         Ok(())
     }
     fn cancel_stale_sort(&mut self) -> bool {
-        let Some((dialog, sorts)) = &self.sort else {
+        let Some(picker) = &self.sort else {
             return false;
         };
-        let choices = self.session.table.sort_choices();
-        let current = self.sorting_enabled()
-            && choices.len() == sorts.len()
-            && choices.iter().enumerate().all(|(i, choice)| {
-                choice.sort == sorts[i]
-                    && dialog
-                        .picker
-                        .item(&i)
-                        .is_some_and(|item| item.label == choice.label)
-            });
+        let current = self.sorting_enabled() && picker.selection.is_current(&self.session);
         if current {
             return false;
         }
@@ -116,51 +276,22 @@ impl<Id: Ord + Clone> TableWidget<Id> {
         if !self.sorting_enabled() {
             return;
         }
-        let choices = self.session.table.sort_choices();
-        let mut picker = Picker::new(
-            choices
-                .iter()
-                .enumerate()
-                .map(|(i, c)| Item::new(i, &c.label, ""))
-                .collect(),
-        )
-        .expect("Enumerated choices");
-        if let Some(i) = choices
-            .iter()
-            .position(|c| Some(c.sort) == self.session.sort)
-        {
-            picker.rows.select(&i);
-        }
-        let table = Table::new(
-            vec![super::Column::text("", |label: &String| label.clone().into()).unsortable()],
-            choices
-                .iter()
-                .enumerate()
-                .map(|(i, c)| (i, c.label.clone()))
-                .collect(),
-            None,
-        )
-        .expect("Enumerated choices")
-        .without_header();
-        self.sort = Some((
-            ChoiceDialog::new(PaneId("table-sort"), "sort", picker, table),
-            choices.into_iter().map(|c| c.sort).collect(),
-        ));
+        self.sort = SortPicker::new(PaneId("table-sort"), "sort", &self.session);
         self.keys.reset();
     }
     fn sort_event(&mut self, event: Event, now: Instant) -> Outcome<Id> {
-        let (dialog, sorts) = self.sort.as_mut().expect("Active sort picker");
-        let result = dialog
+        let picker = self.sort.as_mut().expect("Active sort picker");
+        let result = picker
+            .dialog
             .event(event, now)
             .message()
             .unwrap_or(ChoiceResult::None);
         match result {
             ChoiceResult::Accept(index) => {
-                if let Some(sort) = sorts.get(index) {
-                    self.session
-                        .set_sort(*sort)
-                        .expect("Choices belong to the current schema");
-                }
+                picker
+                    .selection
+                    .apply(&mut self.session, index)
+                    .expect("Choices belong to the current schema");
                 self.sort = None;
                 self.keys.reset();
             }
@@ -181,13 +312,13 @@ impl<Id: Ord + Clone> Widget for TableWidget<Id> {
     }
     fn copy_regions(&self) -> Option<Vec<ratatui::layout::Rect>> {
         Some(match &self.sort {
-            Some((dialog, _)) => dialog.picker.rows.copy_regions(),
+            Some(picker) => picker.dialog.picker.rows.copy_regions(),
             None => self.session.picker.rows.copy_regions(),
         })
     }
     fn copy_text(&self) -> Option<String> {
         Some(match &self.sort {
-            Some((dialog, _)) => dialog.table.copy_text(&dialog.picker.rows),
+            Some(picker) => picker.dialog.table.copy_text(&picker.dialog.picker.rows),
             None => self.session.table.copy_text(&self.session.picker.rows),
         })
     }
@@ -214,60 +345,19 @@ impl<Id: Ord + Clone> Widget for TableWidget<Id> {
         self.keys.reset();
     }
     fn context(&self, pane: PaneId) -> Option<Context> {
-        if let Some((dialog, _)) = &self.sort {
+        if let Some(picker) = &self.sort {
             return Some(Context {
                 pane,
-                ..dialog.context()
+                ..picker.dialog.context()
             });
         }
         self.session.context(pane)
     }
     fn bindings(&self, pane: PaneId) -> Vec<Binding> {
-        if let Some((dialog, _)) = &self.sort {
-            return dialog.bindings(pane);
+        if let Some(picker) = &self.sort {
+            return picker.dialog.bindings(pane);
         }
-        let mut bindings: Vec<_> = Keymap::standard()
-            .into_iter()
-            .filter(|b| b.kind == Some(Kind::Rows))
-            .filter(|b| match b.action {
-                Action::Filter => self.options.filtering,
-                Action::Toggle | Action::Visual => self.options.multi_select,
-                Action::Accept => self.options.activate,
-                _ => true,
-            })
-            .map(|b| b.pane(pane))
-            .collect();
-        if self.sorting_enabled() {
-            bindings.push(sort_binding(pane));
-        }
-        bindings.push(
-            Binding::new(
-                vec![Key::code(KeyCode::Esc)],
-                Action::Escape,
-                "Cancel table interaction",
-            )
-            .pane(pane)
-            .command_scope(CommandScope::Pane)
-            .modes(&[Mode::Normal, Mode::Visual, Mode::Filter]),
-        );
-        for binding in &mut bindings {
-            if binding.action == Action::Accept {
-                binding.modes.retain(|mode| *mode != Mode::Filter);
-            }
-        }
-        if self.options.filtering {
-            bindings.push(
-                Binding::new(
-                    vec![Key::code(KeyCode::Enter)],
-                    Action::Accept,
-                    "Accept filter",
-                )
-                .pane(pane)
-                .command_scope(CommandScope::Pane)
-                .modes(&[Mode::Filter]),
-            );
-        }
-        bindings
+        self.options.bindings(&self.session, pane)
     }
     fn render(&mut self, frame: &mut Frame, mut view: View) {
         self.cancel_stale_sort();
@@ -289,31 +379,16 @@ impl<Id: Ord + Clone> Widget for TableWidget<Id> {
             view.area = input.body;
         }
         let query = self.session.picker.query.value();
-        let filter_label = format!("Filter: {}", if query.is_empty() { "—" } else { query });
-        let sort_label = format!(
-            "Sort: {}",
-            self.session
-                .table
-                .sort_label(self.session.sort)
-                .unwrap_or_default()
-        );
+        let hints = self.options.hints(&self.session);
         let mut controls = Vec::new();
         let mut x = view.area.x;
-        for (enabled, key, label, rect) in [
-            (
-                self.options.filtering,
-                "/",
-                filter_label.as_str(),
-                &mut self.filter_control,
-            ),
-            (
-                self.options.sorting && self.session.table.sorting_enabled(),
-                "s",
-                sort_label.as_str(),
-                &mut self.sort_control,
-            ),
-        ] {
-            if enabled && view.area.height > 0 {
+        for (key, label) in &hints {
+            let rect = if *key == "/" {
+                &mut self.filter_control
+            } else {
+                &mut self.sort_control
+            };
+            if view.area.height > 0 {
                 if !controls.is_empty() {
                     x = x.saturating_add(3);
                 }
@@ -322,7 +397,7 @@ impl<Id: Ord + Clone> Widget for TableWidget<Id> {
                     as u16;
                 *rect = Rect::new(x, view.area.y, width, 1);
                 x = x.saturating_add(width);
-                controls.push((key, label));
+                controls.push((*key, label.as_str()));
             }
         }
         if !controls.is_empty() {
@@ -359,15 +434,15 @@ impl<Id: Ord + Clone> Widget for TableWidget<Id> {
             input.render(frame, &filter.input, "/ ", view.focused, view.theme);
         }
         if view.focused
-            && let Some((dialog, sorts)) = &mut self.sort
+            && let Some(picker) = &mut self.sort
         {
             self.sort_area = Placement::Center {
                 width: 64,
-                height: (sorts.len() + 5).min(24) as u16,
+                height: (picker.selection.choices.len() + 5).min(24) as u16,
             }
             .area(frame.area());
             pane::overlays::draw(frame, self.sort_area, |frame, area| {
-                dialog.render(frame, area, view.theme);
+                picker.dialog.render(frame, area, view.theme);
             });
         }
     }
@@ -412,16 +487,6 @@ impl<Id: Ord + Clone> Widget for TableWidget<Id> {
                 self.open_sort();
                 Outcome::Handled
             }
-            Event::Action(Action::Sort, _) => Outcome::Ignored,
-            Event::Action(Action::Filter, _) if !self.options.filtering => Outcome::Ignored,
-            Event::Action(Action::Toggle | Action::Visual, _) if !self.options.multi_select => {
-                Outcome::Ignored
-            }
-            Event::Action(Action::Accept, _)
-                if !self.options.activate && self.session.filter.is_none() =>
-            {
-                Outcome::Ignored
-            }
             Event::Mouse(mouse) if self.session.filter.is_none() => {
                 let point = Position::new(mouse.column, mouse.row);
                 if mouse.kind == MouseEventKind::Down(MouseButton::Left) {
@@ -446,7 +511,7 @@ impl<Id: Ord + Clone> Widget for TableWidget<Id> {
                 }
                 Outcome::Ignored
             }
-            event => self.session.event(event, now),
+            event => self.options.event(&mut self.session, event, now),
         }
     }
 }
