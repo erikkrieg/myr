@@ -1,4 +1,5 @@
 //! File selection over host-supplied listings; no filesystem access or file policy.
+mod widget;
 use crate::{
     choice::{ChoiceDialog, ChoiceResult},
     focus::{Context, Mode, PaneId},
@@ -21,6 +22,7 @@ pub struct Entry {
     pub label: String,
     pub directory: bool,
 }
+#[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
     None,
     Browse(String),
@@ -36,6 +38,8 @@ pub struct FileBrowser {
     marked: BTreeSet<PathBuf>,
     path: Option<TextInput>,
     help: bool,
+    settings: crate::choice::ChoiceSettings,
+    keys: crate::keys::Keys,
 }
 impl FileBrowser {
     pub fn new(pane: PaneId, selected: Vec<PathBuf>, theme: Theme) -> Self {
@@ -58,6 +62,8 @@ impl FileBrowser {
             marked: selected.into_iter().collect(),
             path: None,
             help: false,
+            settings: Default::default(),
+            keys: Default::default(),
         }
         .with_entries(vec![], theme)
     }
@@ -219,7 +225,10 @@ impl FileBrowser {
                 ("Enter/l", "Open directory or accept files"),
                 ("h", "Parent directory"),
                 ("o", "Enter a path"),
-                ("y", "Confirm marked files, including hidden ones"),
+                (
+                    ":confirmFiles",
+                    "Confirm marked files, including hidden ones",
+                ),
                 ("Esc", "Cancel"),
             ]
             .map(|(key, label)| view.theme.hint_line(&[(key, label)]));
@@ -323,6 +332,180 @@ mod tests {
         browser.paste("~/Downloads");
         assert!(
             matches!(browser.action(Action::Accept),Outcome::Browse(path) if path=="~/Downloads")
+        );
+    }
+    #[test]
+    fn widget_routes_path_filter_and_hidden_file_selection_without_io() {
+        use crate::{
+            Widget,
+            focus::{Focus, Kind, Target},
+            interaction::{InputDispatcher, InputResult},
+            keys::Keymap,
+            pane::{Pane, PaneHost},
+            widget::Event,
+        };
+        use crossterm::event::{
+            KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+        };
+        use ratatui::{Terminal, backend::TestBackend};
+        use std::time::Instant;
+        let pane = PaneId("files");
+        let theme = Theme::new(false);
+        let mut browser = FileBrowser::new(pane, vec![], theme);
+        browser.replace(
+            "/docs".into(),
+            vec![entry("/docs/nested", true), entry("/docs/a.csv", false)],
+            theme,
+        );
+        let mut input = InputDispatcher::new(Keymap::new(vec![]).unwrap());
+        let mut focus = Focus::new(vec![Target::new(pane, Kind::List)], pane).unwrap();
+        let mut host = PaneHost::<()>::default();
+        let dispatch = |browser: &mut FileBrowser,
+                        input: &mut InputDispatcher,
+                        host: &mut PaneHost<()>,
+                        focus: &mut Focus,
+                        event| {
+            input
+                .event(host, focus, browser, event, Instant::now())
+                .unwrap()
+        };
+        let key = |code| Event::Key(KeyEvent::new(code, KeyModifiers::NONE));
+        assert_eq!(
+            dispatch(
+                &mut browser,
+                &mut input,
+                &mut host,
+                &mut focus,
+                key(KeyCode::Enter)
+            ),
+            InputResult::Message(Outcome::Browse("/docs/nested".into()))
+        );
+        browser
+            .dialog
+            .picker
+            .rows
+            .select(&PathBuf::from("/docs/a.csv"));
+        dispatch(
+            &mut browser,
+            &mut input,
+            &mut host,
+            &mut focus,
+            key(KeyCode::Char(' ')),
+        );
+        dispatch(
+            &mut browser,
+            &mut input,
+            &mut host,
+            &mut focus,
+            key(KeyCode::Char('/')),
+        );
+        dispatch(
+            &mut browser,
+            &mut input,
+            &mut host,
+            &mut focus,
+            Event::Paste("missing".into()),
+        );
+        assert_eq!(
+            dispatch(
+                &mut browser,
+                &mut input,
+                &mut host,
+                &mut focus,
+                key(KeyCode::Enter)
+            ),
+            InputResult::Handled
+        );
+        assert_eq!(browser.copy_text().as_deref(), Some("/docs/a.csv"));
+        assert!(
+            browser
+                .commands()
+                .iter()
+                .any(|command| command.action == Action::Custom("confirmFiles"))
+        );
+        assert_eq!(
+            dispatch(
+                &mut browser,
+                &mut input,
+                &mut host,
+                &mut focus,
+                Event::Action(Action::Custom("confirmFiles"), 1)
+            ),
+            InputResult::Message(Outcome::Accept(vec!["/docs/a.csv".into()]))
+        );
+        browser.replace("/docs".into(), vec![entry("/docs/a.csv", false)], theme);
+        let mut terminal = Terminal::new(TestBackend::new(40, 10)).unwrap();
+        focus.set_area(pane, Rect::new(0, 0, 40, 10));
+        terminal
+            .draw(|frame| {
+                Pane::new("files")
+                    .with_widget(&mut browser)
+                    .draw(frame, frame.area(), theme)
+            })
+            .unwrap();
+        let position = (0..10)
+            .flat_map(|y| (0..40).map(move |x| Position::new(x, y)))
+            .find(|p| browser.dialog.picker.rows.row_at(*p).is_some())
+            .unwrap();
+        let mouse = Event::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: position.x,
+            row: position.y,
+            modifiers: KeyModifiers::NONE,
+        });
+        dispatch(
+            &mut browser,
+            &mut input,
+            &mut host,
+            &mut focus,
+            mouse.clone(),
+        );
+        assert!(browser.marked.is_empty());
+        dispatch(
+            &mut browser,
+            &mut input,
+            &mut host,
+            &mut focus,
+            key(KeyCode::Char('o')),
+        );
+        assert_eq!(browser.context().mode, Mode::Insert);
+        dispatch(
+            &mut browser,
+            &mut input,
+            &mut host,
+            &mut focus,
+            Event::Key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL)),
+        );
+        dispatch(
+            &mut browser,
+            &mut input,
+            &mut host,
+            &mut focus,
+            Event::Paste("~/Downloads".into()),
+        );
+        assert_eq!(
+            dispatch(&mut browser, &mut input, &mut host, &mut focus, mouse),
+            InputResult::Ignored
+        );
+        assert_eq!(
+            dispatch(
+                &mut browser,
+                &mut input,
+                &mut host,
+                &mut focus,
+                key(KeyCode::Enter)
+            ),
+            InputResult::Message(Outcome::Browse("~/Downloads".into()))
+        );
+        assert_eq!(
+            dispatch(
+                &mut browser,
+                &mut input,
+                &mut host,
+                &mut focus,
+                key(KeyCode::Esc)
+            ),
+            InputResult::Message(Outcome::Close)
         );
     }
 }
