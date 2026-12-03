@@ -160,6 +160,18 @@ content widths cover all cached rows and flexible columns share spare space equa
 Viewport sizing can move column boundaries when scrolling, filtering or resizing.
 It uses cached cells; it does not reformat data, sort rows or change selection.
 
+## Keep column widths stable across filters
+
+Use `Table::fit_dataset_columns()` when rows of different lengths should stay
+aligned as you scroll or filter. It measures all cached rows and the current
+footers once and reserves two columns for the scrollbar. Resizing the pane
+can still change the layout.
+
+Set a representative widest footer before fitting. Later footer updates use
+the same widths and may clip longer values. Call `fit_dataset_columns()` again
+to measure a new dataset or a wider footer. If you project a subset of the
+columns, their measurements follow them.
+
 ## Keep totals aligned
 
 `Table::with_footer_rows` accepts one styled cell per column, per total row.

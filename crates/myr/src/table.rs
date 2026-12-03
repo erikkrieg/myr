@@ -36,6 +36,13 @@ pub enum Width {
     Flexible { min: usize },
     Content,
 }
+#[derive(Clone, Debug, Default)]
+enum ColumnSizing {
+    #[default]
+    Default,
+    Viewport,
+    Dataset(Vec<usize>),
+}
 #[derive(Clone, Debug)]
 pub struct Table<Id: Ord> {
     columns: Vec<column::Layout>,
@@ -46,7 +53,7 @@ pub struct Table<Id: Ord> {
     sort_ranks: Vec<Option<BTreeMap<Id, usize>>>,
     default_sort: Option<Sort>,
     sorting_enabled: bool,
-    fit_viewport: bool,
+    sizing: ColumnSizing,
 }
 impl<Id: Ord + Clone> Table<Id> {
     pub fn new<R>(
@@ -120,7 +127,7 @@ impl<Id: Ord + Clone> Table<Id> {
             sort_ranks,
             default_sort,
             sorting_enabled: true,
-            fit_viewport: false,
+            sizing: ColumnSizing::Default,
         };
         table.measure_columns();
         Ok(table)
@@ -153,7 +160,18 @@ impl<Id: Ord + Clone> Table<Id> {
     /// Fit columns to cached cells in the current viewport, headers and totals.
     /// Widths may change as the user scrolls; row identity and sorting are unchanged.
     pub fn fit_viewport_columns(mut self) -> Self {
-        self.fit_viewport = true;
+        self.sizing = ColumnSizing::Viewport;
+        self
+    }
+    /// Fit to all retained cells and current footers, with a permanent scrollbar gutter.
+    /// Scrolling, filtering and later footer updates preserve this sizing demand.
+    /// Supply footer sizing bounds before calling; later wider values use normal clipping.
+    /// Call again after replacing the dataset to capture new demand. Pane resizing still
+    /// reallocates available space, and column projections retain the corresponding demand.
+    pub fn fit_dataset_columns(mut self) -> Self {
+        self.sizing = ColumnSizing::Dataset(
+            self.content_widths(self.rows.values().chain(self.footer.iter())),
+        );
         self
     }
     pub fn without_sorting(mut self) -> Self {
@@ -207,6 +225,9 @@ impl<Id: Ord + Clone> Table<Id> {
             return Err("Default sort column must be sortable");
         }
         self.columns = indices.iter().map(|i| self.columns[*i].clone()).collect();
+        if let ColumnSizing::Dataset(widths) = &mut self.sizing {
+            *widths = indices.iter().map(|i| widths[*i]).collect();
+        }
         self.sort_ranks = indices
             .iter()
             .map(|i| self.sort_ranks[*i].clone())
@@ -230,6 +251,7 @@ impl<Id: Ord + Clone> Table<Id> {
     /// Replace totals with semantic cells, resolving roles against the theme on each draw.
     /// Each row must have one cell per column. Footer cells participate in column sizing,
     /// follow column alignment and projection, and are excluded from row selection and copying.
+    /// Dataset fitting retains its captured demand until [`Self::fit_dataset_columns`] is called again.
     pub fn with_footer_cells(mut self, rows: Vec<Vec<Cell>>) -> Result<Self, &'static str> {
         if rows.iter().any(|row| row.len() != self.columns.len()) {
             return Err("Footer and column lengths differ");
@@ -254,6 +276,15 @@ impl<Id: Ord + Clone> Table<Id> {
                     .unwrap_or(0),
             })
             .collect();
+    }
+    fn content_widths<'a>(&self, rows: impl Iterator<Item = &'a Vec<Cell>>) -> Vec<usize> {
+        let mut widths = vec![0; self.columns.len()];
+        for row in rows {
+            for (width, cell) in widths.iter_mut().zip(row) {
+                *width = (*width).max(cell.width());
+            }
+        }
+        widths
     }
     /// Retained totals in column order, before theme resolution and column projection.
     pub fn footer_cells(&self) -> &[Vec<Cell>] {
@@ -366,28 +397,34 @@ impl<Id: Ord + Clone> Table<Id> {
             area.width,
             body_height as u16,
         );
-        let area = ScrollMetrics {
-            offset: 0,
-            visible: body_height,
-            total: state.ids().len(),
-        }
-        .content_area(area);
-        let range = state.viewport(body_height);
-        let mut desired = vec![0; self.columns.len()];
-        if self.fit_viewport {
-            for row in state.ids()[range.clone()]
-                .iter()
-                .filter_map(|id| self.rows.get(id))
-                .chain(self.footer.iter())
-            {
-                for (width, cell) in desired.iter_mut().zip(row) {
-                    *width = (*width).max(cell.width());
-                }
+        let area = if matches!(self.sizing, ColumnSizing::Dataset(_)) {
+            Rect {
+                width: area.width.saturating_sub(2),
+                ..area
             }
-        }
+        } else {
+            ScrollMetrics {
+                offset: 0,
+                visible: body_height,
+                total: state.ids().len(),
+            }
+            .content_area(area)
+        };
+        let range = state.viewport(body_height);
+        let desired = match &self.sizing {
+            ColumnSizing::Default => vec![],
+            ColumnSizing::Dataset(widths) => widths.clone(),
+            ColumnSizing::Viewport => self.content_widths(
+                state.ids()[range.clone()]
+                    .iter()
+                    .filter_map(|id| self.rows.get(id))
+                    .chain(self.footer.iter()),
+            ),
+        };
+        let fit_content = !matches!(self.sizing, ColumnSizing::Default);
         let mut active: Vec<_> = (0..self.columns.len()).collect();
         let mut widths = self.widths.clone();
-        if self.fit_viewport {
+        if fit_content {
             for (i, column) in self.columns.iter().enumerate() {
                 if matches!(column.width, Width::Content) {
                     widths[i] = desired[i];
@@ -418,7 +455,7 @@ impl<Id: Ord + Clone> Table<Id> {
             .filter(|i| matches!(self.columns[*i].width, Width::Flexible { .. }))
             .collect();
         let mut extra = area.width as usize - total(&active, &widths);
-        if self.fit_viewport {
+        if fit_content {
             while extra > 0 {
                 let hungry = flexible
                     .iter()

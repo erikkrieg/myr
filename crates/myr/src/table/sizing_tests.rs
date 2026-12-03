@@ -7,6 +7,113 @@ use ratatui::{Terminal, backend::TestBackend};
 use std::cell::Cell as Counter;
 
 #[test]
+fn dataset_sizing_keeps_columns_stable_through_scroll_filter_and_footer_changes() {
+    fn draw(
+        table: &Table<usize>,
+        rows: &mut crate::selection::Rows<usize>,
+        width: u16,
+    ) -> Vec<String> {
+        let mut terminal = Terminal::new(TestBackend::new(width, 6)).unwrap();
+        terminal
+            .draw(|frame| {
+                table.render(frame, frame.area(), rows, true, Theme::new(true));
+            })
+            .unwrap();
+        terminal
+            .backend()
+            .buffer()
+            .content
+            .chunks(usize::from(width))
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect())
+            .collect()
+    }
+    let table = Table::new(
+        vec![
+            Column::text("Description", |row: &[String; 3]| row[0].clone().into())
+                .sort_by(|row| row[0].clone())
+                .default_sort(Direction::Ascending)
+                .width(Width::Flexible { min: 12 }),
+            Column::text("Account", |row: &[String; 3]| row[1].clone().into())
+                .unsortable()
+                .width(Width::Flexible { min: 8 }),
+            Column::value("Value", |row: &[String; 3]| row[2].clone().into()).unsortable(),
+        ],
+        (0..8)
+            .map(|i| {
+                (
+                    i,
+                    [
+                        format!("Entry {i}"),
+                        if i == 0 {
+                            "A long account name".into()
+                        } else {
+                            "Short".into()
+                        },
+                        "25.00 CAD".into(),
+                    ],
+                )
+            })
+            .collect(),
+        None,
+    )
+    .unwrap()
+    .with_footer_rows(vec![vec![
+        "Total".into(),
+        Line::default(),
+        "-999,999.99 CAD".into(),
+    ]])
+    .unwrap()
+    .fit_dataset_columns()
+    .with_footer_rows(vec![vec![
+        "Total".into(),
+        Line::default(),
+        "200.00 CAD".into(),
+    ]])
+    .unwrap();
+    for width in [60, 100] {
+        let mut rows = crate::selection::Rows::new((0..8).collect()).unwrap();
+        rows.mark(0);
+        let before = draw(&table, &mut rows, width);
+        rows.move_cursor(Motion::Last);
+        assert_eq!(draw(&table, &mut rows, width)[0], before[0]);
+        rows.set_visible(vec![7]).unwrap();
+        let filtered = table
+            .clone()
+            .with_footer_rows(vec![vec![
+                "Total".into(),
+                Line::default(),
+                "25.00 CAD".into(),
+            ]])
+            .unwrap();
+        let after = draw(&filtered, &mut rows, width);
+        assert_eq!(after[0], before[0]);
+        assert!(after[5].contains("25.00 CAD") && !after[5].contains("200.00"));
+        assert!(rows.marked().contains(&0));
+        assert_eq!(rows.current(), Some(&7));
+        rows.set_visible(vec![]).unwrap();
+        assert_eq!(draw(&filtered, &mut rows, width)[0], before[0]);
+    }
+    let mut settings = table
+        .layout_settings(false)
+        .resolve(table.layout_defaults())
+        .unwrap()
+        .get::<TableSettings>()
+        .unwrap()
+        .clone();
+    settings.columns.value = vec!["Value".into(), "Description".into()];
+    let projected = table.with_layout(&settings).unwrap();
+    let mut rows = crate::selection::Rows::new((0..8).collect()).unwrap();
+    let before = draw(&projected, &mut rows, 60);
+    rows.set_visible(vec![7]).unwrap();
+    let filtered = projected
+        .with_footer_rows(vec![vec!["25.00 CAD".into(), "Total".into()]])
+        .unwrap();
+    assert_eq!(draw(&filtered, &mut rows, 60)[0], before[0]);
+    let remeasured = filtered.fit_dataset_columns();
+    assert_ne!(draw(&remeasured, &mut rows, 60)[0], before[0]);
+}
+
+#[test]
 fn viewport_sizing_reclaims_hidden_content_without_reformatting_or_losing_state() {
     let formats = Counter::new(0);
     let wide = "Offscreen ".repeat(16);
