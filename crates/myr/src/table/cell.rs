@@ -1,64 +1,15 @@
-use crate::theme::{Role, Theme};
-use ratatui::text::{Line, Span};
-
-/// Formatted content whose semantic colors are resolved only when drawn.
-#[derive(Clone, Debug)]
-pub struct Cell {
-    line: Line<'static>,
-    roles: Vec<Option<Role>>,
-}
-impl From<Line<'static>> for Cell {
-    fn from(line: Line<'static>) -> Self {
-        Self {
-            roles: vec![None; line.spans.len()],
-            line,
-        }
-    }
-}
-impl Cell {
-    pub fn new(line: impl Into<Line<'static>>, role: Role) -> Self {
-        Self::from(line.into()).role(role)
-    }
-    /// Preserve per-span modifiers while resolving each span's semantic color.
-    pub fn spans(spans: impl IntoIterator<Item = (Span<'static>, Role)>) -> Self {
-        let (spans, roles): (Vec<_>, Vec<_>) = spans
-            .into_iter()
-            .map(|(span, role)| (span, Some(role)))
-            .unzip();
-        Self {
-            line: Line::from(spans),
-            roles,
-        }
-    }
-    pub fn role(mut self, role: Role) -> Self {
-        self.roles.fill(Some(role));
-        self
-    }
-    pub(crate) fn plain_text(&self) -> String {
-        self.line.to_string()
-    }
-    pub(crate) fn width(&self) -> usize {
-        self.line.width()
-    }
-    pub(crate) fn resolve(&self, theme: Theme) -> Line<'static> {
-        let mut line = self.line.clone();
-        for (span, role) in line.spans.iter_mut().zip(&self.roles) {
-            if let Some(role) = role {
-                span.style = span.style.patch(theme.style(*role));
-            }
-        }
-        line
-    }
-}
+pub use crate::text::SemanticLine as Cell;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::{Role, Theme};
     use crate::{
         picker::{Item, Picker},
         table::{Column, Direction, Table, TableSession},
         theme::BuiltinTheme,
     };
+    use ratatui::text::{Line, Span};
     use ratatui::{
         Terminal,
         backend::TestBackend,

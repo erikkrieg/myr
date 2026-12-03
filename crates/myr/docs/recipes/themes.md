@@ -270,8 +270,13 @@ depends on a row's value, such as positive and negative amounts. For mixed roles
 in one cell, use
 `Column::cell` with `Cell::spans`. Myr resolves those colors when drawing; it does
 not rerun formatters or sorting when the palette changes. Explicit Ratatui styles
-stay literal. App-owned caches of explicitly styled content, such as highlighted
-JSON5 lines, still need to be refreshed by their owner.
+stay literal. Use `text::SemanticLine` for retained text (also exported as `table::Cell`).
+`TextView::semantic(&lines, &mut scroll)` resolves roles when drawn. Custom chrome
+can pass `line.resolve(theme)` to a Ratatui paragraph. `SemanticLine::style` applies
+explicit overrides after roles, such as removing bold without fixing a color.
+`json5::semantic(source)` returns retained semantic lines without retokenizing on
+theme changes. Literal Ratatui lines remain supported by `TextView::new` and
+`json5::highlight(source, theme)`.
 
 Alignment is independent of semantic colors and column width. For example, a
 mixed-currency total can use the same right alignment as its body cells:

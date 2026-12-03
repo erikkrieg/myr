@@ -2,8 +2,9 @@
 //!
 //! This is a tolerant lexer, not a validator or formatter. Hosts retain ownership
 //! of source text and validation; even incomplete drafts remain readable.
+use crate::text::SemanticLine;
 use crate::theme::{Role, Theme};
-use ratatui::text::Line;
+use ratatui::text::{Line, Span};
 
 #[derive(Clone, Copy)]
 enum Kind {
@@ -48,8 +49,17 @@ impl Token<'_> {
 /// scroll state. Highlight on source/theme changes rather than on every frame.
 /// Joining the returned lines with `\n` reproduces the input, including empty lines.
 pub fn highlight(source: &str, theme: Theme) -> Vec<Line<'static>> {
+    semantic(source)
+        .iter()
+        .map(|line| line.resolve(theme))
+        .collect()
+}
+
+/// Highlight retained JSON5 once; colors resolve against the theme on each draw.
+/// Joining the lines with `\n` preserves the source, including empty lines.
+pub fn semantic(source: &str) -> Vec<SemanticLine> {
     let tokens = tokenize(source);
-    let mut lines = vec![Line::default()];
+    let mut lines = vec![vec![]];
     for (index, token) in tokens.iter().enumerate() {
         let key = matches!(token.kind, Kind::String | Kind::Atom)
             && tokens[index + 1..]
@@ -59,14 +69,17 @@ pub fn highlight(source: &str, theme: Theme) -> Vec<Line<'static>> {
         let role = token.role(key);
         for (part, text) in token.text.split('\n').enumerate() {
             if part > 0 {
-                lines.push(Line::default());
+                lines.push(vec![]);
             }
             if !text.is_empty() {
-                lines.last_mut().unwrap().spans.push(theme.span(text, role));
+                lines
+                    .last_mut()
+                    .unwrap()
+                    .push((Span::raw(text.to_owned()), role));
             }
         }
     }
-    lines
+    lines.into_iter().map(SemanticLine::spans).collect()
 }
 
 fn tokenize(mut source: &str) -> Vec<Token<'_>> {

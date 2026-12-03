@@ -1,3 +1,6 @@
+mod semantic;
+pub use semantic::{SemanticLine, TextLine};
+
 use crate::{
     Widget,
     focus::{Context, Kind, Mode, PaneId},
@@ -22,8 +25,8 @@ impl Default for TextSettings {
 
 /// Scrollable text with pane-scoped navigation bindings for keyboard and help.
 /// Content and scroll state remain borrowed from the application.
-pub struct TextView<'a> {
-    pub lines: &'a [Line<'static>],
+pub struct TextView<'a, L = Line<'static>> {
+    pub lines: &'a [L],
     pub scroll: &'a mut ScrollState,
     pub settings: TextSettings,
 }
@@ -36,7 +39,17 @@ impl<'a> TextView<'a> {
         }
     }
 }
-impl Widget for TextView<'_> {
+impl<'a> TextView<'a, SemanticLine> {
+    /// Borrow semantic content; palette changes affect rendering without replacing text or scroll state.
+    pub fn semantic(lines: &'a [SemanticLine], scroll: &'a mut ScrollState) -> Self {
+        Self {
+            lines,
+            scroll,
+            settings: TextSettings::default(),
+        }
+    }
+}
+impl<L: TextLine> Widget for TextView<'_, L> {
     type Settings = TextSettings;
     type Message = Infallible;
     fn copy_regions(&self) -> Option<Vec<ratatui::layout::Rect>> {
@@ -55,7 +68,10 @@ impl Widget for TextView<'_> {
         self.scroll.render_text_with_wrap(
             frame,
             view.area,
-            self.lines.to_vec(),
+            self.lines
+                .iter()
+                .map(|line| line.resolve(view.theme))
+                .collect::<Vec<_>>(),
             view.theme,
             self.settings.wrap,
         );
@@ -133,6 +149,80 @@ mod tests {
     };
     use crossterm::event::{KeyCode, KeyModifiers, MouseEvent, MouseEventKind};
     use ratatui::layout::Rect;
+
+    #[test]
+    fn semantic_text_recolors_without_replacing_content_or_scroll() {
+        use crate::theme::{BuiltinTheme, Role, Theme};
+        use ratatui::{
+            Terminal,
+            backend::TestBackend,
+            style::{Modifier, Style},
+        };
+        let lines = vec![
+            SemanticLine::new("first", Role::Text),
+            SemanticLine::new("second", Role::Positive),
+            SemanticLine::new("third", Role::Negative),
+            SemanticLine::new("fourth", Role::CodeKey)
+                .style(Style::default().remove_modifier(Modifier::BOLD)),
+        ];
+        let mut scroll = ScrollState::default();
+        scroll.update(4, 2);
+        scroll.scroll(1);
+        let mut widget = TextView::semantic(&lines, &mut scroll);
+        let mut terminal = Terminal::new(TestBackend::new(20, 2)).unwrap();
+        for color in [true, false] {
+            for palette in [BuiltinTheme::Paper, BuiltinTheme::Slate] {
+                let theme = Theme::builtin(palette, color);
+                terminal
+                    .draw(|f| {
+                        widget.render(
+                            f,
+                            View {
+                                area: f.area(),
+                                outer: f.area(),
+                                bordered: false,
+                                focused: true,
+                                theme,
+                            },
+                        )
+                    })
+                    .unwrap();
+                assert_eq!(widget.scroll.offset(), 1);
+                assert_eq!(terminal.backend().buffer()[(0, 0)].symbol(), "s");
+                assert_eq!(
+                    terminal.backend().buffer()[(0, 0)].fg,
+                    theme.style(Role::Positive).fg.unwrap_or_default()
+                );
+                assert!(
+                    !lines[3].resolve(theme).spans[0]
+                        .style
+                        .add_modifier
+                        .contains(Modifier::BOLD)
+                );
+                assert_eq!(widget.copy_text().unwrap(), "first\nsecond\nthird\nfourth");
+            }
+        }
+        let json = "{\n\n  value: 12, // note\n}\n";
+        let source = crate::json5::semantic(json);
+        assert_eq!(
+            source
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("\n"),
+            json
+        );
+        for builtin in [BuiltinTheme::Paper, BuiltinTheme::Slate] {
+            let theme = Theme::builtin(builtin, true);
+            assert_eq!(
+                source
+                    .iter()
+                    .map(|line| line.resolve(theme))
+                    .collect::<Vec<_>>(),
+                crate::json5::highlight(json, theme)
+            );
+        }
+    }
 
     #[test]
     fn scrolling_bindings_drive_input_and_discovery_without_row_actions() {
