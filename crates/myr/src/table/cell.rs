@@ -157,4 +157,114 @@ mod tests {
         assert_eq!(formats.get(), 8);
         assert_eq!(sorts.get(), 8);
     }
+    #[test]
+    fn semantic_columns_and_footers_align_and_recolor_without_reformatting() {
+        use crate::{selection::Rows, table::Width};
+        use ratatui::layout::Alignment;
+        let formats = Counter::new(0);
+        let ranks = Counter::new(0);
+        let amount = |value| {
+            Cell::spans([
+                (Span::raw(format!("+{value} ")), Role::Positive),
+                (Span::raw("-2"), Role::Negative),
+            ])
+        };
+        let table = Table::new(
+            vec![
+                Column::text("Name", |_: &i32| "Example".into()).unsortable(),
+                Column::cell("Amount", |value: &i32| {
+                    formats.set(formats.get() + 1);
+                    amount(*value)
+                })
+                .sort_by(|value| {
+                    ranks.set(ranks.get() + 1);
+                    *value
+                })
+                .default_sort(Direction::Ascending)
+                .width(Width::Content)
+                .alignment(Alignment::Right),
+            ],
+            vec![(1, 7)],
+            None,
+        )
+        .unwrap()
+        .with_footer_cells(vec![vec![Cell::new("Total", Role::Strong), amount(17)]])
+        .unwrap();
+        assert!(table.clone().with_footer_cells(vec![vec![]]).is_err());
+        let mut rows = Rows::new(vec![1]).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(32, 6)).unwrap();
+        for table in [table.clone(), table.fit_viewport_columns()] {
+            for color in [true, false] {
+                for builtin in [BuiltinTheme::Paper, BuiltinTheme::Slate] {
+                    let theme = Theme::builtin(builtin, color);
+                    terminal
+                        .draw(|f| {
+                            table.render(f, f.area(), &mut rows, false, theme);
+                        })
+                        .unwrap();
+                    let buffer = terminal.backend().buffer();
+                    assert_eq!(buffer[(27, 2)].symbol(), "+");
+                    assert_eq!(buffer[(26, 5)].symbol(), "+");
+                    for y in [2, 5] {
+                        assert_eq!(buffer[(31, y)].symbol(), "2");
+                        assert_eq!(
+                            buffer[(30, y)].fg,
+                            theme.style(Role::Negative).fg.unwrap_or(Color::Reset)
+                        );
+                        assert_eq!(
+                            buffer[(28, y)].fg,
+                            theme.style(Role::Positive).fg.unwrap_or(Color::Reset)
+                        );
+                    }
+                    assert_eq!(table.copy_text(&rows), "Example\t+7 -2");
+                    assert_eq!(rows.current(), Some(&1));
+                }
+            }
+        }
+        assert_eq!(formats.get(), 1);
+        assert_eq!(ranks.get(), 1);
+        let literal = Table::new(
+            vec![Column::text("X", |_: &()| Line::from("X").right_aligned()).unsortable()],
+            vec![(1, ())],
+            None,
+        )
+        .unwrap()
+        .with_footer_rows(vec![vec![Line::from("X").right_aligned()]])
+        .unwrap();
+        terminal
+            .draw(|f| {
+                literal.render(f, f.area(), &mut rows, false, Theme::new(true));
+            })
+            .unwrap();
+        for y in [2, 5] {
+            assert_eq!(terminal.backend().buffer()[(31, y)].symbol(), "X");
+        }
+        for alignment in [Alignment::Left, Alignment::Center, Alignment::Right] {
+            let table = Table::new(
+                vec![
+                    Column::cell("X", |_: &()| Cell::new("X", Role::Text))
+                        .unsortable()
+                        .alignment(alignment),
+                ],
+                vec![(1, ())],
+                None,
+            )
+            .unwrap()
+            .with_footer_cells(vec![vec![Cell::new("X", Role::Text)]])
+            .unwrap();
+            terminal
+                .draw(|f| {
+                    table.render(f, f.area(), &mut rows, false, Theme::new(true));
+                })
+                .unwrap();
+            let x = match alignment {
+                Alignment::Left => 0,
+                Alignment::Center => 16,
+                Alignment::Right => 31,
+            };
+            for y in [0, 2, 5] {
+                assert_eq!(terminal.backend().buffer()[(x, y)].symbol(), "X");
+            }
+        }
+    }
 }

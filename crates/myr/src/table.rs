@@ -22,7 +22,7 @@ use crate::{
 };
 use ratatui::{
     Frame,
-    layout::{Alignment, Rect},
+    layout::Rect,
     style::Modifier,
     text::{Line, Span},
     widgets::Paragraph,
@@ -231,14 +231,21 @@ impl<Id: Ord + Clone> Table<Id> {
         Ok(self)
     }
     /// Replace totals with column-aligned rows below one shared rule.
-    pub fn with_footer_rows(mut self, rows: Vec<Vec<Line<'static>>>) -> Result<Self, &'static str> {
+    pub fn with_footer_rows(self, rows: Vec<Vec<Line<'static>>>) -> Result<Self, &'static str> {
+        self.with_footer_cells(
+            rows.into_iter()
+                .map(|row| row.into_iter().map(Cell::from).collect())
+                .collect(),
+        )
+    }
+    /// Replace totals with semantic cells, resolving roles against the theme on each draw.
+    /// Each row must have one cell per column. Footer cells participate in column sizing,
+    /// follow column alignment and projection, and are excluded from row selection and copying.
+    pub fn with_footer_cells(mut self, rows: Vec<Vec<Cell>>) -> Result<Self, &'static str> {
         if rows.iter().any(|row| row.len() != self.columns.len()) {
             return Err("Footer and column lengths differ");
         }
-        self.footer = rows
-            .into_iter()
-            .map(|row| row.into_iter().map(Cell::from).collect())
-            .collect();
+        self.footer = rows;
         self.measure_columns();
         Ok(self)
     }
@@ -465,8 +472,8 @@ impl<Id: Ord + Clone> Table<Id> {
                     if marked {
                         theme.on_marked(&mut line);
                     }
-                    if self.columns[*i].right_aligned {
-                        line = line.alignment(Alignment::Right);
+                    if let Some(alignment) = self.columns[*i].alignment {
+                        line = line.alignment(alignment);
                     }
                     frame.render_widget(Paragraph::new(line), Rect::new(x, y, width, 1));
                     x += width + 2;

@@ -1,12 +1,12 @@
 use super::{Cell, Width, sort};
 use crate::theme::Role;
-use ratatui::text::Line;
+use ratatui::{layout::Alignment, text::Line};
 
 #[derive(Clone, Debug)]
 pub(super) struct Layout {
     pub title: String,
     pub width: Width,
-    pub right_aligned: bool,
+    pub alignment: Option<Alignment>,
     pub optional: bool,
 }
 
@@ -47,7 +47,7 @@ impl<'a, R> Column<'a, R> {
             layout: Layout {
                 title: title.into(),
                 width: Width::Flexible { min: 8 },
-                right_aligned: false,
+                alignment: None,
                 optional: false,
             },
             display: Box::new(display),
@@ -66,7 +66,7 @@ impl<'a, R> Column<'a, R> {
         display: impl Fn(&R) -> Line<'static> + 'a,
     ) -> ColumnBuilder<'a, R> {
         let mut column = Self::content(title, display);
-        column.layout.right_aligned = true;
+        column.layout.alignment = Some(Alignment::Right);
         column
     }
     pub fn default_sort(mut self, direction: super::Direction) -> Self {
@@ -79,6 +79,11 @@ impl<'a, R> Column<'a, R> {
     }
     pub fn width(mut self, width: Width) -> Self {
         self.layout.width = width;
+        self
+    }
+    /// Align the header, body and footer cells independently of their width or semantic roles.
+    pub fn alignment(mut self, alignment: Alignment) -> Self {
+        self.layout.alignment = Some(alignment);
         self
     }
 }
@@ -136,7 +141,7 @@ mod tests {
                 }
             })
             .sort_by(|value| *value);
-        assert!(column.layout.right_aligned);
+        assert_eq!(column.layout.alignment, Some(Alignment::Right));
         let negative = (column.display)(&-42);
         let positive = (column.display)(&7);
         for builtin in [BuiltinTheme::Paper, BuiltinTheme::Slate] {

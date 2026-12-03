@@ -273,6 +273,30 @@ not rerun formatters or sorting when the palette changes. Explicit Ratatui style
 stay literal. App-owned caches of explicitly styled content, such as highlighted
 JSON5 lines, still need to be refreshed by their owner.
 
+Alignment is independent of semantic colors and column width. For example, a
+mixed-currency total can use the same right alignment as its body cells:
+
+```rust
+use myr::{ratatui::{layout::Alignment, text::Span}, table::{Cell, Column, Table}, theme::Role};
+
+let amount = || Cell::spans([
+    (Span::raw("+12 USD "), Role::Positive),
+    (Span::raw("-3 CAD"), Role::Negative),
+]);
+let table = Table::new(
+    vec![Column::cell("Amount", |_: &()| amount())
+        .unsortable()
+        .alignment(Alignment::Right)],
+    vec![(1, ())],
+    None,
+)?.with_footer_cells(vec![vec![amount()]])?;
+# Ok::<(), &'static str>(())
+```
+
+`with_footer_cells` replaces totals and requires one cell per column. Totals share
+column sizing, alignment and visibility; they are excluded from selection and
+yank. Use `with_footer_rows` for existing literal Ratatui lines.
+
 Keep models, selection, filters, form drafts, and navigation history intact. The
 [layout example](../../examples/layout/reload.rs) demonstrates this, including
 retained screens. Rendering a theme never initiates data loading or navigation.
