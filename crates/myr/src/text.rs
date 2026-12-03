@@ -162,7 +162,7 @@ mod tests {
             SemanticLine::new("first", Role::Text),
             SemanticLine::new("second", Role::Positive),
             SemanticLine::new("third", Role::Negative),
-            SemanticLine::new("fourth", Role::CodeKey)
+            SemanticLine::new("fourth", Role::Strong)
                 .style(Style::default().remove_modifier(Modifier::BOLD)),
         ];
         let mut scroll = ScrollState::default();
@@ -202,6 +202,12 @@ mod tests {
                 assert_eq!(widget.copy_text().unwrap(), "first\nsecond\nthird\nfourth");
             }
         }
+    }
+
+    #[cfg(feature = "json5")]
+    #[test]
+    fn semantic_json5_preserves_source_across_palettes() {
+        use crate::theme::{BuiltinTheme, Theme};
         let json = "{\n\n  value: 12, // note\n}\n";
         let source = crate::json5::semantic(json);
         assert_eq!(
