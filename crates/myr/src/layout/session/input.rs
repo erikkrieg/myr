@@ -46,7 +46,7 @@ impl ConfigSession {
 
 impl ConfiguredInput<'_> {
     /// Complete help or commands, restore the origin, and clear pending keys.
-    /// Framework commands are consumed here; app intent keeps its arguments and
+    /// Framework commands and pane yank are consumed here; app intent keeps its arguments and
     /// should be dispatched through the restored widget or handled by the app.
     /// Cancellation or a missing origin returns `None` without invoking anything.
     pub fn complete_utility(
@@ -68,6 +68,11 @@ impl ConfiguredInput<'_> {
             UtilityIntent::Action(action) => (*action, ""),
             UtilityIntent::Invocation(action, argument) => (*action, argument.as_str()),
         };
+        if action == crate::keys::Action::Yank {
+            let context = self.panes.focus(self.focus).context();
+            self.dispatcher.clipboard().request_current(context.pane);
+            return Ok(None);
+        }
         if self
             .session
             .invoke(action, argument)

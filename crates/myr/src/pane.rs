@@ -305,6 +305,8 @@ impl<W: crate::Widget> Pane<'_, W> {
                 theme,
             },
         );
+        #[cfg(feature = "layout-config")]
+        crate::clipboard::frame::capture(area, &self.widget);
     }
     pub fn event(
         &mut self,

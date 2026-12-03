@@ -190,6 +190,7 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
         }
         if dirty {
             io::stdout().sync_update(|_| terminal.draw(|f| draw(app, f)))??;
+            flush_clipboard(app)?;
         }
         dirty = false;
         let starting_editor = editor.as_ref().is_some_and(|job| !job.opened());
@@ -222,6 +223,7 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
                 if editor.is_some()
                     || pending.is_some()
                     || app.finished()
+                    || copy_requested(app)
                     || Instant::now() >= deadline
                     || !event::poll(Duration::ZERO)?
                 {
@@ -229,16 +231,11 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
                 }
             }
         }
-        #[cfg(feature = "layout-config")]
-        if let Some(text) = app
-            .configuration()
-            .and_then(|view| view.input.clipboard().take_copy())
-        {
-            execute!(
-                io::stdout(),
-                crossterm::clipboard::CopyToClipboard::to_clipboard_from(text)
-            )?;
+        if copy_requested(app) {
+            io::stdout().sync_update(|_| terminal.draw(|f| draw(app, f)))??;
+            dirty = false;
         }
+        flush_clipboard(app)?;
         dirty |= app.tick(Instant::now());
         dirty |= highlight_deadline(app).is_some_and(|deadline| Instant::now() >= deadline);
         dirty |= cancel_pointer(app, true);
@@ -246,6 +243,34 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
     cancel_pointer(app, false);
     drop(editor);
     drop(session);
+    Ok(())
+}
+
+fn copy_requested(app: &mut impl Application) -> bool {
+    #[cfg(feature = "layout-config")]
+    return app
+        .configuration()
+        .is_some_and(|view| view.input.clipboard().requested());
+    #[cfg(not(feature = "layout-config"))]
+    {
+        let _ = app;
+        false
+    }
+}
+
+fn flush_clipboard(app: &mut impl Application) -> io::Result<()> {
+    #[cfg(feature = "layout-config")]
+    if let Some(text) = app
+        .configuration()
+        .and_then(|view| view.input.clipboard().take_copy())
+    {
+        execute!(
+            io::stdout(),
+            crossterm::clipboard::CopyToClipboard::to_clipboard_from(text)
+        )?;
+    }
+    #[cfg(not(feature = "layout-config"))]
+    let _ = app;
     Ok(())
 }
 
@@ -271,17 +296,23 @@ pub fn draw(app: &mut impl Application, frame: &mut Frame) {
         view.sync();
         view.session.theme()
     });
+    #[cfg(feature = "layout-config")]
+    let copying = crate::clipboard::frame::FrameCopy::begin(
+        app.configuration().and_then(|mut view| view.copy_request()),
+    );
     let overlays = crate::pane::overlays::FrameOverlays::begin();
     theme.background(frame, frame.area());
     app.draw(frame);
     let _foreground = overlays.finish(frame);
     #[cfg(feature = "layout-config")]
     if let Some(mut view) = app.configuration() {
-        view.finish_frame(frame, _foreground);
+        view.finish_frame(frame, _foreground, copying.finish());
     }
 }
 
 /// Framework panes consume their input before it reaches application widgets.
+/// If an app bypasses shared input, pane yank completes on the next [`draw`].
+/// Custom loops must draw changed state before processing another event or tick.
 pub fn dispatch(app: &mut impl Application, event: Event) -> bool {
     let interrupts = matches!(event, Event::Key(key) if key.kind != KeyEventKind::Release)
         || matches!(
@@ -306,7 +337,39 @@ pub fn dispatch(app: &mut impl Application, event: Event) -> bool {
             InputResult::Handled | InputResult::Ignored => return true,
         }
     }
+    #[cfg(feature = "layout-config")]
+    let yank = matches!(&event, Event::Key(key) if key.kind != KeyEventKind::Release
+        && key.code == crossterm::event::KeyCode::Char('y') && key.modifiers.is_empty());
+    #[cfg(feature = "layout-config")]
+    let origin = yank
+        .then(|| {
+            app.configuration().map(|view| {
+                (
+                    view.screen.name().to_owned(),
+                    view.host.focus(view.focus).context(),
+                    view.input.event_serial(),
+                )
+            })
+        })
+        .flatten();
     let changed = app.event(event);
+    #[cfg(feature = "layout-config")]
+    let mut changed = changed;
+    #[cfg(feature = "layout-config")]
+    if let Some((screen, context, serial)) = origin
+        && let Some(view) = app.configuration()
+        && view.screen.name() == screen
+        && view.host.focus(view.focus).context() == context
+        && view.input.event_serial() == serial
+        && matches!(
+            context.mode,
+            crate::focus::Mode::Normal | crate::focus::Mode::Visual
+        )
+        && view.input.editor_owner().is_none()
+    {
+        view.input.clipboard().request(&screen, context.pane);
+        changed = true;
+    }
     #[cfg(feature = "layout-config")]
     if let Some(mut view) = app.configuration() {
         view.sync();

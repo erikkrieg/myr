@@ -114,10 +114,24 @@ impl ConfigView<'_> {
     pub(crate) fn highlight_deadline(&self) -> Option<Instant> {
         self.session.yank_highlight.deadline()
     }
+    pub(crate) fn copy_request(&mut self) -> Option<crate::clipboard::frame::CopyRequest> {
+        let focus = self.host.focus(self.focus);
+        let context = focus.context();
+        if !self
+            .input
+            .clipboard()
+            .take_request(self.screen.name(), context.pane)
+        {
+            return None;
+        }
+        let area = focus.areas().find(|(id, _)| *id == context.pane)?.1;
+        Some(crate::clipboard::frame::CopyRequest::new(context, area))
+    }
     pub(crate) fn finish_frame(
         &mut self,
         frame: &mut Frame,
         overlay: Option<ratatui::layout::Rect>,
+        copied: Option<crate::clipboard::frame::CopyRequest>,
     ) {
         let focus = self.host.focus(self.focus);
         let regions: Vec<_> = focus
@@ -143,6 +157,9 @@ impl ConfigView<'_> {
             .map(|(id, area)| (id, area.intersection(frame.area())));
         let clipboard = self.input.clipboard();
         clipboard.capture(self.screen.name(), regions, frame.buffer_mut());
+        if let Some(copied) = copied.filter(|c| c.allowed && c.context.pane == focused) {
+            clipboard.yank_regions(focused, || copied.text, copied.regions);
+        }
         let yanked = clipboard.take_yanked();
         let now = Instant::now();
         if let Some((pane, regions)) = yanked

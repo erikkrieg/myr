@@ -1,4 +1,6 @@
 //! Plain-text pane snapshots and user-requested clipboard writes.
+#[cfg(feature = "layout-config")]
+pub(crate) mod frame;
 use crate::focus::PaneId;
 use ratatui::{buffer::Buffer, layout::Rect};
 use std::collections::BTreeMap;
@@ -9,11 +11,32 @@ use unicode_width::UnicodeWidthStr;
 #[derive(Default)]
 pub struct Clipboard {
     scope: String,
+    #[cfg(feature = "layout-config")]
+    requested: Option<(String, PaneId)>,
     panes: BTreeMap<PaneId, String>,
     pending: Option<String>,
     yanked: Option<(PaneId, Option<Vec<Rect>>)>,
 }
 impl Clipboard {
+    #[cfg(feature = "layout-config")]
+    pub(crate) fn requested(&self) -> bool {
+        self.requested.is_some()
+    }
+    #[cfg(feature = "layout-config")]
+    pub(crate) fn request(&mut self, scope: &str, pane: PaneId) {
+        self.requested = Some((scope.to_owned(), pane));
+    }
+    #[cfg(feature = "layout-config")]
+    pub(crate) fn request_current(&mut self, pane: PaneId) {
+        self.requested = Some((self.scope.clone(), pane));
+    }
+    #[cfg(feature = "layout-config")]
+    pub(crate) fn take_request(&mut self, scope: &str, pane: PaneId) -> bool {
+        self.requested
+            .take()
+            .is_some_and(|(s, p)| s == scope && p == pane)
+    }
+
     /// Capture border-free interiors in the active focus scope. Retain underlying panes
     /// while a command/help float covers them so commands can copy their original content.
     pub fn capture(&mut self, scope: &str, regions: Vec<(PaneId, Rect)>, buffer: &Buffer) {

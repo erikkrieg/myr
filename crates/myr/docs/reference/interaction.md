@@ -233,11 +233,21 @@ Copied text changes foreground and background colors for 120 ms. Custom widgets 
 from `Widget::copy_regions()` to exclude controls or identify a selection. An empty
 list suppresses the highlight for copied items that are not visible.
 
-`InputDispatcher` supplies the `y` / `:yank` binding and contextual help, while
-preserving an explicitly assigned `y` binding. Typing `y` in a form or filter still
-enters text. Apps using `Application::configuration` and `terminal::run` get frame
-capture and clipboard delivery automatically. Custom runners can use
-`InputDispatcher::clipboard()` to capture border-free regions and drain `take_copy()`.
+**Every focused pane gets yank by default** through `Application::configuration`
+and `terminal::run`. No app yank handler or clipboard code is required. Even when
+an app handles input outside `InputDispatcher`, the runner copies the pane on the
+next draw. `Pane::with_widget(...).draw(...)` supplies current widget content and
+mode; directly rendered panes use their border-free interior and host focus mode.
+
+`InputDispatcher` supplies contextual help and `:yank`; shared utility completion
+copies from the restored origin. Normal/Visual `y` is reserved: another action or
+multi-key sequence beginning with `y` produces a binding error. Insert, Filter and
+Command modes keep `y` as text; screen-level Pane mode does not copy.
+
+Custom runners using `terminal::dispatch` must follow a changed event with
+`terminal::draw` before processing more input or background updates. They can drain
+`InputDispatcher::clipboard().take_copy()` after dispatch and drawing. Rich content
+is requested only when copying, never on ordinary redraws.
 
 > [!NOTE]
 > Clipboard writes use OSC 52, so the terminal or multiplexer must allow it.

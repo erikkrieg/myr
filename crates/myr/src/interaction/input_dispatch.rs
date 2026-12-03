@@ -93,6 +93,7 @@ struct PointerCapture {
 /// Domain work and selection of the retained widget remain with the host.
 pub struct InputDispatcher {
     keymap: Keymap,
+    event_serial: u64,
     keys: Keys,
     pointer: Option<PointerCapture>,
     editor_owner: Option<PaneId>,
@@ -105,6 +106,7 @@ impl InputDispatcher {
     pub fn new(keymap: Keymap) -> Self {
         Self {
             keymap,
+            event_serial: 0,
             keys: Keys::default(),
             pointer: None,
             editor_owner: None,
@@ -164,6 +166,10 @@ impl InputDispatcher {
             Mode::Command => "PANE · COMMAND",
         }
     }
+    #[cfg(feature = "layout-config")]
+    pub(crate) fn event_serial(&self) -> u64 {
+        self.event_serial
+    }
     /// Pane snapshots and queued clipboard writes. The configured terminal runner manages this.
     pub fn clipboard(&mut self) -> &mut crate::clipboard::Clipboard {
         &mut self.clipboard
@@ -222,18 +228,27 @@ impl InputDispatcher {
         mut widget_bindings: Vec<Binding>,
     ) -> Result<ActiveInput, String> {
         let key = crate::keys::Key::char('y');
-        if matches!(context.mode, Mode::Normal | Mode::Visual)
-            && !widget_bindings
-                .iter()
-                .chain(self.keymap.active(context))
-                .any(|b| b.matches(context) && b.keys.first() == Some(&key))
-        {
-            widget_bindings.push(
-                Binding::new(vec![key], Action::Yank, "Copy pane / selected rows")
-                    .pane(context.pane)
-                    .modes(&[Mode::Normal, Mode::Visual])
-                    .command_scope(crate::keys::CommandScope::Pane),
-            );
+        if matches!(context.mode, Mode::Normal | Mode::Visual) {
+            let mut has_yank = false;
+            for binding in widget_bindings.iter().chain(self.keymap.active(context)) {
+                if binding.matches(context) && binding.keys.first() == Some(&key) {
+                    if binding.action != Action::Yank || binding.keys.len() != 1 {
+                        return Err(
+                            "Normal/Visual y is reserved for pane yank; choose another shortcut"
+                                .into(),
+                        );
+                    }
+                    has_yank = true;
+                }
+            }
+            if !has_yank {
+                widget_bindings.push(
+                    Binding::new(vec![key], Action::Yank, "Copy pane / selected rows")
+                        .pane(context.pane)
+                        .modes(&[Mode::Normal, Mode::Visual])
+                        .command_scope(crate::keys::CommandScope::Pane),
+                );
+            }
         }
         let map = self.keymap.with_active_bindings(context, widget_bindings)?;
         let map = if self.navigation_keys == NavigationKeys::EscapeEnter {
@@ -276,6 +291,7 @@ impl InputDispatcher {
         event: Event,
         now: Instant,
     ) -> Result<InputResult<V::Message>, String> {
+        self.event_serial = self.event_serial.wrapping_add(1);
         self.prepare(host, screen, widget);
         let focus = host.focus(screen);
         let mut host_context = focus.context();

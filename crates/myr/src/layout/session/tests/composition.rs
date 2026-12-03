@@ -358,7 +358,8 @@ fn utility_completion_restores_focus_resets_keys_and_preserves_app_arguments() {
             Size::new(80, 24),
         )
         .unwrap();
-    assert_eq!(result, Some(UtilityIntent::Action(Action::Yank)));
+    assert_eq!(result, None);
+    assert!(host.input.clipboard().requested());
 }
 
 #[test]

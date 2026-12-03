@@ -181,7 +181,7 @@ fn clipboard_text_regions_exclude_scrollbars() {
 }
 
 #[test]
-fn clipboard_yank_shares_discovery_obeys_modes_and_preserves_host_bindings() {
+fn clipboard_yank_shares_discovery_obeys_modes_and_rejects_conflicts() {
     let pane = PaneId("table");
     let mut widget = table();
     let mut focus = Focus::new(vec![Target::new(pane, Kind::Rows)], pane).unwrap();
@@ -236,18 +236,29 @@ fn clipboard_yank_shares_discovery_obeys_modes_and_preserves_host_bindings() {
         )])
         .unwrap(),
     );
-    assert_eq!(
+    assert!(
         input
-            .event(
-                &mut host,
-                &mut focus,
-                &mut widget,
-                Event::Key(key('y')),
-                Instant::now()
-            )
-            .unwrap(),
-        InputResult::Action(Action::Custom("hostY"), 1)
+            .active_for(focus.context(), &widget)
+            .err()
+            .unwrap()
+            .contains("reserved")
     );
+    input.set_keymap(
+        Keymap::new(vec![Binding::new(
+            vec![Key::char('y'), Key::char('x')],
+            Action::Custom("hostYX"),
+            "Host prefix",
+        )])
+        .unwrap(),
+    );
+    assert!(
+        input
+            .active_for(focus.context(), &widget)
+            .err()
+            .unwrap()
+            .contains("reserved")
+    );
+
     assert!(input.clipboard().take_copy().is_none());
 }
 
@@ -270,6 +281,29 @@ mod runtime {
         focus: Focus,
         host: PaneHost<()>,
         input: InputDispatcher,
+        bypass: bool,
+        events: usize,
+        table: Option<TableWidget<u8>>,
+        display_mode: Mode,
+    }
+    struct Display<'a> {
+        text: &'a str,
+        mode: Mode,
+    }
+    impl Widget for Display<'_> {
+        type Settings = ();
+        type Message = std::convert::Infallible;
+        fn render(&mut self, f: &mut Frame, v: myr::widget::View) {
+            f.render_widget(Paragraph::new(self.text), v.area);
+        }
+        fn configure(&mut self, _: &()) {}
+        fn context(&self, pane: PaneId) -> Option<myr::focus::Context> {
+            Some(myr::focus::Context {
+                pane,
+                kind: Kind::Display,
+                mode: self.mode,
+            })
+        }
     }
     impl App {
         fn new() -> Self {
@@ -286,11 +320,13 @@ mod runtime {
                     .into(),
             )
             .unwrap();
-            let definition =
-                layout::parse("app.myr", "screen home {floating:['popup']} [left right]")
-                    .unwrap()
-                    .application(&catalog)
-                    .unwrap();
+            let definition = layout::parse(
+                "app.myr",
+                "screen home {floating:['popup']} [left right] screen other [left right]",
+            )
+            .unwrap()
+            .application(&catalog)
+            .unwrap();
             let config = definition.resolve(&Default::default()).unwrap();
             let screen = config.screen("home").unwrap().clone();
             Self {
@@ -299,6 +335,10 @@ mod runtime {
                 session: ConfigSession::new(definition, config, None, false),
                 host: PaneHost::default(),
                 input: InputDispatcher::new(Keymap::new(vec![]).unwrap()),
+                bypass: false,
+                events: 0,
+                table: None,
+                display_mode: Mode::Normal,
             }
         }
     }
@@ -327,17 +367,32 @@ mod runtime {
                 )
                 .unwrap();
             for target in targets {
+                if target.id == LEFT
+                    && let Some(table) = &mut self.table
+                {
+                    myr::pane::Pane::new("table").with_widget(table).draw(
+                        f,
+                        target.area,
+                        myr::theme::Theme::new(false),
+                    );
+                    continue;
+                }
                 let text = if target.id == LEFT {
                     "left content\nsecond line"
                 } else {
                     "right content\nsecond line"
                 };
-                let mut pane = myr::pane::Pane::new(target.id.0).with_widget(Draw(
-                    |f: &mut Frame, v: myr::widget::View| {
-                        f.render_widget(Paragraph::new(text), v.area);
-                    },
-                ));
-                pane.draw(f, target.area, myr::theme::Theme::new(false));
+                let pane = myr::pane::Pane::new(target.id.0);
+                if target.id == RIGHT {
+                    let inside = pane.render(f, target.area, myr::theme::Theme::new(false));
+                    f.render_widget(Paragraph::new(text), inside);
+                } else {
+                    pane.with_widget(Display {
+                        text,
+                        mode: self.display_mode,
+                    })
+                    .draw(f, target.area, myr::theme::Theme::new(false));
+                }
             }
             if self.host.floating().is_some() {
                 let rect = Rect::new(5, 2, 28, 5);
@@ -351,6 +406,10 @@ mod runtime {
             }
         }
         fn event(&mut self, event: TerminalEvent) -> bool {
+            self.events += 1;
+            if self.bypass {
+                return true;
+            }
             let event = match event {
                 TerminalEvent::Key(key) => Event::Key(key),
                 _ => return false,
@@ -498,5 +557,116 @@ mod runtime {
         );
         terminal::dispatch(&mut app, TerminalEvent::Resize(30, 8));
         assert_eq!(app.host.focus(&app.focus).context().pane, POPUP);
+    }
+    #[test]
+    fn clipboard_runner_covers_unwired_fixed_and_floating_panes() {
+        let mut app = App::new();
+        app.bypass = true;
+        let mut terminal = Terminal::new(TestBackend::new(40, 8)).unwrap();
+        for (pane, text) in [
+            (LEFT, "left content\nsecond line"),
+            (RIGHT, "right content\nsecond line"),
+            (POPUP, "floating content"),
+        ] {
+            if pane == POPUP {
+                app.host
+                    .open(pane, app.screen.layout(), Size::new(40, 8), &mut app.focus);
+            } else {
+                app.focus.focus(pane);
+            }
+            terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
+            terminal::dispatch(&mut app, TerminalEvent::Key(key('y')));
+            terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
+            assert_eq!(app.input.clipboard().take_copy().as_deref(), Some(text));
+        }
+        assert_eq!(app.events, 3, "The host deliberately swallowed every key");
+    }
+    #[test]
+    fn clipboard_runner_uses_current_widget_selection_and_typing_mode_without_dispatch() {
+        let mut app = App::new();
+        app.bypass = true;
+        let mut table = table();
+        table.session.picker.rows.mark(1);
+        table.session.picker.rows.mark(3);
+        table.session.picker.rows.set_visible(vec![2, 1]).unwrap();
+        app.table = Some(table);
+        let mut terminal = Terminal::new(TestBackend::new(40, 8)).unwrap();
+        terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
+        terminal::dispatch(&mut app, TerminalEvent::Key(key('y')));
+        terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
+        assert_eq!(
+            app.input.clipboard().take_copy().as_deref(),
+            Some("long untruncated name\t42\nhidden\t42")
+        );
+        assert_eq!(
+            app.table
+                .as_ref()
+                .unwrap()
+                .session
+                .picker
+                .rows
+                .hidden_marks(),
+            1
+        );
+        app.table.as_mut().unwrap().session.begin_filter();
+        terminal::dispatch(&mut app, TerminalEvent::Key(key('y')));
+        terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
+        assert!(app.input.clipboard().take_copy().is_none());
+        app.table = None;
+        for mode in [Mode::Insert, Mode::Filter, Mode::Command, Mode::Pane] {
+            app.display_mode = mode;
+            terminal::dispatch(&mut app, TerminalEvent::Key(key('y')));
+            terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
+            assert!(app.input.clipboard().take_copy().is_none(), "{mode:?}");
+        }
+    }
+    #[test]
+    fn clipboard_deferred_copy_cannot_follow_focus_or_screen_changes() {
+        let mut app = App::new();
+        app.bypass = true;
+        let mut terminal = Terminal::new(TestBackend::new(40, 8)).unwrap();
+        terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
+        terminal::dispatch(&mut app, TerminalEvent::Key(key('y')));
+        app.focus.focus(RIGHT);
+        terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
+        assert!(app.input.clipboard().take_copy().is_none());
+        terminal::dispatch(&mut app, TerminalEvent::Key(key('y')));
+        app.screen = app.session.configuration().screen("other").unwrap().clone();
+        terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
+        assert!(app.input.clipboard().take_copy().is_none());
+    }
+    #[test]
+    fn clipboard_utility_completion_copies_selection_without_an_app_action() {
+        use myr::interaction::{UtilityMessage, UtilityPanes};
+        let mut app = App::new();
+        let mut table = table();
+        table.session.picker.rows.mark(3);
+        app.table = Some(table);
+        let mut terminal = Terminal::new(TestBackend::new(40, 8)).unwrap();
+        terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
+        let mut utilities = UtilityPanes::new(
+            PaneId("help"),
+            PaneId("commands"),
+            LEFT,
+            app.session.theme(),
+        )
+        .unwrap();
+        let result = app
+            .session
+            .input(&mut app.input, &mut app.host, &mut app.focus)
+            .complete_utility(
+                &mut utilities,
+                UtilityMessage::Help(Action::Yank),
+                app.screen.layout(),
+                Size::new(40, 8),
+            )
+            .unwrap();
+        assert!(result.is_none());
+        terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
+        assert_eq!(
+            app.input.clipboard().take_copy().as_deref(),
+            Some("hidden\t42")
+        );
+        assert_eq!(app.events, 0);
     }
 }
