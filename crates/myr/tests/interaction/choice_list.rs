@@ -252,3 +252,235 @@ fn choice_widget_owns_filter_keys_paste_mouse_and_outcomes() {
             .unwrap();
     }
 }
+
+#[test]
+fn multi_choice_widget_dispatches_hidden_marks_mouse_and_filter_lifecycle() {
+    use myr::{
+        choice::{ChoiceDialog, ChoiceResult},
+        crossterm::event::{MouseButton, MouseEvent, MouseEventKind},
+        interaction::{InputDispatcher, InputResult},
+        pane::{Pane, PaneHost},
+        widget::Event,
+    };
+    let mut choice = ChoiceDialog::new(
+        TABLE,
+        "Owners",
+        Picker::new(vec![Item::new(1, "Alex", ""), Item::new(2, "Casey", "")]).unwrap(),
+        Table::new(
+            vec![Column::text("Name", |s: &String| s.clone().into()).unsortable()],
+            vec![(1, "Alex".into()), (2, "Casey".into())],
+            None,
+        )
+        .unwrap()
+        .without_header(),
+    );
+    let mut input = InputDispatcher::new(Keymap::new(vec![]).unwrap());
+    let mut focus = Focus::new(vec![Target::new(TABLE, Kind::List)], TABLE).unwrap();
+    let mut host = PaneHost::<()>::default();
+    let now = Instant::now();
+    let active = input
+        .active_for(focus.context(), &choice.multi_select())
+        .unwrap();
+    assert!(
+        active
+            .bindings()
+            .any(|b| b.action == Action::Toggle && b.keys == [Key::char(' ')])
+    );
+    assert!(
+        active
+            .bindings()
+            .any(|b| b.action == Action::Accept && b.label == "Accept marked choices")
+    );
+    let send = |choice: &mut ChoiceDialog<i32>,
+                input: &mut InputDispatcher,
+                host: &mut PaneHost<()>,
+                focus: &mut Focus,
+                event| {
+        input
+            .event(host, focus, &mut choice.multi_select(), event, now)
+            .unwrap()
+    };
+    let key = |code| Event::Key(KeyEvent::new(code, KeyModifiers::NONE));
+    for event in [
+        key(KeyCode::Char(' ')),
+        key(KeyCode::Char('/')),
+        Event::Paste("Casey".into()),
+    ] {
+        assert_eq!(
+            send(&mut choice, &mut input, &mut host, &mut focus, event),
+            InputResult::Handled
+        );
+    }
+    assert_eq!(choice.picker.rows.ids(), &[2]);
+    assert_eq!(
+        send(
+            &mut choice,
+            &mut input,
+            &mut host,
+            &mut focus,
+            key(KeyCode::Enter)
+        ),
+        InputResult::Handled
+    );
+    let mut terminal = Terminal::new(TestBackend::new(40, 10)).unwrap();
+    focus.set_area(TABLE, Rect::new(0, 0, 40, 10));
+    terminal
+        .draw(|frame| {
+            Pane::new("Owners").with_widget(choice.multi_select()).draw(
+                frame,
+                frame.area(),
+                Theme::new(false),
+            );
+        })
+        .unwrap();
+    let pos = (0..10)
+        .flat_map(|y| (0..40).map(move |x| Position::new(x, y)))
+        .find(|p| choice.picker.rows.row_at(*p) == Some(&2))
+        .unwrap();
+    let click = Event::Mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: pos.x,
+        row: pos.y,
+        modifiers: KeyModifiers::NONE,
+    });
+    assert_eq!(
+        send(&mut choice, &mut input, &mut host, &mut focus, click),
+        InputResult::Handled
+    );
+    assert_eq!(
+        send(
+            &mut choice,
+            &mut input,
+            &mut host,
+            &mut focus,
+            key(KeyCode::Enter)
+        ),
+        InputResult::Message(ChoiceResult::Accept(vec![1, 2]))
+    );
+    send(
+        &mut choice,
+        &mut input,
+        &mut host,
+        &mut focus,
+        key(KeyCode::Char('/')),
+    );
+    send(
+        &mut choice,
+        &mut input,
+        &mut host,
+        &mut focus,
+        Event::Paste("missing".into()),
+    );
+    assert_eq!(
+        send(
+            &mut choice,
+            &mut input,
+            &mut host,
+            &mut focus,
+            key(KeyCode::Esc)
+        ),
+        InputResult::Handled
+    );
+    assert_eq!(choice.picker.query.value(), "Casey");
+    assert_eq!(
+        send(
+            &mut choice,
+            &mut input,
+            &mut host,
+            &mut focus,
+            key(KeyCode::Esc)
+        ),
+        InputResult::Message(ChoiceResult::Close)
+    );
+    choice.picker.rows.clear_marks();
+    assert_eq!(
+        send(
+            &mut choice,
+            &mut input,
+            &mut host,
+            &mut focus,
+            key(KeyCode::Enter)
+        ),
+        InputResult::Message(ChoiceResult::Accept(vec![]))
+    );
+}
+
+#[test]
+fn choice_widget_filter_policy_and_settings_apply_to_both_views() {
+    use myr::{
+        Widget,
+        choice::{ChoiceDialog, ChoiceSettings},
+        widget::{Event, Outcome},
+    };
+    let mut choice = ChoiceDialog::new(
+        TABLE,
+        "Owners",
+        Picker::new(vec![Item::new(1, "Alex", "")]).unwrap(),
+        Table::new(
+            vec![Column::text("Name", |s: &String| s.clone().into()).unsortable()],
+            vec![(1, "Alex".into())],
+            None,
+        )
+        .unwrap(),
+    );
+    choice.multi_select().configure(&ChoiceSettings {
+        filter_enabled: false,
+        ..Default::default()
+    });
+    assert!(
+        !choice
+            .bindings(TABLE)
+            .iter()
+            .any(|b| b.action == Action::Filter)
+    );
+    assert!(
+        !choice
+            .multi_select()
+            .bindings(TABLE)
+            .iter()
+            .any(|b| b.action == Action::Filter)
+    );
+    assert_eq!(
+        choice.event(Event::Action(Action::Filter, 1), Instant::now()),
+        Outcome::Ignored
+    );
+    assert_eq!(
+        choice
+            .multi_select()
+            .event(Event::Action(Action::Filter, 1), Instant::now()),
+        Outcome::Ignored
+    );
+    choice.configure(&ChoiceSettings::default());
+    assert_eq!(
+        choice
+            .multi_select()
+            .event(Event::Action(Action::Filter, 1), Instant::now()),
+        Outcome::Handled
+    );
+    assert_eq!(choice.context().mode, Mode::Filter);
+    choice.configure(&ChoiceSettings {
+        input: InputPlacement::reserved(InputScope::Screen),
+        ..Default::default()
+    });
+    choice.paste("Alex");
+    let mut terminal = Terminal::new(TestBackend::new(40, 12)).unwrap();
+    terminal
+        .draw(|frame| {
+            choice.render_in(
+                frame,
+                myr::widget::View {
+                    area: Rect::new(3, 3, 24, 4),
+                    outer: Rect::new(2, 2, 26, 6),
+                    focused: true,
+                    bordered: true,
+                    theme: Theme::new(false),
+                },
+                Rect::new(0, 1, 40, 9),
+            );
+        })
+        .unwrap();
+    let line = (0..40)
+        .map(|x| terminal.backend().buffer()[(x, 9)].symbol())
+        .collect::<String>();
+    assert!(line.contains("/ Alex"), "{line}");
+}

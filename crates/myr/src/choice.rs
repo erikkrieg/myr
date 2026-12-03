@@ -15,6 +15,7 @@ use ratatui::{
     Frame,
     layout::{Position, Rect},
 };
+pub use widget::{ChoiceSettings, MultiChoice};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChoiceResult<Id> {
@@ -32,6 +33,7 @@ pub struct ChoiceDialog<Id: Ord> {
     keys: crate::keys::Keys,
     area: Rect,
     filter_control: Rect,
+    settings: ChoiceSettings,
 }
 impl<Id: Ord + Clone> ChoiceDialog<Id> {
     pub fn new(
@@ -50,7 +52,13 @@ impl<Id: Ord + Clone> ChoiceDialog<Id> {
             keys: Default::default(),
             area: Rect::default(),
             filter_control: Rect::default(),
+            settings: ChoiceSettings::default(),
         }
+    }
+    /// Borrow the same choices as a multi-select widget. Space or a row click toggles
+    /// a mark; Enter accepts all marked IDs, including hidden ones, or an empty list.
+    pub fn multi_select(&mut self) -> MultiChoice<'_, Id> {
+        MultiChoice { dialog: self }
     }
     /// Replace choices while retaining the query, selected identity and viewport.
     pub fn update(&mut self, mut picker: Picker<Id>, table: Table<Id>) {

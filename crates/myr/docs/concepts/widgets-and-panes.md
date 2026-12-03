@@ -128,6 +128,17 @@ active filter before requesting close; Enter accepts the filter before accepting
 a choice. The app receives `ChoiceResult::Accept(id)` or `ChoiceResult::Close`
 and decides what happens next.
 
+For multiple choices, pass `dialog.multi_select()` as the widget. This borrowed
+view retains the same query, cursor and marks. Space or a row click toggles a mark;
+Enter returns `ChoiceResult::Accept(Vec<Id>)`, including marks hidden by filtering.
+An empty selection returns an empty vector. Enter while filtering only accepts the
+filter; Escape cancels it before requesting close.
+
+Both views use `ChoiceSettings` for filtering and input placement. Register
+`ChoiceSettings::registration()` to expose `filter.enable`, `filter.location` and
+`input` in `.myr`. Selection cardinality remains an app decision because single
+and multiple choices produce different result types.
+
 The convenience `render(frame, area, theme)` still draws a focused floating
 chooser. Use the widget interface when the same choices can occupy a fixed pane.
 
