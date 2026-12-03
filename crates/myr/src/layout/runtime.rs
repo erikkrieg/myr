@@ -65,6 +65,16 @@ impl ConfigRuntime {
         self.editor = editor;
         self
     }
+    /// Whether the configuration editor owns an unfinished external editor request.
+    /// Hosts can use this to prevent opening a competing record editor.
+    pub fn editor_active(&self) -> bool {
+        self.editor.active()
+    }
+    /// Existing recoverable draft, if recovery was configured with `with_editor`.
+    /// Inspection does not open, discard or synchronize the draft.
+    pub fn editor_recovery_path(&self) -> Option<PathBuf> {
+        self.editor.recovery_path()
+    }
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
     }
@@ -387,8 +397,11 @@ mod tests {
         use std::os::unix::process::ExitStatusExt;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("ui.myr");
-        let mut runtime = runtime(&path);
+        let mut runtime =
+            runtime(&path).with_editor(ConfigEditor::with_recovery(dir.path().join("draft")));
         next(&mut runtime).unwrap();
+        assert!(!runtime.editor_active());
+        assert!(runtime.editor_recovery_path().is_none());
         runtime
             .open_editor(
                 EditScope::Pane("main".into()),
@@ -396,7 +409,11 @@ mod tests {
                 "unused-editor",
             )
             .unwrap();
+        assert!(runtime.editor_active());
+        let recovery = runtime.editor_recovery_path().unwrap();
+        assert!(recovery.is_file());
         assert!(runtime.take_editor_request().is_some());
+        assert!(runtime.editor_active());
         fs::write(
             runtime.editor.buffer().unwrap().path(),
             "pane main {title:'Edited'}",
@@ -407,6 +424,8 @@ mod tests {
                 .editor_finished(Ok(ExitStatus::from_raw(0)))
                 .unwrap()
         );
+        assert!(!runtime.editor_active());
+        assert!(runtime.editor_recovery_path().is_none());
         let candidate = next(&mut runtime).unwrap();
         assert_eq!(
             candidate
