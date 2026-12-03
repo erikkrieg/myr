@@ -148,6 +148,11 @@ marked paths (or the focused path) without confirming them.
 The convenience `render(frame, area, theme)` still draws a focused floating
 chooser. Use the widget interface when the same choices can occupy a fixed pane.
 
+`PeriodPicker` implements `Widget` behind the `period-picker` feature. Use it with
+`InputDispatcher` for expression editing, preset selection, help, and `:w` / `:wq`.
+It emits a validated `Range` and a close intent; the app applies the period to its
+reports. `FormSettings` configures its editor integration.
+
 ## Commands with or without routes
 
 For an app that only needs commands, use a `CommandDialog` directly as a widget:

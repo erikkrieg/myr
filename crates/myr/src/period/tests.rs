@@ -219,3 +219,76 @@ fn form_commands_apply_with_explicit_close_intent_and_reject_invalid_drafts() {
     assert_eq!(p.mode(), Mode::Normal);
     assert_eq!(key(&mut p, KeyCode::Esc), Outcome::Cancel);
 }
+
+#[test]
+fn shared_dispatch_preserves_period_preview_commands_and_cancel() {
+    use crate::{
+        Widget,
+        focus::{Focus, Kind, Target},
+        interaction::{InputDispatcher, InputResult},
+        keys::Keymap,
+        pane::PaneHost,
+        widget::Event,
+    };
+    let id = PaneId("period");
+    let mut p = picker();
+    let mut input = InputDispatcher::new(Keymap::new(vec![]).unwrap());
+    let mut focus = Focus::new(vec![Target::new(id, Kind::Input)], id).unwrap();
+    let mut host = PaneHost::<()>::default();
+    let mut send = |p: &mut PeriodPicker, event| {
+        input
+            .event(&mut host, &mut focus, p, event, Instant::now())
+            .unwrap()
+    };
+    let key = |code| Event::Key(KeyEvent::new(code, KeyModifiers::NONE));
+    let ctrl = |c| Event::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL));
+    send(&mut p, ctrl('u'));
+    send(&mut p, Event::Paste("not a date".into()));
+    assert_eq!(send(&mut p, key(KeyCode::Enter)), InputResult::Handled);
+    assert!(p.preview().is_err());
+    send(&mut p, ctrl('u'));
+    send(&mut p, Event::Paste("Aug 2026".into()));
+    let august = myr_period::resolve("Aug 2026", context()).unwrap();
+    assert_eq!(
+        send(&mut p, key(KeyCode::Enter)),
+        InputResult::Message(Outcome::Apply {
+            range: august,
+            close: true
+        })
+    );
+    send(&mut p, key(KeyCode::Esc));
+    assert!(p.commands().iter().any(|c| c.name == "wq"));
+    send(&mut p, key(KeyCode::Char(':')));
+    send(&mut p, Event::Paste("w".into()));
+    assert_eq!(
+        send(&mut p, key(KeyCode::Enter)),
+        InputResult::Message(Outcome::Apply {
+            range: august,
+            close: false
+        })
+    );
+    send(&mut p, ctrl('j'));
+    send(&mut p, key(KeyCode::Char('j')));
+    assert_eq!(p.preview().unwrap(), august);
+    send(&mut p, key(KeyCode::Enter));
+    send(&mut p, key(KeyCode::Char(':')));
+    send(&mut p, Event::Paste("wq".into()));
+    assert_eq!(
+        send(&mut p, key(KeyCode::Enter)),
+        InputResult::Message(Outcome::Apply {
+            range: august,
+            close: true
+        })
+    );
+    send(&mut p, key(KeyCode::Char('?')));
+    send(&mut p, key(KeyCode::Char('/')));
+    send(&mut p, Event::Paste("preset".into()));
+    assert_eq!(p.help.as_ref().unwrap().query(), "preset");
+    send(&mut p, key(KeyCode::Esc));
+    assert_eq!(p.help.as_ref().unwrap().query(), "");
+    send(&mut p, key(KeyCode::Esc));
+    assert_eq!(
+        send(&mut p, key(KeyCode::Esc)),
+        InputResult::Message(Outcome::Cancel)
+    );
+}

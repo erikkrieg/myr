@@ -14,6 +14,8 @@ pub use myr_period::{Context, Range};
 use ratatui::{Frame, layout::Rect};
 use std::time::Instant;
 
+mod widget;
+
 const EXPRESSION: PaneId = PaneId("period-expression");
 const PRESET: PaneId = PaneId("period-presets");
 const APPLY: PaneId = PaneId("period-apply");
@@ -183,17 +185,7 @@ impl PeriodPicker {
             && self.mode() != Mode::Command
             && !self.choices.is_empty()
         {
-            let editing = self.form.focus.context().pane == PRESET && self.mode() == Mode::Insert;
-            if !editing {
-                self.form.form.cancel_edit(self.form.focus.context().pane);
-                self.form.focus.focus(PRESET);
-                self.form.form.begin_edit(PRESET);
-                self.form.focus.set_mode(Mode::Insert);
-            } else {
-                self.form
-                    .form
-                    .edit(PRESET, KeyEvent::new(key.code, KeyModifiers::NONE));
-            }
+            self.move_preset(key.code == KeyCode::Char('k'));
             self.update(&expression, &preset);
             return Outcome::Pending;
         }
@@ -209,6 +201,23 @@ impl PeriodPicker {
             Some(Action::Save) => self.apply(false),
             Some(Action::SaveClose | Action::Custom("submit")) => self.apply(true),
             _ => Outcome::Pending,
+        }
+    }
+    fn move_preset(&mut self, previous: bool) {
+        let editing = self.form.focus.context().pane == PRESET && self.mode() == Mode::Insert;
+        if !editing {
+            self.form.form.cancel_edit(self.form.focus.context().pane);
+            self.form.focus.focus(PRESET);
+            self.form.form.begin_edit(PRESET);
+            self.form.focus.set_mode(Mode::Insert);
+        } else {
+            self.form.form.edit(
+                PRESET,
+                KeyEvent::new(
+                    KeyCode::Char(if previous { 'k' } else { 'j' }),
+                    KeyModifiers::NONE,
+                ),
+            );
         }
     }
     pub fn mouse(&mut self, event: MouseEvent) -> Outcome {
@@ -268,7 +277,7 @@ impl PeriodPicker {
     pub fn render_content(&mut self, frame: &mut Frame, view: crate::widget::View) {
         let theme = view.theme;
         let area = view.outer;
-        self.form.render(frame, view.area, view.focused, theme);
+        crate::Widget::render(&mut self.form, frame, view);
         if let Some(help) = &mut self.help {
             let area = crate::pane::clear_overlay(frame, area, crate::pane::Placement::Fill);
             let content = Pane::new("period help")
