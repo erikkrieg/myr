@@ -53,10 +53,9 @@ fn table() -> TableWidget<u8> {
 fn clipboard_table_copy_uses_formatted_values_in_display_order_and_keeps_selection() {
     let mut widget = table();
     widget.session.picker.rows.set_visible(vec![2, 1]).unwrap();
-    assert_eq!(
-        widget.copy_text().unwrap(),
-        "second\t42\nlong untruncated name\t42"
-    );
+    assert_eq!(widget.copy_text().unwrap(), "long untruncated name\t42");
+    widget.session.picker.rows.select(&2);
+    assert_eq!(widget.copy_text().unwrap(), "second\t42");
     widget.session.picker.rows.mark(1);
     widget.session.picker.rows.mark(3);
     assert_eq!(
@@ -85,6 +84,17 @@ fn clipboard_table_copy_uses_formatted_values_in_display_order_and_keeps_selecti
     );
 }
 #[test]
+fn clipboard_empty_table_copies_nothing_unless_hidden_rows_are_marked() {
+    let mut widget = table();
+    widget.session.picker.rows.set_visible(vec![]).unwrap();
+    assert_eq!(widget.copy_text().as_deref(), Some(""));
+    assert!(widget.copy_regions().unwrap().is_empty());
+    widget.session.picker.rows.mark(3);
+    assert_eq!(widget.copy_text().as_deref(), Some("hidden\t42"));
+    assert!(widget.copy_regions().unwrap().is_empty());
+}
+
+#[test]
 fn clipboard_regions_follow_visible_copied_cells_through_composition() {
     let mut panel = ActionPanel::new(Wrapped { inner: table() }, vec![]);
     let mut terminal = Terminal::new(TestBackend::new(60, 12)).unwrap();
@@ -102,12 +112,11 @@ fn clipboard_regions_follow_visible_copied_cells_through_composition() {
             )
         })
         .unwrap();
-    let all = panel.copy_regions().unwrap();
-    assert_eq!(all.len(), 6);
-    assert_eq!(
-        all.iter().map(|area| area.y).collect::<Vec<_>>(),
-        vec![4, 4, 5, 5, 6, 6]
-    );
+    let focused = panel.copy_regions().unwrap();
+    assert_eq!(focused.len(), 2);
+    assert!(focused.iter().all(|area| area.y == 4));
+    panel.content.inner.session.picker.rows.select(&2);
+    assert!(panel.copy_regions().unwrap().iter().all(|area| area.y == 5));
     panel.content.inner.session.picker.rows.mark(2);
     let mapped = WidgetRef::new(&mut panel, |_| ());
     let marked = mapped.copy_regions().unwrap();
@@ -207,7 +216,7 @@ fn clipboard_yank_shares_discovery_obeys_modes_and_rejects_conflicts() {
     );
     assert_eq!(
         input.clipboard().take_copy().as_deref(),
-        Some("long untruncated name\t42\nsecond\t42\nhidden\t42")
+        Some("long untruncated name\t42")
     );
     widget.session.begin_filter();
     assert!(
@@ -607,6 +616,15 @@ mod runtime {
                 .rows
                 .hidden_marks(),
             1
+        );
+        let rows = &mut app.table.as_mut().unwrap().session.picker.rows;
+        rows.clear_marks();
+        rows.select(&2);
+        terminal::dispatch(&mut app, TerminalEvent::Key(key('y')));
+        terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
+        assert_eq!(
+            app.input.clipboard().take_copy().as_deref(),
+            Some("second\t42")
         );
         app.table.as_mut().unwrap().session.begin_filter();
         terminal::dispatch(&mut app, TerminalEvent::Key(key('y')));

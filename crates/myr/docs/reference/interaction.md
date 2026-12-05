@@ -218,7 +218,7 @@ signal and panic exits; suspend/resume restores the selected mode.
 | --- | --- |
 | `y` in Normal or Visual mode | The focused widget's text |
 | `y` with table marks or a visual range | Selected rows, including hidden marks |
-| `y` with no table selection | All filtered rows, in display order |
+| `y` with no table selection | The focused row |
 
 Table cells are tab-separated, with full formatted values and no border, padding,
 header or footer. Hidden marked rows follow the visible selection. Text views

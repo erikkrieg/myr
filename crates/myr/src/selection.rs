@@ -80,11 +80,10 @@ impl<Id: Ord + Clone> Rows<Id> {
         self.rendered_rows.push((area, id, cells));
     }
     pub(crate) fn copy_regions(&self) -> Vec<Rect> {
-        let selected = (self.is_visual() || !self.marked.is_empty())
-            .then(|| self.action_targets().into_iter().collect::<BTreeSet<_>>());
+        let selected = self.action_targets().into_iter().collect::<BTreeSet<_>>();
         self.rendered_rows
             .iter()
-            .filter(|(_, id, _)| selected.as_ref().is_none_or(|ids| ids.contains(id)))
+            .filter(|(_, id, _)| selected.contains(id))
             .flat_map(|(_, _, cells)| cells.iter().copied())
             .collect()
     }
