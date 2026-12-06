@@ -95,11 +95,59 @@ fn raw_input_drives_filter_and_numeric_sort_without_host_actions() {
     assert_eq!(key(&mut w, KeyCode::Enter), Outcome::Message(1));
 }
 #[test]
+fn default_selection_copies_rows_without_activation_and_can_be_disabled() {
+    let mut w = widget();
+    for action in [Action::Toggle, Action::Visual] {
+        assert!(w.bindings(PANE).iter().any(|b| b.action == action));
+    }
+    assert!(
+        !w.bindings(PANE)
+            .iter()
+            .any(|b| b.action == Action::Accept && b.modes.contains(&Mode::Normal))
+    );
+    key(&mut w, KeyCode::Char(' '));
+    key(&mut w, KeyCode::Char('j'));
+    key(&mut w, KeyCode::Char(' '));
+    assert_eq!(w.copy_text().as_deref(), Some("Alpha\t$2\nBeta\t$10"));
+    assert_eq!(key(&mut w, KeyCode::Enter), Outcome::Ignored);
+    key(&mut w, KeyCode::Esc);
+    key(&mut w, KeyCode::Char('g'));
+    key(&mut w, KeyCode::Char('g'));
+    key(&mut w, KeyCode::Char('V'));
+    key(&mut w, KeyCode::Char('j'));
+    assert_eq!(w.context(PANE).unwrap().mode, Mode::Visual);
+    assert_eq!(w.copy_text().as_deref(), Some("Alpha\t$2\nBeta\t$10"));
+    w.configure(&TableOptions {
+        multi_select: false,
+        ..w.options()
+    });
+    assert_eq!(w.context(PANE).unwrap().mode, Mode::Normal);
+    assert!(w.session.picker.rows.marked().is_empty());
+    assert_eq!(w.copy_text().as_deref(), Some("Beta\t$10"));
+    for action in [Action::Toggle, Action::Visual] {
+        assert!(!w.bindings(PANE).iter().any(|b| b.action == action));
+        assert_eq!(
+            w.event(Event::Action(action, 1), Instant::now()),
+            Outcome::Ignored
+        );
+    }
+    w.configure(&TableOptions {
+        activate: true,
+        ..Default::default()
+    });
+    key(&mut w, KeyCode::Char(' '));
+    key(&mut w, KeyCode::Char('k'));
+    assert_eq!(key(&mut w, KeyCode::Enter), Outcome::Message(1));
+    assert_eq!(w.copy_text().as_deref(), Some("Beta\t$10"));
+}
+
+#[test]
 fn disabled_controls_and_actions_agree_with_help_and_rendering() {
     let mut w = widget();
     w.configure(&TableOptions {
         filtering: false,
         sorting: false,
+        multi_select: false,
         ..w.options()
     });
     let bindings = w.bindings(PANE);

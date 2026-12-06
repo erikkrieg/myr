@@ -220,6 +220,9 @@ signal and panic exits; suspend/resume restores the selected mode.
 | `y` with table marks or a visual range | Selected rows, including hidden marks |
 | `y` with no table selection | The focused row |
 
+Tables support marks and visual selection by default, even without bulk actions.
+An app can explicitly disable them with `TableOptions::multi_select: false`.
+
 Table cells are tab-separated, with full formatted values and no border, padding,
 header or footer. Hidden marked rows follow the visible selection. Text views
 copy all their lines, including text outside the viewport. Custom widgets default

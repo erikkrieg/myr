@@ -14,6 +14,12 @@ fn confirmation_requires_cancel_and_keeps_decisions_in_the_host() {
     assert!(Confirmation::new("Unsaved work", choices.clone(), 4).is_err());
     let mut prompt = Confirmation::new("Unsaved work", choices.clone(), 3).unwrap();
     let now = Instant::now();
+    for action in [Action::Toggle, Action::Visual] {
+        assert_eq!(
+            prompt.event(Event::Action(action, 1), now),
+            Outcome::Ignored
+        );
+    }
     assert_eq!(
         prompt.event(Event::Action(Action::Accept, 1), now),
         Outcome::Message(3)
@@ -38,12 +44,10 @@ fn confirmation_requires_cancel_and_keeps_decisions_in_the_host() {
         ),
         Outcome::Message(3)
     );
-    assert!(
-        !prompt
-            .bindings(PaneId("prompt"))
-            .iter()
-            .any(|b| matches!(b.action, Action::Filter | Action::Sort | Action::Toggle))
-    );
+    assert!(!prompt.bindings(PaneId("prompt")).iter().any(|b| matches!(
+        b.action,
+        Action::Filter | Action::Sort | Action::Toggle | Action::Visual
+    )));
 }
 
 #[test]

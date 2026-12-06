@@ -24,6 +24,7 @@ use unicode_width::UnicodeWidthStr;
 pub struct TableOptions {
     pub filtering: bool,
     pub sorting: bool,
+    /// Enable row marks and visual selection, including for tables without activation.
     pub multi_select: bool,
     pub activate: bool,
     pub filter_input: InputPresentation,
@@ -33,7 +34,7 @@ impl Default for TableOptions {
         Self {
             filtering: true,
             sorting: true,
-            multi_select: false,
+            multi_select: true,
             activate: false,
             filter_input: InputPresentation::BottomBorder,
         }

@@ -51,6 +51,7 @@ impl<Id: Ord + Clone> Confirmation<Id> {
         table.configure(&TableOptions {
             filtering: false,
             sorting: false,
+            multi_select: false,
             activate: true,
             ..Default::default()
         });

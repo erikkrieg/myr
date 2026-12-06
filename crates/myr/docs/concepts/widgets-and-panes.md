@@ -104,9 +104,12 @@ an in-pane sort chooser. The same controls work when the pane floats. Enabling
 | --- | --- | --- |
 | `filtering` | `true` | Filter control, input and binding |
 | `sorting` | `true` | Sort control and chooser when the table has sortable columns |
-| `multi_select` | `false` | Marks and visual selection |
+| `multi_select` | `true` | Marks and visual selection, including for copying rows |
 | `activate` | `false` | Row activation messages |
 | `filter_input` | `BottomBorder` | Placement of the filter input within the pane |
+
+Selection is independent of activation or bulk editing. Set `multi_select: false`
+for a single-choice table; disabling it clears marks and leaves Visual mode.
 
 Disabling sorting hides its interaction; it preserves the current order and sort
 choice. Disabling filtering clears the query. Applying unchanged options preserves
