@@ -471,9 +471,9 @@ fn group_labels_take_the_ribbon_ink_and_leave_short_line_padding_visible() {
 fn caption_preserves_readable_value_roles_and_avoids_identical_terminal_colors() {
     for theme in [Theme::builtin(BuiltinTheme::Slate, true), Theme::new(true)] {
         let warning = theme.style(Role::Warning).fg.unwrap();
-        let (band, expected_text) = match warning {
-            Color::Rgb(..) => (Color::Rgb(8, 12, 16), warning),
-            _ => (warning, Color::Reset),
+        let (band, backing) = match warning {
+            Color::Rgb(..) => (Color::Rgb(200, 190, 75), Color::Rgb(200, 190, 75)),
+            _ => (warning, theme.base_style().bg.unwrap_or(Color::Reset)),
         };
         let mut flow = expanded_color_flow();
         flow.incoming[0].color = Some(band);
@@ -482,8 +482,8 @@ fn caption_preserves_readable_value_roles_and_avoids_identical_terminal_colors()
         let buffer = draw(&mut flow, 121, 33, theme);
         let caption = flow.hits.iter().find(|h| h.id == 1).unwrap().text;
         let value = &buffer[(caption.x, caption.y + 1)];
-        assert_eq!(value.bg, band);
-        assert_eq!(value.fg, expected_text);
+        assert_eq!(value.bg, backing);
+        assert_eq!(value.fg, warning);
     }
 }
 
@@ -773,8 +773,9 @@ fn thin_links_stay_connected_and_the_pool_caption_follows_the_painted_cells() {
             for column in x..x + word.len() as u16 {
                 let underneath = &plain[(column, y)];
                 let expected = match underneath.symbol() {
-                    "█" | "▄" => underneath.fg,
-                    " " => theme.base_style().bg.unwrap(),
+                    "█" => underneath.fg,
+                    "▄" if underneath.bg != theme.base_style().bg.unwrap() => underneath.fg,
+                    " " | "▄" => theme.base_style().bg.unwrap(),
                     glyph => panic!("unexpected glyph under pool caption: {glyph}"),
                 };
                 assert_eq!(
@@ -1023,8 +1024,7 @@ fn last_visible_source_keeps_its_amount_and_hit_area_inside_the_view() {
 }
 
 #[test]
-fn pool_caption_has_readable_text_on_vivid_and_dark_ribbons() {
-    use crate::theme::ThemeColor;
+fn pool_caption_keeps_the_theme_foreground_on_vivid_and_dark_ribbons() {
     use ratatui::style::Color::Rgb;
     for (color, dark_ribbon, light_ribbon) in [
         (Rgb(239, 202, 64), Rgb(196, 166, 56), Rgb(240, 210, 98)),
@@ -1046,18 +1046,7 @@ fn pool_caption_has_readable_text_on_vivid_and_dark_ribbons() {
                 let buffer = draw_with_focus(&mut flow, 121, 28, theme, focused);
                 let cell = buffer.content.iter().find(|c| c.symbol() == "P").unwrap();
                 assert_eq!(cell.bg, expected);
-                let Rgb(r, g, b) = cell.bg else {
-                    panic!("caption needs an RGB ribbon background")
-                };
-                let Rgb(fr, fg, fb) = cell.fg else {
-                    panic!("caption needs a known foreground on an RGB ribbon")
-                };
-                assert!(
-                    ThemeColor::Rgb(r, g, b)
-                        .contrast_ratio(ThemeColor::Rgb(fr, fg, fb))
-                        .unwrap()
-                        >= 4.5
-                );
+                assert_eq!(cell.fg, theme.base_style().fg.unwrap_or(Color::Reset));
             }
         }
     }

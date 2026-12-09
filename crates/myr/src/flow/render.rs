@@ -2,11 +2,12 @@ use super::{
     geometry::{Geometry, Knot, Port},
     *,
 };
-use crate::theme::{Gradient, Theme, ThemeColor};
+use crate::theme::{Gradient, Theme};
 use ratatui::{
     style::{Color, Modifier, Style},
     widgets::Paragraph,
 };
+use std::ops::{Range, RangeInclusive};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
@@ -35,43 +36,17 @@ const BLANK: usize = usize::MAX;
 const ACCENTS: [Role; 4] = [Role::Accent3, Role::Accent2, Role::Accent4, Role::Accent];
 const RIBBON_CANVAS_MIX: f64 = 0.20;
 
-fn ribbon_caption_style(style: Style, color: Color) -> Style {
-    let style = style.bg(color);
-    let Color::Rgb(r, g, b) = color else {
-        return if style.fg == Some(color) {
-            style.fg(Color::Reset)
-        } else {
-            style
-        };
-    };
-    let background = ThemeColor::Rgb(r, g, b);
-    if let Some(Color::Rgb(fr, fg, fb)) = style.fg
-        && background
-            .contrast_ratio(ThemeColor::Rgb(fr, fg, fb))
-            .is_some_and(|ratio| ratio >= 4.5)
-    {
-        return style;
-    }
-    let black = ThemeColor::Rgb(0, 0, 0);
-    if background
-        .contrast_ratio(black)
-        .is_some_and(|ratio| ratio >= 4.5)
-    {
-        style.fg(Color::Rgb(0, 0, 0))
-    } else {
-        style.fg(Color::Rgb(255, 255, 255))
-    }
-}
-
 fn draw_pool_caption(
     frame: &mut Frame,
     raster: &Raster,
     inks: &Inks,
-    (x, pool): (i32, Port),
-    step: i32,
+    graph: &Geometry,
+    (x, step): (i32, i32),
     (label, value): &(String, String),
     theme: Theme,
 ) {
+    let hub = inks.ribbons.len();
+    let pool = graph.stations[hub].port;
     let area = raster.area;
     let row = (pool.middle() - raster.offset).floor() as i32;
     if !(0..i32::from(area.width)).contains(&x) || !(0..i32::from(area.height)).contains(&row) {
@@ -82,36 +57,39 @@ fn draw_pool_caption(
     let height = usize::from(area.height).min(lines.len());
     let stride = usize::from(area.width);
     let right = x.saturating_sub(1).max(0) as usize;
-    let widths = lines.each_ref().map(|text| text.width());
+    let spans = lines.each_ref().map(|text| right - text.width()..right);
+    let spans = &spans[..height];
     let pool_start = (pool.top - raster.offset).floor() as i32;
     let pool_end = (pool.top + pool.height - raster.offset).ceil() as i32;
     let last = i32::from(area.height) - height as i32;
     let preferred = row.min(last);
-    let first = (preferred - 3).max(pool_start).clamp(0, preferred);
-    let end = (preferred + 3)
-        .min(pool_end - height as i32)
-        .clamp(preferred, last);
-    // Terminal text replaces the block glyph. Place both lines on the most
-    // continuous nearby surface to keep boundaries out of the lettering when possible.
-    let mut coverage = vec![0usize; inks.ribbons.len() + 1];
-    let row = (first..=end)
-        .max_by_key(|&candidate| {
-            coverage.fill(0);
-            for (i, &width) in widths[..height].iter().enumerate() {
-                let y = (candidate as usize + i) * SUBROWS;
-                for subrow in y..y + SUBROWS {
-                    let stop = subrow * stride + right;
-                    for &id in &raster.samples[stop - width..stop] {
-                        coverage[id.min(inks.ribbons.len())] += 1;
-                    }
-                }
-            }
-            (
-                coverage.iter().copied().max().unwrap(),
-                std::cmp::Reverse(candidate.abs_diff(preferred)),
-            )
+    let first = pool_start.clamp(0, preferred);
+    let end = (pool_end - height as i32).clamp(preferred, last);
+    let row = raster
+        .fitted_row(first..=end, preferred, spans, |id| {
+            id < hub && graph.stations[id].parent == Some(hub)
         })
-        .unwrap();
+        .unwrap_or_else(|| {
+            let mut coverage = vec![0usize; hub + 1];
+            (first.max(preferred - 3)..=end.min(preferred + 3))
+                .max_by_key(|&candidate| {
+                    coverage.fill(0);
+                    for (i, span) in spans.iter().enumerate() {
+                        let y = (candidate as usize + i) * SUBROWS;
+                        for subrow in y..y + SUBROWS {
+                            let start = subrow * stride;
+                            for &id in &raster.samples[start + span.start..start + span.end] {
+                                coverage[id.min(hub)] += 1;
+                            }
+                        }
+                    }
+                    (
+                        coverage.iter().copied().max().unwrap(),
+                        std::cmp::Reverse(candidate.abs_diff(preferred)),
+                    )
+                })
+                .unwrap()
+        });
     for (i, text) in lines.into_iter().enumerate() {
         let y = area.y + row as u16;
         if i as u16 >= area.bottom() - y {
@@ -173,25 +151,57 @@ impl Raster {
         (self.samples[first], self.samples[first + stride])
     }
 
+    fn fitted_row(
+        &self,
+        rows: RangeInclusive<i32>,
+        anchor: i32,
+        spans: &[Range<usize>],
+        connected: impl Fn(usize) -> bool,
+    ) -> Option<i32> {
+        let first = spans.iter().position(|span| !span.is_empty())?;
+        rows.filter(|&row| {
+            let id = self
+                .cell_samples(spans[first].start, row as usize + first)
+                .0;
+            id != BLANK
+                && connected(id)
+                && spans.iter().enumerate().all(|(line, span)| {
+                    span.clone()
+                        .all(|x| self.cell_samples(x, row as usize + line) == (id, id))
+                })
+        })
+        .min_by_key(|&row| row.abs_diff(anchor))
+    }
+
     fn caption(&self, frame: &mut Frame, inks: &Inks, pos: Position, text: &str, style: Style) {
         let y = usize::from(pos.y - self.area.y);
         let buffer = frame.buffer_mut();
-        for column in pos.x..pos.x + text.width() as u16 {
+        let mut column = pos.x;
+        for glyph in text.graphemes(true) {
+            let width = glyph.width();
+            if width == 0 || glyph.chars().any(char::is_control) {
+                continue;
+            }
             let x = usize::from(column - self.area.x);
-            let (top, bottom) = self.cell_samples(x, y);
-            // A terminal letter replaces both half blocks. Use the same ink as
-            // the ribbon's foreground when the cell straddles a boundary.
-            let primary = if bottom == BLANK { top } else { bottom };
-            let color = (primary != BLANK).then(|| inks.at(primary, x));
-            let backing = match color {
-                Some(color) if color != Color::Reset => ribbon_caption_style(style, color),
-                _ => style,
+            // Letter backgrounds fill the whole cell, including both columns of a wide glyph.
+            let covered = (x..x + width).all(|x| {
+                let (top, bottom) = self.cell_samples(x, y);
+                top != BLANK && bottom != BLANK
+            });
+            let backing = if covered {
+                let ink = inks.at(self.cell_samples(x, y).1, x);
+                if ink != Color::Reset && Some(ink) != style.fg {
+                    style.bg(ink)
+                } else {
+                    style
+                }
+            } else {
+                style
             };
-            let cell = &mut buffer[(column, pos.y)];
-            cell.reset();
-            cell.set_style(backing);
+            buffer[(column, pos.y)].reset();
+            buffer.set_string(column, pos.y, glyph, backing);
+            column += width as u16;
         }
-        buffer.set_string(pos.x, pos.y, text, Style::default());
     }
 
     fn slice(&mut self, x: i32, port: Port, id: usize) {
@@ -246,7 +256,13 @@ impl Raster {
             );
         }
     }
-    fn interior_label(&self, anchor: Rect, peers: &[i32]) -> Rect {
+    fn interior_label(
+        &self,
+        anchor: Rect,
+        peers: &[i32],
+        widths: [usize; 2],
+        connected: impl Fn(usize) -> bool,
+    ) -> Rect {
         let row = i32::from(anchor.y - self.area.y);
         let i = peers.partition_point(|&y| y < row);
         let first = if i == 0 {
@@ -259,20 +275,30 @@ impl Raster {
             .map_or(i32::from(self.area.height), |next| (next + row + 2) / 2);
         let left = usize::from(anchor.x - self.area.x);
         let stride = usize::from(self.area.width);
-        let top = (first.max(0).max(row - 4)
-            ..=(limit.min(i32::from(self.area.height)) - i32::from(anchor.height)).min(row + 4))
-            .min_by_key(|&y| {
-                let mut painted = 0;
-                for subrow in
-                    y as usize * SUBROWS..(y as usize + usize::from(anchor.height)) * SUBROWS
-                {
-                    let start = subrow * stride + left;
-                    painted += self.samples[start..start + usize::from(anchor.width)]
-                        .iter()
-                        .filter(|&&id| id != BLANK)
-                        .count();
-                }
-                (painted, (y - row).abs())
+        let first = first.max(0);
+        let last = limit.min(i32::from(self.area.height)) - i32::from(anchor.height);
+        let spans = widths.map(|width| left..left + width);
+        let top = self
+            .fitted_row(
+                first..=last,
+                row,
+                &spans[..usize::from(anchor.height)],
+                connected,
+            )
+            .or_else(|| {
+                (first.max(row - 4)..=last.min(row + 4)).min_by_key(|&y| {
+                    let mut painted = 0;
+                    for subrow in
+                        y as usize * SUBROWS..(y as usize + usize::from(anchor.height)) * SUBROWS
+                    {
+                        let start = subrow * stride + left;
+                        painted += self.samples[start..start + usize::from(anchor.width)]
+                            .iter()
+                            .filter(|&&id| id != BLANK)
+                            .count();
+                    }
+                    (painted, (y - row).abs())
+                })
             })
             .unwrap_or(row);
         Rect::new(
@@ -502,8 +528,8 @@ impl<Id: Clone + Ord> Flow<Id> {
                 frame,
                 &pixels,
                 &inks,
-                (station_x(0), pool),
-                step,
+                &graph,
+                (station_x(0), step),
                 caption,
                 theme,
             );
@@ -563,7 +589,12 @@ impl<Id: Clone + Ord> Flow<Id> {
                 caption_height,
             );
             let text = if s.stage != graph.left && s.stage != graph.right {
-                pixels.interior_label(text, &label_rows[&s.stage])
+                pixels.interior_label(
+                    text,
+                    &label_rows[&s.stage],
+                    [title.width(), value.width()],
+                    |id| id < hub && (id == i || graph.stations[id].parent == Some(i)),
+                )
             } else {
                 text
             };
@@ -601,5 +632,67 @@ impl<Id: Clone + Ord> Flow<Id> {
             });
         }
         self.scroll.metrics().render(frame, body, theme);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::{Terminal, backend::TestBackend};
+
+    #[test]
+    fn two_lines_move_together_only_onto_an_attached_ribbon() {
+        let mut raster = Raster::new(Rect::new(0, 0, 12, 9), 0);
+        let anchor = Rect::new(1, 4, 5, 2);
+        for x in 1..6 {
+            raster.slice(
+                x,
+                Port {
+                    top: 2.,
+                    height: if x < 3 { 2. } else { 1. },
+                },
+                0,
+            );
+            raster.slice(
+                x,
+                Port {
+                    top: 1.,
+                    height: 0.5,
+                },
+                1,
+            );
+        }
+        let place = |id| raster.interior_label(anchor, &[4], [5, 2], |sample| sample == id);
+        assert_eq!(place(0), Rect::new(1, 2, 5, 2));
+        assert_eq!(place(1), anchor);
+    }
+
+    #[test]
+    fn a_partial_cell_uses_canvas_for_the_whole_grapheme() {
+        let area = Rect::new(0, 0, 5, 1);
+        let mut raster = Raster::new(area, 0);
+        for (x, top, height) in [(0, 0., 1.), (1, 0., 0.5), (2, 0.5, 0.5), (3, 0., 1.)] {
+            raster.slice(x, Port { top, height }, 0);
+        }
+        let style = Style::default().fg(Color::Yellow).bg(Color::DarkGray);
+        let inks = Inks {
+            ribbons: &[],
+            nodes: &[Color::Green],
+            background: Color::DarkGray,
+        };
+        let mut terminal = Terminal::new(TestBackend::new(5, 1)).unwrap();
+        terminal
+            .draw(|frame| raster.caption(frame, &inks, Position::new(0, 0), "~65水", style))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        for (x, glyph, bg) in [
+            (0, "~", Color::Green),
+            (1, "6", Color::DarkGray),
+            (2, "5", Color::DarkGray),
+            (3, "水", Color::DarkGray),
+        ] {
+            assert_eq!(buffer[(x, 0)].symbol(), glyph);
+            assert_eq!((buffer[(x, 0)].fg, buffer[(x, 0)].bg), (Color::Yellow, bg));
+        }
     }
 }
