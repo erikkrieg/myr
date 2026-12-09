@@ -5,7 +5,7 @@ use super::{
 use crate::theme::{Gradient, Theme, ThemeColor};
 use ratatui::{
     style::{Color, Modifier, Style},
-    widgets::{Clear, Paragraph},
+    widgets::Paragraph,
 };
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
@@ -35,15 +35,20 @@ const BLANK: usize = usize::MAX;
 const ACCENTS: [Role; 4] = [Role::Accent3, Role::Accent2, Role::Accent4, Role::Accent];
 const RIBBON_CANVAS_MIX: f64 = 0.20;
 
-fn ribbon_caption_style(theme: Theme, color: Color) -> Style {
-    let style = theme.base_style().bg(color);
+fn ribbon_caption_style(style: Style, color: Color) -> Style {
+    let style = style.bg(color);
     let Color::Rgb(r, g, b) = color else {
-        return style;
+        return if style.fg == Some(color) {
+            style.fg(Color::Reset)
+        } else {
+            style
+        };
     };
     let background = ThemeColor::Rgb(r, g, b);
-    if background
-        .contrast_ratio(theme.palette().text)
-        .is_some_and(|ratio| ratio >= 4.5)
+    if let Some(Color::Rgb(fr, fg, fb)) = style.fg
+        && background
+            .contrast_ratio(ThemeColor::Rgb(fr, fg, fb))
+            .is_some_and(|ratio| ratio >= 4.5)
     {
         return style;
     }
@@ -87,10 +92,10 @@ fn draw_pool_caption(
         .min(pool_end - height as i32)
         .clamp(preferred, last);
     // Terminal text replaces the block glyph. Place both lines on the most
-    // continuous nearby surface, and follow that ribbon's gradient behind the text.
+    // continuous nearby surface to keep boundaries out of the lettering when possible.
     let mut coverage = vec![0usize; inks.ribbons.len() + 1];
-    let (_, row, backing) = (first..=end)
-        .map(|candidate| {
+    let row = (first..=end)
+        .max_by_key(|&candidate| {
             coverage.fill(0);
             for (i, &width) in widths[..height].iter().enumerate() {
                 let y = (candidate as usize + i) * SUBROWS;
@@ -101,18 +106,11 @@ fn draw_pool_caption(
                     }
                 }
             }
-            let (id, &count) = coverage
-                .iter()
-                .enumerate()
-                .max_by_key(|(_, n)| **n)
-                .unwrap();
             (
-                (count, std::cmp::Reverse(candidate.abs_diff(preferred))),
-                candidate,
-                id,
+                coverage.iter().copied().max().unwrap(),
+                std::cmp::Reverse(candidate.abs_diff(preferred)),
             )
         })
-        .max()
         .unwrap();
     for (i, text) in lines.into_iter().enumerate() {
         let y = area.y + row as u16;
@@ -123,18 +121,8 @@ fn draw_pool_caption(
         if width == 0 {
             continue;
         }
-        let line = Rect::new(area.x + x as u16 - width - 1, y + i as u16, width, 1);
-        for column in line.x..line.right() {
-            let cell = &mut frame.buffer_mut()[(column, line.y)];
-            let style = if backing < inks.ribbons.len() && theme.color {
-                ribbon_caption_style(theme, inks.at(backing, usize::from(column - area.x)))
-            } else {
-                theme.base_style()
-            };
-            cell.reset();
-            cell.set_style(style);
-        }
-        frame.render_widget(Paragraph::new(text), line);
+        let pos = Position::new(area.x + x as u16 - width - 1, y + i as u16);
+        raster.caption(frame, inks, pos, &text, theme.base_style());
     }
 }
 
@@ -179,6 +167,33 @@ impl Raster {
             samples: vec![BLANK; usize::from(area.width) * usize::from(area.height) * SUBROWS],
         }
     }
+    fn cell_samples(&self, x: usize, y: usize) -> (usize, usize) {
+        let stride = usize::from(self.area.width);
+        let first = y * SUBROWS * stride + x;
+        (self.samples[first], self.samples[first + stride])
+    }
+
+    fn caption(&self, frame: &mut Frame, inks: &Inks, pos: Position, text: &str, style: Style) {
+        let y = usize::from(pos.y - self.area.y);
+        let buffer = frame.buffer_mut();
+        for column in pos.x..pos.x + text.width() as u16 {
+            let x = usize::from(column - self.area.x);
+            let (top, bottom) = self.cell_samples(x, y);
+            // A terminal letter replaces both half blocks. Use the same ink as
+            // the ribbon's foreground when the cell straddles a boundary.
+            let primary = if bottom == BLANK { top } else { bottom };
+            let color = (primary != BLANK).then(|| inks.at(primary, x));
+            let backing = match color {
+                Some(color) if color != Color::Reset => ribbon_caption_style(style, color),
+                _ => style,
+            };
+            let cell = &mut buffer[(column, pos.y)];
+            cell.reset();
+            cell.set_style(backing);
+        }
+        buffer.set_string(pos.x, pos.y, text, Style::default());
+    }
+
     fn slice(&mut self, x: i32, port: Port, id: usize) {
         if x < 0 || x >= i32::from(self.area.width) || port.height <= 0. {
             return;
@@ -284,8 +299,7 @@ impl Raster {
         for (index, pick) in picks.cells.iter_mut().enumerate() {
             let x = index % width;
             let y = index / width;
-            let top = self.samples[(y * SUBROWS) * width + x];
-            let bottom = self.samples[(y * SUBROWS + 1) * width + x];
+            let (top, bottom) = self.cell_samples(x, y);
             let primary = if bottom != BLANK { bottom } else { top };
             if primary == BLANK {
                 continue;
@@ -567,9 +581,13 @@ impl<Id: Clone + Ord> Flow<Id> {
                 } else {
                     theme.base_style().patch(theme.style(role))
                 };
-                let area = Rect::new(text.x, text.y + line as u16, text.width, 1);
-                frame.render_widget(Clear, area);
-                frame.render_widget(Paragraph::new(string.as_str()).style(style), area);
+                pixels.caption(
+                    frame,
+                    &inks,
+                    Position::new(text.x, text.y + line as u16),
+                    string,
+                    style,
+                );
             }
             self.hits.push(Hit {
                 id: node.id.clone(),

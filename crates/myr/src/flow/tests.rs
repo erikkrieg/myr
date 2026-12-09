@@ -431,6 +431,63 @@ fn ribbon_colors_follow_actual_left_and_right_nodes_across_the_pool() {
 }
 
 #[test]
+fn group_labels_take_the_ribbon_ink_and_leave_short_line_padding_visible() {
+    use ratatui::style::{Color::Rgb, Modifier};
+
+    let mut flow = expanded_color_flow();
+    flow.incoming[0].children[0].color = Some(Rgb(220, 190, 85));
+    flow.incoming[0].label = "Input channels".into();
+    flow.incoming[0].value = "水".into();
+    let theme = Theme::builtin(BuiltinTheme::Slate, true);
+    let mut bare = flow.clone();
+    bare.incoming[0].label.clear();
+    bare.incoming[0].value.clear();
+    for focused in [false, true] {
+        let underlay = draw_with_focus(&mut bare, 121, 33, theme, focused);
+        let labeled = draw_with_focus(&mut flow, 121, 33, theme, focused);
+        let rect = flow.hits.iter().find(|h| h.id == 1).unwrap().text;
+        let mut colors = std::collections::HashSet::new();
+        for x in rect.x..rect.right() - 2 {
+            let raw = &underlay[(x, rect.y)];
+            assert_eq!(raw.symbol(), "█");
+            let text = &labeled[(x, rect.y)];
+            assert_eq!(text.bg, raw.fg);
+            colors.insert(text.bg);
+            assert_eq!(text.modifier.contains(Modifier::BOLD), focused);
+        }
+        assert!(colors.len() > 1);
+        assert_eq!(labeled[(rect.x, rect.y + 1)].symbol(), "水");
+        assert_eq!(
+            labeled[(rect.x, rect.y + 1)].bg,
+            underlay[(rect.x, rect.y + 1)].fg
+        );
+        for x in rect.x + 2..rect.right() {
+            assert_eq!(labeled[(x, rect.y + 1)], underlay[(x, rect.y + 1)]);
+        }
+    }
+}
+
+#[test]
+fn caption_preserves_readable_value_roles_and_avoids_identical_terminal_colors() {
+    for theme in [Theme::builtin(BuiltinTheme::Slate, true), Theme::new(true)] {
+        let warning = theme.style(Role::Warning).fg.unwrap();
+        let (band, expected_text) = match warning {
+            Color::Rgb(..) => (Color::Rgb(8, 12, 16), warning),
+            _ => (warning, Color::Reset),
+        };
+        let mut flow = expanded_color_flow();
+        flow.incoming[0].color = Some(band);
+        flow.incoming[0].value_role = Role::Warning;
+        flow.select(&2);
+        let buffer = draw(&mut flow, 121, 33, theme);
+        let caption = flow.hits.iter().find(|h| h.id == 1).unwrap().text;
+        let value = &buffer[(caption.x, caption.y + 1)];
+        assert_eq!(value.bg, band);
+        assert_eq!(value.fg, expected_text);
+    }
+}
+
+#[test]
 fn full_color_follows_the_focused_nodes_own_ribbon() {
     use ratatui::style::Color::Rgb;
     let mut f = expanded_color_flow();
@@ -618,7 +675,7 @@ fn incoming_groups_meet_at_one_captioned_pool() {
 }
 
 #[test]
-fn thin_links_stay_connected_in_terminal_cells_and_the_pool_caption_has_one_backing() {
+fn thin_links_stay_connected_and_the_pool_caption_follows_the_painted_cells() {
     use ratatui::style::{Color, Modifier};
     let make_side = |first: u8, weights: &[u16]| {
         weights
@@ -714,10 +771,16 @@ fn thin_links_stay_connected_in_terminal_cells_and_the_pool_caption_has_one_back
                 })
                 .unwrap();
             for column in x..x + word.len() as u16 {
+                let underneath = &plain[(column, y)];
+                let expected = match underneath.symbol() {
+                    "█" | "▄" => underneath.fg,
+                    " " => theme.base_style().bg.unwrap(),
+                    glyph => panic!("unexpected glyph under pool caption: {glyph}"),
+                };
                 assert_eq!(
                     caption[(column, y)].bg,
-                    ink_at(column),
-                    "caption backing at ({column},{y})"
+                    expected,
+                    "caption at ({column},{y})"
                 );
             }
         }
