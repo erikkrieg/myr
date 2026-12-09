@@ -24,6 +24,7 @@ check:
     python3 -B crates/myr/tests/playground_pty.py
     python3 -B crates/myr/tests/background_pty.py
     python3 -B crates/myr/tests/shared_data_pty.py
+    python3 -B crates/myr/tests/flow_pty.py
     python3 -B crates/myr/tests/layout_pty.py
     python3 -B crates/myr/tests/themes_pty.py
 

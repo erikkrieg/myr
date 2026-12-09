@@ -1,0 +1,587 @@
+use super::{
+    geometry::{Geometry, Knot, Port},
+    *,
+};
+use crate::theme::{Gradient, Theme, ThemeColor};
+use ratatui::{
+    style::{Color, Modifier, Style},
+    widgets::{Clear, Paragraph},
+};
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
+
+fn fit(text: &str, width: usize) -> String {
+    if text.width() <= width {
+        return text.into();
+    }
+    if width == 0 {
+        return String::new();
+    }
+    let mut result = String::new();
+    let mut used = 0;
+    for glyph in text.graphemes(true) {
+        if used + glyph.width() >= width {
+            break;
+        }
+        result.push_str(glyph);
+        used += glyph.width();
+    }
+    result.push('…');
+    result
+}
+
+const SUBROWS: usize = 2;
+const BLANK: usize = usize::MAX;
+const ACCENTS: [Role; 4] = [Role::Accent3, Role::Accent2, Role::Accent4, Role::Accent];
+const RIBBON_CANVAS_MIX: f64 = 0.20;
+
+fn ribbon_caption_style(theme: Theme, color: Color) -> Style {
+    let style = theme.base_style().bg(color);
+    let Color::Rgb(r, g, b) = color else {
+        return style;
+    };
+    let background = ThemeColor::Rgb(r, g, b);
+    if background
+        .contrast_ratio(theme.palette().text)
+        .is_some_and(|ratio| ratio >= 4.5)
+    {
+        return style;
+    }
+    let black = ThemeColor::Rgb(0, 0, 0);
+    if background
+        .contrast_ratio(black)
+        .is_some_and(|ratio| ratio >= 4.5)
+    {
+        style.fg(Color::Rgb(0, 0, 0))
+    } else {
+        style.fg(Color::Rgb(255, 255, 255))
+    }
+}
+
+fn draw_pool_caption(
+    frame: &mut Frame,
+    raster: &Raster,
+    inks: &Inks,
+    (x, pool): (i32, Port),
+    step: i32,
+    (label, value): &(String, String),
+    theme: Theme,
+) {
+    let area = raster.area;
+    let row = (pool.middle() - raster.offset).floor() as i32;
+    if !(0..i32::from(area.width)).contains(&x) || !(0..i32::from(area.height)).contains(&row) {
+        return;
+    }
+    let available = x.min(step - 1).saturating_sub(1).max(0) as usize;
+    let lines = [fit(label, available), fit(value, available)];
+    let height = usize::from(area.height).min(lines.len());
+    let stride = usize::from(area.width);
+    let right = x.saturating_sub(1).max(0) as usize;
+    let widths = lines.each_ref().map(|text| text.width());
+    let pool_start = (pool.top - raster.offset).floor() as i32;
+    let pool_end = (pool.top + pool.height - raster.offset).ceil() as i32;
+    let last = i32::from(area.height) - height as i32;
+    let preferred = row.min(last);
+    let first = (preferred - 3).max(pool_start).clamp(0, preferred);
+    let end = (preferred + 3)
+        .min(pool_end - height as i32)
+        .clamp(preferred, last);
+    // Terminal text replaces the block glyph. Place both lines on the most
+    // continuous nearby surface, and follow that ribbon's gradient behind the text.
+    let mut coverage = vec![0usize; inks.ribbons.len() + 1];
+    let (_, row, backing) = (first..=end)
+        .map(|candidate| {
+            coverage.fill(0);
+            for (i, &width) in widths[..height].iter().enumerate() {
+                let y = (candidate as usize + i) * SUBROWS;
+                for subrow in y..y + SUBROWS {
+                    let stop = subrow * stride + right;
+                    for &id in &raster.samples[stop - width..stop] {
+                        coverage[id.min(inks.ribbons.len())] += 1;
+                    }
+                }
+            }
+            let (id, &count) = coverage
+                .iter()
+                .enumerate()
+                .max_by_key(|(_, n)| **n)
+                .unwrap();
+            (
+                (count, std::cmp::Reverse(candidate.abs_diff(preferred))),
+                candidate,
+                id,
+            )
+        })
+        .max()
+        .unwrap();
+    for (i, text) in lines.into_iter().enumerate() {
+        let y = area.y + row as u16;
+        if i as u16 >= area.bottom() - y {
+            break;
+        }
+        let width = text.width() as u16;
+        if width == 0 {
+            continue;
+        }
+        let line = Rect::new(area.x + x as u16 - width - 1, y + i as u16, width, 1);
+        for column in line.x..line.right() {
+            let cell = &mut frame.buffer_mut()[(column, line.y)];
+            let style = if backing < inks.ribbons.len() && theme.color {
+                ribbon_caption_style(theme, inks.at(backing, usize::from(column - area.x)))
+            } else {
+                theme.base_style()
+            };
+            cell.reset();
+            cell.set_style(style);
+        }
+        frame.render_widget(Paragraph::new(text), line);
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RibbonColor {
+    gradient: Gradient,
+    first_x: i32,
+    columns: usize,
+}
+impl RibbonColor {
+    fn at(self, x: usize) -> Color {
+        let index = (x as i32 - self.first_x).max(0) as usize;
+        self.gradient.step(index, self.columns)
+    }
+}
+
+struct Inks<'a> {
+    ribbons: &'a [RibbonColor],
+    nodes: &'a [Color],
+    background: Color,
+}
+impl Inks<'_> {
+    fn at(&self, sample: usize, x: usize) -> Color {
+        if sample < self.ribbons.len() {
+            self.ribbons[sample].at(x)
+        } else {
+            self.nodes[sample - self.ribbons.len()]
+        }
+    }
+}
+
+struct Raster {
+    area: Rect,
+    offset: f64,
+    samples: Vec<usize>,
+}
+impl Raster {
+    fn new(area: Rect, offset: usize) -> Self {
+        Self {
+            area,
+            offset: offset as f64,
+            samples: vec![BLANK; usize::from(area.width) * usize::from(area.height) * SUBROWS],
+        }
+    }
+    fn slice(&mut self, x: i32, port: Port, id: usize) {
+        if x < 0 || x >= i32::from(self.area.width) || port.height <= 0. {
+            return;
+        }
+        let y = (port.top - self.offset) * SUBROWS as f64;
+        let first = y.round() as i64;
+        let end = ((y + port.height * SUBROWS as f64).round() as i64).max(first + 1);
+        for subrow in first.max(0)..end.min(i64::from(self.area.height) * SUBROWS as i64) {
+            self.samples[subrow as usize * usize::from(self.area.width) + x as usize] = id;
+        }
+    }
+    fn ribbon(&mut self, id: usize, start: (i32, Knot), end: (i32, Knot)) {
+        let ((x0, a), (x1, b)) = if start.0 < end.0 {
+            (start, end)
+        } else {
+            (end, start)
+        };
+        if a.port.height <= 0. || b.port.height <= 0. {
+            return;
+        }
+        // Adjacent columns share a sampled boundary. At the two ports keep the
+        // first and last columns identical to their bar, including hairline links.
+        let columns = x1 - x0 - 1;
+        let edge = |boundary: i32| {
+            let t = if boundary == 0 || (boundary == 1 && a.handle == 0.) {
+                0.0
+            } else if boundary == columns || (boundary == columns - 1 && b.handle == 0.) {
+                1.0
+            } else {
+                (f64::from(boundary) - 0.5) / f64::from(columns - 1)
+            };
+            let eased = t * t * (3. - 2. * t);
+            let bend = 3. * t * (1. - t) * ((1. - t) * a.handle - t * b.handle);
+            let top = a.port.top + (b.port.top - a.port.top) * eased + bend;
+            let height = a.port.height + (b.port.height - a.port.height) * eased;
+            (top, top + height.max(1. / SUBROWS as f64))
+        };
+        for x in (x0 + 1).max(0)..x1.min(i32::from(self.area.width)) {
+            let k = x - x0 - 1;
+            let (left_top, left_bottom) = edge(k);
+            let (right_top, right_bottom) = edge(k + 1);
+            let top = left_top.min(right_top);
+            self.slice(
+                x,
+                Port {
+                    top,
+                    height: left_bottom.max(right_bottom) - top,
+                },
+                id,
+            );
+        }
+    }
+    fn interior_label(&self, anchor: Rect, peers: &[i32]) -> Rect {
+        let row = i32::from(anchor.y - self.area.y);
+        let i = peers.partition_point(|&y| y < row);
+        let first = if i == 0 {
+            0
+        } else {
+            (peers[i - 1] + row + 2) / 2
+        };
+        let limit = peers
+            .get(i + 1)
+            .map_or(i32::from(self.area.height), |next| (next + row + 2) / 2);
+        let left = usize::from(anchor.x - self.area.x);
+        let stride = usize::from(self.area.width);
+        let top = (first.max(0).max(row - 4)
+            ..=(limit.min(i32::from(self.area.height)) - i32::from(anchor.height)).min(row + 4))
+            .min_by_key(|&y| {
+                let mut painted = 0;
+                for subrow in
+                    y as usize * SUBROWS..(y as usize + usize::from(anchor.height)) * SUBROWS
+                {
+                    let start = subrow * stride + left;
+                    painted += self.samples[start..start + usize::from(anchor.width)]
+                        .iter()
+                        .filter(|&&id| id != BLANK)
+                        .count();
+                }
+                (painted, (y - row).abs())
+            })
+            .unwrap_or(row);
+        Rect::new(
+            anchor.x,
+            self.area.y + top as u16,
+            anchor.width,
+            anchor.height,
+        )
+    }
+    fn paint<Id: Clone>(
+        &self,
+        frame: &mut Frame,
+        inks: &Inks,
+        ids: &[Visible<'_, Id>],
+        picks: &mut RibbonHits<Id>,
+    ) {
+        picks.area = self.area;
+        picks.ids = ids.iter().map(|v| v.node.id.clone()).collect();
+        picks.cells.resize(
+            usize::from(self.area.width) * usize::from(self.area.height),
+            BLANK,
+        );
+        let width = usize::from(self.area.width);
+        for (index, pick) in picks.cells.iter_mut().enumerate() {
+            let x = index % width;
+            let y = index / width;
+            let top = self.samples[(y * SUBROWS) * width + x];
+            let bottom = self.samples[(y * SUBROWS + 1) * width + x];
+            let primary = if bottom != BLANK { bottom } else { top };
+            if primary == BLANK {
+                continue;
+            }
+            *pick = if primary >= inks.ribbons.len() {
+                primary - inks.ribbons.len()
+            } else {
+                primary
+            };
+            // Each half block shows one ribbon's color at this column. Coverage
+            // changes its silhouette; only travel along a link changes its hue.
+            let color = inks.at(primary, x);
+            let (glyph, fg, background, reverse) = match (top, bottom) {
+                (BLANK, _) => ('▄', color, inks.background, false),
+                (_, BLANK) => ('▄', color, inks.background, true),
+                _ if top == bottom => ('█', color, color, false),
+                _ => {
+                    let upper = inks.at(top, x);
+                    let glyph = if upper == color { '█' } else { '▄' };
+                    (glyph, color, upper, false)
+                }
+            };
+            let cell = &mut frame.buffer_mut()[(self.area.x + x as u16, self.area.y + y as u16)];
+            cell.set_char(glyph).set_fg(fg).set_bg(background);
+            cell.modifier.set(Modifier::REVERSED, reverse);
+        }
+    }
+}
+
+impl<Id: Clone + Ord> Flow<Id> {
+    pub(super) fn draw(&mut self, frame: &mut Frame, view: View) {
+        self.hits.clear();
+        self.ribbons.clear();
+        let area = view.area;
+        if self.area != area {
+            self.follow = true;
+        }
+        self.area = area;
+        if area.is_empty() {
+            self.scroll.update(0, 0);
+            return;
+        }
+        let theme = view.theme;
+        let heading = theme.line(fit(&self.summary.label, area.width.into()), Role::Strong);
+        frame.render_widget(
+            Paragraph::new(heading),
+            Rect::new(area.x, area.y, area.width, 1),
+        );
+        let mut top = 1;
+        // Keep each formatted metric intact when it wraps to a second line.
+        let mut line = String::new();
+        for metric in &self.summary.lines {
+            if !line.is_empty()
+                && line.width() + metric.width() + 3 > usize::from(area.width)
+                && top + 2 < area.height
+            {
+                frame.render_widget(
+                    Paragraph::new(theme.line(std::mem::take(&mut line), Role::Text)),
+                    Rect::new(area.x, area.y + top, area.width, 1),
+                );
+                top += 1;
+            }
+            if !line.is_empty() {
+                line.push_str(" · ");
+            }
+            line.push_str(metric);
+        }
+        if !line.is_empty() && top < area.height {
+            frame.render_widget(
+                Paragraph::new(theme.line(fit(&line, area.width.into()), Role::Text)),
+                Rect::new(area.x, area.y + top, area.width, 1),
+            );
+            top += 1;
+        }
+        let body = Rect::new(area.x, area.y + top, area.width, area.height - top);
+        if body.is_empty() {
+            self.scroll.update(0, 0);
+            return;
+        }
+        let nodes = visible(&self.incoming, &self.outgoing, &self.expanded);
+        if nodes.is_empty() {
+            self.scroll.update(0, body.height.into());
+            frame.render_widget(Paragraph::new(theme.line("No flows", Role::Muted)), body);
+            return;
+        }
+        let graph = Geometry::new(&nodes, body.height.into(), self.edge_leaves);
+        self.scroll.update(graph.height, body.height.into());
+        let selected = nodes
+            .iter()
+            .position(|v| Some(&v.node.id) == self.selected.as_ref());
+        let focused_node = selected.filter(|_| view.focused);
+        if self.follow
+            && let Some(i) = selected
+        {
+            self.scroll
+                .follow(graph.stations[i].port.middle().floor() as usize + 1);
+        }
+        self.follow = false;
+        let offset = self.scroll.offset();
+        let rect = self.scroll.metrics().content_area(body);
+        if rect.width == 0 {
+            return;
+        }
+        let stages = graph.right - graph.left;
+        let margin = ((i32::from(rect.width) - 1 - 16 * stages) / 2).clamp(12, 20);
+        let step = ((i32::from(rect.width) - margin * 2 - 1) / stages).max(16);
+        let graph_width = margin * 2 + step * stages + 1;
+        let selected_stage = selected.map_or(0, |i| graph.stations[i].stage);
+        let pan = (margin + (selected_stage - graph.left) * step - i32::from(rect.width) / 2)
+            .clamp(0, (graph_width - i32::from(rect.width)).max(0));
+        let station_x = |stage| margin + (stage - graph.left) * step - pan;
+        let hub = nodes.len();
+        let mut pixels = Raster::new(rect, offset);
+        let pool_color = self
+            .summary
+            .color
+            .unwrap_or_else(|| theme.style(Role::Accent2).fg.unwrap_or(Color::Reset));
+        let mut node_colors = Vec::with_capacity(hub + 1);
+        for (item, s) in nodes.iter().zip(&graph.stations) {
+            let color = item
+                .node
+                .color
+                .or_else(|| node_colors.get(s.parent.unwrap()).copied())
+                .unwrap_or_else(|| {
+                    theme
+                        .style(ACCENTS[s.color % ACCENTS.len()])
+                        .fg
+                        .unwrap_or(Color::Reset)
+                });
+            node_colors.push(if theme.color { color } else { Color::Reset });
+        }
+        node_colors.push(if theme.color {
+            pool_color
+        } else {
+            Color::Reset
+        });
+        let background = theme.base_style().bg.unwrap_or(Color::Reset);
+        let canvas = match background {
+            Color::Rgb(..) => background,
+            // The terminal owns the actual RGB value of default and ANSI backgrounds.
+            _ => Color::Rgb(22, 22, 26),
+        };
+        let mut ribbons = Vec::with_capacity(hub);
+        for (i, s) in graph.stations[..hub].iter().enumerate() {
+            let parent = s.parent.unwrap();
+            let node_x = station_x(s.stage);
+            let parent_x = station_x(graph.stations[parent].stage);
+            if s.link_port.height > 0. && s.attachment.height > 0. {
+                let mut from = (node_x, s.link_port.into());
+                for &(stage, knot) in &s.via {
+                    let waypoint = (station_x(stage), knot);
+                    pixels.ribbon(i, from, waypoint);
+                    pixels.slice(waypoint.0, knot.port, i);
+                    from = waypoint;
+                }
+                pixels.ribbon(i, from, (parent_x, s.attachment.into()));
+            }
+            let (left, right) = if node_x < parent_x {
+                (i, parent)
+            } else {
+                (parent, i)
+            };
+            let ribbon_endpoint = |color| {
+                if Some(i) == focused_node {
+                    color
+                } else {
+                    Gradient::new(color, canvas).at(RIBBON_CANVAS_MIX)
+                }
+            };
+            ribbons.push(RibbonColor {
+                gradient: Gradient::new(
+                    ribbon_endpoint(node_colors[left]),
+                    ribbon_endpoint(node_colors[right]),
+                ),
+                first_x: node_x.min(parent_x) + 1,
+                columns: (node_x.abs_diff(parent_x) - 1) as usize,
+            });
+        }
+        for (i, s) in graph.stations.iter().enumerate() {
+            let mut port = s.port;
+            if port.height == 0. {
+                if i == hub {
+                    continue;
+                }
+                port.height = 1. / SUBROWS as f64;
+            }
+            pixels.slice(station_x(s.stage), port, hub + i);
+        }
+        let inks = Inks {
+            ribbons: &ribbons,
+            nodes: &node_colors,
+            background,
+        };
+        pixels.paint(frame, &inks, &nodes, &mut self.ribbons);
+        let pool = graph.stations[hub].port;
+        if pool.height > 0.
+            && let Some(caption) = &self.summary.pool_caption
+        {
+            draw_pool_caption(
+                frame,
+                &pixels,
+                &inks,
+                (station_x(0), pool),
+                step,
+                caption,
+                theme,
+            );
+        }
+        let mut label_rows = std::collections::BTreeMap::<i32, Vec<i32>>::new();
+        for station in &graph.stations[..hub] {
+            label_rows
+                .entry(station.stage)
+                .or_default()
+                .push(station.port.middle().floor() as i32 - offset as i32);
+        }
+        for rows in label_rows.values_mut() {
+            rows.sort_unstable();
+        }
+        for (i, s) in graph.stations[..hub].iter().enumerate() {
+            let x = station_x(s.stage);
+            let mid = s.port.middle().floor() as i32 - offset as i32;
+            if !(0..i32::from(rect.height)).contains(&mid) {
+                continue;
+            }
+            let node = nodes[i].node;
+            let expanded = self.expanded.contains(&node.id);
+            let glyph = if node.children.is_empty() {
+                ""
+            } else if expanded {
+                "▾ "
+            } else {
+                "▸ "
+            };
+            let max_width = if s.stage == graph.left || s.stage == graph.right {
+                margin
+            } else {
+                step - 2
+            };
+            let available = if nodes[i].branch == Branch::Incoming {
+                x.min(i32::from(rect.width))
+            } else {
+                i32::from(rect.width) - x - 1
+            };
+            let limit = (max_width.min(available) - 1).max(0) as usize;
+            let title = fit(&format!("{glyph}{}", node.label), limit);
+            let value = fit(&node.value, limit);
+            let width = title.width().max(value.width());
+            if width == 0 || x < 0 || x >= i32::from(rect.width) {
+                continue;
+            }
+            let lx = if nodes[i].branch == Branch::Incoming {
+                x - width as i32 - 1
+            } else {
+                x + 1
+            };
+            let caption_height = rect.height.min(2);
+            let text = Rect::new(
+                rect.x + lx as u16,
+                rect.y + (mid as u16).min(rect.height - caption_height),
+                width as u16,
+                caption_height,
+            );
+            let text = if s.stage != graph.left && s.stage != graph.right {
+                pixels.interior_label(text, &label_rows[&s.stage])
+            } else {
+                text
+            };
+            let selected = Some(i) == focused_node;
+            for (line, (string, role)) in [(&title, Role::Text), (&value, node.value_role)]
+                .into_iter()
+                .enumerate()
+                .take(text.height.into())
+            {
+                let style = if selected {
+                    theme
+                        .cursor()
+                        .patch(theme.style(role))
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    theme.base_style().patch(theme.style(role))
+                };
+                let area = Rect::new(text.x, text.y + line as u16, text.width, 1);
+                frame.render_widget(Clear, area);
+                frame.render_widget(Paragraph::new(string.as_str()).style(style), area);
+            }
+            self.hits.push(Hit {
+                id: node.id.clone(),
+                row: text,
+                disclosure: if glyph.is_empty() {
+                    Rect::default()
+                } else {
+                    Rect::new(text.x, text.y, text.width.min(2), 1)
+                },
+                text,
+            });
+        }
+        self.scroll.metrics().render(frame, body, theme);
+    }
+}

@@ -35,6 +35,7 @@ pub mod clipboard;
 pub mod commands;
 pub mod editor;
 pub mod file_browser;
+pub mod flow;
 pub mod focus;
 pub mod form;
 pub mod help;

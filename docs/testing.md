@@ -26,3 +26,15 @@ For shared data, run `cargo test --locked -p myr --all-features --example shared
 for service, query, draft-routing, and view-retention cases. Build that example once,
 then run `python3 -B crates/myr/tests/shared_data_pty.py` for the two real-terminal
 journeys (120 columns in color, 80 in monochrome).
+
+For the Flow widget, build its processing example and run the terminal cases.
+
+```sh
+cargo build --locked -p myr --features layout-config --example flow
+python3 crates/myr/tests/flow_pty.py
+```
+
+Its 80- and 120-column cases exercise expansion, activation, focused clipboard
+content, jobs diverted before the queue, host Back, pointer hits, and terminal
+restoration. Use `--artifacts /tmp/myr-flow` to
+capture the real terminal output for visual review.

@@ -66,3 +66,8 @@ required-features = ["layout-config", "json5"]
 name = "shared-data"
 path = "examples/shared-data/main.rs"
 test = true
+
+[[example]]
+name = "flow"
+path = "examples/flow.rs"
+required-features = ["layout-config"]

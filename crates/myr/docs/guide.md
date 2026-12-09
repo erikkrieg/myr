@@ -25,6 +25,7 @@ choose the concepts and interactions you need.
 | --- | --- | --- |
 | Build a modal form with a `.myr` layout | [First app](getting-started.md) | [starter](../examples/starter/main.rs) |
 | Display and sort records | [Tables](reference/tables.md) | [playground](../examples/playground/main.rs) |
+| Explore incoming and outgoing hierarchies | [Flow diagrams](reference/flow.md) | [flow](../examples/flow.rs) |
 | Edit several selected records | [Batch editing](recipes/batch-editing.md) | `Form::changes` + `FormSession` |
 | Add keyboard, mouse, or form input | [Interaction](reference/interaction.md) | [playground](../examples/playground/main.rs) |
 | Add help, commands, logs, or history | [Utility panes](reference/utility-panes.md) | [layout](../examples/layout/main.rs) |
