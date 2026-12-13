@@ -5,6 +5,9 @@
 **This guide is for working on Myr itself.** To use the library in your own Rust
 application, start with [Your first Myr app](../crates/myr/docs/getting-started.md).
 
+Read [how to prepare a change for main](commits.md) for pull request titles,
+local hooks, review and release signing.
+
 <details>
 <summary>Table of contents</summary>
 

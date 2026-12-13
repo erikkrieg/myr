@@ -3,6 +3,9 @@ set positional-arguments
 default:
     @just --list
 
+check-commits:
+    python3 -I -B tools/check_subject.py audit . --tip HEAD
+
 build:
     cargo build --locked --workspace --all-features --examples --bins
 
