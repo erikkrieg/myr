@@ -251,8 +251,8 @@ impl InputDispatcher {
             }
         }
         let map = self.keymap.with_active_bindings(context, widget_bindings)?;
-        let map = if self.navigation_keys == NavigationKeys::EscapeEnter {
-            map.escape_enter(context, self.back_to_parent)?
+        let map = if self.navigation_keys != NavigationKeys::Hl {
+            map.scoped_navigation(self.navigation_keys, context, self.back_to_parent)?
         } else {
             map
         };
@@ -328,7 +328,7 @@ impl InputDispatcher {
                 }
             }
         }
-        if self.navigation_keys == NavigationKeys::EscapeEnter
+        if self.navigation_keys != NavigationKeys::Hl
             && matches!(
                 event,
                 Event::Mouse(MouseEvent {
@@ -348,6 +348,24 @@ impl InputDispatcher {
             }
             let active = self.active(context, widget.bindings(context.pane))?;
             match self.keys.feed(&active.map, context, key, now) {
+                Dispatch::Action(
+                    action @ (Action::FocusLeft
+                    | Action::FocusDown
+                    | Action::FocusUp
+                    | Action::FocusRight),
+                    _,
+                ) if self.navigation_keys == NavigationKeys::ShiftHjkl
+                    && matches!(
+                        key.code,
+                        crossterm::event::KeyCode::Char('H' | 'J' | 'K' | 'L')
+                    )
+                    && matches!(context.mode, Mode::Normal | Mode::Pane) =>
+                {
+                    if !widget.overlay_active() {
+                        host.navigate(screen, action);
+                    }
+                    return Ok(InputResult::Handled);
+                }
                 Dispatch::Action(action, count) => Event::Action(action, count.unwrap_or(1)),
                 Dispatch::Text(key) => Event::Key(key),
                 Dispatch::Ignored => Event::Key(key),
@@ -356,7 +374,7 @@ impl InputDispatcher {
         } else {
             event
         };
-        if self.navigation_keys == NavigationKeys::EscapeEnter && !widget.overlay_active() {
+        if self.navigation_keys != NavigationKeys::Hl && !widget.overlay_active() {
             if context.mode == Mode::Pane {
                 if matches!(event, Event::Action(Action::Parent | Action::Escape, _)) {
                     return Ok(if self.back_to_parent {
@@ -370,7 +388,8 @@ impl InputDispatcher {
                     self.reset();
                     return Ok(InputResult::Handled);
                 }
-            } else if context.mode == Mode::Normal
+            } else if self.navigation_keys == NavigationKeys::EscapeEnter
+                && context.mode == Mode::Normal
                 && host.floating().is_none()
                 && matches!(event, Event::Action(Action::Escape, _))
             {
@@ -387,6 +406,18 @@ impl InputDispatcher {
             return Ok(InputResult::Handled);
         }
         let unhandled = match &event {
+            Event::Action(Action::Escape, _)
+                if self.navigation_keys == NavigationKeys::ShiftHjkl
+                    && context.mode == Mode::Normal
+                    && host.floating().is_none()
+                    && !widget.overlay_active() =>
+            {
+                if self.back_to_parent {
+                    InputResult::Action(Action::Parent, 1)
+                } else {
+                    InputResult::Handled
+                }
+            }
             Event::Action(action, count) => InputResult::Action(*action, *count),
             _ => InputResult::Ignored,
         };
@@ -398,7 +429,7 @@ impl InputDispatcher {
             _ => None,
         };
         // A floating editor's host must be able to guard unsaved work before closing it.
-        let outcome = if self.navigation_keys == NavigationKeys::EscapeEnter
+        let outcome = if self.navigation_keys != NavigationKeys::Hl
             && host.floating().is_some()
             && context.mode == Mode::Normal
             && matches!(event, Event::Action(Action::Escape, _))

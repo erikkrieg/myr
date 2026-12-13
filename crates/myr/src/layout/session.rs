@@ -404,7 +404,7 @@ impl ConfigSession {
             crate::actions::ActionDefinition::from(
                 crate::commands::Command::new(
                     "navigationKeys",
-                    "Switch controls: hl / escapeEnter (no argument toggles)",
+                    "Switch controls: hl / escapeEnter / shiftHjkl",
                     Action::Custom("navigationKeys"),
                 )
                 .with_arguments(),
@@ -448,16 +448,14 @@ impl ConfigSession {
             .navigation_keys
             .value;
         let keys = match argument.trim() {
-            "hl" => NavigationKeys::Hl,
-            "escapeEnter" => NavigationKeys::EscapeEnter,
             "" if current == NavigationKeys::Hl => NavigationKeys::EscapeEnter,
             "" => NavigationKeys::Hl,
-            _ => {
-                return Err(super::Error::new(
+            name => NavigationKeys::named(name).ok_or_else(|| {
+                super::Error::new(
                     &super::Source::rust("navigationKeys"),
-                    "Use :navigationKeys hl or :navigationKeys escapeEnter",
-                ));
-            }
+                    "Use :navigationKeys hl, escapeEnter or shiftHjkl",
+                )
+            })?,
         };
         let candidate = if let Some(path) = &self.path {
             self.definition

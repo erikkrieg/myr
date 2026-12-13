@@ -74,8 +74,8 @@ pub const THEMES_HELP: &str = "Named custom themes: {base, colors} or {file}. Re
 
 pub const FLOATING_OVERLAY_HELP: &str = "Dim content behind the active floating pane. Boolean, default false. Applies live to application and framework panes; closing the float restores the background.";
 
-pub const NAVIGATION_KEYS_HELP: &str = "Navigation keys: hl preserves parent/open controls; escapeEnter uses Escape to leave a widget and Enter to enter it, with hjkl moving between panes at screen level. Default hl.";
-pub const BACK_TO_PARENT_HELP: &str = "Allow screen-level Escape to request the logical parent when navigationKeys is escapeEnter. Boolean, default true. Does not dismiss inputs or save/discard drafts.";
+pub const NAVIGATION_KEYS_HELP: &str = "Navigation keys: hl preserves parent/open controls; escapeEnter uses Escape to leave a widget and Enter to enter it, with hjkl moving between panes at screen level. shiftHjkl moves between panes with Shift+H/J/K/L and uses Escape to cancel or go back. Default hl.";
+pub const BACK_TO_PARENT_HELP: &str = "Allow Escape to request the logical parent in escapeEnter and shiftHjkl. Boolean, default true. Does not dismiss inputs or save/discard drafts.";
 pub const START_SCREEN_HELP: &str = "Initial screen name, or null for the host default. Applies at startup; live reload does not navigate.";
 
 impl Catalog {

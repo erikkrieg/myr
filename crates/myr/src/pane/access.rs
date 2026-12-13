@@ -11,15 +11,22 @@ use crate::{
 };
 use ratatui::layout::{Rect, Size};
 
+pub(super) struct FloatingPane {
+    focus: Focus,
+    follows_layout: bool,
+}
+
 impl<W> PaneHost<W> {
     pub fn floating(&self) -> Option<PaneId> {
-        self.floating.as_ref().map(|focus| focus.context().pane)
+        self.floating.as_ref().map(|pane| pane.focus.context().pane)
     }
     pub fn focus<'a>(&'a self, screen: &'a Focus) -> &'a Focus {
-        self.floating.as_ref().unwrap_or(screen)
+        self.floating.as_ref().map_or(screen, |pane| &pane.focus)
     }
     pub fn focus_mut<'a>(&'a mut self, screen: &'a mut Focus) -> &'a mut Focus {
-        self.floating.as_mut().unwrap_or(screen)
+        self.floating
+            .as_mut()
+            .map_or(screen, |pane| &mut pane.focus)
     }
     /// Focus an in-grid pane or give an omitted/configured float its own focus scope.
     /// Unknown IDs leave the current presentation untouched.
@@ -46,7 +53,24 @@ impl<W> PaneHost<W> {
             }
             self.floating = None;
         } else {
-            self.floating = Some(Focus::new(vec![pane.target], id).expect("One pane"));
+            self.floating = Some(FloatingPane {
+                focus: Focus::new(vec![pane.target], id).expect("One focusable pane"),
+                follows_layout: true,
+            });
+        }
+        true
+    }
+    /// Enter an application-owned modal whose placement is independent of the screen grid.
+    /// Use a distinct target ID and call `close` when the application dismisses the modal.
+    pub fn open_floating(&mut self, target: Target) -> bool {
+        if !target.focusable {
+            return false;
+        }
+        if self.floating() != Some(target.id) {
+            self.floating = Some(FloatingPane {
+                focus: Focus::new(vec![target], target.id).expect("One focusable pane"),
+                follows_layout: false,
+            });
         }
         true
     }
@@ -57,7 +81,8 @@ impl<W> PaneHost<W> {
         screen.ensure_visible();
         true
     }
-    /// A float stays open across resizes and layout reloads until the host closes it.
+    /// Application modals stay open until closed. A layout float also closes if a
+    /// reload removes it or makes it passive.
     /// If it becomes a grid member, that slot stays vacant to avoid a second rendering.
     /// Keep the screen's geometry current so closing restores a visible focus target.
     pub fn arrange(
@@ -67,7 +92,9 @@ impl<W> PaneHost<W> {
         area: Rect,
         screen: &mut Focus,
     ) -> Result<Vec<Target>, ArrangeError> {
-        if self.floating().is_some_and(|id| !layout.is_focusable(id)) {
+        if self.floating.as_ref().is_some_and(|pane| {
+            pane.follows_layout && !layout.is_focusable(pane.focus.context().pane)
+        }) {
             self.close(screen);
         }
         screen.clear_areas();

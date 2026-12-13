@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 pub struct PaneHost<W = ()> {
     pub retained: BTreeMap<PaneId, W>,
     return_focus: Option<PaneId>,
-    pub(super) floating: Option<Focus>,
+    pub(super) floating: Option<super::access::FloatingPane>,
 }
 impl<W> Default for PaneHost<W> {
     fn default() -> Self {

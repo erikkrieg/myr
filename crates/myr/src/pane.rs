@@ -19,8 +19,9 @@ use crate::{
 use ratatui::{
     Frame,
     layout::{Margin, Rect},
+    style::Color,
     text::{Line, Span, Text},
-    widgets::{Block, Borders, Clear, Padding, Paragraph, Wrap},
+    widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph, Wrap},
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -208,13 +209,22 @@ impl<'a> Pane<'a> {
         ))
     }
     pub fn render(self, frame: &mut Frame, area: Rect, theme: Theme) -> Rect {
-        let style = theme.style(if self.focused {
-            Role::Accent
+        let screen_focus = self.screen_focused();
+        let mut surface = theme.base_style();
+        if let Some(bg) = self.screen_tint(theme) {
+            surface = surface.bg(bg);
+        }
+        let style = if screen_focus {
+            theme
+                .style(Role::Accent)
+                .add_modifier(ratatui::style::Modifier::BOLD)
+        } else if self.focused {
+            theme.style(Role::Accent)
         } else {
-            Role::Muted
-        });
+            theme.style(Role::Muted)
+        };
         let block = Block::default()
-            .style(theme.base_style())
+            .style(surface)
             .borders(if self.bordered {
                 Borders::ALL
             } else {
@@ -224,6 +234,11 @@ impl<'a> Pane<'a> {
                 Padding::horizontal(1)
             } else {
                 Padding::ZERO
+            })
+            .border_type(if screen_focus {
+                BorderType::Double
+            } else {
+                BorderType::Plain
             })
             .border_style(style);
         let title_width = usize::from(area.width.saturating_sub(if self.bordered { 2 } else { 0 }));
@@ -259,9 +274,23 @@ impl<'a> Pane<'a> {
             inner.height -= 1;
         }
         if let Some(footer) = self.footer {
-            footer.render_styled(frame, inner, theme.base_style())
+            footer.render_styled(frame, inner, surface)
         } else {
             inner
+        }
+    }
+}
+
+impl<W> Pane<'_, W> {
+    fn screen_focused(&self) -> bool {
+        self.focused && self.active == Some(false)
+    }
+
+    fn screen_tint(&self, theme: Theme) -> Option<Color> {
+        if self.screen_focused() && theme.color {
+            theme.focus_highlight.bg
+        } else {
+            None
         }
     }
 }
@@ -305,6 +334,17 @@ impl<W: crate::Widget> Pane<'_, W> {
                 theme,
             },
         );
+        if let Some(tint) = self.screen_tint(theme) {
+            let buffer = frame.buffer_mut();
+            let base = theme.base_style().bg.unwrap_or(Color::Reset);
+            // Widgets can repaint their base surface or supply a meaningful background of their own.
+            for pos in inside.intersection(buffer.area).positions() {
+                let cell = &mut buffer[pos];
+                if cell.bg == base {
+                    cell.set_bg(tint);
+                }
+            }
+        }
         #[cfg(feature = "layout-config")]
         crate::clipboard::frame::capture(area, &self.widget);
     }
@@ -426,4 +466,54 @@ pub fn shortcuts(
         spans.push(theme.span(format!(" {}", binding.label), Role::Muted));
     }
     Line::from(spans)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::widget::{Draw, View};
+    use ratatui::{Terminal, backend::TestBackend};
+
+    #[test]
+    fn screen_tint_only_replaces_base_backgrounds_in_the_focused_pane() {
+        for (color, focused, active) in [
+            (true, true, false),
+            (true, true, true),
+            (true, false, false),
+            (false, true, false),
+        ] {
+            let theme = Theme::new(color);
+            let base = theme.base_style();
+            let mut pane = Pane::new("one")
+                .focused(focused)
+                .active(active)
+                .footer(Footer::new("footer"))
+                .with_widget(Draw(|frame: &mut Frame, view: View| {
+                    frame.buffer_mut().set_style(view.area, base);
+                    frame.buffer_mut()[(3, 1)]
+                        .set_symbol("x")
+                        .set_fg(Color::Yellow)
+                        .set_bg(Color::Blue);
+                }));
+            let mut terminal = Terminal::new(TestBackend::new(14, 6)).unwrap();
+            let frame = terminal
+                .draw(|frame| pane.draw(frame, Rect::new(0, 0, 12, 6), theme))
+                .unwrap();
+            let buffer = frame.buffer;
+            let background = if color && focused && !active {
+                theme.focus_highlight.bg.unwrap()
+            } else {
+                base.bg.unwrap()
+            };
+            for position in [(0, 0), (2, 2), (2, 4)] {
+                assert_eq!(buffer[position].bg, background);
+            }
+            let cell = &buffer[(3, 1)];
+            assert_eq!(
+                (cell.symbol(), cell.fg, cell.bg),
+                ("x", Color::Yellow, Color::Blue)
+            );
+            assert_eq!(buffer[(12, 2)].bg, Color::Reset);
+        }
+    }
 }

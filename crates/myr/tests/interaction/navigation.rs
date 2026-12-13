@@ -64,6 +64,63 @@ impl App {
     }
 }
 #[test]
+fn shift_hjkl_moves_between_entered_panes_and_keeps_widget_state() {
+    let mut app = App::new(NavigationKeys::ShiftHjkl, true);
+    app.key(KeyCode::Char(' '));
+    let marked = app.table.session.picker.rows.marked().clone();
+    assert!(!marked.is_empty());
+    for (key, pane) in [('L', OTHER), ('L', OTHER), ('H', TABLE)] {
+        assert_eq!(app.key(KeyCode::Char(key)), InputResult::Handled);
+        assert_eq!(app.focus.context().pane, pane);
+        assert_eq!(app.label(), "PANE · NORMAL");
+    }
+    app.focus.set_area(OTHER, Rect::new(0, 12, 40, 12));
+    app.key(KeyCode::Char('J'));
+    assert_eq!(app.focus.context().pane, OTHER);
+    app.key(KeyCode::Char('K'));
+    assert_eq!(app.focus.context().pane, TABLE);
+    assert_eq!(app.table.session.picker.rows.marked(), &marked);
+    assert_eq!(app.key(KeyCode::Esc), InputResult::Handled);
+    assert!(app.table.session.picker.rows.marked().is_empty());
+    assert_eq!(
+        app.key(KeyCode::Esc),
+        InputResult::Action(Action::Parent, 1)
+    );
+    app.input
+        .configure_navigation(NavigationKeys::ShiftHjkl, false, &mut app.focus);
+    assert_eq!(app.key(KeyCode::Esc), InputResult::Handled);
+    assert_eq!(app.label(), "PANE · NORMAL");
+}
+
+#[test]
+fn shift_hjkl_preserves_filter_input_and_overlay_focus() {
+    let mut app = App::new(NavigationKeys::ShiftHjkl, true);
+    app.input.set_keymap(Keymap::new(vec![]).unwrap());
+    assert!(
+        app.input
+            .active(app.focus.context(), vec![])
+            .unwrap()
+            .bindings()
+            .any(|b| b.keys == [Key::code(KeyCode::Esc)] && b.action == Action::Escape)
+    );
+    app.key(KeyCode::Char('/'));
+    for c in "HJKL".chars() {
+        app.key(KeyCode::Char(c));
+    }
+    assert_eq!(app.table.session.picker.query.value(), "HJKL");
+    assert_eq!(app.focus.context().pane, TABLE);
+    app.key(KeyCode::Esc);
+    assert_eq!(app.table.session.picker.query.value(), "");
+    assert_eq!(app.label(), "PANE · NORMAL");
+    app.key(KeyCode::Char('s'));
+    assert!(app.table.sort_is_open());
+    app.key(KeyCode::Char('L'));
+    assert_eq!(app.focus.context().pane, TABLE);
+    app.key(KeyCode::Esc);
+    assert!(!app.table.sort_is_open());
+    assert_eq!(app.key(KeyCode::Enter), InputResult::Message(1));
+}
+#[test]
 fn escape_enter_enters_once_and_preserves_marks_between_panes() {
     let mut app = App::new(NavigationKeys::EscapeEnter, true);
     assert_eq!(app.label(), "SCREEN · NORMAL");
@@ -75,11 +132,13 @@ fn escape_enter_enters_once_and_preserves_marks_between_panes() {
         .input
         .active_for(app.focus.context(), &app.table)
         .unwrap();
-    assert!(
-        active
-            .bindings()
-            .any(|b| b.keys == [Key::code(KeyCode::Enter)] && b.action == Action::NormalMode)
-    );
+    for key in [Key::code(KeyCode::Enter), Key::char(' ')] {
+        assert!(
+            active
+                .bindings()
+                .any(|b| b.keys == [key] && b.action == Action::NormalMode)
+        );
+    }
     assert!(!active.bindings().any(|b| b.action == Action::Sort));
     assert_eq!(app.key(KeyCode::Char('l')), InputResult::Handled);
     assert_eq!(app.focus.context().pane, OTHER);
@@ -104,7 +163,8 @@ fn escape_enter_enters_once_and_preserves_marks_between_panes() {
     assert_eq!(&marked, app.table.session.picker.rows.marked());
     app.key(KeyCode::Char('l'));
     app.key(KeyCode::Char('h'));
-    app.key(KeyCode::Enter);
+    assert_eq!(app.key(KeyCode::Char(' ')), InputResult::Handled);
+    assert_eq!(app.label(), "PANE · NORMAL");
     assert_eq!(&marked, app.table.session.picker.rows.marked());
     app.key(KeyCode::Esc);
     assert_eq!(
@@ -266,8 +326,18 @@ fn navigation_selected_border_does_not_activate_widget_cursor() {
         })
         .unwrap();
     let entered = terminal.backend().buffer();
-    assert_eq!(screen[(0, 0)].style(), entered[(0, 0)].style());
-    assert_ne!(screen, *entered);
+    let theme = Theme::new(true);
+    assert_eq!(screen[(0, 0)].symbol(), "╔");
+    assert_eq!(screen[(0, 0)].bg, theme.focus_highlight.bg.unwrap());
+    assert_eq!(entered[(0, 0)].symbol(), "┌");
+    assert_eq!(entered[(0, 0)].bg, theme.base_style().bg.unwrap());
+    let first_row = (1..11)
+        .find(|&y| app.table.session.picker.rows.row_at((2, y).into()) == Some(&1))
+        .expect("Alpha row");
+    assert_eq!(screen[(0, first_row)].symbol(), "║");
+    assert_eq!(entered[(0, first_row)].symbol(), "▐");
+    assert_eq!(screen[(2, first_row)].symbol(), "A");
+    assert_eq!(entered[(2, first_row)].symbol(), "A");
 }
 
 #[test]
@@ -408,8 +478,20 @@ fn navigation_keeps_explicit_screen_actions_in_dispatch_and_help() {
             .modes(&[Mode::Pane])
             .pane(TABLE)
             .command_scope(myr::keys::CommandScope::Screen),
+            Binding::new(
+                vec![Key::char(' '), Key::char('o')],
+                Action::Custom("overview"),
+                "Open overview",
+            )
+            .modes(&[Mode::Pane]),
         ])
         .unwrap(),
+    );
+    assert_eq!(app.key(KeyCode::Char(' ')), InputResult::Handled);
+    assert_eq!(app.label(), "SCREEN · NORMAL");
+    assert_eq!(
+        app.key(KeyCode::Char('o')),
+        InputResult::Action(Action::Custom("overview"), 1)
     );
     assert_eq!(
         app.key(KeyCode::Char('l')),

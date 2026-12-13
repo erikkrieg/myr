@@ -62,12 +62,16 @@ correspond to an available action.
 
 ## Choose navigation keys
 
-Set the profile in the app's embedded `.myr` file or your user override:
+Choose a profile with the `navigationKeys` app setting. The default is `hl`.
+This **user override** enables two-step navigation on an existing `home` screen.
 
 ```text
 app { navigationKeys: 'escapeEnter' }
 screen home { backToParent: false }
 ```
+
+In an embedded definition, put `backToParent` on the existing screen declaration
+and keep its grid. With `escapeEnter`, screen and pane focus work as follows.
 
 | Scope | `h` / `j` / `k` / `l` | Enter | Escape |
 | --- | --- | --- | --- |
@@ -75,10 +79,12 @@ screen home { backToParent: false }
 | **PANE · NORMAL** | Move within the widget where supported | Activate the current item or field | Leave a fixed pane; request dismissal of a float |
 | **PANE · INSERT / FILTER / VISUAL / COMMAND** | The active widget's input rules | The active widget's acceptance rules | Exit that interaction first |
 
-Entering a pane does **not** also activate its current item. Leaving a fixed pane
-keeps its draft, marks, filter and scroll position. The selected pane keeps its
-border highlight; the widget cursor becomes active after entering. Mouse clicks
-enter directly and still deliver the click; captured drags stay with their widget.
+In screen mode, Space also enters the selected pane unless it has an explicit screen binding.
+Entering a pane leaves its current item untouched. Leaving a fixed pane
+keeps its draft, marks, filter and scroll position. A selected pane has a double
+border and, in color, a tinted background. Entering restores the ordinary frame
+and activates the widget cursor. Mouse clicks enter directly and still reach
+the widget. Captured drags stay with their widget.
 Floating dialogs enter directly and return to the originating screen/pane scope.
 
 Inside a widget, `h` and `l` mean local left/right movement where the widget supports
@@ -90,9 +96,16 @@ screen or workspace where Escape should stop at screen navigation. Myr emits
 `Action::Parent`; the app resolves the destination and protects unsaved work.
 Changing pane scope does not add a history entry.
 
-Use `:navigationKeys` to toggle, or `:navigationKeys hl` / `:navigationKeys escapeEnter`
-to choose explicitly. The command saves only that setting in the configured user
-file; without a user path, it lasts for this session. Live changes wait until text
+Choose `:navigationKeys shiftHjkl` to move directly between entered panes.
+In normal mode Shift+H moves left, Shift+J down, Shift+K up and Shift+L right.
+Lowercase movement stays with the widget. Text fields accept uppercase letters.
+Escape cancels the active interaction first, then requests the logical parent
+when the screen allows it.
+
+Choose `:navigationKeys hl` or `:navigationKeys escapeEnter` to switch back.
+With no argument, `:navigationKeys` switches from `hl` to `escapeEnter` and
+from either other profile to `hl`. Only this setting is saved in the configured
+user file. Without a user path, it lasts for this session. Live changes wait until text
 entry, visual selection, a floating dialog, or a pointer gesture has finished.
 
 For app integration, see [input routing](../recipes/input-routing.md#configure-navigation).

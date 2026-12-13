@@ -220,8 +220,11 @@ impl Focus {
             .find(|p| p.id == context.pane)
             .or_else(|| targets.first())
             .ok_or("Focus scope needs at least one target")?;
-        let screen_navigation =
-            context.mode == Mode::Pane && self.navigation_keys == Some(NavigationKeys::EscapeEnter);
+        let screen_navigation = context.mode == Mode::Pane
+            && matches!(
+                self.navigation_keys,
+                Some(NavigationKeys::EscapeEnter | NavigationKeys::ShiftHjkl)
+            );
         let mode = if screen_navigation
             || (active.id == context.pane && active.kind.supports(context.mode))
         {

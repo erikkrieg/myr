@@ -96,6 +96,34 @@ fn pane_access_lists_screen_membership_and_uses_shared_command_and_help_metadata
     assert!(!text.contains("other-screen"));
 }
 #[test]
+fn application_modal_keeps_focus_across_layout_changes_until_closed() {
+    use myr::focus::Target;
+
+    let config = configuration();
+    let layout = config.screen("main").unwrap().layout();
+    let mut screen = Focus::new(layout.panes(), TABLE).unwrap();
+    let mut host = PaneHost::<()>::default();
+    let modal = Target::new(PaneId("app-editor"), Kind::Input);
+    assert!(!host.open_floating(modal.with_focusable(false)));
+    assert!(host.open_floating(modal));
+    assert!(host.focus_mut(&mut screen).set_mode(Mode::Insert));
+    for width in [80, 120] {
+        host.arrange(
+            layout,
+            Size::new(width, 20),
+            Rect::new(0, 0, width, 20),
+            &mut screen,
+        )
+        .unwrap();
+        assert_eq!(host.floating(), Some(modal.id));
+        assert!(host.open_floating(modal));
+        assert_eq!(host.focus(&screen).context().mode, Mode::Insert);
+    }
+    assert!(host.close(&mut screen));
+    assert_eq!(host.focus(&screen).context().pane, TABLE);
+}
+
+#[test]
 fn pane_access_preserves_draft_and_float_focus_across_resize_and_repeated_open_close() {
     let config = configuration();
     let layout = config.screen("main").unwrap().layout();

@@ -71,7 +71,7 @@ app {
 | `theme` | Myr | Built-in or custom theme name; defaults to `terminal` |
 | `themes` | Myr | Named inline palettes or reusable JSON5 file references; see [Themes](recipes/themes.md) |
 | `floatingOverlay` | Myr | Boolean, default `false`; dims content behind the active floating pane |
-| `navigationKeys` | Myr | `hl` (default) or `escapeEnter`; see [navigation controls](reference/interaction.md#choose-navigation-keys) |
+| `navigationKeys` | Myr | `hl` (default), `escapeEnter` or `shiftHjkl`; see [navigation controls](reference/interaction.md#choose-navigation-keys) |
 | All other keys | Application | Arbitrary JSON5, validated by the app's settings contract |
 
 `banner` is an example of an app-defined key, not a built-in Myr option. Application
@@ -114,7 +114,7 @@ Use [`:editAppConfig`](recipes/editing-config.md) to edit only application setti
 these values to Rust types without giving configuration ownership of app data.
 
 A screen can set `backToParent: false` to stop screen-level Escape from requesting
-its logical parent in the `escapeEnter` profile. It defaults to `true` and can be
+its logical parent in the `escapeEnter` and `shiftHjkl` profiles. It defaults to `true` and can be
 overridden without supplying a grid:
 
 ```text

@@ -5,20 +5,25 @@ pub enum NavigationKeys {
     #[default]
     Hl,
     EscapeEnter,
+    ShiftHjkl,
 }
 impl NavigationKeys {
     pub fn name(self) -> &'static str {
         match self {
             Self::Hl => "hl",
             Self::EscapeEnter => "escapeEnter",
+            Self::ShiftHjkl => "shiftHjkl",
         }
     }
+    pub fn named(name: &str) -> Option<Self> {
+        [Self::Hl, Self::EscapeEnter, Self::ShiftHjkl]
+            .into_iter()
+            .find(|profile| profile.name() == name)
+    }
+
     pub fn from_options(node: &Options) -> Result<Self, Error> {
-        match node.string()?.value.as_str() {
-            "hl" => Ok(Self::Hl),
-            "escapeEnter" => Ok(Self::EscapeEnter),
-            _ => Err(node.error("Expected navigationKeys 'hl' or 'escapeEnter'")),
-        }
+        Self::named(&node.string()?.value)
+            .ok_or_else(|| node.error("Expected navigationKeys 'hl', 'escapeEnter' or 'shiftHjkl'"))
     }
 }
 

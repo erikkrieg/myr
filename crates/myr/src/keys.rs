@@ -611,8 +611,9 @@ impl Keymap {
         bindings.extend(widget);
         Self::with_options(bindings, self.options)
     }
-    pub(crate) fn escape_enter(
+    pub(crate) fn scoped_navigation(
         self,
+        profile: crate::focus::NavigationKeys,
         context: Context,
         back_to_parent: bool,
     ) -> Result<Self, String> {
@@ -656,25 +657,53 @@ impl Keymap {
                     Action::NormalMode,
                     "Enter focused pane",
                 ),
+                (Key::char(' '), Action::NormalMode, "Enter focused pane"),
                 (Key::code(KeyCode::Esc), Action::Parent, "Parent screen"),
             ]
         } else {
             vec![]
         };
         for (key, action, label) in replacements {
-            let directional = matches!(
-                action,
-                Action::FocusLeft | Action::FocusRight | Action::FocusUp | Action::FocusDown
-            );
-            if directional
-                && bindings
-                    .iter()
-                    .any(|b| b.keys.first() == Some(&key) && b.action != action)
+            let fallback = key == Key::char(' ')
+                || matches!(
+                    action,
+                    Action::FocusLeft | Action::FocusRight | Action::FocusUp | Action::FocusDown
+                );
+            if fallback
+                && bindings.iter().any(|b| {
+                    b.keys.first() == Some(&key) && (b.keys.len() > 1 || b.action != action)
+                })
             {
                 continue;
             }
             bindings.retain(|b| b.keys.first() != Some(&key));
             if key != Key::code(KeyCode::Esc) || back_to_parent {
+                bindings.push(
+                    Binding::new(vec![key], action, label)
+                        .modes(&[context.mode])
+                        .command_scope(CommandScope::Screen),
+                );
+            }
+        }
+        let shifted = profile == crate::focus::NavigationKeys::ShiftHjkl;
+        if shifted && context.mode == Mode::Normal {
+            let escape = Key::code(KeyCode::Esc);
+            if !bindings.iter().any(|b| b.keys.first() == Some(&escape)) {
+                bindings.push(
+                    Binding::new(vec![escape], Action::Escape, "Cancel / go back")
+                        .modes(&[Mode::Normal]),
+                );
+            }
+        }
+        if shifted && matches!(context.mode, Mode::Normal | Mode::Pane) {
+            for (ch, action, label) in [
+                ('H', Action::FocusLeft, "Focus pane to the left"),
+                ('J', Action::FocusDown, "Focus pane below"),
+                ('K', Action::FocusUp, "Focus pane above"),
+                ('L', Action::FocusRight, "Focus pane to the right"),
+            ] {
+                let key = Key::char(ch);
+                bindings.retain(|b| b.keys.first() != Some(&key));
                 bindings.push(
                     Binding::new(vec![key], action, label)
                         .modes(&[context.mode])
@@ -699,7 +728,12 @@ impl Keymap {
             if context.mode == Mode::Normal {
                 for b in &mut bindings {
                     if b.action == Action::Escape {
-                        b.label = "Leave pane / close dialog".into();
+                        b.label = if shifted {
+                            "Cancel / go back"
+                        } else {
+                            "Leave pane / close dialog"
+                        }
+                        .into();
                     }
                 }
             }

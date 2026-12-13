@@ -203,7 +203,7 @@ impl OpenDocument {
             items.extend(names.into_iter().map(|name| json!({"label":name,"kind":12,"insertText":serde_json::to_string(name).unwrap()})));
             items.push(json!({"label":"null","kind":12,"documentation":"Use the host's default initial screen"}));
         } else if value && path == ["navigationKeys"] {
-            items.extend(["hl", "escapeEnter"].map(|name| json!({"label":name,"kind":12,"insertText":serde_json::to_string(name).unwrap()})));
+            items.extend(["hl", "escapeEnter", "shiftHjkl"].map(|name| json!({"label":name,"kind":12,"insertText":serde_json::to_string(name).unwrap()})));
         } else if value && path == ["floatingOverlay"] {
             items.extend(["true", "false"].map(|label| json!({"label":label,"kind":12})));
         } else if value
