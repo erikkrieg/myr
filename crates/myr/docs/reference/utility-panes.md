@@ -73,12 +73,12 @@ filtering and result limits; do not filter their destination results a second ti
 
 ### Complete destinations without listing every screen as a command
 
-Register one `goto` command. `ScreenCatalog::complete` supplies destinations:
+Register `Command::go("Open a destination")` to expose `:go` and its `:goto` alias. `ScreenCatalog::complete` supplies destinations:
 
 ```text
-:goto                 → destination definitions
-:goto document        → matching records / parameter hints
-:goto document 18     → a concrete route
+:go                 → destination definitions
+:go document        → matching records / parameter hints
+:go document 18     → a concrete route
 ```
 
 A `Destination` with `route: None` fills input for more parameters; `Some(route)`

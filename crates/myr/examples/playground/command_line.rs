@@ -1,5 +1,5 @@
 use super::*;
-use myr::{commands::arguments, interaction::CommandChoice};
+use myr::interaction::CommandChoice;
 
 impl Playground {
     pub(super) fn refresh_command_input(&mut self) -> bool {
@@ -30,7 +30,7 @@ impl Playground {
     }
     fn fill_destination(&mut self, input: String) {
         if let Some(Overlay::Picker { picker, .. }) = self.overlays.last_mut() {
-            picker.query.set(format!("goto {input}"));
+            picker.query.set(format!("go {input}"));
         }
         self.router.current_mut().state.focus.focus(PROMPT);
         self.router
@@ -49,8 +49,8 @@ impl Playground {
         else {
             return false;
         };
-        if arguments(picker.query.value(), "goto").is_none()
-            && picker.query.value().trim() != "goto"
+        if menu.destination_arguments(picker.query.value()).is_none()
+            && !matches!(picker.query.value().trim(), "go" | "goto")
         {
             return false;
         }
@@ -122,7 +122,7 @@ impl Playground {
                 );
             }
             None => {
-                if let Some(input) = arguments(&query, "goto") {
+                if let Some(input) = menu.destination_arguments(&query) {
                     match self.catalog().resolve(input, self.router.current().route()) {
                         Ok(route) => self.open_destination(route),
                         Err(error) => self.destination_error(error),

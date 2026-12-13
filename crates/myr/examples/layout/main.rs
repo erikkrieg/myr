@@ -121,7 +121,7 @@ impl App {
         let mut commands = vec![
             theme_action().as_command().unwrap(),
             pane::panes_action().as_command().unwrap(),
-            Command::new("goto", "Open a configured screen", Action::Custom("goto")),
+            Command::go("Open a configured screen"),
             Command::new("history", "Restore a visit", Action::Custom("history")).aliases(&["h"]),
             Command::new("quit", "Quit example", Action::Custom("quit")).aliases(&["q"]),
         ];

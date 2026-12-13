@@ -594,11 +594,7 @@ impl Playground {
                 Action::Custom("period"),
             ));
         }
-        entries.push(UiCommand::new(
-            "goto",
-            "Go to a screen",
-            Action::Custom("goto"),
-        ));
+        entries.push(UiCommand::go("Go to a screen"));
         entries.push(
             UiCommand::new(
                 "history",

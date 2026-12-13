@@ -176,7 +176,7 @@ error and selection before returning `Close`, so reopening starts empty.
 Register `CommandDialog::<()>::spec` and call `draw` to apply `.myr` pane settings.
 
 Apps with screen navigation use `CommandDialog::new(commands, catalog, route, theme)`
-and `view(catalog, route, theme)`. That adapter also completes `goto` destinations
+and `view(catalog, route, theme)`. That adapter also completes `:go` destinations
 and returns `CommandResult::Destination`. Both paths share the same palette;
 command-only apps need no route or screen catalog.
 

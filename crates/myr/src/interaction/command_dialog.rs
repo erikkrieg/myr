@@ -144,7 +144,7 @@ impl<R: Clone + PartialEq> CommandDialog<R> {
             KeyCode::Up => self.picker.rows.move_cursor(Motion::Up(1)),
             KeyCode::Tab | KeyCode::Enter => match choice {
                 Some(CommandChoice::Action(Action::Custom("goto"))) if destinations.is_some() => {
-                    self.input.set("goto ");
+                    self.input.set(format!("{} ", self.menu.destination_name()));
                     self.refresh(destinations, theme);
                 }
                 Some(CommandChoice::Action(a)) if key.code == KeyCode::Enter => {
@@ -168,12 +168,13 @@ impl<R: Clone + PartialEq> CommandDialog<R> {
                     {
                         return CommandResult::Destination(route);
                     }
-                    self.input.set(format!("goto {}", d.input));
+                    self.input
+                        .set(format!("{} {}", self.menu.destination_name(), d.input));
                     self.refresh(destinations, theme);
                 }
                 None if key.code == KeyCode::Enter => {
                     if let Some(destinations) = destinations
-                        && let Some(input) = arguments(self.input.value(), "goto")
+                        && let Some(input) = self.menu.destination_arguments(self.input.value())
                     {
                         match destinations.resolve(input) {
                             Ok(route) => return CommandResult::Destination(route),

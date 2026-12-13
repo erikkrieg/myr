@@ -159,11 +159,14 @@ fn draw_overlay(
             preview_for,
             commands,
         } => {
+            let completing_destination = commands
+                .as_ref()
+                .is_some_and(|menu| menu.destination_arguments(picker.query.value()).is_some());
             let title = if let Some(error) = commands.as_ref().and_then(|menu| menu.error.as_ref())
             {
                 format!("Commands · {error}")
-            } else if myr::commands::arguments(picker.query.value(), "goto").is_some() {
-                "Goto · destinations".into()
+            } else if completing_destination {
+                "Go · destinations".into()
             } else {
                 match purpose {
                     Purpose::Find => "Find records".into(),
@@ -171,8 +174,6 @@ fn draw_overlay(
                     Purpose::Command => format!("Commands · {}", origin.0),
                 }
             };
-            let completing_destination = commands.is_some()
-                && myr::commands::arguments(picker.query.value(), "goto").is_some();
             let hint = if completing_destination {
                 theme.hint_line(&[
                     ("↑↓", "choose"),

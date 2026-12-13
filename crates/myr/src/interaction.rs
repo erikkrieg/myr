@@ -7,7 +7,7 @@ pub use input_dispatch::{ActiveInput, InputDispatcher, InputResult};
 pub use utilities::{UtilityIntent, UtilityMessage, UtilityPanes, UtilityReturn};
 
 use crate::{
-    commands::{Commands, arguments},
+    commands::{Command, Commands, arguments},
     input::TextInput,
     keys::Action,
     navigation::HistoryEntryId,
@@ -33,6 +33,23 @@ impl<R> CommandMenu<R> {
             catalog,
             choices: vec![],
             error: None,
+        }
+    }
+    fn destination_command(&self) -> Option<&Command> {
+        self.catalog
+            .entries()
+            .iter()
+            .find(|command| command.action == Action::Custom("goto"))
+    }
+    fn destination_name(&self) -> &'static str {
+        self.destination_command()
+            .map_or("goto", |command| command.name)
+    }
+    /// Match the registered page command or one of its aliases before completing its argument.
+    pub fn destination_arguments<'a>(&self, input: &'a str) -> Option<&'a str> {
+        match self.destination_command() {
+            Some(command) => command.arguments(input),
+            None => arguments(input, "goto"),
         }
     }
     pub fn action_arguments(&self, input: &str, action: Action) -> Option<String> {
@@ -62,7 +79,7 @@ impl<R> CommandMenu<R> {
     ) -> (Picker<usize>, Table<usize>) {
         self.error = None;
         if let Some(destinations) = destinations
-            && let Some(query) = arguments(input.value(), "goto")
+            && let Some(query) = self.destination_arguments(input.value())
         {
             let mut destinations = destinations.complete(query);
             let query = query.trim().to_lowercase();

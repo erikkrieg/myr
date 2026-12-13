@@ -56,7 +56,7 @@ Normal-mode Help closes it and restores focus. Help itself supports `/` filterin
 | Open a related record | Visit a sibling record |
 | `h` in Normal mode | Return to the example root, the logical parent |
 | `:history` or `:h` | Pick a previous visit with its retained state |
-| `:goto record 18` | Open a parameterized destination in this example |
+| `:go record 18` | Open a parameterized destination in this example |
 | `:floatingDetails` | Inspect the record without creating a visit |
 
 `l` activates like Enter. Closing floating details restores focus; Enter there
@@ -127,7 +127,7 @@ nix run "$MYR_FLAKE#demo-background"
 3. Edit a record, save, and navigate elsewhere while the write completes.
 4. Return through `:history`; inspect diagnostics in `:logs`.
 
-The record example refreshes its focused loadable pane. `:goto screenRecord 1`
+The record example refreshes its focused loadable pane. `:go screenRecord 1`
 demonstrates screen-scoped refresh. The title spinner disappears after success;
 a failed read keeps the error and any previous data.
 
@@ -185,7 +185,7 @@ Press `i` to edit; Escape leaves Insert mode, and another Escape closes the floa
 The draft survives resizing and reopening, with no new history visit.
 [Add the same interaction to your app →](recipes/omitted-panes.md)
 
-Open `:goto Spans` in the layout demo to see repeated cells: the table takes
+Open `:go Spans` in the layout demo to see repeated cells: the table takes
 two thirds of the width, with notes and summary beside it. Below 90 columns,
 the screen switches to table above summary. Below 18 rows, a separate short
 layout puts table beside notes. `:editScreenConfig` shows these active grids;

@@ -311,7 +311,7 @@ fn command_dialog_control_jk_navigates_commands_and_destinations_without_editing
     let theme = Theme::new(false);
     let mut dialog = CommandDialog::new(
         Commands::new(vec![
-            Command::new("goto", "Open a destination", Action::Custom("goto")),
+            Command::go("Open a destination"),
             Command::new("help", "Show help", Action::Help),
         ])
         .unwrap(),

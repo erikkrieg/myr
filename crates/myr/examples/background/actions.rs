@@ -24,7 +24,7 @@ impl App {
     }
     fn commands(&mut self) {
         let mut entries = vec![
-            Command::new("goto", "Open a destination", Action::Custom("goto")),
+            Command::go("Open a destination"),
             Command::new(
                 "logs",
                 "Inspect background diagnostics",

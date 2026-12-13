@@ -128,7 +128,7 @@ let commands = actions.commands()?;
 Availability stays in application Rust code: filter the snapshot before generating
 any of the three views. Shortcut modes/pane/kind control key dispatch; command scope
 controls where help appears. Validate derived bindings with `Keymap::new` and
-commands with `commands()`. Destinations remain in `ScreenCatalog` and `goto`
+commands with `commands()`. Destinations remain in `ScreenCatalog` and `:go`
 completion; they need no individual action definitions.
 
 ### Override a default in one context

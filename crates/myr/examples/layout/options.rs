@@ -147,7 +147,7 @@ Use :editConfig, :editAppConfig, :editPaneConfig, :editScreenPaneConfig or :edit
 to edit active settings in EDITOR. Valid saves update user overrides, including with --no-watch.
 --config is an alias for --user-config.
 --rust-defaults uses the Rust example without either default file.
-? keybindings · :goto destination · :history"
+? keybindings · :go destination · :history"
             .to_owned()
     }
     pub fn app(&self) -> io::Result<App> {

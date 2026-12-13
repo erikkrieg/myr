@@ -160,7 +160,7 @@ impl ScreenCatalog for DemoCatalog<'_> {
             return Err("Choose a destination: screenMode, paneMode or record <id>".into());
         };
         if parts.len() != definition.parameters.len() + 1 {
-            return Err(format!("Use goto {}", definition.usage()));
+            return Err(format!("Use go {}", definition.usage()));
         }
         match definition.id {
             SCREEN_MODE => Ok(DemoRoute::Root(ExampleMode::Screen)),

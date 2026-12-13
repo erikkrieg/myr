@@ -177,7 +177,7 @@ impl ScreenCatalog for Catalog<'_> {
                     )
                 })
             }
-            _ => Err("Use goto records, record <id>, screenRecord <id>, or edit <id>".into()),
+            _ => Err("Use go records, record <id>, screenRecord <id>, or edit <id>".into()),
         }
     }
     fn complete(&self, input: &str, current: &Route) -> Vec<Destination<Route>> {

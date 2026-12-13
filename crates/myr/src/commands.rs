@@ -28,6 +28,14 @@ impl Command {
             accepts_arguments: false,
         }
     }
+    pub fn go(description: impl Into<std::borrow::Cow<'static, str>>) -> Self {
+        Self::new("go", description, Action::Custom("goto")).aliases(&["goto"])
+    }
+    pub(crate) fn arguments<'a>(&self, input: &'a str) -> Option<&'a str> {
+        std::iter::once(self.name)
+            .chain(self.aliases.iter().copied())
+            .find_map(|name| arguments(input, name))
+    }
     /// Register only when the target has loadable resources; the host performs the refresh.
     pub fn refresh(target: crate::request::RefreshTarget) -> Self {
         Self::new(
@@ -131,9 +139,7 @@ impl Commands {
                 if !command.accepts_arguments {
                     return None;
                 }
-                std::iter::once(command.name)
-                    .chain(command.aliases.iter().copied())
-                    .find_map(|name| arguments(input, name).map(|args| (index, args)))
+                command.arguments(input).map(|args| (index, args))
             })
     }
     pub fn complete(&self, input: &crate::input::TextInput) -> Picker<usize> {

@@ -169,7 +169,7 @@ one screen definition with a name parameter while keeping the full route as its
 identity. Each visit retains independent view state; configuration owns neither the
 underlying models nor a second navigation history.
 
-In the demo, add this to your `ui.myr`, save, then run `:goto My overview`:
+In the demo, add this to your `ui.myr`, save, then run `:go My overview`:
 
 ```text
 screen 'My overview' [table notes]
@@ -247,7 +247,7 @@ configuration. The watcher never owns models, drafts, widgets, or the router.
 | Change `app.startScreen` | Keep the current visit; use the new screen on next launch |
 | Change configured sort | Reorder while retaining selected identity |
 | Hide then restore pane | Retain and restore widget state |
-| Remove user-defined screen | Remove new goto destination; keep existing history visits with last layout |
+| Remove user-defined screen | Remove the destination from `:go`; keep existing history visits with last layout |
 | Restore screen name | Update retained visits |
 | Valid edit during input/dialog | Defer until the interaction closes; keep latest candidate |
 | Invalid edit | Show error immediately; `:configErrors` opens details |

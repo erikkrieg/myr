@@ -121,7 +121,7 @@ In the [layout playground](../playground.md#try-configuration-and-periods):
 5. Narrow and reopen it through `:panes`: your draft is still there. `:history`
    still has the same visits.
 
-To try an explicitly floating pane, run `:goto Floating`, then `:panes` and choose
+To try an explicitly floating pane, run `:go Floating`, then `:panes` and choose
 **notes**. It starts closed at every terminal width. With user config enabled,
 change its presentation live using:
 
