@@ -17,6 +17,7 @@ local hooks, review and release signing.
 - [Work on language and editor tools](#work-on-language-and-editor-tools)
 - [Review documentation](#review-documentation)
 - [Maintain distributions](#maintain-distributions)
+- [Contributions and licensing](#contributions-and-licensing)
 
 </details>
 
@@ -150,3 +151,11 @@ working directory.
 | Compatibility, versioning, release checks | [Release policy](releases.md) |
 | Bounded performance experiments | [Measurements](measurements.md) |
 | Terminal screenshots | [Capture workflow](assets/README.md) |
+
+## Contributions and licensing
+
+By submitting a contribution for inclusion, you offer it under both the
+[MIT License](../LICENSE-MIT) and [Apache License 2.0](../LICENSE-APACHE),
+so recipients can choose either. You keep your copyright. Submit only material
+you have the right to share. Identify any third-party material, its source
+and its license in your pull request and keep its attribution intact.

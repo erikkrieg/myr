@@ -6,6 +6,7 @@
 - [Configure with .myr](#configure-with-myr)
 - [Explore the demos](#explore-the-demos)
 - [Contribute](#contribute)
+- [License](#license)
 
 </details>
 
@@ -277,3 +278,9 @@ Working on Myr itself? The [contributor guide](docs/contributing.md) covers the
 source checkout, development shell, `just` commands, examples, and focused tests.
 See the [workspace map](docs/architecture.md) for package boundaries and
 [distribution maintenance](docs/distributions.md) for releases and editor packaging.
+
+## License
+
+Copyright © 2026 Erik Krieg. Choose either the [MIT License](LICENSE-MIT) or
+[Apache License 2.0](LICENSE-APACHE) for first-party code, examples and
+documentation. [Third-party notices](THIRD_PARTY.md) apply separately.

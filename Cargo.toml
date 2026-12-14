@@ -3,6 +3,8 @@ members = ["crates/myr", "crates/myr-macros", "crates/myr-period", "crates/myr-l
 resolver = "2"
 
 [workspace.package]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/erikkrieg/myr"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.90"
