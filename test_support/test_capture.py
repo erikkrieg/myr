@@ -26,6 +26,31 @@ class CaptureTests(unittest.TestCase):
                     for x in range(20 * scale, 40 * scale):
                         self.assertEqual(image.getpixel((x, 43 * scale)), foreground)
 
+    def test_screen_border_stays_double_without_font_fallback(self):
+        screen = Screen(5, 3)
+        pyte.Stream(screen).feed("╔═══╗\r\n║▀▄▌║\r\n╚═══╝")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "screen.png"
+            for scale in (1, 2):
+                render_png(screen, path, scale=scale)
+                with Image.open(path) as image:
+                    def at(x, y):
+                        return image.getpixel((x * scale, y * scale))
+
+                    foreground, background = (222, 220, 228), (23, 22, 33)
+                    for offset in (-2, 2):
+                        for x in range(18, 53):
+                            self.assertEqual(at(x, 21 + offset), foreground)
+                        for y in range(24, 63):
+                            self.assertEqual(at(15 + offset, y), foreground)
+                    self.assertEqual(at(25, 21), background)
+                    self.assertEqual(at(15, 43), background)
+                    self.assertEqual(at(25, 39), foreground)
+                    self.assertEqual(at(25, 46), background)
+                    self.assertEqual(at(35, 46), foreground)
+                    self.assertEqual(at(42, 47), foreground)
+                    self.assertEqual(at(47, 47), background)
+
     def test_ansi_yellow_is_preserved(self):
         screen = Screen(1, 1)
         pyte.Stream(screen).feed('\x1b[33m█')

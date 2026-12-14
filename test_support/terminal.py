@@ -71,6 +71,19 @@ sys.exit(result.returncode)
 """
 
 
+def signal_group(pid, sig):
+    # A Darwin group exiting with its PTY can briefly report EPERM before ESRCH.
+    for delay in (0.01, 0.04, None):
+        try:
+            os.killpg(pid, sig)
+            return
+        except ProcessLookupError:
+            return
+        except PermissionError:
+            if delay is None or sys.platform != "darwin":
+                raise
+            time.sleep(delay)
+
 class Session:
     def __init__(self, binary, width=120, args=(), env_overrides=None, mouse=True, height=34):
         self.binary = executable(binary)
@@ -186,12 +199,6 @@ class Session:
         (directory / f"{name}.txt").write_text(self.text())
         render_png(self.screen, directory / f"{name}.png", scale=scale)
 
-    def _signal_group(self, sig):
-        try:
-            os.killpg(self.process.pid, sig)
-        except ProcessLookupError:
-            pass
-
     def close(self):
         if self._closed:
             return
@@ -202,14 +209,14 @@ class Session:
                 if fd is not None:
                     os.close(fd)
             if self.process is not None:
-                self._signal_group(signal.SIGTERM)
+                signal_group(self.process.pid, signal.SIGTERM)
                 try:
                     self.process.wait(3)
                 except subprocess.TimeoutExpired:
-                    self._signal_group(signal.SIGKILL)
+                    signal_group(self.process.pid, signal.SIGKILL)
                     self.process.wait(3)
                 finally:
-                    self._signal_group(signal.SIGKILL)
+                    signal_group(self.process.pid, signal.SIGKILL)
         finally:
             self._home.cleanup()
             if self._measurement is not None:

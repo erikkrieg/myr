@@ -10,10 +10,19 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
-from test_support.terminal import Session, SUPERVISOR
+from test_support.terminal import Session, SUPERVISOR, signal_group
 
 
 class TerminalAssertions(unittest.TestCase):
+    def test_darwin_cleanup_tolerates_only_a_transient_race(self):
+        with patch("sys.platform", "darwin"), patch("time.sleep"), patch("os.killpg") as send:
+            send.side_effect = [PermissionError(), ProcessLookupError()]
+            signal_group(123, signal.SIGKILL)
+            self.assertEqual(send.call_count, 2)
+            send.side_effect = PermissionError()
+            with self.assertRaises(PermissionError):
+                signal_group(123, signal.SIGKILL)
+
     def setUp(self):
         self.ui = Session.__new__(Session)
         self.ui.binary = Path("synthetic")
@@ -103,13 +112,6 @@ def running(pid):
     return result.returncode == 0 and not result.stdout.strip().startswith("Z")
 
 
-def kill_group(pid):
-    try:
-        os.killpg(pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-
-
 class TerminalCleanupTests(unittest.TestCase):
     def check_cleanup(self, supervisor, parent_exited):
         with tempfile.TemporaryDirectory() as directory, patch("test_support.terminal.SUPERVISOR", supervisor):
@@ -135,7 +137,7 @@ class TerminalCleanupTests(unittest.TestCase):
                         os.fstat(fd)
                 session.close()
             finally:
-                kill_group(session.process.pid)
+                signal_group(session.process.pid, signal.SIGKILL)
                 for fd in (session.master, session.slave):
                     with suppress(OSError):
                         os.close(fd)

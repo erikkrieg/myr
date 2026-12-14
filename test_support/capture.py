@@ -16,6 +16,20 @@ BOX_DIRECTIONS = {
 }
 
 
+DOUBLE_BORDERS = {"═": "lr", "║": "ud", "╔": "rd", "╗": "ld", "╚": "ru", "╝": "lu"}
+
+
+def draw_double_border(draw, glyph, box, foreground, scale):
+    left, top, right, bottom = box
+    directions = DOUBLE_BORDERS[glyph]
+    for offset in (-2 * scale, 2 * scale):
+        x = (left + right) // 2 + (offset if "r" in directions else -offset)
+        y = (top + bottom) // 2 + (offset if "d" in directions else -offset)
+        ends = {"l": (left, y), "r": (right - 1, y), "u": (x, top), "d": (x, bottom - 1)}
+        start, stop = directions
+        draw.line((ends[start], (x, y), ends[stop]), fill=foreground, width=scale)
+
+
 def color(value, default):
     return COLORS.get(value, f"#{value}" if len(value) == 6 else default)
 
@@ -49,6 +63,8 @@ def render_png(screen, destination, *, scale=1):
         block = None
         if code == 0x2588:
             block = (left, top, right, bottom)
+        elif code == 0x2580:
+            block = (left, top, right, (top + bottom) / 2)
         elif 0x2581 <= code <= 0x2587:
             block = (left, bottom - (bottom - top) * (code - 0x2580) / 8, right, bottom)
         elif 0x2589 <= code <= 0x258f:
@@ -62,6 +78,8 @@ def render_png(screen, destination, *, scale=1):
             # Terminal line glyphs meet cell edges regardless of font line spacing.
             for direction in BOX_DIRECTIONS[cell.data]:
                 draw.line((center, ends[direction]), fill=fg, width=scale)
+        elif cell.data in DOUBLE_BORDERS:
+            draw_double_border(draw, cell.data, (left, top, right, bottom), fg, scale)
         elif block:
             draw.rectangle((round(block[0]), round(block[1]), round(block[2]) - 1, round(block[3]) - 1), fill=fg)
         else:
