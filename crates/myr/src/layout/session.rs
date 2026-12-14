@@ -259,6 +259,92 @@ pub struct ConfigSession {
     yank_highlight: crate::animation::YankHighlight,
 }
 impl ConfigSession {
+    /// Start from a configuration already resolved against this definition.
+    /// The constructor takes both by value without reading or watching `path`.
+    /// Use [`ConfigRuntime::load`](super::ConfigRuntime::load) for file loading
+    /// and startup fallback. Both APIs require `layout-config`.
+    ///
+    /// # Examples
+    ///
+    /// A single-pane host shares one dispatcher between the terminal runner
+    /// and the form. The layout is embedded and the submit key ends this demo.
+    ///
+    /// ```
+    /// use myr::{
+    ///     button::Button, crossterm::event::{Event, KeyCode},
+    ///     focus::{Focus, Kind, Mode, PaneId}, form::{Field, Form, FormSession, FormSettings},
+    ///     interaction::{InputDispatcher, InputResult}, keys::{Action, Keymap},
+    ///     layout::{self, ConfigSession, ConfigView, PaneCatalog, PaneSpec, ResolvedScreen},
+    ///     pane::PaneHost, ratatui::{Frame, Terminal, backend::TestBackend, layout::Size},
+    ///     terminal::{self, Application}, theme::Theme, widget,
+    /// };
+    /// use std::time::Instant;
+    ///
+    /// const EDIT: PaneId = PaneId("edit");
+    /// struct Host {
+    ///     session: ConfigSession, screen: ResolvedScreen, panes: PaneHost<()>,
+    ///     focus: Focus, input: InputDispatcher, size: Size, form: FormSession, done: bool,
+    /// }
+    /// impl Application for Host {
+    ///     fn configuration(&mut self) -> Option<ConfigView<'_>> {
+    ///         Some(ConfigView {
+    ///             session: &mut self.session, screen: &self.screen, terminal: self.size,
+    ///             host: &mut self.panes, focus: &mut self.focus, input: &mut self.input,
+    ///         })
+    ///     }
+    ///     fn theme(&self) -> Theme { self.session.theme() }
+    ///     fn draw(&mut self, frame: &mut Frame) {
+    ///         self.size = frame.area().as_size();
+    ///         let panes = self.panes.prepare(&self.screen, self.size, frame.area(), &mut self.focus);
+    ///         let entered = self.panes.focus(&self.focus).context().mode != Mode::Pane;
+    ///         panes.draw(frame, self.theme(), entered, |frame, pane| {
+    ///             let settings = self.screen.pane(pane.id).unwrap();
+    ///             let view = pane.presentation;
+    ///             if !self.session.draw_pane(frame, pane.id, settings, view) {
+    ///                 view.pane(settings).with_widget(&mut self.form).draw(frame, view.area, view.theme);
+    ///             }
+    ///         });
+    ///     }
+    ///     fn event(&mut self, event: Event) -> bool {
+    ///         let Event::Key(key) = event else { return false };
+    ///         let form = &mut self.form;
+    ///         let result = self.session.input(&mut self.input, &mut self.panes, &mut self.focus)
+    ///             .event(widget::Event::Key(key), Instant::now(), |_| form)
+    ///             .expect("valid form bindings");
+    ///         self.done = matches!(result, InputResult::Message(Action::Custom("submit")));
+    ///         !matches!(result, InputResult::Ignored)
+    ///     }
+    ///     fn finished(&self) -> bool { self.done }
+    /// }
+    ///
+    /// fn main() -> Result<(), Box<dyn std::error::Error>> {
+    ///     let catalog = PaneCatalog::new(vec![PaneSpec {
+    ///         name: "edit".to_owned().into(), id: EDIT, kind: Kind::Display,
+    ///         minimum: Size::new(20, 8), defaults: Default::default(),
+    ///         widget: FormSettings::layout_settings(),
+    ///     }])?;
+    ///     let base = layout::parse("base.myr", "screen home [edit]")?;
+    ///     let definition = base.application(&catalog)?;
+    ///     let config = definition.resolve(&Default::default())?;
+    ///     let screen = config.screen("home").unwrap().clone();
+    ///     let focus = Focus::new(screen.layout().panes(), EDIT)?;
+    ///     let save = PaneId("save");
+    ///     let draft = Form::new(vec![Field::new(PaneId("title"), "Title", "Notes")])?
+    ///         .with_submit(Button::new(save, "save", 's')?)?;
+    ///     let mut form = FormSession::new(draft, save, 's')?;
+    ///     screen.pane(EDIT).unwrap().widget.configure(&mut form)?;
+    ///     let mut host = Host {
+    ///         session: ConfigSession::new(definition, config, None, false),
+    ///         screen, focus, panes: PaneHost::default(), form, size: Size::new(40, 10),
+    ///         input: InputDispatcher::new(Keymap::new(vec![])?), done: false,
+    ///     };
+    ///     let mut terminal = Terminal::new(TestBackend::new(40, 10))?;
+    ///     terminal.draw(|frame| terminal::draw(&mut host, frame))?;
+    ///     terminal::dispatch(&mut host, Event::Key(KeyCode::Char('s').into()));
+    ///     assert!(host.finished());
+    ///     Ok(())
+    /// }
+    /// ```
     pub fn new(
         definition: ApplicationDefinition,
         configuration: Configuration,

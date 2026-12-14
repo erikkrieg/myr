@@ -61,13 +61,18 @@ impl ActiveInput {
     }
 }
 
+/// Result of routing one event in the active focus scope.
 #[derive(Debug, PartialEq, Eq)]
 pub enum InputResult<M> {
+    /// No action to run. Keep input scoped to the active pane.
     Ignored,
+    /// The interaction consumed the event, possibly as a key prefix.
     Handled,
+    /// Deliver a widget's typed intent to the host once.
     Message(M),
+    /// Handle an unconsumed action and its repeat count in the host.
     Action(Action, usize),
-    /// Select this pane's retained widget, then dispatch the mouse event again.
+    /// A press targeted another pane. If focus moves, deliver it to that pane.
     Focus(PaneId, MouseEvent),
 }
 impl<M> InputResult<M> {
@@ -103,6 +108,8 @@ pub struct InputDispatcher {
     back_to_parent: bool,
 }
 impl InputDispatcher {
+    /// Retain one dispatcher across events so key prefixes, capture and editor
+    /// ownership survive redraws. [`Self::set_keymap`] clears pending keys.
     pub fn new(keymap: Keymap) -> Self {
         Self {
             keymap,
@@ -283,6 +290,49 @@ impl InputDispatcher {
         }
         Ok(active)
     }
+    /// Dispatch once to the widget selected by `host.focus(screen)`.
+    ///
+    /// For keys, active widget bindings shadow overlapping host sequences.
+    /// A pending prefix is handled. Unbound keys can still reach the widget.
+    /// Use [`Self::active_for`] with the same context and widget for discovery.
+    ///
+    /// A message consumes the event. Handle a returned [`InputResult::Action`]
+    /// with its count, without replaying the key. For [`InputResult::Focus`],
+    /// apply the host's focus policy first. Only redispatch the mouse event
+    /// if focus moved, with the new pane's widget.
+    ///
+    /// # Errors
+    ///
+    /// Returns a diagnostic if the active bindings cannot be composed, including
+    /// a shortcut that conflicts with Normal or Visual mode's reserved `y`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use myr::{crossterm::event::KeyCode, focus::{Focus, Kind, PaneId, Target},
+    ///     interaction::{InputDispatcher, InputResult}, keys::{Action, DefaultBindings, Keymap},
+    ///     pane::PaneHost, picker::{Item, Picker}, table::{Column, Table, TableSession, TableWidget},
+    ///     widget::Event};
+    /// use std::time::Instant;
+    ///
+    /// let id = PaneId("items");
+    /// let mut focus = Focus::new(vec![Target::new(id, Kind::Rows)], id)?;
+    /// let mut panes = PaneHost::<()>::default();
+    /// let map = Keymap::new(Keymap::defaults([DefaultBindings::Common]))?;
+    /// let mut input = InputDispatcher::new(map);
+    /// let column = Column::text("Item", |s: &&'static str| (*s).into()).unsortable();
+    /// let table = Table::new(vec![column], vec![(3, "A"), (8, "B")], None)?;
+    /// let picker = Picker::new(vec![Item::new(3, "A", ""), Item::new(8, "B", "")])?;
+    /// let mut items = TableWidget::new(TableSession::new(table, picker)?);
+    /// let key = |c| Event::Key(KeyCode::Char(c).into());
+    /// let now = Instant::now();
+    /// assert_eq!(input.event(&mut panes, &mut focus, &mut items, key('j'), now)?,
+    ///            InputResult::Handled);
+    /// assert_eq!(items.session.picker.rows.current(), Some(&8));
+    /// assert_eq!(input.event(&mut panes, &mut focus, &mut items, key('?'), now)?,
+    ///            InputResult::Action(Action::Help, 1));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn event<W, V: Widget + ?Sized>(
         &mut self,
         host: &mut PaneHost<W>,

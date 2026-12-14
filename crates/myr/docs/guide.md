@@ -50,6 +50,8 @@ choose the concepts and interactions you need.
 
 ## API reference
 
+See [Public API contracts](reference/public-api.md) for features, input ownership and compatibility.
+
 From your application's directory, generate the API reference for its Myr dependency:
 
 ```sh

@@ -20,8 +20,20 @@ pub struct ConfigRuntime {
     error: Option<Error>,
 }
 impl ConfigRuntime {
-    /// Invalid user files fall back to embedded defaults and surface through `take_error`/`poll`.
-    /// `watch: None` disables the worker; `poll_interval: None` keeps manual reload available.
+    /// Resolve embedded defaults first, then load an optional override file.
+    ///
+    /// An absent file uses the defaults. A read, parse or binding failure also
+    /// starts with defaults and reports the problem through [`Self::take_error`]
+    /// or [`Self::poll`]. Later reload failures leave the published configuration
+    /// active. Stage a successful candidate before calling [`Self::publish`].
+    ///
+    /// A watcher needs both a path and watch options. Set `poll_interval` to
+    /// `None` for manual reloads or pass `watch: None` to omit the worker.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the embedded defaults fail resolution or the watcher
+    /// cannot start. Requires `layout-config`.
     pub fn load(
         definition: ApplicationDefinition,
         path: Option<PathBuf>,

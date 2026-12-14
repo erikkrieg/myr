@@ -25,6 +25,44 @@ pub struct FormSession {
     commands: Option<Box<super::commands::FormCommands>>,
 }
 impl FormSession {
+    /// Take ownership of a draft and start in Normal mode on its first field.
+    ///
+    /// Pass the ID and hotkey of the button installed by [`Form::with_submit`].
+    /// The ID selects the submit target by identity alone. Passing a field ID
+    /// would turn activation of that field into a submit request. The hotkey
+    /// is bound independently of the button's displayed shortcut.
+    ///
+    /// A submit message asks the host to [prepare the draft](Self::prepare_submission),
+    /// validate it and save it. Keep this session until the host accepts or discards
+    /// the draft. Call [`Self::open`] after configuration to honor editor-on-open.
+    ///
+    /// # Errors
+    ///
+    /// Returns a diagnostic if the target is absent, focus cannot be initialized,
+    /// or bindings conflict. For example, `j` already moves to the next field.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use myr::{button::Button, focus::PaneId, form::{Field, Form, FormSession},
+    ///           keys::Action, widget::Outcome};
+    ///
+    /// let title = PaneId("title");
+    /// let save = PaneId("save");
+    /// let draft = || Form::new(vec![Field::new(title, "Title", "Notes")]);
+    /// assert!(FormSession::new(draft()?, save, 's').is_err());
+    /// let conflict = draft()?.with_submit(Button::new(save, "join", 'j')?)?;
+    /// assert!(FormSession::new(conflict, save, 'j').is_err());
+    ///
+    /// let form = draft()?.with_submit(Button::new(save, "save", 's')?)?;
+    /// let mut session = FormSession::new(form, save, 's')?;
+    /// assert_eq!(session.focus.context().pane, title);
+    /// session.form.set_value(title, "Outline")?;
+    /// session.focus.focus(save);
+    /// assert_eq!(session.action(Action::Accept, 1), Outcome::Message(Action::Custom("submit")));
+    /// assert!(session.is_dirty());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn new(form: Form, submit: PaneId, hotkey: char) -> Result<Self, String> {
         Self::with_options(form, submit, hotkey, KeymapOptions::default())
     }

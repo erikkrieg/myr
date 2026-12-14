@@ -29,6 +29,47 @@ pub struct TableSession<Id: Ord> {
     pub filtering: Filtering,
 }
 impl<Id: Ord + Clone> TableSession<Id> {
+    /// Take ownership of the formatted table and picker, apply the enabled
+    /// default sort and focus the first visible ID. An empty view has no cursor.
+    ///
+    /// Use stable IDs across both inputs. Construction checks **visible** IDs.
+    /// With the default [`Filtering::Picker`], supply cells for every searchable
+    /// item since clearing the query can reveal hidden items. For a partial
+    /// projection, set `session.filtering` to [`Filtering::Application`] and
+    /// call [`Self::replace`] with the host's matches when the query changes.
+    ///
+    /// [`Table::new`] formats all supplied rows and ranks sortable columns.
+    /// Keep the session between frames. [`Self::replace_items`] refreshes local
+    /// data while retaining the query and surviving marks. Wrap the session in
+    /// [`TableWidget`](super::TableWidget) for controls and key bindings.
+    ///
+    /// # Errors
+    ///
+    /// Returns a diagnostic if a visible ID lacks a table row or the initial
+    /// sort cannot be applied. The table and picker are consumed even on error.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use myr::{picker::{Item, Picker}, table::{Column, Direction, Table, TableSession}};
+    ///
+    /// let table = || Table::new(
+    ///     vec![Column::text("Rank", |n: &u32| n.to_string().into())
+    ///         .sort_by(|n| *n).default_sort(Direction::Ascending)],
+    ///     vec![(10, 2), (20, 1)], None,
+    /// );
+    /// let missing = Picker::new(vec![Item::new(30, "Other", "")])?;
+    /// assert!(TableSession::new(table()?, missing).is_err());
+    ///
+    /// let mut picker = Picker::new(vec![
+    ///     Item::new(10, "Beta", ""), Item::new(20, "Alpha", ""),
+    /// ])?;
+    /// picker.rows.mark(10);
+    /// let session = TableSession::new(table()?, picker)?;
+    /// assert_eq!(session.picker.rows.current(), Some(&20));
+    /// assert_eq!(session.picker.rows.action_targets(), [10]);
+    /// # Ok::<(), &'static str>(())
+    /// ```
     pub fn new(table: Table<Id>, mut picker: Picker<Id>) -> Result<Self, &'static str> {
         Self::validate_rows(&table, &picker)?;
         table.sort(&mut picker.rows, None)?;

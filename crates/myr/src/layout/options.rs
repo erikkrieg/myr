@@ -31,6 +31,10 @@ impl SettingsContract {
         Self::new(defaults, |values| Ok(values.clone()))
     }
 
+    /// Register a decoder for the merged options. Available with default features.
+    /// Return [`Options::error`] on the offending value to retain its source.
+    /// Resolution can run this closure for several screens or on a reload worker.
+    /// Keep it free of changes to live state.
     pub fn new<T: Any + Send + Sync>(
         defaults: Options,
         decode: impl Fn(&Options) -> Result<T, Error>
@@ -47,12 +51,65 @@ impl SettingsContract {
         }
     }
     #[cfg(feature = "layout-config")]
+    /// Decode the merged options into an owned Serde value during resolution.
+    /// Requires `layout-config`. For a widget, [`Self::for_widget`] selects its
+    /// associated settings type for you.
     pub fn typed<T: serde::de::DeserializeOwned + Send + Sync + 'static>(
         defaults: Options,
     ) -> Self {
         Self::new(defaults, Options::decode::<T>)
     }
     #[cfg(feature = "layout-config")]
+    /// Register defaults and a Serde decoder for `W::Settings` (`layout-config`).
+    ///
+    /// Use the concrete widget type, even if a [`WidgetRef`](crate::widget::WidgetRef)
+    /// will later present it. This consumes the defaults and stores no widget.
+    /// The settings type controls required fields and how unknown keys are handled.
+    ///
+    /// # Validation
+    ///
+    /// Registration is infallible. [`ApplicationDefinition::resolve`](super::ApplicationDefinition::resolve)
+    /// merges overrides and decodes each registered pane on every screen, including
+    /// omitted panes. A decode error rejects the candidate with a source location.
+    /// Validate the selected widgets before applying [`ResolvedSettings::configure`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use myr::{Widget, focus::{Kind, PaneId}, layout::{self, Options, PaneCatalog,
+    ///     PaneSpec, SettingsContract}, ratatui::{Frame, layout::Size}, widget::View};
+    /// use std::collections::BTreeMap;
+    ///
+    /// struct List { compact: bool }
+    /// impl Widget for List {
+    ///     type Settings = BTreeMap<String, bool>;
+    ///     type Message = ();
+    ///     fn render(&mut self, _: &mut Frame, _: View) {}
+    ///     fn configure(&mut self, settings: &Self::Settings) {
+    ///         self.compact = settings["compact"];
+    ///     }
+    /// }
+    /// let id = PaneId("list");
+    /// let defaults = Options::object([("compact", false.into())]);
+    /// let panes = PaneCatalog::new(vec![PaneSpec {
+    ///     name: "list".to_owned().into(), id, kind: Kind::List,
+    ///     minimum: Size::new(1, 1), defaults: Default::default(),
+    ///     widget: SettingsContract::for_widget::<List>(defaults),
+    /// }])?;
+    /// let app = layout::parse("base.myr", "screen home [list]")?.application(&panes)?;
+    /// let document = layout::parse("compact.myr", "pane list { compact: true }")?;
+    /// let config = app.resolve(&document.overrides)?;
+    /// let mut list = List { compact: false };
+    /// let settings = &config.screen("home").unwrap().pane(id).unwrap().widget;
+    /// settings.validate(&list)?;
+    /// settings.configure(&mut list)?;
+    /// assert!(list.compact);
+    ///
+    /// let invalid = layout::parse("bad.myr", "pane list { compact: 'yes' }")?;
+    /// assert_eq!(app.resolve(&invalid.overrides).unwrap_err().source.name, "bad.myr");
+    /// assert!(list.compact);
+    /// # Ok::<(), layout::Error>(())
+    /// ```
     pub fn for_widget<W: crate::Widget>(defaults: Options) -> Self
     where
         W::Settings: serde::de::DeserializeOwned + Send + Sync + 'static,

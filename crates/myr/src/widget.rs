@@ -29,10 +29,14 @@ impl Event {
     }
 }
 
+/// A widget's decision about a single event, independent of redraw policy.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome<M> {
+    /// Decline the event so pane navigation or the host can handle it.
     Ignored,
+    /// Consume the event locally, even when there is no visible change.
     Handled,
+    /// Consume the event and deliver one intent to the host.
     Message(M),
 }
 
@@ -47,9 +51,13 @@ pub struct View {
 
 /// A widget owns presentation behavior. Messages request application work without performing I/O.
 pub trait Widget {
+    /// Decoded presentation settings. Use `()` for a widget without options.
     type Settings;
+    /// Host input from this widget, such as a stable row ID.
     type Message;
 
+    /// Draw within `view.area` and refresh hit targets for this frame. Keep
+    /// expensive model projection and blocking work outside the draw loop.
     fn render(&mut self, frame: &mut Frame, view: View);
     /// Plain text for yank, including selected items when applicable.
     /// `None` uses the pane's rendered interior; `Some("")` copies nothing.
@@ -62,6 +70,7 @@ pub trait Widget {
     fn copy_regions(&self) -> Option<Vec<Rect>> {
         None
     }
+    /// Handle one event. Only [`Outcome::Ignored`] permits fallback.
     fn event(&mut self, _event: Event, _now: Instant) -> Outcome<Self::Message> {
         Outcome::Ignored
     }
@@ -79,6 +88,8 @@ pub trait Widget {
     fn context(&self, _pane: PaneId) -> Option<Context> {
         None
     }
+    /// Return shortcuts for the current state. Input and help may both query
+    /// these bindings, so discovery must leave the interaction unchanged.
     fn bindings(&self, _pane: PaneId) -> Vec<Binding> {
         Vec::new()
     }

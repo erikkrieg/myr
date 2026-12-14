@@ -3,11 +3,20 @@
 //! Applications own data, routes, validation and persistence. This crate owns
 //! pane focus, input modes, selection, key discovery and terminal rendering.
 //!
-//! Start with a custom [`Widget`] inside a [`pane::Pane`]. Keep its presentation
-//! state in your host and let [`terminal::run`] restore the terminal on exit.
+//! # Default features
+//!
+//! No optional features are enabled. Rust layouts, [`layout::SettingsContract::new`],
+//! [`pane::PaneHost`], [`interaction::InputDispatcher`] and [`terminal::run`] are
+//! available directly. Use the re-exported [`ratatui`] and [`crossterm`] types
+//! at these boundaries.
+//!
+//! This host retains a [`widget::Widget`] and builds its [`pane::Pane`] each frame.
+//! The in-memory backend exercises one draw without taking over a terminal.
 //!
 //! ```
-//! use myr::{Widget, ratatui::{Frame, widgets::Paragraph}, widget::View};
+//! use myr::{Widget, crossterm::event::{Event, KeyCode}, pane::Pane,
+//!     ratatui::{Frame, Terminal, backend::TestBackend, widgets::Paragraph},
+//!     terminal::{self, Application}, theme::Theme, widget::View};
 //! struct Greeting(String);
 //! impl Widget for Greeting {
 //!     type Settings = ();
@@ -17,13 +26,40 @@
 //!     }
 //!     fn configure(&mut self, _: &()) {}
 //! }
-//! let widget = Greeting("Hello".into());
-//! let pane = myr::pane::Pane::new("greeting").with_widget(widget);
+//! struct Host { greeting: Greeting, done: bool }
+//! impl Application for Host {
+//!     fn draw(&mut self, frame: &mut Frame) {
+//!         let theme = self.theme();
+//!         Pane::new("Greeting").with_widget(&mut self.greeting)
+//!             .draw(frame, frame.area(), theme);
+//!     }
+//!     fn event(&mut self, event: Event) -> bool {
+//!         self.done |= matches!(event, Event::Key(key) if key.code == KeyCode::Esc);
+//!         self.done
+//!     }
+//!     fn finished(&self) -> bool { self.done }
+//!     fn theme(&self) -> Theme { Theme::new(false) }
+//! }
+//! fn main() -> Result<(), Box<dyn std::error::Error>> {
+//!     let mut host = Host { greeting: Greeting("Hello".into()), done: false };
+//!     let mut terminal = Terminal::new(TestBackend::new(32, 5))?;
+//!     terminal.draw(|frame| terminal::draw(&mut host, frame))?;
+//!     let content = terminal.backend().buffer().content();
+//!     let text: String = content.iter().map(|cell| cell.symbol()).collect();
+//!     assert!(text.contains("Hello"));
+//!     assert!(terminal::dispatch(&mut host, Event::Key(KeyCode::Esc.into())));
+//!     assert!(host.finished());
+//!     Ok(())
+//! }
 //! ```
 //!
-//! The `layout-config` feature adds parsed configuration and scoped editing;
-//! `derive` forwards a widget implementation; `json5` adds syntax highlighting;
-//! `period-picker` adds a date-range form. All are optional.
+//! # Optional features
+//!
+//! - `layout-config` adds `layout::parse`, Serde settings, `layout::ConfigSession`,
+//!   `Application::configuration`, live reload and scoped editing.
+//! - `derive` adds `#[derive(myr::Widget)]` for a struct with one `#[widget]` field.
+//! - `json5` adds `myr::json5` highlighting independently of layout parsing.
+//! - `period-picker` adds `period::PeriodPicker` and its calendar types.
 pub mod actions;
 pub mod activation;
 #[cfg(feature = "layout-config")]

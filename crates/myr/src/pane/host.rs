@@ -20,6 +20,22 @@ impl<W> Default for PaneHost<W> {
     }
 }
 impl<W> PaneHost<W> {
+    /// Move the active value into storage, replacing any value under `id`.
+    /// An empty slot leaves storage unchanged. Focus stays with the caller.
+    ///
+    /// ```
+    /// use myr::{focus::PaneId, pane::PaneHost};
+    /// let mut panes = PaneHost::default();
+    /// let id = PaneId("notes");
+    /// let mut active = Some(String::from("draft"));
+    /// panes.stash(id, &mut active);
+    /// assert!(active.is_none());
+    /// let mut busy = Some(String::from("other"));
+    /// assert!(!panes.resume(id, &mut busy));
+    /// assert_eq!(busy.as_deref(), Some("other"));
+    /// assert!(panes.resume(id, &mut active));
+    /// assert_eq!(active.as_deref(), Some("draft"));
+    /// ```
     pub fn stash(&mut self, id: PaneId, active: &mut Option<W>) {
         if let Some(widget) = active.take() {
             self.retained.insert(id, widget);
@@ -33,10 +49,13 @@ impl<W> PaneHost<W> {
         *active = self.retained.remove(&id);
         active.is_some()
     }
+    /// Save the current pane ID for one [`Self::restore_focus`] call.
+    /// A later call replaces the previous return target.
     pub fn remember_focus(&mut self, focus: &Focus) {
         self.return_focus = Some(focus.context().pane);
     }
-    /// A missing fixed target means the caller is presenting this pane as a float.
+    /// Resume a stashed value and try to focus its ID. A successful return means
+    /// the value moved. If the target is absent, the caller owns its placement.
     pub fn activate(&mut self, id: PaneId, active: &mut Option<W>, focus: &mut Focus) -> bool {
         if !self.resume(id, active) {
             return false;
@@ -47,6 +66,8 @@ impl<W> PaneHost<W> {
         }
         true
     }
+    /// Consume the return target. Only move if `id` still has focus, falling
+    /// back to the previous visible pane if the saved target cannot be focused.
     pub fn restore_focus(&mut self, id: PaneId, focus: &mut Focus) {
         let previous = self.return_focus.take();
         if focus.is_focused(id) && !previous.is_some_and(|id| focus.focus(id)) {
