@@ -31,13 +31,7 @@ check:
     just test-lsp
     python3 -B -m unittest discover -s tools -p 'test_*.py'
     python3 -B -m unittest discover -s test_support
-    python3 -B crates/myr/tests/pointer_pty.py
-    python3 -B crates/myr/tests/playground_pty.py
-    python3 -B crates/myr/tests/background_pty.py
-    python3 -B crates/myr/tests/shared_data_pty.py
-    python3 -B crates/myr/tests/flow_pty.py
-    python3 -B crates/myr/tests/layout_pty.py
-    python3 -B crates/myr/tests/themes_pty.py
+    python3 -B tools/check_terminal.py
 
 ui-layout *args:
     @cargo run --quiet --locked -p myr --all-features --example layout -- "$@"

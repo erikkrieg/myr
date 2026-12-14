@@ -321,7 +321,15 @@ def mouse_workflow(binary, artifacts, width=120, plain=False):
 
 def configured_workflow(binary, artifacts, width=120, plain=False):
     fixture = Path(__file__).resolve().parents[1] / "examples/layout/example.myr"
-    ui = Session(binary, width, ("--config",str(fixture)),
+    with TemporaryDirectory(prefix="layout-file-") as directory:
+        config = Path(directory) / fixture.name
+        config.write_bytes(fixture.read_bytes())
+        check_configured_layout(binary, artifacts, width, plain, config)
+        assert config.read_bytes() == fixture.read_bytes()
+
+
+def check_configured_layout(binary, artifacts, width, plain, config):
+    ui = Session(binary, width, ("--config", str(config)),
                  env_overrides={"NO_COLOR":"1" if plain else None})
     try:
         ui.wait("Layout playground / Configured overview")

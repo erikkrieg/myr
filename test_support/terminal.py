@@ -11,12 +11,16 @@ import signal
 import struct
 import subprocess
 import sys
+import tempfile
 import termios
 import time
 
 import pyte
+from test_support.gate import executable
 from test_support.timing import current_measurement
 
+MAX_OUTPUT = 16 * 1024 * 1024
+SESSION_SECONDS = 120
 
 StyledChar = namedtuple("StyledChar", [*pyte.screens.Char._fields, "dim"])
 
@@ -69,40 +73,64 @@ sys.exit(result.returncode)
 
 class Session:
     def __init__(self, binary, width=120, args=(), env_overrides=None, mouse=True, height=34):
+        self.binary = executable(binary)
         self._started = time.monotonic()
         self._measurement = current_measurement.get()
         self._closed = False
-        self.master, self.slave = pty.openpty()
+        self.process = None
+        self.master = self.slave = None
         self.width, self.height = width, height
         self.mouse = mouse
         self.screen = Screen(width, self.height)
-        self.screen.write_process_input = lambda data: os.write(self.master, data.encode())
+        self.screen.write_process_input = lambda data: self._write(data)
         self.stream = pyte.Stream(self.screen)
         self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
-        self.raw = b""
-        fcntl.ioctl(self.slave, termios.TIOCSWINSZ, struct.pack("HHHH", self.height, width, 0, 0))
+        self.raw = bytearray()
+        self._home = tempfile.TemporaryDirectory(prefix="myr-pty-")
+        try:
+            self.master, self.slave = pty.openpty()
+            os.set_blocking(self.master, False)
+            fcntl.ioctl(self.slave, termios.TIOCSWINSZ, struct.pack("HHHH", height, width, 0, 0))
+            self._start(args, env_overrides)
+        except BaseException:
+            self.close()
+            raise
 
+    def _start(self, args, env_overrides):
         def child_terminal():
             os.setsid()
             fcntl.ioctl(self.slave, termios.TIOCSCTTY, 0)
 
-        env = dict(os.environ, TERM="xterm-256color")
-        env.pop("NO_COLOR", None)
+        home = self._home.name
+        env = {k: os.environ[k] for k in ("PATH", "LANG", "LC_ALL", "LC_CTYPE", "TERMINFO", "TERMINFO_DIRS") if k in os.environ}
+        env.update(TERM="xterm-256color", HOME=home, TMPDIR=home, PYTHONDONTWRITEBYTECODE="1")
         for name, value in (env_overrides or {}).items():
             if value is None:
                 env.pop(name, None)
             else:
                 env[name] = value
+        self.plain = "--no-color" in args or "NO_COLOR" in env
         self.process = subprocess.Popen(
-            [sys.executable, "-c", SUPERVISOR, str(binary), *args],
+            [sys.executable, "-I", "-B", "-c", SUPERVISOR, str(self.binary), *args],
             stdin=self.slave, stdout=self.slave, stderr=self.slave,
-            env=env, preexec_fn=child_terminal,
+            cwd=home, env=env, preexec_fn=child_terminal,
         )
 
+    def _write(self, keys):
+        data = keys.encode()
+        while data:
+            if not select.select([], [self.master], [], 1)[1]:
+                raise TimeoutError(f"Terminal input stalled: {self.binary}")
+            data = data[os.write(self.master, data):]
+
     def pump(self, timeout=0.05):
+        if time.monotonic() - self._started > SESSION_SECONDS:
+            raise TimeoutError(f"Terminal exceeded {SESSION_SECONDS}s: {self.binary}")
         if select.select([self.master], [], [], timeout)[0]:
             data = os.read(self.master, 65536)
-            self.raw += data
+            if len(self.raw) + len(data) > MAX_OUTPUT:
+                raise AssertionError(f"Terminal exceeded {MAX_OUTPUT} bytes: {self.binary}")
+            self.raw.extend(data)
             self.stream.feed(self.decoder.decode(data))
 
     def settle(self, seconds=0.15):
@@ -114,15 +142,23 @@ class Session:
         return "\n".join(self.screen.display)
 
 
-    def table_cell(self, text, *, focused=False, marked=False):
+    def table_cell(self, text, *, focused=False, marked=False, bordered=True):
         for y, line in enumerate(self.screen.display):
             if text not in line:
                 continue
-            cell = self.screen.buffer[y][line.index(text)]
-            if focused and cell.bg not in ("brightwhite", "2b273f"):
-                continue
-            if marked and cell.fg != "magenta":
-                continue
+            x = line.index(text)
+            cell = self.screen.buffer[y][x]
+            if self.plain:
+                # Marks also use reverse video. Only the cursor has a border marker.
+                if (focused or marked) and not cell.reverse:
+                    continue
+                if focused and bordered and "▐" not in line[:x]:
+                    continue
+            else:
+                if focused and cell.bg not in ("brightwhite", "2b273f"):
+                    continue
+                if marked and cell.fg != "magenta":
+                    continue
             return cell
         raise AssertionError(f"Missing styled table row {text!r}:\n{self.text()}")
 
@@ -138,7 +174,7 @@ class Session:
 
 
     def send(self, keys):
-        os.write(self.master, keys.encode())
+        self._write(keys)
         self.settle()
 
     def screenshot(self, directory, name, *, scale=1):
@@ -160,20 +196,26 @@ class Session:
         if self._closed:
             return
         self._closed = True
-        # A full PTY output buffer can block process exit even after SIGKILL.
-        os.close(self.master)
-        os.close(self.slave)
         try:
-            self._signal_group(signal.SIGTERM)
-            try:
-                self.process.wait(3)
-            except subprocess.TimeoutExpired:
-                self._signal_group(signal.SIGKILL)
-                self.process.wait(3)
+            # A full PTY output buffer can block process exit even after SIGKILL.
+            for fd in (self.master, self.slave):
+                if fd is not None:
+                    os.close(fd)
+            if self.process is not None:
+                self._signal_group(signal.SIGTERM)
+                try:
+                    self.process.wait(3)
+                except subprocess.TimeoutExpired:
+                    self._signal_group(signal.SIGKILL)
+                    self.process.wait(3)
+                finally:
+                    self._signal_group(signal.SIGKILL)
         finally:
-            self._signal_group(signal.SIGKILL)
+            self._home.cleanup()
             if self._measurement is not None:
                 self._measurement.sessions.append((self._started, time.monotonic()))
+            if self.process is not None and sys.exc_info()[0] is not None:
+                print(f"Last screen for {self.binary} ({len(self.raw)} bytes)\n{self.text()[-8192:]}", file=sys.stderr)
 
     def quit(self):
         self.send("\x03")

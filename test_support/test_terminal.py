@@ -1,15 +1,81 @@
 import os
 from contextlib import suppress
 from pathlib import Path
+from types import SimpleNamespace
 import signal
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from test_support.terminal import Session, SUPERVISOR
+
+
+class TerminalAssertions(unittest.TestCase):
+    def setUp(self):
+        self.ui = Session.__new__(Session)
+        self.ui.binary = Path("synthetic")
+
+    def test_monochrome_focus_requires_cursor_not_just_reversed_mark(self):
+        self.ui.plain = True
+        cell = SimpleNamespace(reverse=True, dim=True, bg="default", fg="default")
+        self.ui.screen = SimpleNamespace(display=["│ Row", "▐ Row"], buffer=[{2: cell}, {2: cell}])
+        self.assertTrue(self.ui.table_cell("Row", focused=True).dim)
+        self.ui.screen.display.pop()
+        with self.assertRaises(AssertionError):
+            self.ui.table_cell("Row", focused=True)
+        self.assertTrue(self.ui.table_cell("Row", focused=True, bordered=False).dim)
+        self.ui.screen.display[0] = "▐ Row"
+        cell.reverse = False
+        with self.assertRaises(AssertionError):
+            self.ui.table_cell("Row", focused=True)
+
+    def test_color_focus_and_mark_still_require_their_styles(self):
+        self.ui.plain = False
+        cell = SimpleNamespace(reverse=True, bg="default", fg="default")
+        self.ui.screen = SimpleNamespace(display=["▐ Row"], buffer=[{2: cell}])
+        with self.assertRaises(AssertionError):
+            self.ui.table_cell("Row", focused=True)
+        cell.bg = "2b273f"
+        with self.assertRaises(AssertionError):
+            self.ui.table_cell("Row", focused=True, marked=True)
+        cell.fg = "magenta"
+        self.assertIs(self.ui.table_cell("Row", focused=True, marked=True), cell)
+
+    def test_deadline_and_output_limit_fail_before_decode(self):
+        self.ui.master = 9
+        self.ui._started = time.monotonic() - 1000
+        with self.assertRaises(TimeoutError):
+            self.ui.pump()
+        self.ui._started = time.monotonic()
+        self.ui.raw = bytearray(b"abc")
+        with patch("test_support.terminal.MAX_OUTPUT", 3), patch("select.select", return_value=([9], [], [])), \
+                patch("os.read", return_value=b"d"), self.assertRaisesRegex(AssertionError, "3 bytes"):
+            self.ui.pump()
+        self.assertEqual(self.ui.raw, b"abc")
+
+    def test_quit_requires_restoration_after_successful_exit(self):
+        self.ui.process = Mock(returncode=0)
+        self.ui.send = self.ui.settle = Mock()
+        self.ui.mouse = False
+        self.ui.raw = b"\x1b[?1000l\x1b[?1006l\x1b[?1007s\x1b[?1007l\x1b[?1007rTERMINAL_RESTORED=0"
+        with self.assertRaises(AssertionError):
+            self.ui.quit()
+        self.ui.raw = self.ui.raw[:-1] + b"1"
+        self.ui.quit()
+
+    def test_spawn_failure_closes_descriptors_and_removes_home(self):
+        with patch("test_support.terminal.Screen"), patch("pyte.Stream"), \
+                patch("pty.openpty", return_value=(101, 102)), \
+                patch("fcntl.ioctl"), patch("subprocess.Popen", side_effect=OSError("spawn")), \
+                patch("test_support.terminal.os") as system:
+            with self.assertRaisesRegex(OSError, "spawn"):
+                self.ui.__init__(sys.executable)
+        system.close.assert_any_call(101)
+        system.close.assert_any_call(102)
+        self.assertFalse(Path(self.ui._home.name).exists())
 
 
 CHILD = """

@@ -1,6 +1,6 @@
 """Exercise drag reporting and cancellation through the real terminal runner."""
+import argparse
 import fcntl
-import os
 import struct
 import termios
 from pathlib import Path
@@ -9,18 +9,8 @@ import time
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
+from test_support.gate import executable, identify
 from test_support.terminal import Session
-
-
-def test_binary():
-    if len(sys.argv) > 1:
-        return Path(sys.argv[1]).resolve()
-    target = Path(os.environ.get('CARGO_TARGET_DIR', ROOT / 'target'))
-    candidates = [p for p in (target / 'debug/deps').glob('interaction-*')
-                  if p.is_file() and not p.suffix and os.access(p, os.X_OK)]
-    if not candidates:
-        raise SystemExit('Build the myr interaction tests with --all-features first.')
-    return max(candidates, key=lambda p: p.stat().st_mtime)
 
 
 def check(binary):
@@ -73,4 +63,8 @@ def check(binary):
 
 
 if __name__ == '__main__':
-    check(test_binary())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=executable, help="Exact interaction test executable reported by Cargo")
+    binary = parser.parse_args().binary
+    identify(binary)
+    check(binary)

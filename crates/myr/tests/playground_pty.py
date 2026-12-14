@@ -353,7 +353,7 @@ def pane_workflow(binary, artifacts, width):
         click("Description")
         focused("Description")
         ui.send("pkk")
-        focused("Name")
+        focused("Name *")
         ui.send("\r")
         ui.send("\x1b")
         ui.wait("Discard this draft?")
@@ -1004,8 +1004,8 @@ def command_names_workflow(binary, artifacts, width, args=()):
         ui.screenshot(artifacts, f"command-names-screen-{suffix}")
         ui.send("column")
         ui.wait("Sort by column")
-        cell = ui.table_cell("Sort by column", focused=True)
-        assert (cell.fg == "brightblack") if "--no-color" in args else cell.dim, cell
+        cell = ui.table_cell("Sort by column", focused=True, bordered=False)
+        assert cell.dim, cell
         ui.screenshot(artifacts, f"command-description-search-{suffix}")
         ui.send("\r/Pages descending\r\r")
         ui.wait("Sort: Pages ↓")

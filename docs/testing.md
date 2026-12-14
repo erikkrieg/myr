@@ -15,26 +15,85 @@ commands serially, and do not repeat passing checks without a relevant change.
 - `just test-ui-layout --workflow screen-floating`: Rust/file optional floats, live grid↔float edits, draft retention, and invalid reload.
 - `just test-ui-layout --workflow spans`: flat spans, scoped editing, resizing, and retained pane state.
 - `just test-ui-layout --workflow neovim-editor --width 120`: config-editing flow.
-- The playground/background/shared-data/layout runners accept `--list`, `--workflow`, `--width`,
-  `--color` and `--artifacts`. Build required examples once, then reuse them.
 
 Use unit tests for parser/command logic, Buffer for widgets, TestBackend for
 composition, and PTYs for runtime behavior. Inspect captures for appearance changes.
 Only synthetic fixtures belong here. Never import application state into tests.
 
-For shared data, run `cargo test --locked -p myr --all-features --example shared-data`
-for service, query, draft-routing, and view-retention cases. Build that example once,
-then run `python3 -B crates/myr/tests/shared_data_pty.py` for the two real-terminal
-journeys (120 columns in color, 80 in monochrome).
+## Run the headless terminal gate
 
-For the Flow widget, build its processing example and run the terminal cases.
+Start from a clean checkout. Use Python with assertions enabled and `-B`
+to leave no bytecode. Check the session tests as well as the journeys.
+The tests simulate startup and restoration failures and exercise cleanup of
+blocked children and children that outlive their supervisor.
 
 ```sh
-cargo build --locked -p myr --features layout-config --example flow
-python3 crates/myr/tests/flow_pty.py
+test -z "$(git status --porcelain --untracked-files=all)" || exit 1
+python3 -B -m unittest discover -s test_support || exit 1
 ```
 
-Its 80- and 120-column cases exercise expansion, activation, focused clipboard
-content, jobs diverted before the queue, host Back, pointer hits, and terminal
-restoration. Use `--artifacts /tmp/myr-flow` to
-capture the real terminal output for visual review.
+Build once with `just build` if the examples are missing. Run all drivers with
+`python3 -B tools/check_terminal.py` or run the individual commands below. For the pointer
+fixture, keep the exact executable emitted by the all-features interaction
+test build. Reuse its JSON output if that build has already run.
+
+```sh
+run=$(mktemp -d)
+examples="${CARGO_TARGET_DIR:-target}/debug/examples"
+cargo test --locked -p myr --all-features --test interaction --no-run \
+  --message-format=json > "$run/interaction.jsonl"
+pointer=$(python3 -B - "$run/interaction.jsonl" <<'PY'
+import json, sys
+with open(sys.argv[1]) as report:
+    (binary,) = (m["executable"] for m in map(json.loads, report)
+                 if m.get("executable") and m["target"]["name"] == "interaction")
+print(binary)
+PY
+)
+python3 -B crates/myr/tests/pointer_pty.py "$pointer" || exit 1
+for example in playground background shared-data flow layout; do
+  driver=$(printf '%s' "$example" | tr '-' '_')
+  python3 -B "crates/myr/tests/${driver}_pty.py" "$examples/$example" || exit 1
+done
+python3 -B crates/myr/tests/themes_pty.py --binary-dir "$examples" || exit 1
+test -z "$(git status --porcelain --untracked-files=all)"
+```
+
+The drivers print resolved executable paths and SHA-256 digests. Each
+session gets disposable home and working directories, a 120-second limit
+and a 16 MiB output limit. Failures include the last decoded screen on
+stderr. Ordinary runs need no system fonts or screenshot destination.
+
+## Repeat a focused check
+
+The five example drivers in the loop support `--list`, `--workflow`, `--width`
+and `--color`. Listing needs no binary. Omit the selectors to run every
+registered case. Use `--timings` with a new external file for a JSON record
+of the selected cases, executable, digest and timings, including a failed case.
+
+```sh
+python3 -B crates/myr/tests/playground_pty.py "$examples/playground" \
+  --workflow screen-navigation --workflow command-names --workflow column-sort \
+  --width 80 --color plain --timings "$run/plain.json"
+python3 -B crates/myr/tests/playground_pty.py "$examples/playground" --workflow panes
+```
+
+For shared data, `cargo test --locked -p myr --all-features --example shared-data`
+covers service, query, draft routing and view retention. Its terminal journeys
+exercise 120 columns in color and 80 in monochrome. Flow covers expansion,
+activation, clipboard content, diversion before the queue, host Back, pointer
+hits and terminal restoration at 80 and 120 columns.
+
+## Inspect captures separately
+
+Choose a new or empty disposable directory outside the checkout for each
+capture run. These commands reuse the temporary directory above.
+
+```sh
+python3 -B crates/myr/tests/flow_pty.py "$examples/flow" --artifacts "$run/flow"
+python3 -B tools/capture_docs.py "$run/docs" --binary-dir "$examples"
+```
+
+Inspect the PNGs and decoded text at both widths. Follow the
+[documentation image workflow](assets/README.md) to copy only reviewed
+images into the documentation. Keep timings and terminal logs external.

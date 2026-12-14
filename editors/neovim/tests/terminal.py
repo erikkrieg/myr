@@ -8,15 +8,18 @@ import time
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
+from test_support.gate import capture_directory, executable, identify
 from test_support.terminal import Session
 
-runtime = Path(os.environ.get("MYR_NVIM_RUNTIME", ROOT / "editors/neovim"))
+runtime = Path(os.environ.get("MYR_NVIM_RUNTIME", ROOT / "editors/neovim")).resolve()
 parser = argparse.ArgumentParser()
-parser.add_argument("--artifacts", type=Path)
+parser.add_argument("--artifacts", type=capture_directory)
+parser.add_argument("--binary", type=executable, default=shutil.which("nvim"))
 args = parser.parse_args()
-binary = shutil.which("nvim")
-assert binary, "Neovim is required; run inside nix develop"
-ui = Session(binary, 120, [
+if not args.binary:
+    parser.error("Supply --binary or put Neovim on PATH")
+identify(args.binary)
+ui = Session(args.binary, 120, [
     "-u", "NONE", "-i", "NONE", "-n",
     "--cmd", "set rtp^=" + str(runtime).replace(" ", "\\ "),
     "--cmd", "filetype on", "--cmd", "syntax enable", "+set number termguicolors",
@@ -41,6 +44,7 @@ try:
     deadline = time.monotonic() + 5
     while ui.process.poll() is None and time.monotonic() < deadline:
         ui.pump()
+    ui.settle()
     assert ui.process.poll() == 0, ui.text()
     assert b"TERMINAL_RESTORED=1" in ui.raw
     print("layout syntax: terminal colors and clean exit passed")

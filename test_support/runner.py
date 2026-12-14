@@ -1,14 +1,17 @@
 """Explicit terminal case selection and timing; suite modules own all journeys."""
+from __future__ import annotations
+
 import argparse
 from collections.abc import Callable
 from dataclasses import dataclass
 import json
+import os
 from pathlib import Path
 import time
 
+from test_support.gate import ROOT, capture_directory, executable, identify, timing_file
 from test_support.timing import Measurement, current_measurement, run_command
 
-ROOT = Path(__file__).resolve().parents[1]
 COLOR_WIDTHS = ((80, False), (120, False))
 
 
@@ -57,14 +60,14 @@ def select_cases(available, workflows=None, widths=None, colors=None):
 
 def run_suite(name, available, default_binary, build, argv=None):
     parser = argparse.ArgumentParser(description=f"{name} terminal workflows; omit selectors for the full registered matrix.")
-    parser.add_argument("binary", type=Path, nargs="?", default=ROOT / default_binary)
+    parser.add_argument("binary", type=Path, nargs="?", help="Exact executable (required unless listing or building)")
     parser.add_argument("--workflow", action="append", help="Named workflow; repeat to select several")
     parser.add_argument("--width", type=int, action="append", help="Registered terminal width; repeat to select several")
     parser.add_argument("--color", choices=["color", "plain"], action="append")
     parser.add_argument("--list", action="store_true", help="List matching cases without building or running")
     parser.add_argument("--build", action="store_true", help="Build the suite's executable after validating selectors")
-    parser.add_argument("--artifacts", type=Path, help="Optional screenshot directory outside source control")
-    parser.add_argument("--timings", type=Path, help="Optional JSON timing report outside source control")
+    parser.add_argument("--artifacts", type=capture_directory, help="New or empty screenshot directory outside the checkout")
+    parser.add_argument("--timings", type=timing_file, help="New JSON timing report outside the checkout")
     args = parser.parse_args(argv)
     try:
         selected = select_cases(available, args.workflow, args.width, args.color)
@@ -75,15 +78,21 @@ def run_suite(name, available, default_binary, build, argv=None):
         print(f"  {case.name}", flush=True)
     if args.list:
         return
-    binary = args.binary.resolve()
-    if args.build and binary != (ROOT / default_binary).resolve():
-        parser.error("--build uses the default local executable; omit it when supplying another binary")
+    if not args.build and not args.binary:
+        parser.error("Supply the exact executable or --build")
+    if args.build and args.binary:
+        parser.error("Omit --build when supplying an executable")
     report = dict(suite=name, selected=[case.name for case in selected], build_seconds=None, cases=[])
     try:
         if args.build:
-            report["build_seconds"] = run_command(f"Build {name}", build, ROOT)
-        if not binary.is_file():
-            parser.error(f"Executable not found: {binary}; build it first or use --build")
+            target = ROOT / os.environ.get("CARGO_TARGET_DIR", "target")
+            report["build_seconds"] = run_command(f"Build {name}", [*build, "--target-dir", str(target)], ROOT)
+            args.binary = target / Path(default_binary).relative_to("target")
+        try:
+            binary = executable(args.binary)
+        except ValueError as error:
+            parser.error(str(error))
+        report.update(binary=str(binary), sha256=identify(binary))
         for case in selected:
             measurement = Measurement()
             token = current_measurement.set(measurement)
@@ -104,4 +113,6 @@ def run_suite(name, available, default_binary, build, argv=None):
               f"{sum(case['total'] for case in report['cases']):.2f}s test time", flush=True)
         if args.timings:
             args.timings.parent.mkdir(parents=True, exist_ok=True)
-            args.timings.write_text(json.dumps(report, indent=2) + "\n")
+            with args.timings.open("x") as output:
+                json.dump(report, output, indent=2)
+                output.write("\n")

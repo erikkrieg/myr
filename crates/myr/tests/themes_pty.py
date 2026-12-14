@@ -7,6 +7,7 @@ from time import monotonic
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
+from test_support.gate import capture_directory, executable, identify
 from test_support.terminal import Session
 
 
@@ -117,6 +118,21 @@ def reload_file(binary, artifacts):
             ui.close()
 
 
+def wait_for_missing_palette(ui):
+    # A long temporary path can wrap the filename within the picker border.
+    deadline = monotonic() + 5
+    while monotonic() < deadline:
+        ui.pump()
+        for row in ui.screen.display:
+            left = row.find("┌ Themes")
+            right = row.find("┐", left + 1)
+            if left >= 0 and right > left:
+                body = "".join(line[left + 1:right].strip() for line in ui.screen.display)
+                if "missing.json5:1:1:" in body:
+                    return
+    raise AssertionError(f"Missing palette diagnostic:\n{ui.text()}")
+
+
 def picker_workflow(binary, artifacts, workbench=False):
     with TemporaryDirectory(prefix="myr-theme-picker-") as directory:
         root = Path(directory)
@@ -151,7 +167,7 @@ def picker_workflow(binary, artifacts, workbench=False):
             assert "Themes" not in ui.text()
             assert config.read_text() == source
             ui.send(":theme\rG")
-            ui.wait("missing.json5")
+            wait_for_missing_palette(ui)
             assert ui.screen.buffer[0][0].bg == "181622"
             ui.send("\r")
             ui.wait("Themes")
@@ -267,16 +283,23 @@ def small_palette_preview(binary, artifacts):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--artifacts", type=Path)
-    parser.add_argument("--binary-dir", type=Path, default=ROOT / "target/debug/examples")
+    parser.add_argument("--artifacts", type=capture_directory)
+    parser.add_argument("--binary-dir", type=Path, required=True)
     parser.add_argument("--picker-only", action="store_true")
     args = parser.parse_args()
+    try:
+        layout = executable(args.binary_dir / "layout")
+        workbench = executable(args.binary_dir / "showcase")
+    except ValueError as error:
+        parser.error(str(error))
+    identify(layout)
+    identify(workbench)
     if not args.picker_only:
-        showcase(args.binary_dir / "showcase", args.artifacts)
-        reload_file(args.binary_dir / "layout", args.artifacts)
-    small_palette_preview(args.binary_dir / "layout", args.artifacts)
-    palette_preview(args.binary_dir / "layout", args.artifacts)
-    added_theme_picker(args.binary_dir / "layout", args.artifacts)
-    picker_workflow(args.binary_dir / "showcase", args.artifacts, workbench=True)
-    picker_workflow(args.binary_dir / "layout", args.artifacts)
+        showcase(workbench, args.artifacts)
+        reload_file(layout, args.artifacts)
+    small_palette_preview(layout, args.artifacts)
+    palette_preview(layout, args.artifacts)
+    added_theme_picker(layout, args.artifacts)
+    picker_workflow(workbench, args.artifacts, workbench=True)
+    picker_workflow(layout, args.artifacts)
     print("Themes: requested terminal workflows passed")

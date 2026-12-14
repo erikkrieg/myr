@@ -1,8 +1,11 @@
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
+import runpy
 import sys
 import tempfile
 import unittest
@@ -20,6 +23,49 @@ def load_suite(relative):
 
 
 class SelectionTests(unittest.TestCase):
+    def test_pointer_only_launches_the_supplied_interaction_binary(self):
+        driver = ROOT / "crates/myr/tests/pointer_pty.py"
+        with patch("test_support.terminal.Session", side_effect=RuntimeError("mock launch")) as launch, \
+                contextlib.redirect_stderr(io.StringIO()):
+            with patch.object(sys, "argv", [str(driver)]), self.assertRaises(SystemExit):
+                runpy.run_path(str(driver), run_name="__main__")
+            launch.assert_not_called()
+            with patch.object(sys, "argv", [str(driver), sys.executable]), self.assertRaisesRegex(RuntimeError, "mock launch"):
+                runpy.run_path(str(driver), run_name="__main__")
+            self.assertEqual(launch.call_args.args[0], Path(sys.executable).resolve())
+
+    def test_build_and_workflow_share_the_configured_target(self):
+        seen = []
+        available = cases("one", lambda binary, *args: seen.append(binary), ((80, False),))
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, CARGO_TARGET_DIR=folder), \
+                patch("test_support.runner.run_command") as build, contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            binary = Path(folder) / "debug/examples/sample"
+            binary.parent.mkdir(parents=True)
+            binary.write_bytes(b"sample")
+            binary.chmod(0o700)
+            run_suite("sample", available, "target/debug/examples/sample", ["cargo", "build"], ["--build"])
+            self.assertEqual(build.call_args.args[1], ["cargo", "build", "--target-dir", folder])
+            self.assertEqual(seen, [binary.resolve()])
+
+    def test_requires_explicit_executable_without_build(self):
+        available = cases("one", lambda *args: self.fail("Unexpected workflow"))
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            for argv in ([], [str(ROOT)], [str(ROOT / "missing")]):
+                with self.subTest(argv=argv), self.assertRaises(SystemExit) as error:
+                    run_suite("test", available, "unused", [], argv)
+                self.assertEqual(error.exception.code, 2)
+
+    def test_output_rejects_checkout_aliases_and_existing_files(self):
+        available = cases("one", lambda *args: self.fail("Unexpected workflow"))
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stderr(io.StringIO()):
+            alias = Path(directory) / "checkout"
+            alias.symlink_to(ROOT, target_is_directory=True)
+            for flag, path in [("--artifacts", alias / "captures"), ("--timings", alias / "report"),
+                               ("--artifacts", directory), ("--timings", sys.executable)]:
+                with self.subTest(flag=flag, path=path), self.assertRaises(SystemExit):
+                    run_suite("test", available, "unused", [], [sys.executable, flag, str(path)])
+
     def test_registered_matrices_preserve_all_existing_cases(self):
         for path, workflows, count in [
             ("crates/myr/tests/playground_pty.py", 24, 53),
@@ -62,6 +108,8 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(seen, [(120, False)])
         self.assertEqual(data["selected"], ["one/120/color"])
         self.assertEqual(data["cases"][0]["status"], "PASS")
+        self.assertEqual(data["binary"], str(Path(sys.executable).resolve()))
+        self.assertEqual(data["sha256"], hashlib.sha256(Path(sys.executable).read_bytes()).hexdigest())
 
     def test_failure_is_reported_and_stops_remaining_cases(self):
         def fail(*args):

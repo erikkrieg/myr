@@ -20,7 +20,7 @@ From the repository root:
 ```sh
 nix develop
 cargo build --locked -p myr --all-features --example starter --example playground --example showcase
-python3 -B tools/capture_docs.py /tmp/myr-doc-captures
+python3 -B tools/capture_docs.py "$(mktemp -d)" --binary-dir "${CARGO_TARGET_DIR:-target}/debug/examples"
 ```
 
 The script captures the workbench, exercises selection, form saving and log filtering,
@@ -33,7 +33,7 @@ To update just the starter, build and capture only that example:
 
 ```sh
 cargo build --locked -p myr --features layout-config --example starter
-python3 -B tools/capture_docs.py /tmp/myr-doc-captures --example starter
+python3 -B tools/capture_docs.py "$(mktemp -d)" --binary-dir "${CARGO_TARGET_DIR:-target}/debug/examples" --example starter
 ```
 
 The checked-in images render at 3× resolution on macOS with Menlo's actual regular,
@@ -48,7 +48,7 @@ exercise live palette-file updates, invalid-file recovery, and monochrome output
 
 ```sh
 cargo build --locked -p myr --features layout-config,json5 --example showcase --example layout
-python3 -B crates/myr/tests/themes_pty.py --artifacts /tmp/myr-theme-captures
+python3 -B crates/myr/tests/themes_pty.py --artifacts "$(mktemp -d)" --binary-dir "${CARGO_TARGET_DIR:-target}/debug/examples"
 ```
 
 The same suite runs without screenshots in `just check`. The showcase accepts
