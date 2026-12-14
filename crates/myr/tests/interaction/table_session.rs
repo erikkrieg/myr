@@ -353,16 +353,15 @@ fn cancelling_a_changed_sorted_query_uses_the_latest_rows_and_surviving_marks() 
     assert_eq!(s.copy_text().as_deref(), Some("Beta\t$12"));
 }
 
-#[test]
-fn bulk_copy_bounds_identity_comparisons_and_deduplicates_visual_marks() {
-    use myr::selection::{Motion, Rows};
-    use std::{
-        cmp::Ordering,
-        sync::atomic::{AtomicUsize, Ordering::Relaxed},
-    };
+mod cost {
+    use super::*;
+    use std::{cell::Cell, cmp::Ordering};
 
-    static COMPARISONS: AtomicUsize = AtomicUsize::new(0);
-    #[derive(Clone, Eq)]
+    thread_local! {
+        static COMPARISONS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    #[derive(Clone, Debug, Eq)]
     struct Id(usize);
     impl PartialEq for Id {
         fn eq(&self, other: &Self) -> bool {
@@ -376,33 +375,84 @@ fn bulk_copy_bounds_identity_comparisons_and_deduplicates_visual_marks() {
     }
     impl Ord for Id {
         fn cmp(&self, other: &Self) -> Ordering {
-            COMPARISONS.fetch_add(1, Relaxed);
+            COMPARISONS.set(COMPARISONS.get() + 1);
             self.0.cmp(&other.0)
         }
     }
 
-    const N: usize = 2048;
-    let table = Table::new(
-        vec![Column::text("Row", |value: &usize| value.to_string().into()).unsortable()],
-        (0..N).map(|id| (Id(id), id)).collect(),
-        None,
-    )
-    .unwrap();
-    let mut rows = Rows::new((1..N).step_by(2).rev().map(Id).collect()).unwrap();
-    let expected = (1..N)
-        .step_by(2)
-        .rev()
-        .chain((0..N).step_by(2))
-        .map(|n| n.to_string())
-        .collect::<Vec<_>>()
-        .join("\n");
-    for id in 0..N {
-        rows.mark(Id(id));
+    #[test]
+    fn bulk_copy_bounds_identity_comparisons_and_deduplicates_visual_marks() {
+        use myr::selection::{Motion, Rows};
+        const N: usize = 2048;
+        let table = Table::new(
+            vec![Column::text("Row", |value: &usize| value.to_string().into()).unsortable()],
+            (0..N).map(|id| (Id(id), id)).collect(),
+            None,
+        )
+        .unwrap();
+        let mut rows = Rows::new((1..N).step_by(2).rev().map(Id).collect()).unwrap();
+        let expected = (1..N)
+            .step_by(2)
+            .rev()
+            .chain((0..N).step_by(2))
+            .map(|n| n.to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        for id in 0..N {
+            rows.mark(Id(id));
+        }
+        rows.begin_visual();
+        rows.move_cursor(Motion::Last);
+        COMPARISONS.set(0);
+        assert_eq!(table.copy_text(&rows), expected);
+        let comparisons = COMPARISONS.get();
+        assert!(comparisons < 256 * N, "{comparisons} identity comparisons");
     }
-    rows.begin_visual();
-    rows.move_cursor(Motion::Last);
-    COMPARISONS.store(0, Relaxed);
-    assert_eq!(table.copy_text(&rows), expected);
-    let comparisons = COMPARISONS.load(Relaxed);
-    assert!(comparisons < 256 * N, "{comparisons} identity comparisons");
+
+    #[test]
+    fn sorting_looks_up_each_visible_rank_once_and_preserves_ties() {
+        use myr::selection::Rows;
+        const N: usize = 4096;
+        let table = Table::new(
+            vec![
+                Column::value("Rank", |value: &usize| value.to_string().into())
+                    .sort_by(|value| *value)
+                    .default_sort(Direction::Ascending),
+            ],
+            (0..N).map(|id| (Id(id), id % 97)).collect(),
+            None,
+        )
+        .unwrap();
+        for direction in [Direction::Ascending, Direction::Descending] {
+            let initial = (0..N).map(|id| (id * 1171) % N).collect::<Vec<_>>();
+            let mut rows = Rows::new(initial.iter().copied().map(Id).collect()).unwrap();
+            rows.select(&Id(12));
+            rows.mark(Id(23));
+            let mut expected = initial;
+            expected.sort_by_key(|id| match direction {
+                Direction::Ascending => id % 97,
+                Direction::Descending => 96 - id % 97,
+            });
+            COMPARISONS.set(0);
+            table
+                .sort(
+                    &mut rows,
+                    Sort {
+                        column: 0,
+                        direction,
+                    },
+                )
+                .unwrap();
+            let comparisons = COMPARISONS.get();
+            assert!(comparisons < 96 * N, "{comparisons} identity comparisons");
+            assert_eq!(rows.current(), Some(&Id(12)));
+            assert_eq!(rows.action_targets(), [Id(23)]);
+            assert!(rows.ids().iter().map(|id| id.0).eq(expected));
+        }
+        let mut rows = Rows::new(vec![Id(5), Id(N), Id(1)]).unwrap();
+        rows.select(&Id(N));
+        assert!(table.sort(&mut rows, Sort::ascending(0)).is_err());
+        assert_eq!(rows.ids(), [Id(5), Id(N), Id(1)]);
+        assert_eq!(rows.current(), Some(&Id(N)));
+    }
 }

@@ -380,17 +380,21 @@ impl<Id: Ord + Clone> Table<Id> {
             .ok_or("Unknown sort column")?
             .as_ref()
             .ok_or("Column is not sortable")?;
-        let mut ids = state.ids().to_vec();
-        if ids.iter().any(|id| !ranks.contains_key(id)) {
-            return Err("Sorted rows must belong to the table");
+        let mut ordered = state
+            .ids()
+            .iter()
+            .map(|id| {
+                ranks
+                    .get(id)
+                    .map(|&rank| (rank, id))
+                    .ok_or("Sorted rows must belong to the table")
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        match sort.direction {
+            Direction::Ascending => ordered.sort_by_key(|&(rank, _)| rank),
+            Direction::Descending => ordered.sort_by_key(|&(rank, _)| std::cmp::Reverse(rank)),
         }
-        ids.sort_by(|a, b| {
-            let order = ranks[a].cmp(&ranks[b]);
-            match sort.direction {
-                Direction::Ascending => order,
-                Direction::Descending => order.reverse(),
-            }
-        });
+        let ids = ordered.into_iter().map(|(_, id)| id.clone()).collect();
         state.set_visible(ids)
     }
     /// Returns the focused row's bounds for optional decorations owned by the host pane.
