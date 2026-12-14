@@ -13,6 +13,8 @@ mod splice;
 pub struct EditBuffer {
     pub(super) temporary: tempfile::TempDir,
     pub(super) recovery: Option<super::recovery::Recovery>,
+    // Resolve palette references beside the declaration, but replace the symlink target.
+    pub(super) declaring_path: PathBuf,
     pub(super) destination: PathBuf,
     pub(super) scope: EditScope,
     pub(super) original: Option<String>,
@@ -126,7 +128,7 @@ impl EditBuffer {
                 &self.scope,
             )?
         };
-        let document = parse(&self.destination.display().to_string(), &candidate)?;
+        let document = parse(&self.declaring_path.display().to_string(), &candidate)?;
         application.resolve(&document.overrides)?;
         let changed = self.original.as_deref().unwrap_or("") != candidate;
         self.checkpoint(Some((
@@ -165,8 +167,8 @@ impl ApplicationDefinition {
         scope: EditScope,
         context: Option<&str>,
     ) -> Result<EditBuffer, Error> {
-        let path = path.as_ref();
-        let buffer = self.new_edit_buffer(path, scope, context)?;
+        let path = absolute(path.as_ref())?;
+        let buffer = self.new_edit_buffer(&path, destination(&path)?, scope, context)?;
         fs::write(buffer.path(), &buffer.synced)
             .map_err(|e| Error::new(&Source::rust(path.display().to_string()), e.to_string()))?;
         Ok(buffer)
@@ -175,12 +177,12 @@ impl ApplicationDefinition {
     pub(super) fn new_edit_buffer(
         &self,
         path: &Path,
+        destination: PathBuf,
         scope: EditScope,
         context: Option<&str>,
     ) -> Result<EditBuffer, Error> {
         let source = Source::rust(path.display().to_string());
         let io_error = |e: std::io::Error| Error::new(&source, e.to_string());
-        let destination = destination(path)?;
         let original = match fs::metadata(&destination) {
             Ok(_) => Some(parser::read_text(&destination)?),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -198,19 +200,17 @@ impl ApplicationDefinition {
                 repair = true;
                 format!("{}{}", reference::HEADER, original.as_deref().unwrap_or(""))
             }
-            Err(error) => {
-                return Err(Error::new(
-                    &error.source,
-                    format!(
-                        "{}; use :editConfig to repair the configuration in a buffer",
-                        error.message
-                    ),
-                ));
+            Err(mut error) => {
+                error
+                    .message
+                    .push_str("; use :editConfig to repair the configuration in a buffer");
+                return Err(error);
             }
         };
         Ok(EditBuffer {
             temporary: temporary().map_err(io_error)?,
             recovery: None,
+            declaring_path: path.to_owned(),
             destination,
             scope,
             original,
@@ -239,10 +239,15 @@ pub(super) fn temporary() -> std::io::Result<tempfile::TempDir> {
 #[path = "buffer_tests.rs"]
 mod tests;
 
+pub(super) fn absolute(path: &Path) -> Result<PathBuf, Error> {
+    std::path::absolute(path)
+        .map_err(|e| Error::new(&Source::rust(path.display().to_string()), e.to_string()))
+}
+
 pub(super) fn destination(path: &Path) -> Result<PathBuf, Error> {
     let source = Source::rust(path.display().to_string());
     let error = |e: std::io::Error| Error::new(&source, e.to_string());
-    let absolute = std::path::absolute(path).map_err(error)?;
+    let absolute = absolute(path)?;
     let mut ancestor = absolute.as_path();
     loop {
         match fs::canonicalize(ancestor) {

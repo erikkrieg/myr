@@ -20,7 +20,9 @@ pub fn path(file: &Setting<String>) -> Result<PathBuf, Error> {
     let source = source_path(&file.source)?;
     Ok(source.parent().unwrap_or(Path::new(".")).join(path))
 }
-fn source_path(source: &Source) -> Result<PathBuf, Error> {
+
+/// Decode a local file URI or retain a declaring path without following symlinks.
+pub fn source_path(source: &Source) -> Result<PathBuf, Error> {
     let Some(uri) = source.name.strip_prefix("file://") else {
         return Ok(PathBuf::from(&source.name));
     };

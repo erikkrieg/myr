@@ -1,9 +1,41 @@
-//! Advisory analysis shared by command-line and editor clients. Names remain case-sensitive.
-use crate::{Document, Source, Warning, catalog::Catalog};
+//! Analysis shared by command-line and editor clients. Names remain case-sensitive.
+use crate::{Document, Error, Source, Warning, catalog::Catalog};
+use myr_layout::{Grid, theme::ThemeSource};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt,
 };
+
+/// Prefer a participating span in the edited document, retaining the original cause.
+pub fn editable_error(document: &Document, mut error: Error) -> Error {
+    if error.source.name != document.source
+        && let Some(local) = error.related.iter_mut().find(|s| s.name == document.source)
+    {
+        std::mem::swap(&mut error.source, local);
+    }
+    error
+}
+
+/// Check self-contained grids and explicitly selected local palette files.
+/// An override may inherit its grid, pane names or theme from an unknown application.
+pub fn validate_local(document: &Document) -> Result<(), Error> {
+    for screen in &document.overrides.screens {
+        if let Some(layout) = &screen.layout {
+            for grid in crate::grids(layout) {
+                Grid::validate_shape(grid)?;
+            }
+        }
+    }
+    if let Some(app) = &document.overrides.app
+        && let Some(theme) = app.value.optional("theme")
+        && let Some(themes) = app.value.optional("themes")
+        && let Some(definition) = themes.optional(&theme.string()?.value)
+        && definition.optional("file").is_some()
+    {
+        crate::themes::load(&ThemeSource::from_options(definition)?)?;
+    }
+    Ok(())
+}
 
 /// Syntax, name-collision and theme-contrast warnings, optionally using an application catalog.
 /// Catalog declarations are considered first, then user declarations in source order.

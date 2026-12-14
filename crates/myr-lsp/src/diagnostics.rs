@@ -1,55 +1,92 @@
 use lsp_types::{
     Diagnostic, DiagnosticRelatedInformation, DiagnosticSeverity, Location, Position, Range, Uri,
 };
-use myr_language::{Document, Source, Warning};
+use myr_language::{Document, Error, Source, Warning};
 use std::{fmt::Write, path::Path};
 
 pub fn warning(document: &Document, warning: &Warning) -> Diagnostic {
-    let local = warning.source.name == document.source;
+    diagnostic(
+        document,
+        &warning.source,
+        &warning.related,
+        &warning.message,
+        DiagnosticSeverity::WARNING,
+    )
+}
+
+pub fn error(document: &Document, error: &Error) -> Diagnostic {
+    diagnostic(
+        document,
+        &error.source,
+        &error.related,
+        &error.message,
+        DiagnosticSeverity::ERROR,
+    )
+}
+
+fn diagnostic(
+    document: &Document,
+    source: &Source,
+    related: &[Source],
+    message: &str,
+    severity: DiagnosticSeverity,
+) -> Diagnostic {
+    let sources = std::iter::once(source).chain(related);
+    let primary = sources.clone().find(|s| s.name == document.source);
     let mut diagnostic = Diagnostic {
-        range: if local {
-            crate::document::source_range(&document.text, &warning.source)
-        } else {
-            Range::default()
-        },
-        severity: Some(DiagnosticSeverity::WARNING),
+        range: primary
+            .map(|s| crate::document::source_range(&document.text, s))
+            .unwrap_or_default(),
+        severity: Some(severity),
         source: Some("myr".into()),
-        message: warning.message.clone(),
+        message: message.into(),
         ..Default::default()
     };
-    let mut related = vec![];
-    for source in (!local)
-        .then_some(&warning.source)
-        .into_iter()
-        .chain(&warning.related)
-    {
-        let message = format!("Declaration at {source}");
+    let mut locations = vec![];
+    for source in sources.filter(|s| Some(*s) != primary) {
+        let message = format!("Related location at {source}");
         if let Some(location) = location(document, source) {
-            related.push(DiagnosticRelatedInformation { location, message });
+            locations.push(DiagnosticRelatedInformation { location, message });
         } else {
             write!(diagnostic.message, "\n{message}").unwrap();
         }
     }
-    if !related.is_empty() {
-        diagnostic.related_information = Some(related);
+    if !locations.is_empty() {
+        diagnostic.related_information = Some(locations);
     }
     diagnostic
 }
+
 fn location(document: &Document, source: &Source) -> Option<Location> {
-    if source.bytes.is_empty() {
-        return None;
-    }
     let uri = file_uri(&source.name)?;
     let range = if source.name == document.source {
         crate::document::source_range(&document.text, source)
+    } else if let Some(range) = external_range(source) {
+        range
     } else {
-        // Catalogs retain scalar columns, not the text needed for exact UTF-16 positions.
-        // Link to the known line; the message retains the original column.
+        // A missing or changed catalog source has no reliable UTF-16 columns.
         let line = u32::try_from(source.line.checked_sub(1)?).ok()?;
         Range::new(Position::new(line, 0), Position::new(line, 0))
     };
     Some(Location { uri, range })
 }
+
+fn external_range(source: &Source) -> Option<Range> {
+    let path = myr_language::themes::source_path(source).ok()?;
+    if !path.is_absolute() || !path.is_file() {
+        return None;
+    }
+    let text = myr_language::read_text(&path).ok()?;
+    text.get(source.bytes.clone())?;
+    let prefix = &text[..source.bytes.start];
+    if prefix.bytes().filter(|&b| b == b'\n').count() + 1 != source.line
+        || prefix.rsplit('\n').next()?.chars().count() + 1 != source.column
+    {
+        return None;
+    }
+    Some(crate::document::source_range(&text, source))
+}
+
 fn file_uri(name: &str) -> Option<Uri> {
     if name.starts_with("file://") {
         return name.parse().ok();
@@ -75,7 +112,149 @@ fn file_uri(name: &str) -> Option<Uri> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use myr_language::{diagnostics::warnings, parse};
+    use crate::document::OpenDocument;
+    use myr_language::{catalog::Catalog, diagnostics::warnings, parse};
+    use myr_layout::{ApplicationDefinition, Options, PaneCatalog, PanePatch, PaneSpec, Size};
+    use std::sync::Arc;
+
+    fn fixture_uri(file: &str) -> String {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/diagnostics")
+            .join(file);
+        file_uri(path.to_str().unwrap())
+            .unwrap()
+            .as_str()
+            .to_owned()
+    }
+
+    fn catalog() -> Arc<Catalog> {
+        let panes = PaneCatalog::new(
+            ["records", "notes"]
+                .map(|name| PaneSpec {
+                    name: name.to_owned().into(),
+                    minimum: Size::new(1, 1),
+                    widget: Options::default(),
+                    defaults: PanePatch::default(),
+                })
+                .into(),
+        )
+        .unwrap();
+        let defaults = parse(
+            &fixture_uri("embedded.myr"),
+            include_str!("../tests/fixtures/diagnostics/embedded.myr"),
+        )
+        .unwrap();
+        let app = ApplicationDefinition::from_declarations(&panes, &defaults.overrides).unwrap();
+        Arc::new(Catalog::new("Synthetic", &app))
+    }
+
+    fn span(line: u32, start: u32, end: u32) -> Range {
+        Range::new(Position::new(line, start), Position::new(line, end))
+    }
+
+    #[test]
+    fn floating_conflicts_point_to_the_override_in_both_directions() {
+        let catalog = catalog();
+        let uri = "file:///user.myr";
+        for (text, local_bytes, local, inherited_bytes, inherited) in [
+            (
+                "// edit\r\nscreen home [records] cols < 80 [/* 😀 */ notes]",
+                53..58,
+                span(1, 42, 47),
+                45..52,
+                span(1, 32, 39),
+            ),
+            (
+                "// edit\r\nscreen home {/* 😀 */ floating:['records']}",
+                43..52,
+                span(1, 32, 41),
+                56..63,
+                span(1, 43, 50),
+            ),
+        ] {
+            let parsed = parse(uri, text).unwrap();
+            let failure = catalog.resolve(&parsed).unwrap_err();
+            let editable = myr_language::diagnostics::editable_error(&parsed, failure);
+            assert_eq!(editable.source.name, uri);
+            assert_eq!(editable.source.bytes, local_bytes);
+            assert_eq!(editable.related[0].bytes, inherited_bytes);
+
+            let open = OpenDocument::new(uri, 1, text.into()).with_catalog(Some(catalog.clone()));
+            let result = open.diagnostics();
+            assert_eq!(result.len(), 1);
+            assert_eq!(result[0].severity, Some(DiagnosticSeverity::ERROR));
+            assert_eq!(result[0].range, local);
+            let related = result[0].related_information.as_ref().unwrap();
+            assert_eq!(related.len(), 1);
+            assert_eq!(
+                related[0].location.uri.as_str(),
+                fixture_uri("embedded.myr")
+            );
+            assert_eq!(related[0].location.range, inherited);
+        }
+    }
+
+    #[test]
+    fn palette_errors_and_warnings_link_the_value_from_the_editable_file_reference() {
+        let uri = fixture_uri("user.myr");
+        let text = "/* 😀 */ app {theme:'dusk',themes:{dusk:{file:'bad palette.json5'}}}";
+        let parsed = parse(&uri, text).unwrap();
+        let failure = catalog().resolve(&parsed).unwrap_err();
+        assert_eq!(failure.source.bytes, 30..35);
+        assert_eq!(failure.related[0].bytes, 48..67);
+        for metadata in [None, Some(catalog())] {
+            for (file, severity, location) in [
+                ("bad", DiagnosticSeverity::ERROR, span(1, 26, 31)),
+                ("dim", DiagnosticSeverity::WARNING, span(1, 40, 49)),
+            ] {
+                let open = OpenDocument::new(&uri, 1, text.replace("bad", file))
+                    .with_catalog(metadata.clone());
+                let results = open.diagnostics();
+                assert!(!results.is_empty());
+                for diagnostic in results {
+                    assert_eq!(diagnostic.severity, Some(severity));
+                    assert_eq!(diagnostic.range, span(0, 46, 65));
+                    let related = diagnostic.related_information.unwrap();
+                    assert_eq!(related.len(), 1);
+                    let expected = format!("{file}%20palette.json5");
+                    assert_eq!(
+                        related[0].location.uri.as_str(),
+                        uri.replace("user.myr", &expected)
+                    );
+                    assert_eq!(related[0].location.range, location);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn local_grid_diagnostics_cover_variants_without_assuming_host_membership() {
+        let uri = "file:///user.myr";
+        for (text, bytes, range) in [
+            (
+                "screen home [records] cols < 80 [/* 😀 */ 'café' empty 'café']",
+                44..51,
+                span(0, 42, 48),
+            ),
+            ("screen home [a b\n  /* 😀 */ c]", 30..31, span(1, 11, 12)),
+            ("screen home [a\n  /* 😀 */ b c]", 30..31, span(1, 13, 14)),
+            ("screen home []", 12..14, span(0, 12, 14)),
+            ("screen home [empty]", 12..19, span(0, 12, 19)),
+        ] {
+            let parsed = parse(uri, text).unwrap();
+            let failure = myr_language::diagnostics::validate_local(&parsed).unwrap_err();
+            assert_eq!(failure.source.bytes, bytes);
+            let results = OpenDocument::new(uri, 1, text.into()).diagnostics();
+            assert_eq!(results.len(), 1);
+            assert_eq!(results[0].severity, Some(DiagnosticSeverity::ERROR));
+            assert_eq!(results[0].range, range);
+            assert!(results[0].related_information.is_none());
+        }
+        let text = "app {theme:'inherited'} screen home {title:'Local'}\n\
+                    screen other [a a empty] rows < 5 [b]";
+        let repaired = OpenDocument::new(uri, 2, text.into());
+        assert!(repaired.diagnostics().is_empty());
+    }
 
     #[test]
     fn low_contrast_is_an_advisory_at_the_color_value() {

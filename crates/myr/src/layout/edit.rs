@@ -162,39 +162,41 @@ impl ApplicationDefinition {
             }
             Err(e) => return Err(io_error(e)),
         };
-        let name = path.display().to_string();
+        let name = source.name.as_str();
+        let opened = |mut location: Source| {
+            location.name = path.display().to_string();
+            EditFile {
+                path: path.clone(),
+                location,
+            }
+        };
         let original = match fs::metadata(&path) {
             Ok(_) => Some(parser::read_text(&path)?),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => return Err(io_error(e)),
         };
-        let document = match parse(&name, original.as_deref().unwrap_or("")) {
+        let document = match parse(name, original.as_deref().unwrap_or("")) {
             Ok(document) => document,
-            Err(e) => {
-                return Ok(EditFile {
-                    path,
-                    location: e.source,
-                });
-            }
+            Err(e) => return Ok(opened(e.source)),
         };
         if let Err(e) = self.resolve(&document.overrides) {
-            let location = if e.source.name == name {
-                e.source
+            let error = myr_language::diagnostics::editable_error(&document, e);
+            return Ok(opened(if error.source.name == name {
+                error.source
             } else {
-                Source::rust(&name)
-            };
-            return Ok(EditFile { path, location });
+                Source::rust(name)
+            }));
         }
         let text = document.edit_text(&scope)?;
-        let edited = parse(&name, &text)?;
+        let edited = parse(name, &text)?;
         self.resolve(&edited.overrides)?;
         let location = edited
             .edit_location(&scope)
-            .unwrap_or_else(|| Source::rust(&name));
+            .unwrap_or_else(|| Source::rust(name));
         if original.as_deref() != Some(&text) {
             write_config(&path, original.as_deref(), &text).map_err(io_error)?;
         }
-        Ok(EditFile { path, location })
+        Ok(opened(location))
     }
 }
 

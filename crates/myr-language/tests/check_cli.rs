@@ -51,6 +51,33 @@ fn check_warns_without_a_catalog_and_does_not_rewrite_the_input() {
     assert_eq!(fs::read_to_string(path).unwrap(), source);
 }
 #[test]
+fn check_validates_local_grids_and_links_selected_palette_errors_without_a_catalog() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    let palette = dir.path().join("dusk.json5");
+    let text = "/* 😀 */ app {theme:'dusk',themes:{dusk:{file:'dusk.json5'}}}\n";
+    fs::write(&path, text).unwrap();
+    fs::write(&palette, "{\n  /* 😀 */ colors:{accent:'#12'}\n}").unwrap();
+    let result = check(&path, None);
+    assert!(!result.status.success());
+    let stderr = String::from_utf8(result.stderr).unwrap();
+    let marker = format!("{}:1:46: ", path.display());
+    assert!(stderr.starts_with(&marker), "{stderr}");
+    assert!(stderr.contains("related: ") && stderr.contains("dusk.json5:2:26"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), text);
+
+    fs::write(&palette, "{base:'slate'}").unwrap();
+    fs::write(&path, format!("{text}screen home [a a] cols < 80 [b]")).unwrap();
+    assert!(check(&path, None).status.success());
+    let invalid = format!("{text}screen home [a a] cols < 80 [b empty b]");
+    fs::write(&path, invalid).unwrap();
+    let result = check(&path, None);
+    assert!(!result.status.success());
+    let stderr = String::from_utf8(result.stderr).unwrap();
+    assert!(stderr.contains("one rectangle") && stderr.contains("user.myr:2:"));
+}
+
+#[test]
 fn catalog_warnings_match_the_shared_analysis_and_do_not_hide_hard_errors() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("user.myr");

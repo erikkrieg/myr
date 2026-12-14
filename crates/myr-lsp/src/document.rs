@@ -1,5 +1,5 @@
 mod hover;
-use lsp_types::{Diagnostic, DiagnosticSeverity, Position, Range};
+use lsp_types::{Diagnostic, Position, Range};
 use myr_language::{self as layout, Document, Source, catalog::Catalog};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -33,38 +33,25 @@ impl OpenDocument {
         self.snapshot = Default::default();
     }
     pub fn diagnostics(&self) -> Vec<Diagnostic> {
-        let diagnostic = |source: &Source, message: &str, severity| Diagnostic {
-            range: source_range(&self.text, source),
-            severity: Some(severity),
-            source: Some("myr".into()),
-            message: message.into(),
-            ..Diagnostic::default()
-        };
         let document = &self.parsed;
         let mut diagnostics: Vec<_> = self
             .parse_errors
             .iter()
-            .map(|e| diagnostic(&e.source, &e.message, DiagnosticSeverity::ERROR))
+            .map(|error| crate::diagnostics::error(document, error))
             .collect();
         diagnostics.extend(
             layout::diagnostics::warnings(document, self.catalog.as_deref())
                 .iter()
                 .map(|warning| crate::diagnostics::warning(document, warning)),
         );
-        if self.parse_errors.is_empty()
-            && let Some(catalog) = &self.catalog
-            && let Err(error) = self.snapshot.resolve(catalog, document)
-        {
-            let source = if error.source.name == document.source {
-                error.source.clone()
-            } else {
-                Source::rust(&document.source)
+        if self.parse_errors.is_empty() {
+            let result = match &self.catalog {
+                Some(catalog) => self.snapshot.resolve(catalog, document).map(drop),
+                None => layout::diagnostics::validate_local(document),
             };
-            diagnostics.push(diagnostic(
-                &source,
-                &error.to_string(),
-                DiagnosticSeverity::ERROR,
-            ));
+            if let Err(error) = result {
+                diagnostics.push(crate::diagnostics::error(document, &error));
+            }
         }
         diagnostics
     }
@@ -594,6 +581,7 @@ fn option_path(node: &myr_layout::Options, offset: usize, value: bool) -> Vec<St
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lsp_types::DiagnosticSeverity;
 
     #[test]
     fn focusable_completion_and_hover_use_shared_pane_settings() {

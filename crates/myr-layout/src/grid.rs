@@ -104,7 +104,12 @@ pub struct Layout {
     variants: Vec<(Condition, Grid)>,
 }
 impl Grid {
-    fn validate(spec: &Located<GridSpec>, catalog: &PaneCatalog) -> Result<Self, Error> {
+    /// Check dimensions and rectangular spans without requiring registered pane names.
+    pub fn validate_shape(spec: &Located<GridSpec>) -> Result<(), Error> {
+        Self::validate(spec, None).map(drop)
+    }
+
+    fn validate(spec: &Located<GridSpec>, catalog: Option<&PaneCatalog>) -> Result<Self, Error> {
         let rows = &spec.value.cells;
         let columns = rows.first().map_or(0, Vec::len);
         if columns == 0 || rows.len() > u16::MAX as usize || columns > u16::MAX as usize {
@@ -113,9 +118,10 @@ impl Grid {
                 "A layout needs a nonempty, terminal-sized grid",
             ));
         }
-        if rows.iter().any(|row| row.len() != columns) {
+        if let Some(row) = rows.iter().find(|row| row.len() != columns) {
+            let cell = row.get(columns).or_else(|| row.last());
             return Err(Error::new(
-                &spec.source,
+                cell.map_or(&spec.source, |cell| &cell.source),
                 "Grid rows must have equal column counts",
             ));
         }
@@ -126,7 +132,7 @@ impl Grid {
                 if cell.value == "empty" {
                     continue;
                 }
-                if catalog.get(&cell.value).is_none() {
+                if catalog.is_some_and(|catalog| catalog.get(&cell.value).is_none()) {
                     return Err(Error::new(
                         &cell.source,
                         format!("Unknown pane {:?}", cell.value),
@@ -157,6 +163,7 @@ impl Grid {
                     format!("Pane {:?} must occupy one rectangle", cell.value),
                 ));
             }
+            let Some(catalog) = catalog else { continue };
             let pane = catalog.get(&cell.value).unwrap();
             regions.push(Region {
                 pane: pane.name.value.clone(),
@@ -186,12 +193,15 @@ impl Grid {
 impl Layout {
     pub fn validate(spec: &LayoutSpec, catalog: &PaneCatalog) -> Result<Self, Error> {
         Ok(Self {
-            default: Grid::validate(&spec.default, catalog)?,
+            default: Grid::validate(&spec.default, Some(catalog))?,
             variants: spec
                 .variants
                 .iter()
                 .map(|(condition, grid)| {
-                    Ok((condition.value.clone(), Grid::validate(grid, catalog)?))
+                    Ok((
+                        condition.value.clone(),
+                        Grid::validate(grid, Some(catalog))?,
+                    ))
                 })
                 .collect::<Result<_, Error>>()?,
         })

@@ -316,7 +316,8 @@ impl ApplicationDefinition {
         context: Option<&str>,
         root: impl AsRef<Path>,
     ) -> Result<EditBuffer, Error> {
-        let destination = buffer::destination(path.as_ref())?;
+        let path = buffer::absolute(path.as_ref())?;
+        let destination = buffer::destination(&path)?;
         separate(&buffer::destination(root.as_ref())?, &destination)?;
         let recovery = Recovery::open(root.as_ref(), true)?;
         separate(&recovery.root, &destination)?;
@@ -349,6 +350,7 @@ impl ApplicationDefinition {
             let buffer = EditBuffer {
                 temporary: buffer::temporary().map_err(|e| Error::new(&source, e.to_string()))?,
                 recovery: Some(recovery),
+                declaring_path: path,
                 destination,
                 scope,
                 original: state.original,
@@ -363,7 +365,7 @@ impl ApplicationDefinition {
             }
             return Ok(buffer);
         }
-        let mut buffer = self.new_edit_buffer(&destination, scope, context)?;
+        let mut buffer = self.new_edit_buffer(&path, destination, scope, context)?;
         separate(&recovery.root, &buffer.destination)?;
         let mut file = tempfile::NamedTempFile::new_in(&recovery.root)
             .map_err(|e| Error::new(&source, e.to_string()))?;

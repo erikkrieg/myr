@@ -67,14 +67,18 @@ fn run() -> Result<(), Box<dyn Error>> {
             for warning in diagnostics::warnings(&document, catalog.as_ref()) {
                 eprintln!("{warning}");
             }
+            let validation = match &catalog {
+                Some(catalog) => catalog.resolve(&document).map(drop),
+                None => diagnostics::validate_local(&document),
+            };
+            validation.map_err(|error| diagnostics::editable_error(&document, error))?;
             if let Some(catalog) = catalog {
-                catalog.resolve(&document)?;
                 println!(
                     "Valid syntax and declared catalog constraints for {}",
                     catalog.application
                 );
             } else {
-                println!("Valid syntax (no application catalog supplied)");
+                println!("Valid syntax and local checks (no application catalog supplied)");
             }
         }
         "explain" => {
