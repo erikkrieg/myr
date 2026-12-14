@@ -1,3 +1,4 @@
+mod hover;
 use lsp_types::{Diagnostic, DiagnosticSeverity, Position, Range};
 use myr_language::{self as layout, Document, Source, catalog::Catalog};
 use serde_json::{Value, json};
@@ -9,6 +10,7 @@ pub struct OpenDocument {
     parsed: Document,
     parse_errors: Vec<layout::Error>,
     catalog: Option<Arc<Catalog>>,
+    snapshot: crate::snapshot::Snapshot,
 }
 impl OpenDocument {
     pub fn new(uri: &str, version: i32, text: String) -> Self {
@@ -19,11 +21,16 @@ impl OpenDocument {
             parsed: parsed.document,
             parse_errors: parsed.errors,
             catalog: None,
+            snapshot: Default::default(),
         }
     }
     pub fn with_catalog(mut self, catalog: Option<Arc<Catalog>>) -> Self {
-        self.catalog = catalog;
+        self.set_catalog(catalog);
         self
+    }
+    pub fn set_catalog(&mut self, catalog: Option<Arc<Catalog>>) {
+        self.catalog = catalog;
+        self.snapshot = Default::default();
     }
     pub fn diagnostics(&self) -> Vec<Diagnostic> {
         let diagnostic = |source: &Source, message: &str, severity| Diagnostic {
@@ -46,7 +53,7 @@ impl OpenDocument {
         );
         if self.parse_errors.is_empty()
             && let Some(catalog) = &self.catalog
-            && let Err(error) = catalog.resolve(document)
+            && let Err(error) = self.snapshot.resolve(catalog, document)
         {
             let source = if error.source.name == document.source {
                 error.source.clone()
@@ -392,81 +399,6 @@ impl OpenDocument {
                 .map(|s| json!({"uri":uri,"range":source_range(&self.text,s)}))
                 .collect::<Vec<_>>()
         )
-    }
-    pub fn hover(&self, position: Position) -> Value {
-        if let Some(offset) = byte_offset(&self.text, position) {
-            for screen in &self.parsed.overrides.screens {
-                if let Some(value) = &screen.settings.back_to_parent
-                    && value.source.bytes.contains(&offset)
-                {
-                    return json!({"contents":{"kind":"plaintext","value":layout::catalog::BACK_TO_PARENT_HELP}});
-                }
-            }
-        }
-        if let Some(offset) = byte_offset(&self.text, position)
-            && let Some(app) = &self.parsed.overrides.app
-            && app.value.source.bytes.contains(&offset)
-        {
-            let path = option_path(&app.value, offset, true);
-            if let Some(catalog) = &self.catalog
-                && let Ok(value) = catalog.explain_app(&self.parsed, &path)
-            {
-                return json!({"contents":{"kind":"plaintext","value":format!("{}\n{} ({:?}, {})", value.description.unwrap_or_default(), value.value, value.layer, value.source)}});
-            }
-            let description = match path.first().map(String::as_str) {
-                Some("startScreen") => Some(layout::catalog::START_SCREEN_HELP),
-                Some("navigationKeys") => Some(layout::catalog::NAVIGATION_KEYS_HELP),
-                Some("floatingOverlay") => Some(layout::catalog::FLOATING_OVERLAY_HELP),
-                Some("theme") => Some(layout::catalog::THEME_HELP),
-                Some("themes") => Some(layout::catalog::THEMES_HELP),
-                _ => None,
-            };
-            if let Some(description) = description {
-                return json!({"contents":{"kind":"plaintext","value":description}});
-            }
-        }
-        if let Some(catalog) = &self.catalog
-            && let Some(offset) = byte_offset(&self.text, position)
-            && let Some((pane, path)) = self.setting_context(offset, true)
-            && !path.is_empty()
-            && self.parse_errors.is_empty()
-        {
-            let document = &self.parsed;
-            let mut lines = vec![];
-            if path == ["focusable"] {
-                lines.push(layout::catalog::FOCUSABLE_HELP.into());
-            }
-            if let Some(setting) = catalog
-                .pane(&pane)
-                .and_then(|p| p.settings.iter().find(|s| s.path == path))
-            {
-                lines.push(setting.description.clone());
-            }
-            for screen in &catalog.screens {
-                if let Ok(value) = catalog.explain(document, &screen.name.value, &pane, &path) {
-                    lines.push(format!(
-                        "{}: {} ({:?}, {})",
-                        value.screen, value.value, value.layer, value.source
-                    ));
-                }
-            }
-            if !lines.is_empty() {
-                return json!({"contents":{"kind":"plaintext","value":lines.join("\n")}});
-            }
-        }
-        let Some((name, source, kind)) = self.reference(position) else {
-            return Value::Null;
-        };
-        let text = if name == "empty" {
-            "Empty layout cell. It reserves space without placing a pane.".into()
-        } else if let Some(pane) = self.catalog.as_ref().and_then(|c| c.pane(name)) {
-            format!("{kind} {name}\n\n{}", pane.description)
-        } else {
-            format!(
-                "{kind} {name}\n\nLayout reference or declaration. Widget settings are defined by the application."
-            )
-        };
-        json!({"contents":{"kind":"plaintext", "value":text}, "range":source_range(&self.text, source)})
     }
 }
 

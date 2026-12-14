@@ -1,5 +1,6 @@
 mod diagnostics;
 mod document;
+mod snapshot;
 use document::OpenDocument;
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, Response};
 use lsp_types::{
@@ -8,6 +9,7 @@ use lsp_types::{
 };
 use myr_language::catalog::Catalog;
 use serde_json::{Value, json};
+use snapshot::CatalogFile;
 use std::{collections::BTreeMap, error::Error, sync::Arc};
 
 fn main() {
@@ -33,9 +35,8 @@ fn run() -> Result<(), Box<dyn Error>> {
             }
             "--stdio" => (),
             "--catalog" => {
-                catalog = Some(Arc::new(Catalog::read(
-                    args.next().ok_or("--catalog requires a file")?,
-                )?))
+                let path = args.next().ok_or("--catalog requires a file")?;
+                catalog = Some(CatalogFile::open(path.as_ref())?);
             }
             _ => return Err(format!("Unknown argument {argument}; use --help").into()),
         }
@@ -46,7 +47,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     threads.join()?;
     result
 }
-fn serve(connection: &Connection, catalog: Option<Arc<Catalog>>) -> Result<(), Box<dyn Error>> {
+fn serve(connection: &Connection, mut source: Option<CatalogFile>) -> Result<(), Box<dyn Error>> {
     let (id, _) = connection.initialize_start()?;
     connection.initialize_finish(
         id,
@@ -62,6 +63,13 @@ fn serve(connection: &Connection, catalog: Option<Arc<Catalog>>) -> Result<(), B
     )?;
     let mut documents = BTreeMap::<String, OpenDocument>::new();
     for message in &connection.receiver {
+        if let Some(file) = &mut source
+            && file.refresh()
+        {
+            for document in documents.values_mut() {
+                document.set_catalog(file.catalog.clone());
+            }
+        }
         match message {
             Message::Request(request) => {
                 if connection.handle_shutdown(&request)? {
@@ -74,9 +82,8 @@ fn serve(connection: &Connection, catalog: Option<Arc<Catalog>>) -> Result<(), B
                 if notification.method == "exit" {
                     return Err("exit before shutdown".into());
                 }
-                if let Err(error) =
-                    notify(connection, notification, &mut documents, catalog.clone())
-                {
+                let catalog = source.as_ref().and_then(|file| file.catalog.clone());
+                if let Err(error) = notify(connection, notification, &mut documents, catalog) {
                     eprintln!("myr-lsp: ignored invalid notification: {error}");
                 }
             }

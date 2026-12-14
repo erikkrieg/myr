@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, io::Read, path::Path};
 
 pub const VERSION: u32 = 6;
+const MAX_BYTES: usize = 4 * 1024 * 1024;
 pub const FOCUSABLE_HELP: &str = "Whether this pane accepts focus. Defaults to true. False keeps it in the layout while excluding it from keyboard/mouse routing, the pane chooser and floating activation.";
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -102,20 +103,23 @@ impl Catalog {
         let source = Source::rust(path.display().to_string());
         let mut bytes = Vec::new();
         std::fs::File::open(path)
-            .and_then(|f| f.take(4 * 1024 * 1024 + 1).read_to_end(&mut bytes))
+            .and_then(|f| f.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes))
             .map_err(|e| Error::new(&source, e.to_string()))?;
-        if bytes.len() > 4 * 1024 * 1024 {
-            return Err(Error::new(&source, "Catalog exceeds 4 MiB"));
+        Self::decode(&source, &bytes)
+    }
+    fn decode(source: &Source, bytes: &[u8]) -> Result<Self, Error> {
+        if bytes.len() > MAX_BYTES {
+            return Err(Error::new(source, "Catalog exceeds 4 MiB"));
         }
         #[derive(Deserialize)]
         struct Header {
             version: u32,
         }
         let header: Header =
-            serde_json::from_slice(&bytes).map_err(|e| Error::new(&source, e.to_string()))?;
+            serde_json::from_slice(bytes).map_err(|e| Error::new(source, e.to_string()))?;
         if header.version != VERSION {
             return Err(Error::new(
-                &source,
+                source,
                 format!(
                     "Unsupported catalog version {}; expected {VERSION}. Re-export the application catalog.",
                     header.version
@@ -123,15 +127,16 @@ impl Catalog {
             ));
         }
         let result: Self =
-            serde_json::from_slice(&bytes).map_err(|e| Error::new(&source, e.to_string()))?;
+            serde_json::from_slice(bytes).map_err(|e| Error::new(source, e.to_string()))?;
         result.validate()?;
         Ok(result)
     }
     pub fn to_json(&self) -> Result<String, Error> {
-        self.validate()?;
-        serde_json::to_string_pretty(self)
-            .map(|s| s + "\n")
-            .map_err(|e| self.error(e.to_string()))
+        let mut json = serde_json::to_string_pretty(self).map_err(|e| self.error(e.to_string()))?;
+        json.push('\n');
+        // Check the exact export, including the newline and the reader's nesting limit.
+        Self::decode(&Source::rust(&self.application), json.as_bytes())?;
+        Ok(json)
     }
     fn error(&self, text: impl Into<String>) -> Error {
         Error::new(&Source::rust(&self.application), text)
@@ -181,9 +186,22 @@ impl Catalog {
         self.validate_settings(&defaults)
     }
     pub fn resolve(&self, document: &Document) -> Result<Configuration, Error> {
+        self.resolve_tracking(document, |_| {})
+    }
+    /// Report the active palette path before reading, even if the file is missing
+    /// or malformed. This lets editors invalidate cached failures on repair.
+    pub fn resolve_tracking(
+        &self,
+        document: &Document,
+        observe: impl FnOnce(&Path),
+    ) -> Result<Configuration, Error> {
         let config = self.application()?.resolve(&document.overrides)?;
         self.validate_settings(&config)?;
-        crate::themes::load(&config.app().theme.source)?;
+        let theme = &config.app().theme.source;
+        if let myr_layout::theme::ThemeSource::File(file) = theme {
+            observe(&crate::themes::path(file)?);
+        }
+        crate::themes::load(theme)?;
         Ok(config)
     }
     fn validate_settings(&self, config: &Configuration) -> Result<(), Error> {
@@ -203,7 +221,14 @@ impl Catalog {
         document: &Document,
         path: &[String],
     ) -> Result<AppExplanation, Error> {
-        let config = self.resolve(document)?;
+        self.explain_app_in(&self.resolve(document)?, path)
+    }
+    /// Explain an application setting in a configuration already resolved by this catalog.
+    pub fn explain_app_in(
+        &self,
+        config: &Configuration,
+        path: &[String],
+    ) -> Result<AppExplanation, Error> {
         let options = config.app().options();
         let keys: Vec<_> = path.iter().map(String::as_str).collect();
         let node = options.path(&keys)?;
@@ -241,7 +266,16 @@ impl Catalog {
         pane: &str,
         path: &[String],
     ) -> Result<Explanation, Error> {
-        let config = self.resolve(document)?;
+        self.explain_in(&self.resolve(document)?, screen, pane, path)
+    }
+    /// Explain a pane setting in a configuration already resolved by this catalog.
+    pub fn explain_in(
+        &self,
+        config: &Configuration,
+        screen: &str,
+        pane: &str,
+        path: &[String],
+    ) -> Result<Explanation, Error> {
         let settings = config
             .screen(screen)
             .and_then(|s| s.pane(pane))

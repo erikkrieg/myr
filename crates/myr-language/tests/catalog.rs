@@ -41,8 +41,10 @@ fn catalog() -> Catalog {
 #[test]
 fn catalog_round_trip_preserves_inheritance_and_arbitrary_json5() {
     let catalog = catalog();
-    let decoded: Catalog = serde_json::from_str(&catalog.to_json().unwrap()).unwrap();
-    decoded.validate().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("app.json");
+    std::fs::write(&path, catalog.to_json().unwrap()).unwrap();
+    let decoded = Catalog::read(&path).unwrap();
     let document = parse(
         "user.myr",
         "pane records {custom:{mode:'list'}, extra:{number:Infinity}} screen home {title:'Mine'}",
@@ -79,6 +81,84 @@ fn catalog_round_trip_preserves_inheritance_and_arbitrary_json5() {
         Layer::ApplicationPane
     );
 }
+
+#[test]
+fn catalog_export_obeys_the_reader_byte_limit_before_writing() {
+    const LIMIT: usize = 4 * 1024 * 1024;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("app.json");
+    let mut catalog = catalog();
+    catalog.panes[0].description = "🦀\n".into();
+    let padding = LIMIT - 1 - catalog.to_json().unwrap().len();
+    catalog.panes[0].description.push_str(&"x".repeat(padding));
+    for size in [LIMIT - 1, LIMIT] {
+        let json = catalog.to_json().unwrap();
+        assert_eq!(json.len(), size);
+        assert!(json.ends_with('\n'));
+        std::fs::write(&path, json).unwrap();
+        let decoded = Catalog::read(&path).unwrap();
+        assert!(decoded.panes[0].description == catalog.panes[0].description);
+        catalog.panes[0].description.push('x');
+    }
+
+    let rejected = dir.path().join("rejected.json");
+    let export = |destination: &std::path::Path| -> Result<(), Box<dyn std::error::Error>> {
+        std::fs::write(destination, catalog.to_json()?)?;
+        Ok(())
+    };
+    assert!(export(&rejected).unwrap_err().to_string().contains("4 MiB"));
+    assert!(!rejected.exists());
+    let previous = std::fs::read(&path).unwrap();
+    assert!(export(&path).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), previous);
+    let oversized = serde_json::to_string_pretty(&catalog).unwrap() + "\n";
+    assert_eq!(oversized.len(), LIMIT + 1);
+    std::fs::write(&rejected, oversized).unwrap();
+    assert!(
+        Catalog::read(&rejected)
+            .unwrap_err()
+            .message
+            .contains("4 MiB")
+    );
+}
+
+#[test]
+fn resolved_explanations_reuse_the_validated_palette_snapshot() {
+    let catalog = catalog();
+    let directory = tempfile::tempdir().unwrap();
+    let palette = directory.path().join("selected.json5");
+    let document = parse(
+        &directory.path().join("user.myr").display().to_string(),
+        "app {theme:'custom',themes:{custom:{file:'selected.json5'}}}
+         pane records {custom:{enabled:false}}
+         screen reader {panes:{records:{custom:{enabled:true}}}} [records]",
+    )
+    .unwrap();
+    let mut dependency = None;
+    let result = catalog.resolve_tracking(&document, |path| dependency = Some(path.to_owned()));
+    assert!(result.is_err());
+    assert_eq!(dependency.as_ref(), Some(&palette));
+    std::fs::write(&palette, "{base:'paper'}").unwrap();
+    let config = catalog.resolve(&document).unwrap();
+    std::fs::write(&palette, "{").unwrap();
+    let path = ["custom".into(), "enabled".into()];
+    for (screen, value, layer) in [
+        ("home", "false", Layer::UserPane),
+        ("reader", "true", Layer::UserScreen),
+    ] {
+        let setting = catalog
+            .explain_in(&config, screen, "records", &path)
+            .unwrap();
+        assert_eq!(setting.value, value);
+        assert_eq!(setting.layer, layer);
+        assert_eq!(&document.text[setting.source.bytes], value);
+        assert_eq!(setting.description.as_deref(), Some("Enabled"));
+    }
+    let theme = catalog.explain_app_in(&config, &["theme".into()]).unwrap();
+    assert_eq!(theme.value, "\"custom\"");
+    assert!(catalog.resolve(&document).is_err());
+}
+
 #[test]
 fn catalog_rejects_declared_constraints_and_structural_errors() {
     let catalog = catalog();

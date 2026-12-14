@@ -38,6 +38,22 @@ impl App {
         Ok(layout::parse("app.myr", include_str!("app.myr"))?.application(&catalog)?)
     }
 
+    fn catalog() -> Result<layout::catalog::Catalog, Box<dyn Error>> {
+        let definition = Self::definition()?;
+        let profile = definition
+            .panes
+            .by_id(PROFILE)
+            .ok_or("Missing profile pane")?;
+        let mut catalog = definition.tooling_catalog("Myr starter")?;
+        let pane = catalog
+            .panes
+            .iter_mut()
+            .find(|pane| pane.definition.name.value == profile.name.value)
+            .ok_or("Missing profile metadata")?;
+        pane.description = "A modal profile form with application-owned saved values".into();
+        Ok(catalog)
+    }
+
     fn new() -> Result<Self, Box<dyn Error>> {
         let config = Self::definition()?.resolve(&Overrides::default())?;
         let form = Form::new(vec![
@@ -127,10 +143,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         if args.next().is_some() {
             return Err("Unexpected argument".into());
         }
-        let mut catalog = App::definition()?.tooling_catalog("Myr starter")?;
-        catalog.panes[0].description =
-            "A modal profile form with application-owned saved values".into();
-        std::fs::write(path, catalog.to_json()?)?;
+        std::fs::write(path, App::catalog()?.to_json()?)?;
         return Ok(());
     }
     terminal::run(&mut App::new()?)?;
@@ -141,6 +154,17 @@ fn main() -> Result<(), Box<dyn Error>> {
 mod tests {
     use super::*;
     use myr::ratatui::{Terminal, backend::TestBackend};
+
+    #[test]
+    fn starter_describes_only_the_profile_pane() {
+        let catalog = App::catalog().unwrap();
+        assert_eq!(
+            catalog.pane("profile").unwrap().description,
+            "A modal profile form with application-owned saved values"
+        );
+        assert!(catalog.pane("panes").unwrap().description.is_empty());
+        assert!(catalog.pane("themes").unwrap().description.is_empty());
+    }
 
     #[test]
     fn starter_draws_the_configured_form_and_handles_small_terminals() {
