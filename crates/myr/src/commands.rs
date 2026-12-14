@@ -142,19 +142,18 @@ impl Commands {
                 command.arguments(input).map(|args| (index, args))
             })
     }
+    pub(crate) fn exact_index(&self, input: &str) -> Option<usize> {
+        self.invocation(input).map(|(index, _)| index).or_else(|| {
+            let name = input.trim();
+            self.entries
+                .iter()
+                .position(|command| command.name == name || command.aliases.contains(&name))
+        })
+    }
     pub fn complete(&self, input: &crate::input::TextInput) -> Picker<usize> {
         let mut picker = self.picker();
         picker.query = input.clone();
-        if let Some(index) = self
-            .invocation(input.value())
-            .map(|(index, _)| index)
-            .or_else(|| {
-                self.entries.iter().position(|command| {
-                    command.name == input.value().trim()
-                        || command.aliases.contains(&input.value().trim())
-                })
-            })
-        {
+        if let Some(index) = self.exact_index(input.value()) {
             picker
                 .rows
                 .set_visible(vec![index])

@@ -137,6 +137,17 @@ All three methods use the actual host focus and preserve Pane mode. Widget selec
 messages and domain effects stay in your app. The lower-level `InputDispatcher`
 and `ConfigSession::event` / `active_input` APIs remain available for custom hosts.
 
+### Keep risky commands searchable
+
+The command dialog normally runs the selected result on Enter, including a
+description match. For an action that can discard a draft, call
+`utilities.commands.set_exact_name_actions(&[Action::Custom("forceQuit")])`
+once on your retained `UtilityPanes`. Users can still find it by description.
+They must type its full name, use an exact registered alias like `q!`, or
+complete the selection with Tab before pressing Enter. This setting survives
+changes to the active commands. Keep the host's save and confirmation checks
+on every other route to the same action.
+
 ## Configure navigation
 
 The library defaults to `hl`. Hosts choose the initial route, focused pane
