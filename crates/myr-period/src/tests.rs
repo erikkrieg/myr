@@ -47,7 +47,9 @@ fn expressions_have_literal_inclusive_bounds() {
         ("Feb 2024", "2024-02-01", "2024-02-29"),
         ("Feb 1900", "1900-02-01", "1900-02-28"),
         ("Feb 2000", "2000-02-01", "2000-02-29"),
+        ("0001", "0001-01-01", "0001-12-31"),
         ("Dec 9999", "9999-12-01", "9999-12-31"),
+        ("0001-01-01 ... 9999-12-31", "0001-01-01", "9999-12-31"),
     ] {
         let got = resolve(input, context()).unwrap_or_else(|e| panic!("{input}: {e}"));
         assert_eq!(
@@ -56,13 +58,10 @@ fn expressions_have_literal_inclusive_bounds() {
             "{input}"
         );
         assert_eq!(resolve(&got.expression(), context()).unwrap(), got);
-        let (from, to) = got.report_bounds();
-        assert_eq!(
-            Range::from_report_bounds(&from, &to)
-                .unwrap()
-                .report_bounds(),
-            (from, to)
-        );
+        let bounds = (from.to_owned(), to.to_owned());
+        assert_eq!(got.report_bounds(), bounds, "{input}");
+        let restored = Range::from_report_bounds(from, to).unwrap();
+        assert_eq!(restored.report_bounds(), bounds, "{input}");
     }
 }
 #[test]
@@ -92,6 +91,8 @@ fn open_ranges_do_not_substitute_today() {
         Range::default().report_bounds(),
         ("0001-01-01".into(), "9999-12-31".into())
     );
+    let all = Range::from_report_bounds("0001-01-01", "9999-12-31");
+    assert_eq!(all, Ok(Range::default()));
 }
 #[test]
 fn reference_year_week_policy_and_year_boundaries_are_explicit() {
@@ -123,6 +124,9 @@ fn reference_year_week_policy_and_year_boundaries_are_explicit() {
 fn invalid_incomplete_reversed_and_unrecognized_input_is_rejected() {
     for input in [
         "",
+        "0000-12-31",
+        "10000-01-01",
+        "1900-02-29",
         "2026-02-29",
         "2024-13",
         "2024-+1",

@@ -20,6 +20,7 @@ test-examples:
     cargo test --locked -p myr --all-features --example layout --example starter --example showcase --no-fail-fast
 
 check:
+    python3 -I -B tools/check_dependencies.py
     cargo fmt --all --check
     cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
     just check-features
