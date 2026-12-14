@@ -95,6 +95,74 @@ fn pane_access_lists_screen_membership_and_uses_shared_command_and_help_metadata
     assert!(text.contains("Omitted · opens floating"));
     assert!(!text.contains("other-screen"));
 }
+
+#[test]
+fn compact_chooser_keeps_omitted_targets_actionable() {
+    use myr::{
+        Widget,
+        choice::ChoiceDialog,
+        crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind},
+        pane::PaneChooser,
+        ratatui::layout::Margin,
+        widget::{Event, Outcome},
+    };
+    use std::time::Instant;
+
+    let config = configuration();
+    let screen = config.screen("main").unwrap();
+    let theme = Theme::new(false);
+    let minimum = PaneChooser::spec().minimum;
+    assert_eq!(minimum, Size::new(20, 6));
+    for size in [minimum, Size::new(30, 12)] {
+        let mut chooser = pane_chooser(screen, size, theme);
+        let mut terminal = Terminal::new(TestBackend::new(size.width, size.height)).unwrap();
+        let mut draw = |chooser: &mut ChoiceDialog<PaneId>, area| {
+            terminal
+                .draw(|frame| chooser.render(frame, area, theme))
+                .unwrap();
+            terminal
+                .backend()
+                .buffer()
+                .content()
+                .chunks(size.width as usize)
+                .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+                .collect::<Vec<_>>()
+        };
+        let full = Rect::new(0, 0, size.width, size.height);
+        let rows = draw(&mut chooser, full);
+        assert!(rows[2].starts_with('▐') && rows[2].contains("table"));
+        assert!(rows[3].contains("note") && rows[3].contains("Omit"));
+        assert!(rows[4].contains("summary") && rows[4].contains("In "));
+
+        chooser.action(Action::Down);
+        let rows = draw(&mut chooser, full.inner(Margin::new(1, 1)));
+        let cursor = rows.iter().find(|row| row.contains('▐')).unwrap();
+        assert!(cursor.contains("note") && cursor.contains("Omi"));
+
+        chooser.action(Action::Up);
+        draw(&mut chooser, full);
+        let click = Event::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 2,
+            row: 3,
+            modifiers: KeyModifiers::NONE,
+        });
+        assert_eq!(chooser.event(click, Instant::now()), Outcome::Handled);
+        let rows = draw(&mut chooser, full);
+        assert!(rows[3].starts_with('▐') && rows[3].contains("note"));
+        assert_eq!(chooser.action(Action::Accept), ChoiceResult::Accept(NOTE));
+
+        chooser.action(Action::First);
+        chooser.begin_filter();
+        chooser.paste("note");
+        let rows = draw(&mut chooser, full);
+        assert!(rows[2].starts_with('▐') && rows[2].contains("note"));
+        assert_eq!(chooser.action(Action::Accept), ChoiceResult::None);
+        assert_eq!(chooser.action(Action::Accept), ChoiceResult::Accept(NOTE));
+        assert_eq!(chooser.action(Action::Escape), ChoiceResult::Close);
+    }
+}
+
 #[test]
 fn application_modal_keeps_focus_across_layout_changes_until_closed() {
     use myr::focus::Target;

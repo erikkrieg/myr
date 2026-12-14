@@ -107,7 +107,8 @@ impl TableOptions {
                 format!("Filter: {}", if query.is_empty() { "—" } else { query }),
             ));
         }
-        if self.sorting_enabled(session)
+        if session.filter.is_none()
+            && self.sorting_enabled(session)
             && let Some(label) = session.table.sort_label(session.sort)
         {
             hints.push(("s", format!("Sort: {label}")));
@@ -418,8 +419,18 @@ impl<Id: Ord + Clone> Widget for TableWidget<Id> {
             controls.push((*key, label.as_str()));
         }
         if !controls.is_empty() {
+            let mut line = view.theme.hint_line(&controls);
+            if self.session.filter.is_some()
+                && self.sorting_enabled()
+                && let Some(label) = self.session.table.sort_label(self.session.sort)
+            {
+                let status = view.theme.span(format!(" · {label}"), Role::Muted);
+                if line.width() + status.width() <= usize::from(view.area.width) {
+                    line.spans.push(status);
+                }
+            }
             frame.render_widget(
-                Paragraph::new(view.theme.hint_line(&controls)),
+                Paragraph::new(line),
                 Rect::new(view.area.x, view.area.y, view.area.width, 1),
             );
             view.area.y += 1;

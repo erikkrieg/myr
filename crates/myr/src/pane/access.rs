@@ -6,7 +6,7 @@ use crate::{
     keys::{Action, BindingGroup, CommandScope},
     layout::{ArrangeError, Layout, ResolvedScreen},
     picker::{Item, Picker},
-    table::{Column, Table},
+    table::{Column, Table, Width},
     theme::{Role, Theme},
 };
 use ratatui::layout::{Rect, Size};
@@ -165,21 +165,25 @@ pub(super) fn choices(entries: &[PaneEntry]) -> ChoiceDialog<PaneId> {
             .collect(),
     )
     .expect("Unique pane IDs");
+    // A centered chooser on a 20-column terminal has 12 cells including the gap when scrolling.
     let table = Table::new(
         vec![
             Column::text("Pane", |entry: &(String, &'static str)| {
                 entry.0.clone().into()
             })
             .role(Role::Text)
-            .unsortable(),
-            Column::content("Placement", |entry: &(String, &'static str)| entry.1.into())
+            .unsortable()
+            .width(Width::Flexible { min: 6 }),
+            Column::text("Placement", |entry: &(String, &'static str)| entry.1.into())
                 .role(Role::Muted)
-                .unsortable(),
+                .unsortable()
+                .width(Width::Flexible { min: 4 }),
         ],
         entries.to_vec(),
         None,
     )
     .expect("Unique pane IDs")
-    .without_header();
+    .without_header()
+    .fit_viewport_columns();
     ChoiceDialog::new(super::PANE_CHOOSER, "Panes", picker, table)
 }

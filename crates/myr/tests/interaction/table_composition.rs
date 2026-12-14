@@ -283,6 +283,60 @@ fn refresh_keeps_sort_picker_and_filter_draft_but_cancel_uses_current_records() 
     assert_eq!(w.session.picker.rows.ids(), &[2, 4, 3, 1]);
 }
 #[test]
+fn filter_draft_does_not_offer_inactive_sort() {
+    let mut w = widget();
+    let now = Instant::now();
+    let area = Rect::new(2, 2, 37, 8);
+    let click = |terminal: &Terminal<TestBackend>, symbol: &str| {
+        let column = (area.x..area.right())
+            .find(|&x| terminal.backend().buffer()[(x, 3)].symbol() == symbol)
+            .unwrap();
+        Event::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column,
+            row: 3,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+
+    key(&mut w, KeyCode::Char('/'));
+    key(&mut w, KeyCode::Char('s'));
+    assert_eq!(w.session.picker.query.value(), "s");
+    assert!(!w.sort_is_open());
+    let draft = render(&mut w, area);
+    assert!(!text(&draft).contains("s Sort"));
+    assert!(text(&draft).contains("Amount ↑"));
+    assert!(!w.options().hints(&w.session).iter().any(|(k, _)| *k == "s"));
+    assert_eq!(w.event(click(&draft, "↑"), now), Outcome::Ignored);
+    assert_eq!(
+        w.event(Event::Action(Action::Sort, 1), now),
+        Outcome::Ignored
+    );
+    assert_eq!(w.session.mode(), Mode::Filter);
+
+    key(&mut w, KeyCode::Esc);
+    assert_eq!(w.session.picker.query.value(), "");
+    assert!(text(&render(&mut w, area)).contains("s Sort: Amount ↑"));
+    key(&mut w, KeyCode::Char('s'));
+    assert!(w.sort_is_open());
+    key(&mut w, KeyCode::Esc);
+
+    key(&mut w, KeyCode::Char('/'));
+    w.event(Event::Paste("se\u{301}界".into()), now);
+    let narrow = render(&mut w, Rect::new(2, 2, 17, 8));
+    assert!(text(&narrow).contains("/ Filter: se\u{301}…"));
+    let wide = render(&mut w, area);
+    assert!(text(&wide).contains("/ Filter: se\u{301}界"));
+    assert!(!text(&wide).contains("s Sort"));
+    key(&mut w, KeyCode::Enter);
+    assert_eq!(w.session.picker.query.value(), "se\u{301}界");
+    let accepted = render(&mut w, area);
+    assert_eq!(w.event(click(&accepted, "·"), now), Outcome::Ignored);
+    assert_eq!(w.event(click(&accepted, "↑"), now), Outcome::Handled);
+    assert!(w.sort_is_open());
+}
+
+#[test]
 fn compact_controls_keep_complete_labels_and_matching_clicks() {
     let mut w = widget();
     let row = |w: &mut TableWidget<u8>, width: u16| {
