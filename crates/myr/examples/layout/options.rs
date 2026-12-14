@@ -196,11 +196,26 @@ mod tests {
                 (Size::new(80, 34), 2, Rect::new(0, 1, 80, 16)),
                 (Size::new(120, 17), 2, Rect::new(0, 1, 80, 15)),
                 (Size::new(120, 18), 3, Rect::new(0, 1, 80, 16)),
+                (Size::new(60, 17), 2, Rect::new(0, 1, 60, 7)),
+                (Size::new(69, 17), 2, Rect::new(0, 1, 69, 7)),
+                (Size::new(70, 17), 2, Rect::new(0, 1, 46, 15)),
+                (Size::new(71, 17), 2, Rect::new(0, 1, 47, 15)),
+                (Size::new(89, 17), 2, Rect::new(0, 1, 59, 15)),
+                (Size::new(89, 18), 2, Rect::new(0, 1, 89, 8)),
+                (Size::new(90, 18), 3, Rect::new(0, 1, 60, 16)),
+                (Size::new(91, 19), 3, Rect::new(0, 1, 60, 17)),
+                (Size::new(60, 13), 1, Rect::new(0, 1, 60, 11)),
+                (Size::new(60, 14), 2, Rect::new(0, 1, 60, 6)),
+                (Size::new(30, 8), 1, Rect::new(0, 1, 30, 6)),
             ] {
                 let area = Rect::new(0, 1, terminal.width, terminal.height - 2);
                 let targets = layout.select(terminal).targets(area).unwrap();
-                assert_eq!(targets.len(), count);
-                assert_eq!(targets[0].area, table);
+                assert_eq!(targets.len(), count, "{args:?} {terminal:?}");
+                assert_eq!(targets[0].area, table, "{args:?} {terminal:?}");
+            }
+            for terminal in [Size::new(29, 8), Size::new(30, 7)] {
+                let area = Rect::new(0, 1, terminal.width, terminal.height - 2);
+                assert!(layout.select(terminal).targets(area).is_err());
             }
         }
     }

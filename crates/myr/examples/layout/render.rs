@@ -83,16 +83,18 @@ pub fn pane(
                 frame.set_cursor_position((inner.x + view.cursor.0, inner.y + view.cursor.1));
             }
         }
-        SUMMARY => frame.render_widget(
-            Paragraph::new(format!(
-                "{} visible samples\n\n{} columns × {} rows",
-                page.picker.rows.ids().len(),
-                screen_area.width,
-                screen_area.height
-            ))
-            .wrap(Wrap { trim: false }),
-            inner,
-        ),
+        SUMMARY => {
+            let count = page.picker.rows.ids().len();
+            let noun = if count == 1 { "sample" } else { "samples" };
+            frame.render_widget(
+                Paragraph::new(format!(
+                    "{count} visible {noun}\n\n{} columns × {} rows",
+                    screen_area.width, screen_area.height
+                ))
+                .wrap(Wrap { trim: false }),
+                inner,
+            );
+        }
         _ => {}
     }
 }

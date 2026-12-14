@@ -341,6 +341,39 @@ fn navigation_selected_border_does_not_activate_widget_cursor() {
 }
 
 #[test]
+fn monochrome_screen_focus_and_entered_rows_have_distinct_borders() {
+    let mut app = App::new(NavigationKeys::EscapeEnter, false);
+    let mut terminal = Terminal::new(TestBackend::new(40, 12)).unwrap();
+    for (key, label, corner, edge) in [
+        (None, "SCREEN · NORMAL", "╔", "║"),
+        (Some(KeyCode::Enter), "PANE · NORMAL", "┌", "▐"),
+        (Some(KeyCode::Esc), "SCREEN · NORMAL", "╔", "║"),
+    ] {
+        if let Some(key) = key {
+            app.key(key);
+        }
+        assert_eq!(app.label(), label);
+        let entered = app.focus.context().mode != Mode::Pane;
+        terminal
+            .draw(|frame| {
+                Pane::new("tasks")
+                    .focused(true)
+                    .active(entered)
+                    .with_widget(&mut app.table)
+                    .draw(frame, Rect::new(0, 0, 40, 12), Theme::new(false))
+            })
+            .unwrap();
+        let cells = terminal.backend().buffer();
+        let row = (1..11)
+            .find(|&y| app.table.session.picker.rows.row_at((2, y).into()) == Some(&1))
+            .expect("Alpha row");
+        assert_eq!(cells[(0, 0)].symbol(), corner);
+        assert_eq!(cells[(0, row)].symbol(), edge);
+        assert_eq!(cells[(2, row)].symbol(), "A");
+    }
+}
+
+#[test]
 fn navigation_form_escape_retains_draft_and_float_close_stays_app_owned() {
     use myr::ratatui::layout::Size;
     use myr::{

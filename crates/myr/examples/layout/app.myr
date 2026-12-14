@@ -30,8 +30,10 @@ screen 'Table only' {
 screen Spans [
   table  table  notes
   table  table  summary
-] rows < 18 [
+] rows < 18 && cols >= 70 [
   table table notes
+] rows < 14 [
+  table
 ] cols < 90 [
   table
   summary

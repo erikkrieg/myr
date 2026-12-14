@@ -102,20 +102,56 @@ def workflow(binary, artifacts, width=120, plain=False):
 
 
 
-def pane_access_workflow(binary, artifacts, width=120, plain=False):
+def resize(ui, cols, rows=None):
     import fcntl
     import os
     import signal
     import struct
     import termios
 
-    def resize(ui, cols):
-        ui.width = cols
-        ui.screen.resize(lines=ui.height, columns=cols)
-        fcntl.ioctl(ui.slave, termios.TIOCSWINSZ, struct.pack("HHHH", ui.height, cols, 0, 0))
-        os.killpg(ui.process.pid, signal.SIGWINCH)
-        ui.settle()
+    ui.width, ui.height = cols, rows or ui.height
+    ui.screen.resize(lines=ui.height, columns=cols)
+    fcntl.ioctl(ui.slave, termios.TIOCSWINSZ, struct.pack("HHHH", ui.height, cols, 0, 0))
+    os.killpg(ui.process.pid, signal.SIGWINCH)
+    ui.settle()
 
+
+def compact_spans_workflow(binary, artifacts, width=60, plain=True):
+    with TemporaryDirectory(prefix="layout-compact-") as directory:
+        config = Path(directory) / "user.myr"
+        config.write_text("app {startScreen:'Spans'}")
+        for origin, args in (("rust", ("--rust-defaults",)), ("embedded", ())):
+            ui = Session(binary, width, (*args, "--user-config", str(config)), height=17,
+                         env_overrides={"NO_COLOR": "1" if plain else None})
+            try:
+                ui.wait("60 columns × 17 rows")
+                ui.wait("Sample 001")
+                ui.send("/012\r")
+                ui.wait("Filter: 012")
+                ui.table_cell("Sample 012", focused=True)
+                ui.wait("1 visible sample")
+                ui.screenshot(artifacts, f"compact-spans-{origin}-{width}")
+                ui.send(":panes\r/notes\r\r")
+                ui.wait("Application-provided")
+                ui.send("iKept ")
+                ui.wait("Kept")
+                ui.send("\x1b")
+                ui.wait("NORMAL")
+                ui.send("\x1b")
+                ui.wait("Filter: 012")
+                assert "Kept" not in ui.text(), ui.text()
+                for cols, rows in [(70, 17), (90, 18), (60, 14), (30, 8), (60, 17)]:
+                    resize(ui, cols, rows)
+                    ui.wait("Sample 012")
+                    ui.table_cell("Sample 012", focused=True)
+                    assert ("Kept" in ui.text()) == (cols >= 70), ui.text()
+                ui.wait("60 columns × 17 rows")
+                ui.quit()
+            finally:
+                ui.close()
+
+
+def pane_access_workflow(binary, artifacts, width=120, plain=False):
     for origin, args in (("rust", ("--rust-defaults",)), ("embedded", ("--no-user-config",))):
         ui = Session(binary, width, args, env_overrides={"NO_COLOR": "1" if plain else None})
         try:
@@ -745,6 +781,6 @@ sys.exit(7)
 
 
 if __name__ == "__main__":
-    run_suite("layout", cases("spans", spans_workflow, ((120,False),)) + cases("screen-floating", screen_floating_workflow, ((120,False),(80,True))) + cases("panes", pane_access_workflow, ((120,False),(80,True))) + cases("application", application_workflow, ((120,False),(80,True))) + cases("help", help_workflow, ((120,False),(80,True))) + cases("rust", workflow, ((120,False),(80,True))) + cases("file", configured_workflow, ((120,False),(80,True))) + cases("layers", layered_workflow, ((120,False),)) + cases("mouse", mouse_workflow, ((120,False),)) + cases("live", live_workflow, ((120,False),(80,True))) + cases("manual", manual_reload_workflow, ((120,False),)) + cases("recovery", recovery_workflow, ((120,False),)) + cases("editor", editor_workflow, ((120,False),(80,True))) + cases("neovim-editor", neovim_editor_workflow, ((120,False),)) + cases("floating-editor", floating_editor_workflow, ((120,False),)),
+    run_suite("layout", cases("compact-spans", compact_spans_workflow, ((60,True),)) + cases("spans", spans_workflow, ((120,False),)) + cases("screen-floating", screen_floating_workflow, ((120,False),(80,True))) + cases("panes", pane_access_workflow, ((120,False),(80,True))) + cases("application", application_workflow, ((120,False),(80,True))) + cases("help", help_workflow, ((120,False),(80,True))) + cases("rust", workflow, ((120,False),(80,True))) + cases("file", configured_workflow, ((120,False),(80,True))) + cases("layers", layered_workflow, ((120,False),)) + cases("mouse", mouse_workflow, ((120,False),)) + cases("live", live_workflow, ((120,False),(80,True))) + cases("manual", manual_reload_workflow, ((120,False),)) + cases("recovery", recovery_workflow, ((120,False),)) + cases("editor", editor_workflow, ((120,False),(80,True))) + cases("neovim-editor", neovim_editor_workflow, ((120,False),)) + cases("floating-editor", floating_editor_workflow, ((120,False),)),
               "target/debug/examples/layout",
               ["cargo","build","--locked","-p","myr","--all-features","--example","layout"])

@@ -101,9 +101,22 @@ pub fn definitions() -> (PaneCatalog, Vec<ScreenSpec>) {
         &["table", "table", "notes"],
         &["table", "table", "summary"],
     ]));
+    // The last column gets the remainder: 70 cells split into 23, 23 and 24.
     spans.variants.push((
-        Condition::Compare(Dimension::Rows, Comparison::Less, 18).into(),
+        Condition::And(
+            Box::new(Condition::Compare(Dimension::Rows, Comparison::Less, 18)),
+            Box::new(Condition::Compare(
+                Dimension::Cols,
+                Comparison::GreaterEqual,
+                70,
+            )),
+        )
+        .into(),
         GridSpec::rows(&[&["table", "table", "notes"]]).into(),
+    ));
+    spans.variants.push((
+        Condition::Compare(Dimension::Rows, Comparison::Less, 14).into(),
+        GridSpec::rows(&[&["table"]]).into(),
     ));
     spans.variants.push((
         Condition::Compare(Dimension::Cols, Comparison::Less, 90).into(),

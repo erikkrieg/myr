@@ -190,11 +190,13 @@ Press `i` to edit; Escape leaves Insert mode, and another Escape closes the floa
 The draft survives resizing and reopening, with no new history visit.
 [Add the same interaction to your app →](recipes/omitted-panes.md)
 
-Open `:go Spans` in the layout demo to see repeated cells: the table takes
-two thirds of the width, with notes and summary beside it. Below 90 columns,
-the screen switches to table above summary. Below 18 rows, a separate short
-layout puts table beside notes. `:editScreenConfig` shows these active grids;
-changes retain filters and note drafts. [Grid reference →](layout.md#grids)
+Open `:go Spans` in the layout demo. At 90 columns and 18 rows or more, the
+table takes two thirds of the width with notes and summary beside it. Below
+18 rows, notes stay beside the table if at least 70 columns are available.
+Other narrow layouts stack the table above the summary, or show only the
+table below 14 rows. The smallest table fits at 30 × 8. Use `:panes` to
+open omitted panes and `:editScreenConfig` to inspect the grids. Resizing
+retains filters and note drafts. [Grid reference →](layout.md#grids)
 
 The period demo uses a fixed calendar reference of 2026-09-18. Apply or `:wq` saves
 and closes; `:w` applies while keeping the picker open.
