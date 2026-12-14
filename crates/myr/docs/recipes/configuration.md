@@ -7,6 +7,7 @@
 
 - [Start with the runnable example](#start-with-the-runnable-example)
 - [Register the available panes](#register-the-available-panes)
+- [Bind typed widget settings](#bind-typed-widget-settings)
 - [Expose application settings](#expose-application-settings)
 - [Resolve before rendering](#resolve-before-rendering)
 - [Route user-defined screens](#route-user-defined-screens)
@@ -22,24 +23,24 @@ to the same layout model, whether their declarations started in Rust or `.myr`.
 
 ## Start with the runnable example
 
-For your own app, first [build the configured starter app](../getting-started.md). To explore live overrides
-without writing the reload integration yet, launch the packaged layout demo.
-This requires Nix with flakes and SSH access to the private repository:
+For your own app, [bind a typed setting](#bind-typed-widget-settings) or
+[build the starter form](../getting-started.md). To explore live overrides
+separately, launch the layout demo in an empty directory with Nix flakes enabled.
 
 ```sh
-export MYR_FLAKE='git+ssh://git@github.com/erikkrieg/myr?ref=main'
+export MYR_FLAKE='git+https://github.com/erikkrieg/myr.git?ref=main'
 nix run "$MYR_FLAKE#demo-layout" -- --user-config "$PWD/ui.myr"
 ```
 
-In another editor, create `ui.myr` in that directory:
+Create `ui.myr` in that directory while the demo runs.
 
 ```text
 pane table { title: 'my records' }
 ```
 
-Save while the demo runs. Its table title changes to **my records**. Add an
-unknown pane name to the `Overview` grid: the last good view stays active and the
-demo displays a configuration error. Remove that invalid change and save to recover.
+Save to change the table title to **my records**. Add `screen Overview [unknown]`
+and save again. The demo displays a configuration error and keeps the last good
+view. Remove the invalid line and save to recover. Press `q` in Normal mode to quit.
 
 | Configuration | Lifetime | To see an edit |
 | --- | --- | --- |
@@ -49,11 +50,11 @@ demo displays a configuration error. Remove that invalid change and save to reco
 <details>
 <summary><strong>Other layout-demo launch options</strong></summary>
 
-Append these after `--` in the launch command:
+Choose options after `--` in the launch command.
 
 | Flag | Effect |
 | --- | --- |
-| `--no-user-config` | Use embedded defaults only |
+| `--no-user-config` | Replace `--user-config PATH` to use embedded defaults only |
 | `--no-watch` | Reload only through `:reloadConfig` |
 | `--rust-defaults` | Use the Rust composition instead of embedded declarations |
 | `--help` | Show all options and default paths |
@@ -86,39 +87,123 @@ size or widget contract and identifies both registrations.
 Register hidden and floating panes too. Widget validators are pure/thread-safe and
 run for resolved settings even when a pane is absent from the current grid.
 
-Use `WidgetSettings::for_widget::<W>()` for a widget's typed contract, a Serde
-decoder for another Rust type, or a custom decoder. `ResolvedWidgetSettings` retains
-the decoded value and source options; call `configure` on the retained widget.
+The starter's `widget: Default::default()` accepts no widget-specific keys.
+Register a decoder before adding one. With `layout-config`, you can decode
+a separate Serde type using `WidgetSettings::typed::<T>(defaults)`.
+`WidgetSettings::new` accepts a custom decoder.
+
+## Bind typed widget settings
+
+Give a text pane a boolean `wrap` preference. This example reads the user file
+once and prints the result without opening a terminal UI. Create a new project
+with Rust 1.90 or later.
+
+```sh
+cargo new --bin profile-settings
+cd profile-settings
+```
+
+Append this section to `Cargo.toml`. Only `layout-config` is
+needed. Myr supplies the Serde implementation for `TextView`'s `TextSettings`.
+
+```toml
+[dependencies.myr]
+git = "https://github.com/erikkrieg/myr.git"
+branch = "main"
+default-features = false
+features = ["layout-config"]
+```
+
+At the project root, save the embedded screen in **`app.myr`**.
+
+```text
+screen home { backToParent: false } [profile]
+```
+
+Save the user's preference in **`ui.myr`** beside it.
+
+```text
+pane profile { wrap: false }
+```
+
+Replace **`src/main.rs`** with this program.
+
+```rust
+use myr::{
+    focus::{Kind, PaneId},
+    layout::{self, Options, PaneCatalog, PaneSpec, WidgetSettings},
+    ratatui::layout::Size,
+    scroll::ScrollState,
+    text::{TextSettings, TextView},
+};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let id = PaneId("profile");
+    let defaults = Options::object([("wrap", true.into())]);
+    let panes = PaneCatalog::new(vec![PaneSpec {
+        name: id.0.to_owned().into(),
+        id,
+        kind: Kind::Display,
+        minimum: Size::new(20, 3),
+        widget: WidgetSettings::for_widget::<TextView<'_>>(defaults),
+        defaults: Default::default(),
+    }])?;
+    let definition = layout::parse("app.myr", include_str!("../app.myr"))?
+        .application(&panes)?;
+    let user = layout::read("ui.myr")?;
+    let configuration = definition.resolve(&user.overrides)?;
+    let screen = configuration.screen("home").ok_or("Missing home")?;
+    let settings = &screen.pane(id).ok_or("Missing profile")?.widget;
+    let decoded = settings.get::<TextSettings>().ok_or("Expected TextSettings")?;
+    let mut scroll = ScrollState::default();
+    let mut profile = TextView::new(&[], &mut scroll);
+    settings.configure(&mut profile)?;
+    assert_eq!(profile.settings.wrap, decoded.wrap);
+    println!("wrap = {}", profile.settings.wrap);
+    Ok(())
+}
+```
+
+Run `cargo run --quiet`. You should see `wrap = false`. Empty `ui.myr` and run
+again to see the Rust default, `wrap = true`. Try `pane profile { wrap: 'no' }`.
+The string is valid JSON5, but `resolve` rejects it before `configure` runs.
+Restore the boolean to recover. This widget also rejects unknown keys.
+
+For your own `W: Widget`, pass an `Options` object to
+`WidgetSettings::for_widget::<W>(defaults)`. Use `Options::default()` for an
+empty object. `W::Settings` must implement
+`serde::de::DeserializeOwned + Send + Sync + 'static`. To derive `Deserialize`
+on your own type, add `serde` with its `derive` feature. Myr's `derive` feature
+is for widget delegation.
 
 ## Expose application settings
 
-Add an `app` block to your embedded `app.myr`:
+To add an application preference, keep the screen in `app.myr` and add this block.
 
 ```text
 app { startScreen: 'home', banner: 'My workspace' }
 ```
 
-After registering the pane `catalog`, attach a contract for your custom keys.
-This fragment uses a small Rust type and a decoder; it needs no Serde derive:
+In the example above, insert this fragment in `main` after creating
+`definition` and before calling `resolve`. This decoder needs no Serde derive.
 
-```rust
-use myr::layout::{self, Options, SettingsContract};
+```rust,ignore
+use myr::layout::SettingsContract;
 
 struct Preferences { banner: String }
 
-let definition = layout::parse("app.myr", include_str!("app.myr"))?
-    .application(&catalog)?
-    .with_app_settings(SettingsContract::new(
-        Options::object([("banner", "My app".into())]),
-        |values| Ok(Preferences {
-            banner: values.get("banner")?.string()?.value,
-        }),
-    ));
+let definition = definition.with_app_settings(SettingsContract::new(
+    Options::object([("banner", "My app".into())]),
+    |values| Ok(Preferences {
+        banner: values.get("banner")?.string()?.value,
+    }),
+));
 ```
 
-Contract defaults sit below embedded values. The decoder receives only custom keys;
-Myr validates and removes `startScreen`, `theme`, `themes`, and `floatingOverlay` first. Use
-`SettingsContract::typed::<T>` for a Serde contract instead, or `SettingsContract::open` to retain untyped JSON5.
+Contract defaults sit below embedded values. Myr validates and removes the
+[reserved application settings](../layout.md#application-settings) before
+passing custom keys to the decoder. Use `SettingsContract::typed::<T>(defaults)`
+for a Serde contract or `SettingsContract::open(defaults)` to retain untyped JSON5.
 Without registration, application settings remain open. Existing widget contracts
 use the same machinery through the `WidgetSettings` alias.
 
@@ -181,8 +266,10 @@ In the demo, add this to your `ui.myr`, save, then run `:go My overview`:
 screen 'My overview' [table notes]
 ```
 
-The names `table` and `notes` refer to panes registered by that app. Your application's
-catalog determines which panes a user can place.
+The names `table` and `notes` refer to panes registered by that app.
+`:goto My overview` is the compatibility spelling of the same command.
+[Route-aware commands](../concepts/navigation.md#use-one-path-for-new-visits)
+are an app integration choice.
 
 ## Coordinate the config lifecycle
 

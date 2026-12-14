@@ -81,16 +81,33 @@ and rejects cycles or unregistered parents. Parent navigation works even if that
 parent has never been visited; at a root it does nothing.
 
 > [!NOTE]
-> These are the default `hl` controls. With
-> [`navigationKeys: 'escapeEnter'`](../reference/interaction.md#choose-navigation-keys),
-> screen-level Escape requests the parent, unless `backToParent` is `false`.
-> Enter first enters a pane, then activates its item. Inside the widget, `h` / `l`
-> are local movement. Close a floating task before navigating its screen.
+> These are the library's default `hl` controls with parent and activation
+> bindings enabled. An app can choose a different profile. With `escapeEnter`,
+> Enter first enters the selected pane. With `shiftHjkl`, Shift+H/J/K/L moves
+> directly between panes. Both profiles use Escape for a parent request after
+> local interactions finish. A screen's `backToParent: false` disables that
+> request. See [navigation controls](../reference/interaction.md#choose-navigation-keys).
 
 ## Use one path for new visits
 
 Table Enter, delayed clicks, navigation labels, parent links, and command
 completion all use `Router::goto`; textual destinations can use `goto_input`.
+
+For example, in the [layout demo](../recipes/configuration.md#start-with-the-runnable-example),
+`:go Spans` and `:goto Spans` open the same screen. `Command::go` registers
+`go` and its compatibility alias `goto` as one command. Use the exact lowercase
+name followed by whitespace and the destination. The screen catalog interprets
+the destination, including parameters and spaces.
+
+To offer this command, pair it with a route-aware `CommandDialog::new` and a
+`ScreenCatalog`. Pass the route from `CommandResult::Destination` to the router.
+A command-only `CommandDialog::from_commands` has no destination provider.
+See [destination completion](../reference/utility-panes.md#complete-destinations-without-listing-every-screen-as-a-command).
+
+For compatibility, a route-aware menu without a registered destination
+command still recognizes `:goto` followed by whitespace. A host that registers
+only the old `goto` name also accepts only that spelling for arguments. Use
+`Command::go` to advertise both spellings with a single completion entry.
 
 ```text
 resolve destination → validate / construct view state → update history
@@ -107,6 +124,18 @@ route, including parameters: a document screen does not highlight the Documents
 label merely because Documents is its parent.
 
 ## Coordinate configured screens
+
+The embedded definition gives each screen a grid. A user can change the
+parent policy on an existing screen [without repeating its grid](../layout.md#embedded-screens-and-overrides).
+The setting controls whether Escape requests a parent. Only `ScreenCatalog::parent`
+defines where that request goes.
+
+At startup the host chooses the first route and focused pane. It can use
+`configuration.start_screen()` and choose a fallback for `None`. The layout
+demo tries the configured name, then `Overview`, then the first available screen.
+The [starter](../getting-started.md) opens `home` directly and sends keys to
+its form. To see a profile change affect input, use a
+[configured dispatcher](../recipes/input-routing.md#configure-navigation).
 
 For an app with resolved layouts, `layout::ScreenSession` coordinates the active
 layout, focus, actions and keymap with your `Router`. Supply a `ScreenSetup`

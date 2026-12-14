@@ -181,9 +181,10 @@ error and selection before returning `Close`, so reopening starts empty.
 Register `CommandDialog::<()>::spec` and call `draw` to apply `.myr` pane settings.
 
 Apps with screen navigation use `CommandDialog::new(commands, catalog, route, theme)`
-and `view(catalog, route, theme)`. That adapter also completes `:go` destinations
-and returns `CommandResult::Destination`. Both paths share the same palette;
-command-only apps need no route or screen catalog.
+and `view(catalog, route, theme)`. Register `Command::go` for
+[`:go` and its `:goto` alias](navigation.md#use-one-path-for-new-visits).
+The adapter completes destinations and returns `CommandResult::Destination`.
+Command-only apps need no route or screen catalog.
 
 For a command-only app, `UtilityPanes` coordinates help and commands together:
 
@@ -232,12 +233,15 @@ could expose just `previewLines`, while keeping its table columns fixed.
 
 | Setting | Decoded by |
 | --- | --- |
-| `title`, `border`, `floating` | Pane appearance |
+| `title`, `border`, `floating`, `focusable` | Pane appearance and focus policy |
 | `previewLines` and other app-defined keys | The registered widget settings decoder |
 
-JSON5 settings remain open to the app. Register `WidgetSettings::for_widget::<W>()`
-for typed widget settings, or a custom decoder for another contract. Serde schemas
-may opt into strict keys; the language does not impose them on every widget.
+With `layout-config`, `WidgetSettings::for_widget::<W>(defaults)` takes an
+`Options` object and decodes the merged values as `W::Settings`. That type must
+implement `serde::de::DeserializeOwned + Send + Sync + 'static`. The widget can
+still borrow the app's data. Its schema decides whether to reject unknown keys.
+See [how to bind typed widget settings](../recipes/configuration.md#bind-typed-widget-settings)
+for a complete example using `TextView`.
 
 **Decode first, apply second:** resolve all settings, stage any dependent view
 changes, then publish a complete candidate. A failed decode leaves the current

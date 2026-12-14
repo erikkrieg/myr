@@ -6,6 +6,7 @@
 <summary>Table of contents</summary>
 
 - [Read your first layout](#read-your-first-layout)
+- [Embedded screens and overrides](#embedded-screens-and-overrides)
 - [Application settings](#application-settings)
 - [Grids](#grids)
   - [Adapt to terminal size](#adapt-to-terminal-size)
@@ -50,6 +51,34 @@ The grid                         The arrangement
 
 The repeated `documents` cells form one tall pane. You are arranging existing
 widgets; the file does not define their Rust behavior or load their data.
+
+## Embedded screens and overrides
+
+An embedded definition supplies a grid for every screen. With a registered
+`profile` pane, this is a complete **`app.myr`** for a single screen.
+
+```text
+screen home { backToParent: false } [profile]
+```
+
+A **user override** in a separate `ui.myr` can change just the settings.
+
+```text
+app { navigationKeys: 'escapeEnter' }
+screen home { backToParent: true }
+```
+
+The app builds the definition with `layout::parse("app.myr", text)?.application(&catalog)?`,
+then resolves the second file with `definition.resolve(&user.overrides)?`.
+Here `home` keeps its `[profile]` grid. Screen-level
+Escape can now request a parent if the host uses
+[configured navigation](recipes/input-routing.md#configure-navigation).
+The host supplies the parent route.
+
+Parsing alone accepts a gridless declaration. Using it as an embedded screen
+fails with `Application screens require a layout`. A user adding a **new**
+screen must also supply a grid. See [layout inheritance](#layout-inheritance-is-all-or-nothing)
+for what happens when an override supplies a replacement grid.
 
 ## Application settings
 
@@ -112,14 +141,6 @@ this feedback once and clears it at expiry without continuous animation frames.
 Use [`:editAppConfig`](recipes/editing-config.md) to edit only application settings.
 [`SettingsContract`](recipes/configuration.md#expose-application-settings) connects
 these values to Rust types without giving configuration ownership of app data.
-
-A screen can set `backToParent: false` to stop screen-level Escape from requesting
-its logical parent in the `escapeEnter` and `shiftHjkl` profiles. It defaults to `true` and can be
-overridden without supplying a grid:
-
-```text
-screen home { backToParent: false }
-```
 
 ## Grids
 
@@ -241,7 +262,12 @@ Invalid candidates leave the last good layout active.
 | --- | --- |
 | Pane settings | `title`, `border`, `focusable`, `floating` |
 | Widget behavior | All other keys, according to the app's declared contract |
-| Screen options | `title`, `panes` (per-pane settings), `floating` (optional pane names) |
+| Screen options | `title`, `panes` (per-pane settings), `floating` (optional pane names), `backToParent` |
+
+`backToParent` is a boolean, default `true`. Setting it to `false` suppresses
+the Escape request for the logical parent in `escapeEnter` and `shiftHjkl`.
+It leaves widget cancellation and the default `hl` profile's `h` binding intact.
+See [embedded screens and overrides](#embedded-screens-and-overrides).
 
 `focusable` defaults to `true`. For a status summary, use
 `pane status { focusable: false }`: it stays visible but is skipped by keyboard

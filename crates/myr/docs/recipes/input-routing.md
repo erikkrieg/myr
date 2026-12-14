@@ -139,32 +139,153 @@ and `ConfigSession::event` / `active_input` APIs remain available for custom hos
 
 ## Configure navigation
 
-`ConfigView` supplies the app's `navigationKeys` and the current screen's
-`backToParent` policy to the dispatcher. `ConfigSession::input` applies pending
-changes only at a safe interaction boundary. Keep using its `active` snapshot for
-help so the displayed keys match the selected profile.
+The library defaults to `hl`. Hosts choose the initial route, focused pane
+and quit binding. The [starter form](../getting-started.md) handles keys
+directly, so changing its `app` block alone cannot switch navigation controls.
 
-Without configured composition, call
-`input.configure_navigation(NavigationKeys::EscapeEnter, back_to_parent, &mut focus)`.
-`event` prepares the active widget automatically; call `prepare` before drawing or
-building discovery when a setting changed without an input event.
+1. Give each embedded screen a grid. Use a [settings-only override](../layout.md#embedded-screens-and-overrides)
+   to change `backToParent` on an existing screen. Set `navigationKeys` in `app`.
+2. Return `ConfigView` from `Application::configuration`. It supplies both
+   resolved settings to the dispatcher. Route widget events through
+   `ConfigSession::input` and use its `active` snapshot for help.
+3. Handle `Action::Parent` through the [screen catalog and router](../concepts/navigation.md#use-one-path-for-new-visits).
+   Entering a pane or moving focus leaves screen history alone.
+
+If you manage the dispatcher directly, pass the resolved profile and screen
+policy to `input.configure_navigation` as in the example below. `event`
+prepares the active widget automatically. If a setting changes between
+events, call `prepare` before drawing or collecting bindings for help.
 
 Use `input.mode_label(context)` for scope-aware status text. When drawing a selected
 pane, keep its border focused and set `.active(context.mode != Mode::Pane)` on the
 `Pane`; `Presentation.active` provides the same distinction to configured panes.
-The internal `Mode::Pane` represents **SCREEN · NORMAL** in this profile.
+With `escapeEnter`, `Mode::Pane` represents **SCREEN · NORMAL**.
 
-An unconsumed Escape from a floating widget returns `InputResult::Action` so the
-app can guard unsaved work before calling `PaneHost::close`. Fixed-pane Escape
-moves to screen navigation without closing the widget. Screen-level parent
-requests are ordinary `Action::Parent` values, not automatic router operations.
+| Profile | Focus and activation | Escape in a fixed pane |
+| --- | --- | --- |
+| `hl` | Start in the widget. Standard bindings use `h` for parent and `l` or Enter for activation. | Widget cancellation, then host policy |
+| `escapeEnter` | Select with `hjkl` or arrows. Enter or Space enters the pane. Enter inside activates. | Cancel the active interaction first. From pane Normal, return to the screen. From the screen, request the parent. |
+| `shiftHjkl` | Start in the widget. In Normal mode, Shift+H/J/K/L moves left/down/up/right. | An Escape the widget leaves unhandled in Normal mode requests the parent. |
 
-`ConfigSession::actions` includes `:navigationKeys`. Forward argument-bearing
-framework invocations through `session.invoke(action, arguments)?` before app
-command handling; the no-argument toggle uses the existing `session.action` path.
-`ConfigRuntime::poll` returns the resulting candidate for host validation and
-publication, and reports save errors. Users can always switch by editing their
-`.myr` file instead.
+The last two profiles respect `backToParent`. An explicit screen binding can
+claim Space. In a floating pane these profiles return an unconsumed Escape
+to the host so it can protect unsaved work before calling `PaneHost::close`.
+See the [full control reference](../reference/interaction.md#choose-navigation-keys).
+
+<details>
+<summary><strong>Try the three profiles with a keyboard trace</strong></summary>
+
+In a Rust project with the [`layout-config` dependency](configuration.md#bind-typed-widget-settings),
+save this as **`examples/navigation.rs`**. The host arranges four tables in
+two rows. The first argument is a user override. The remaining arguments
+simulate keys. Each line reports the resulting focus, mode and dispatch result.
+This exercise prints requests without opening a TUI or navigating to another route.
+
+```rust
+use myr::{
+    Widget,
+    crossterm::event::KeyCode::{Char, Enter, Esc},
+    focus::{Focus, Kind, Mode, PaneId},
+    interaction::{InputDispatcher, InputResult},
+    keys::{Action, Binding, DefaultBindings, Key, Keymap},
+    layout::{self, PaneCatalog, PaneSpec},
+    pane::PaneHost,
+    picker::{Item, Picker},
+    ratatui::layout::{Rect, Size},
+    table::{Column, Table, TableOptions, TableSession, TableWidget},
+    widget::Event,
+};
+use std::{collections::BTreeMap, time::Instant};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut tables = BTreeMap::new();
+    let mut specs = Vec::new();
+    for name in ["a", "b", "c", "d"] {
+        let id = PaneId(name);
+        specs.push(PaneSpec {
+            name: name.to_owned().into(),
+            id,
+            kind: Kind::Rows,
+            minimum: Size::new(16, 4),
+            widget: Default::default(),
+            defaults: Default::default(),
+        });
+        let column = Column::text("Name", |s: &String| s.clone().into()).unsortable();
+        let table = Table::new(vec![column], vec![(1, name.to_owned())], None)?;
+        let picker = Picker::new(vec![Item::new(1, name, "")])?;
+        let mut widget = TableWidget::new(TableSession::new(table, picker)?);
+        widget.configure(&TableOptions {
+            activate: true,
+            ..Default::default()
+        });
+        tables.insert(id, widget);
+    }
+    let app = layout::parse("app.myr", "screen home [a b\nc d]")?
+        .application(&PaneCatalog::new(specs)?)?;
+    let mut args = std::env::args().skip(1);
+    let user = layout::parse("ui.myr", &args.next().unwrap_or_default())?;
+    let config = app.resolve(&user.overrides)?;
+    let screen = config.screen("home").ok_or("Missing home")?;
+    let mut focus = Focus::new(screen.layout().panes(), PaneId("a"))?;
+    let mut host = PaneHost::<()>::default();
+    let area = Rect::new(0, 0, 80, 24);
+    host.arrange(screen.layout(), area.as_size(), area, &mut focus)?;
+    let mut keys = Keymap::defaults([
+        DefaultBindings::Common,
+        DefaultBindings::ScreenNavigation,
+    ]);
+    keys.push(
+        Binding::new(vec![Key::char('q')], Action::Custom("quit"), "Quit")
+            .modes(&[Mode::Normal, Mode::Pane]),
+    );
+    let mut input = InputDispatcher::new(Keymap::new(keys)?);
+    let profile = config.app().navigation_keys.value;
+    input.configure_navigation(profile, screen.back_to_parent().value, &mut focus);
+
+    for key in args {
+        let code = match key.as_str() {
+            "Enter" => Enter,
+            "Esc" => Esc,
+            "Space" => Char(' '),
+            _ => Char(key.parse()?),
+        };
+        let table = tables.get_mut(&focus.context().pane).ok_or("Missing table")?;
+        let event = Event::Key(code.into());
+        let result = input.event(&mut host, &mut focus, table, event, Instant::now())?;
+        let pane = focus.context().pane;
+        let context = InputDispatcher::context_for(focus.context(), &tables[&pane]);
+        println!("{key} {} {} {result:?}", pane.0, input.mode_label(context));
+        if matches!(result, InputResult::Action(Action::Custom("quit"), _)) {
+            break;
+        }
+    }
+    Ok(())
+}
+```
+
+```sh
+cargo run --example navigation -- "" h l q
+cargo run --example navigation -- "app { navigationKeys: 'escapeEnter' }" l Enter Enter / q Esc Esc h Space Esc Esc q
+cargo run --example navigation -- "app { navigationKeys: 'shiftHjkl' }" L J H K Esc q
+```
+
+- **Default** — `h` returns `Parent`. `l` activates the row, producing `Message(1)`.
+- **Screen first** — `l` selects `b`. The first Enter enters it and the second
+  activates its row. After `/`, `q` is filter text. Escape cancels the filter,
+  then leaves the pane. `h` selects `a` and Space enters it. Two more Escapes
+  return to the screen and request its parent. The final `q` quits the host.
+- **Shifted movement** — focus visits `b`, `d`, `c`, `a` in **PANE · NORMAL**.
+  Escape requests the parent directly.
+
+</details>
+
+`ConfigSession::actions` includes `:navigationKeys`. With `UtilityPanes`, use
+`complete_utility` to restore focus and forward the command. For a custom
+palette, pass arguments to `session.invoke(action, arguments)?` and use
+`session.action(action)` for the bare toggle. With `ConfigRuntime`, poll for
+the candidate, validate it and publish it. A saved file alone does not update
+the active dispatcher. [`:go` and its `:goto` alias](../concepts/navigation.md#use-one-path-for-new-visits)
+require a host that supplies destinations.
 
 ## Custom table controls
 
