@@ -12,4 +12,5 @@ images with a font installed and licensed for that use on the capture machine.
 Cargo dependencies keep their own licenses. Before shipping a binary, review
 the dependency graph for its target and features, include applicable notices,
 and verify the extracted archive. A lockfile alone lists more packages than
-a particular build may contain.
+a particular build may contain. Follow the [standalone verification procedure](docs/artifact-checks.md)
+to collect and check the dependency inventory for the two language tools.

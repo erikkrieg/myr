@@ -11,8 +11,12 @@ from pathlib import Path
 import subprocess
 import tarfile
 import tomllib
-import shutil
 import re
+import sys
+
+if sys.flags.isolated:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from notices import notice_files
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "https://github.com/erikkrieg/myr"
@@ -69,19 +73,43 @@ def identity(revision):
             "catalogVersion": int(version[1]), "neovimMinimum": "0.11", "rustMinimum": package["rust-version"]}
 
 
+def dependency_notices(revision, target):
+    inputs = ("Cargo.lock", "Cargo.toml", "crates", "LICENSE-MIT", "LICENSE-APACHE")
+    if commit("HEAD") != revision or git("status", "--porcelain", "--", *inputs):
+        raise ValueError("Export tools from a clean checkout at the requested revision")
+    graph = subprocess.check_output([
+        "cargo", "metadata", "--locked", "--offline", "--format-version", "1",
+        "--filter-platform", target,
+    ], cwd=ROOT)
+    return notice_files(json.loads(graph))
+
+
 def export_tools(destination, revision, server, config, target):
     revision = commit(revision)
     if not re.fullmatch(r"[a-z0-9_-]+", target):
         raise ValueError("Target must be a Rust target triple")
     metadata = identity(revision)
     expected = f'{metadata["version"]} ({revision}; catalog {metadata["catalogVersion"]})'
+    local = [ROOT, Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))]
+    prefixes = {os.fsencode(p) + b"/" for path in local for p in (path.absolute(), path.resolve())}
+    binaries = {}
     for name, binary in [("myr-lsp", server), ("myr-config", config)]:
+        data = binary.read_bytes()
+        if any(prefix in data for prefix in prefixes):
+            raise ValueError(f"{name} embeds a local path. Rebuild with --remap-path-prefix")
+        binaries[name] = data
         version = subprocess.check_output([str(binary.resolve()), "--version"], timeout=3).decode().strip()
         if version != f"{name} {expected}":
             raise ValueError(f"{name} identity does not match the requested source revision: {version}")
+    notices = dependency_notices(revision, target)
     destination.mkdir(parents=True, exist_ok=False)
     (destination / "bin").mkdir()
     hashes = {}
+    for name, data in notices.items():
+        path = destination / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        hashes[name] = hashlib.sha256(data).hexdigest()
     for name in (*LICENSES, "crates/myr-layout/licenses/Catppuccin.txt",
                  "crates/myr-layout/licenses/Dracula.txt"):
         path = destination / (name if name in LICENSES else f"licenses/{Path(name).name}")
@@ -89,11 +117,11 @@ def export_tools(destination, revision, server, config, target):
         data = git("cat-file", "blob", f"{revision}:{name}")
         path.write_bytes(data)
         hashes[path.relative_to(destination).as_posix()] = hashlib.sha256(data).hexdigest()
-    for name, binary in [("myr-lsp", server), ("myr-config", config)]:
+    for name, data in binaries.items():
         path = destination / "bin" / name
-        shutil.copyfile(binary, path)
+        path.write_bytes(data)
         path.chmod(0o755)
-        hashes[f"bin/{name}"] = hashlib.sha256(path.read_bytes()).hexdigest()
+        hashes[f"bin/{name}"] = hashlib.sha256(data).hexdigest()
     (destination / "SOURCE.json").write_text(json.dumps({**metadata,"target":target,"sha256":hashes}, indent=2)+"\n")
 
 
@@ -259,7 +287,10 @@ def main():
         except (OSError, ValueError, subprocess.CalledProcessError) as error:
             parser.error(str(error))
     elif args.command == "tools":
-        export_tools(args.destination, args.revision, args.server, args.config, args.target)
+        try:
+            export_tools(args.destination, args.revision, args.server, args.config, args.target)
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            parser.error(str(error))
         print(archive(args.destination) if args.archive else args.destination)
     else:
         export_plugin(args.destination, args.revision)

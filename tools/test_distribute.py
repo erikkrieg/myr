@@ -84,12 +84,19 @@ class DistributionTests(DistributionFixture):
                 binary.chmod(0o755)
                 binaries.append(binary)
             destination = root / "tools"
-            distribute.export_tools(destination, revision, *binaries, "synthetic-target")
+            notice = "THIRD-PARTY/inventory.json"
+            with patch.object(distribute, "dependency_notices", return_value={notice: b"{}"}) as collect:
+                distribute.export_tools(destination, revision, *binaries, "synthetic-target")
+                collect.assert_called_once_with(revision, "synthetic-target")
+            with patch.object(distribute, "dependency_notices", side_effect=ValueError("missing terms")):
+                with self.assertRaisesRegex(ValueError, "missing terms"):
+                    distribute.export_tools(root / "missing", revision, *binaries, "synthetic-target")
+                self.assertFalse((root / "missing").exists())
             metadata = json.loads((destination / "SOURCE.json").read_text())
             self.assertEqual(metadata["target"], "synthetic-target")
             self.assertEqual(set(metadata["sha256"]), {
                 "bin/myr-lsp", "bin/myr-config", "LICENSE-MIT", "LICENSE-APACHE",
-                "licenses/Catppuccin.txt", "licenses/Dracula.txt",
+                "licenses/Catppuccin.txt", "licenses/Dracula.txt", notice,
             })
             for name,digest in metadata["sha256"].items():
                 self.assertEqual(hashlib.sha256((destination / name).read_bytes()).hexdigest(),digest)
@@ -97,6 +104,23 @@ class DistributionTests(DistributionFixture):
             with self.assertRaises(ValueError):
                 distribute.export_tools(root / "bad", revision, *binaries, "synthetic-target")
             self.assertFalse((root / "bad").exists())
+
+    def test_export_refuses_embedded_checkout_and_cargo_home_before_execution(self):
+        tool = self.scratch / "synthetic"
+        for origin in (distribute.ROOT, self.scratch / "registry"):
+            with self.subTest(origin=origin), patch.dict(os.environ, {"CARGO_HOME": str(self.scratch / "registry")}):
+                tool.write_bytes(b"test " + os.fsencode(origin / "file.rs"))
+                with self.assertRaisesRegex(ValueError, "remap-path-prefix"):
+                    distribute.export_tools(self.scratch / "leaked", "HEAD", tool, tool, "synthetic-target")
+                self.assertFalse((self.scratch / "leaked").exists())
+
+    def test_notices_require_an_unmodified_revision(self):
+        (distribute.ROOT / "Cargo.lock").write_text("synthetic")
+        with self.assertRaisesRegex(ValueError, "clean checkout"):
+            distribute.dependency_notices(self.source, "synthetic-target")
+        snapshot(distribute.ROOT)
+        with self.assertRaisesRegex(ValueError, "clean checkout"):
+            distribute.dependency_notices(self.source, "synthetic-target")
 
     def test_archive_is_reproducible_and_has_no_build_inputs(self):
         with tempfile.TemporaryDirectory() as temp:
