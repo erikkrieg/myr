@@ -89,6 +89,8 @@ impl PaneFrame {
         theme: Theme,
         entered: bool,
     ) -> PaneRender {
+        #[cfg(feature = "layout-config")]
+        crate::clipboard::frame::drawing_pane(id, area);
         let focused = self.focused == id;
         PaneRender {
             id,

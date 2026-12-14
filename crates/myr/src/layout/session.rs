@@ -5,6 +5,7 @@ use super::{ApplicationDefinition, Configuration};
 use crate::{
     actions::ActionCatalog,
     choice::ChoiceResult,
+    clipboard::frame::CopyRequest,
     keys::Action,
     theme::{Theme, ThemePicker, ThemePickerResult, ThemeSelection, theme_action},
     widget::Event as WidgetEvent,
@@ -114,24 +115,23 @@ impl ConfigView<'_> {
     pub(crate) fn highlight_deadline(&self) -> Option<Instant> {
         self.session.yank_highlight.deadline()
     }
-    pub(crate) fn copy_request(&mut self) -> Option<crate::clipboard::frame::CopyRequest> {
+    pub(crate) fn copy_request(&mut self) -> Option<CopyRequest> {
         let focus = self.host.focus(self.focus);
         let context = focus.context();
-        if !self
+        let scope = self
             .input
             .clipboard()
-            .take_request(self.screen.name(), context.pane)
-        {
-            return None;
-        }
-        let area = focus.areas().find(|(id, _)| *id == context.pane)?.1;
-        Some(crate::clipboard::frame::CopyRequest::new(context, area))
+            .take_request(self.screen.name(), context.pane)?;
+        let area = focus
+            .areas()
+            .find_map(|(id, area)| (id == context.pane).then_some(area));
+        Some(CopyRequest::new(scope, context, area))
     }
     pub(crate) fn finish_frame(
         &mut self,
         frame: &mut Frame,
         overlay: Option<ratatui::layout::Rect>,
-        copied: Option<crate::clipboard::frame::CopyRequest>,
+        copied: Option<CopyRequest>,
     ) {
         let focus = self.host.focus(self.focus);
         let regions: Vec<_> = focus
@@ -157,8 +157,18 @@ impl ConfigView<'_> {
             .map(|(id, area)| (id, area.intersection(frame.area())));
         let clipboard = self.input.clipboard();
         clipboard.capture(self.screen.name(), regions, frame.buffer_mut());
-        if let Some(copied) = copied.filter(|c| c.allowed && c.context.pane == focused) {
-            clipboard.yank_regions(focused, || copied.text, copied.regions);
+        if let Some(copied) = copied
+            && copied.scope == self.screen.name()
+            && copied.context == focus.context()
+            && copied.allowed
+        {
+            if region.is_some() || copied.text.is_some() {
+                clipboard.yank_regions(focused, || copied.text, copied.regions);
+            } else if self.host.floating() == Some(focused)
+                && self.screen.layout().is_focusable(focused)
+            {
+                clipboard.wait_for_area(copied.scope, focused);
+            }
         }
         let yanked = clipboard.take_yanked();
         let now = Instant::now();

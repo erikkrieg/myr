@@ -272,6 +272,10 @@ fn clipboard_yank_shares_discovery_obeys_modes_and_rejects_conflicts() {
 }
 
 #[cfg(feature = "layout-config")]
+#[path = "clipboard_floating.rs"]
+mod floating;
+
+#[cfg(feature = "layout-config")]
 mod runtime {
     use super::*;
     use myr::{

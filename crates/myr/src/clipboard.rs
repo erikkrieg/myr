@@ -6,13 +6,30 @@ use ratatui::{buffer::Buffer, layout::Rect};
 use std::collections::BTreeMap;
 use unicode_width::UnicodeWidthStr;
 
+#[cfg(feature = "layout-config")]
+struct CopyOrigin {
+    scope: String,
+    pane: PaneId,
+    needs_frame: bool,
+}
+#[cfg(feature = "layout-config")]
+impl CopyOrigin {
+    fn new(scope: &str, pane: PaneId) -> Self {
+        Self {
+            scope: scope.to_owned(),
+            pane,
+            needs_frame: true,
+        }
+    }
+}
+
 /// Clipboard state for an input dispatcher. The configured terminal runner captures
 /// pane interiors and delivers writes. A custom runner can drain [`Self::take_copy`].
 #[derive(Default)]
 pub struct Clipboard {
     scope: String,
     #[cfg(feature = "layout-config")]
-    requested: Option<(String, PaneId)>,
+    requested: Option<CopyOrigin>,
     panes: BTreeMap<PaneId, String>,
     pending: Option<String>,
     yanked: Option<(PaneId, Option<Vec<Rect>>)>,
@@ -20,21 +37,31 @@ pub struct Clipboard {
 impl Clipboard {
     #[cfg(feature = "layout-config")]
     pub(crate) fn requested(&self) -> bool {
-        self.requested.is_some()
+        self.requested.as_ref().is_some_and(|r| r.needs_frame)
     }
     #[cfg(feature = "layout-config")]
     pub(crate) fn request(&mut self, scope: &str, pane: PaneId) {
-        self.requested = Some((scope.to_owned(), pane));
+        self.requested = Some(CopyOrigin::new(scope, pane));
     }
     #[cfg(feature = "layout-config")]
     pub(crate) fn request_current(&mut self, pane: PaneId) {
-        self.requested = Some((self.scope.clone(), pane));
+        self.requested = Some(CopyOrigin::new(&self.scope, pane));
     }
     #[cfg(feature = "layout-config")]
-    pub(crate) fn take_request(&mut self, scope: &str, pane: PaneId) -> bool {
+    pub(crate) fn wait_for_area(&mut self, scope: String, pane: PaneId) {
+        // A resize or host redraw will retry. Do not force an idle redraw loop.
+        self.requested = Some(CopyOrigin {
+            scope,
+            pane,
+            needs_frame: false,
+        });
+    }
+    #[cfg(feature = "layout-config")]
+    pub(crate) fn take_request(&mut self, scope: &str, pane: PaneId) -> Option<String> {
         self.requested
             .take()
-            .is_some_and(|(s, p)| s == scope && p == pane)
+            .filter(|r| r.scope == scope && r.pane == pane)
+            .map(|r| r.scope)
     }
 
     /// Capture border-free interiors in the active focus scope. Retain underlying panes
@@ -61,6 +88,10 @@ impl Clipboard {
         widget_text: impl FnOnce() -> Option<String>,
         regions: Option<Vec<Rect>>,
     ) {
+        #[cfg(feature = "layout-config")]
+        {
+            self.requested = None;
+        }
         if let Some(content) = widget_text()
             .or_else(|| self.panes.get(&pane).cloned())
             .filter(|s| !s.is_empty())

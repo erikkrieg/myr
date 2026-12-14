@@ -279,6 +279,8 @@ impl Focus {
     pub fn set_area(&mut self, id: PaneId, area: Rect) {
         if let Some(target) = self.scope_mut().targets.iter_mut().find(|p| p.id == id) {
             target.area = area;
+            #[cfg(feature = "layout-config")]
+            crate::clipboard::frame::register_area(id, area);
         }
     }
     /// Call after registering all visible panes to recover from a hidden focused pane.
