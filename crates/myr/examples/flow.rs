@@ -17,10 +17,17 @@ use myr::{
 };
 use std::{error::Error, time::Instant};
 
+#[path = "flow/irrigation.rs"]
+mod irrigation;
+#[path = "flow/probe.rs"]
+mod probe;
+
 const FLOW: PaneId = PaneId("flow");
 
-struct App {
-    flow: Flow<&'static str>,
+struct App<Id> {
+    title: &'static str,
+    flow: Flow<Id>,
+    open: fn(Id) -> String,
     config: ConfigSession,
     screen: ResolvedScreen,
     host: PaneHost<()>,
@@ -30,31 +37,9 @@ struct App {
     notice: String,
     quit: bool,
 }
-impl App {
-    fn new() -> Result<Self, Box<dyn Error>> {
-        let catalog = PaneCatalog::new(vec![PaneSpec {
-            name: "flow".to_owned().into(),
-            id: FLOW,
-            kind: Kind::List,
-            minimum: Size::new(20, 8),
-            widget: Default::default(),
-            defaults: Default::default(),
-        }])?;
-        let definition =
-            layout::parse("flow/app.myr", "app { theme: 'slate' }\nscreen home [flow]")?
-                .application(&catalog)?;
-        let configuration = definition.resolve(&Overrides::default())?;
-        let screen = configuration
-            .screen("home")
-            .ok_or("Missing home screen")?
-            .clone();
-        let focus = Focus::new(screen.layout().panes(), FLOW)?;
-        let config = ConfigSession::new(
-            definition,
-            configuration,
-            None,
-            std::env::var_os("NO_COLOR").is_none(),
-        );
+
+impl App<&'static str> {
+    fn processing() -> Result<Self, Box<dyn Error>> {
         let flow = Flow::new(
             Summary::new(
                 "Processing",
@@ -90,6 +75,41 @@ impl App {
                 Node::new("failed", "Failed", "0 jobs", Some(0.0)),
             ],
         )?;
+        Self::new("Myr / Flow · processing jobs", flow, |id| {
+            format!("Opened {id}")
+        })
+    }
+}
+
+impl<Id> App<Id> {
+    fn new(
+        title: &'static str,
+        flow: Flow<Id>,
+        open: fn(Id) -> String,
+    ) -> Result<Self, Box<dyn Error>> {
+        let catalog = PaneCatalog::new(vec![PaneSpec {
+            name: "flow".to_owned().into(),
+            id: FLOW,
+            kind: Kind::List,
+            minimum: Size::new(20, 8),
+            widget: Default::default(),
+            defaults: Default::default(),
+        }])?;
+        let definition =
+            layout::parse("flow/app.myr", "app { theme: 'slate' }\nscreen home [flow]")?
+                .application(&catalog)?;
+        let configuration = definition.resolve(&Overrides::default())?;
+        let screen = configuration
+            .screen("home")
+            .ok_or("Missing home screen")?
+            .clone();
+        let focus = Focus::new(screen.layout().panes(), FLOW)?;
+        let config = ConfigSession::new(
+            definition,
+            configuration,
+            None,
+            std::env::var_os("NO_COLOR").is_none(),
+        );
         let keymap = Keymap::new(vec![
             Binding::new(vec![Key::ctrl('c')], Action::Custom("quit"), "Quit").modes(&[
                 Mode::Normal,
@@ -100,7 +120,9 @@ impl App {
             Binding::new(vec![Key::char('h')], Action::Parent, "Back"),
         ])?;
         Ok(Self {
+            title,
             flow,
+            open,
             config,
             screen,
             host: PaneHost::default(),
@@ -112,7 +134,8 @@ impl App {
         })
     }
 }
-impl Application for App {
+
+impl<Id: Clone + Ord> Application for App<Id> {
     fn configuration(&mut self) -> Option<ConfigView<'_>> {
         Some(ConfigView {
             session: &mut self.config,
@@ -135,10 +158,7 @@ impl Application for App {
             Constraint::Length(2),
         ])
         .areas(frame.area());
-        frame.render_widget(
-            Paragraph::new(theme.line("Myr / Flow · processing jobs", Role::Strong)),
-            header,
-        );
+        frame.render_widget(Paragraph::new(theme.line(self.title, Role::Strong)), header);
         let prepared = self
             .host
             .prepare(&self.screen, self.terminal, content, &mut self.focus);
@@ -180,7 +200,7 @@ impl Application for App {
             .input(&mut self.input, &mut self.host, &mut self.focus)
             .event(event, Instant::now(), |_| &mut self.flow)
         {
-            Ok(InputResult::Message(id)) => self.notice = format!("Opened {id}"),
+            Ok(InputResult::Message(id)) => self.notice = (self.open)(id),
             Ok(InputResult::Action(action, count)) => {
                 self.action(action, count);
             }
@@ -205,7 +225,23 @@ impl Application for App {
         true
     }
 }
+
 fn main() -> Result<(), Box<dyn Error>> {
-    terminal::run(&mut App::new()?)?;
+    match std::env::args().nth(1).as_deref() {
+        None => terminal::run(&mut App::processing()?)?,
+        Some(mode @ ("--irrigation" | "--irrigation-large")) => {
+            let flow = if mode == "--irrigation-large" {
+                irrigation::expanded(true)?
+            } else {
+                irrigation::diagram(4)?.align_leaves_to_edges()
+            };
+            let mut app = App::new("Myr / Flow · irrigation", flow, |meter| {
+                format!("Reading {meter:?}")
+            })?;
+            terminal::run(&mut app)?;
+        }
+        Some("--measure") => probe::run()?,
+        _ => return Err("Expected --irrigation, --irrigation-large or --measure".into()),
+    }
     Ok(())
 }

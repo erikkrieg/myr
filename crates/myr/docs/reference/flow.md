@@ -2,16 +2,20 @@
 
 [Documentation](../guide.md) / Reference / Flow
 
-**Trace a flow from sources through a shared pool to destinations.** `Flow<Id>` retains node focus and
-expansion; your app supplies the hierarchy, formatted values, and activation targets.
+**Trace a flow from sources through a shared pool to destinations.** `Flow<Id>`
+retains node focus and expansion. Your app supplies the hierarchy, formatted
+values, and activation targets.
 The widget is available with Myr's default features.
+
+[Inputs](#data-and-state) · [Topology](#topology-and-diversions) ·
+[Colors](#ribbon-colors) · [Updates](#updating-a-diagram) · [Interaction](#interaction)
 
 ```rust
 use myr::flow::{Flow, Node, Summary};
 use myr::ratatui::style::Color;
 use myr::theme::Role;
 
-let mut flow = Flow::new(
+let flow = Flow::new(
     Summary::new("Processing", vec!["120 received".into(), "90 completed".into()])
         .color(Color::Rgb(66, 165, 245)),
     vec![Node::new("input", "Requests", "120 jobs", Some(120.0)).children(vec![
@@ -28,8 +32,8 @@ let mut flow = Flow::new(
 
 | Input | Contract |
 | --- | --- |
-| `Id: Clone + Ord` | Unique across both trees, including collapsed children. Emitted on activation. |
-| `label`, `value` | App-formatted text; copied in full even when clipped on screen. |
+| `Id: Clone + Ord` | Unique across sources, destinations, diversions, and hidden children. Labels may repeat. Activation returns the ID. |
+| `label`, `value` | App-formatted text. Copy returns the full label, a tab, and the full value even when clipped. |
 | `Some(weight)` | Finite, nonnegative drawing weight. Zero has no band. |
 | `None` | Unavailable weight. Supply a value label such as `"unmeasured"` or `"?"`. The node has no proportional band. |
 | `value_role` | Theme role for the value, default `Text`. |
@@ -38,36 +42,73 @@ let mut flow = Flow::new(
 
 Ribbon thickness represents weight on one scale across the diagram. Each source
 feeds a segment of the central bar, and each destination draws from a segment
-on the other side. By default, expanding a node reveals its children in the adjacent column.
+on the other side. Expanding a node reveals its children in the adjacent column by default.
 With `Flow::align_leaves_to_edges()`, visible sources share the first column and visible
 destinations share the last, including branches that split off before the pool.
 A collapsed group occupies the outer column until you expand it. Its children then
 take the edge, while unrelated groups keep their expansion state.
+
+The widget lays out all expanded nodes on each draw, including offscreen nodes.
+Aligning leaves adds routing work for each skipped stage. For a large hierarchy,
+start with groups collapsed and reveal the path to a specific ID with
+`select(&id)`.
+
 Use one unit for drawing weights, such as jobs per minute, kilowatts, or liters
 per second. The two sides may have different totals. The app supplies formatted
 values and decides how to describe incomplete measurements.
 
-An incoming node can divert part of its flow before it reaches the pool. In an
-irrigation diagram, an intake supplies 10.75 L/s. Of that, 8.5 L/s continues to
-the reservoir and 2.25 L/s goes straight to a field. The host can use its own
-meter IDs to open readings for either location.
+## Topology and diversions
+
+Incoming trees merge at one pool. Outgoing trees fan out from it. An incoming
+node can also send part of its flow directly to a separate destination tree
+with `split_out`. That branch stays visible when you collapse the source's
+children. The destination can expand independently.
+
+In this irrigation network, the nursery takes 2.25 L/s directly from the intake.
+The other 8.5 L/s joins 1.5 L/s from a spring. The app supplies the reservoir
+reading independently, including when a meter is offline.
 
 ```rust
-use myr::flow::Node;
+use myr::flow::{Flow, Node, Summary};
 
-let intake = Node::new(10_u32, "Intake", "10.75 L/s", Some(10.75))
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Meter { Intake, Spring, Tank, Nursery, Plot(u16) }
+
+let intake = Node::new(Meter::Intake, "Intake", "10.75 L/s", Some(10.75))
     .split_out(Some(8.5), vec![
-        Node::new(21, "Field", "2.25 L/s", Some(2.25)),
+        Node::new(Meter::Nursery, "Nursery", "2.25 L/s", Some(2.25)),
     ]);
+let mut flow = Flow::new(
+    Summary::new("Irrigation", vec![]).pool_caption("Reservoir", "10 L/s"),
+    vec![
+        intake,
+        Node::new(Meter::Spring, "Spring", "1.5 L/s", Some(1.5)),
+        Node::new(Meter::Tank, "Rain tank", "offline", None),
+    ],
+    vec![Node::new(Meter::Plot(4), "Plot 4", "0 L/s", Some(0.0))],
+)?;
+assert!(flow.select(&Meter::Nursery));
 ```
 
-Supply the onward weight explicitly. Known branches and the known onward weight
-must fit within a known source weight. The diversion remains visible when its
-source's children collapse. Use `Summary::pool_caption` to label the junction.
+Supply the onward weight explicitly. Pass `None` for an unknown reading.
+Myr leaves that connection unscaled and never infers a missing remainder.
+Use distinct text for an offline meter and a closed valve so both are
+recognizable in monochrome.
 
-This model represents trees on either side of one shared pool, with optional
-upstream diversions. Each node has one position and one stable ID. Cycles and
-arbitrary links between existing branches are outside the model.
+Each node occupies one position. For cycles, multiple pools, or a destination
+shared by several branches, show one junction per view. Have the app map each
+local ID to the next view or the original record on activation. Keep totals
+and the choice of which links to include in the app.
+
+Both `Flow::new` and `replace` validate the entire hierarchy.
+
+| Error | Cause |
+| --- | --- |
+| `DuplicateId` | A second node uses the same ID anywhere in the diagram. |
+| `InvalidWeight` | A supplied node or onward weight is negative or nonfinite. |
+| `InvalidSplit` | An outgoing or diverted node splits again, or the known onward and diverted weights together exceed a known source weight. |
+
+## Ribbon colors
 
 Read each ribbon from left to right. It starts in its source node's color and
 ends in its destination's color. A green source feeding a blue pool produces a
@@ -84,14 +125,18 @@ When the diagram has focus, the selected node's ribbon uses the full source and
 destination colors. This highlights the connection to its parent, or to the pool
 for a root node. Moving focus to another pane restores the usual blend.
 
-`replace(summary, incoming, outgoing)` validates the entire candidate before
-changing anything. Surviving IDs retain expansion and focus. Removed focus moves
-to the first visible node; collapsed focus moves to its nearest visible ancestor.
+## Updating a diagram
+
+A failed `replace(summary, incoming, outgoing)` leaves the diagram unchanged.
+Surviving IDs retain expansion and focus. If the focused ID disappears, focus
+moves to the first visible node. If it becomes hidden, focus moves to its
+nearest visible ancestor.
+
 `select(&id)` reveals ancestors. `set_expanded(&id, bool)` changes a branch.
 
 For a provisional filter, clone the widget before replacing its nodes. Restore
-that clone on cancellation to recover the original focus, expansion, and scroll;
-keep the current widget on acceptance. The app owns when filtering begins and ends.
+that clone on cancellation to recover the original focus, expansion, and scroll.
+Keep the current widget on acceptance. The app owns when filtering begins and ends.
 
 ## Interaction
 
@@ -117,5 +162,7 @@ The diagram reads left to right across terminal sizes. When expanded stages
 exceed the available width the view follows the focused stage. Labels can be
 clipped on screen. Yank copies their full text.
 
-See the complete [synthetic processing example](../../examples/flow.rs) for pane,
-input, and terminal-runner integration.
+The [Flow example](../../examples/flow.rs) routes both processing jobs and
+[irrigation meters](../../examples/flow/irrigation.rs) through the same pane
+and input dispatcher. Its `--irrigation` mode shows the meter ID when you open
+a node. The app decides what to display for that ID.

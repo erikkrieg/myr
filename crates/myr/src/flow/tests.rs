@@ -29,11 +29,11 @@ fn flow() -> Flow<u8> {
     )
     .unwrap()
 }
-fn draw(flow: &mut Flow<u8>, width: u16, height: u16, theme: Theme) -> Buffer {
+fn draw<Id: Clone + Ord>(flow: &mut Flow<Id>, width: u16, height: u16, theme: Theme) -> Buffer {
     draw_with_focus(flow, width, height, theme, true)
 }
-fn draw_with_focus(
-    flow: &mut Flow<u8>,
+fn draw_with_focus<Id: Clone + Ord>(
+    flow: &mut Flow<Id>,
     width: u16,
     height: u16,
     theme: Theme,
@@ -551,16 +551,16 @@ fn expanded_child_stays_level_with_its_parent_away_from_the_center() {
 #[test]
 fn interior_leaf_caption_clears_a_neighboring_expanded_ribbon() {
     let mut f = Flow::new(
-        Summary::new("Pool", vec!["3000 units".into()]),
-        vec![Node::new(0, "Source", "3000", Some(3000.))],
+        Summary::new("Pool", vec!["60 units".into()]),
+        vec![Node::new(0, "Source", "60", Some(60.))],
         vec![
-            Node::new(1, "First", "900", Some(900.)).children(vec![
-                Node::new(2, "Smaller", "300", Some(300.)),
-                Node::new(3, "Larger", "600", Some(600.)),
+            Node::new(1, "First", "18", Some(18.)).children(vec![
+                Node::new(2, "Smaller", "6", Some(6.)),
+                Node::new(3, "Larger", "12", Some(12.)),
             ]),
-            Node::new(4, "Another destination", "500", Some(500.)),
-            Node::new(5, "Third", "700", Some(700.)),
-            Node::new(6, "Fourth", "900", Some(900.)),
+            Node::new(4, "Another destination", "10", Some(10.)),
+            Node::new(5, "Third", "14", Some(14.)),
+            Node::new(6, "Fourth", "18", Some(18.)),
         ],
     )
     .unwrap();
@@ -788,43 +788,46 @@ fn thin_links_stay_connected_and_the_pool_caption_follows_the_painted_cells() {
     }
 }
 
-fn payroll_nodes() -> Vec<Node<u8>> {
-    vec![Node::new(1, "Income", "95", Some(95.)).children(vec![
-        Node::new(2, "Employment", "100", Some(100.))
-            .children(vec![Node::new(3, "Wages", "100", Some(100.))])
-            .split_out(Some(75.), vec![Node::new(4, "Deductions", "25", Some(25.)).children(vec![
-                Node::new(5, "Withholding", "18", Some(18.)),
-                Node::new(6, "Pension", "4", Some(4.)),
-                Node::new(7, "Insurance", "3", Some(3.)),
-            ])]),
-        Node::new(8, "Other income", "20", Some(20.)),
+fn canal_nodes() -> Vec<Node<u8>> {
+    vec![Node::new(1, "Canal", "30", Some(30.)).children(vec![
+        Node::new(2, "Headgate", "32", Some(32.))
+            .children(vec![Node::new(3, "Inlet", "32", Some(32.))])
+            .split_out(
+                Some(24.),
+                vec![Node::new(4, "Nursery", "8", Some(8.)).children(vec![
+                    Node::new(5, "Seedlings", "4", Some(4.)),
+                    Node::new(6, "Cuttings", "2.5", Some(2.5)),
+                    Node::new(7, "Saplings", "1.5", Some(1.5)),
+                ])],
+            ),
+        Node::new(8, "Spring", "6", Some(6.)),
     ])]
 }
 
 #[test]
 fn split_tiles_the_source_and_only_onward_weight_reaches_the_pool() {
-    let roots = payroll_nodes();
+    let roots = canal_nodes();
     let nodes = visible(&roots, &[], &[1, 2, 4].into());
     let graph = geometry::Geometry::new(&nodes, 45, false);
     let station = |id| &graph.stations[nodes.iter().position(|v| v.node.id == id).unwrap()];
     let hub = graph.stations.last().unwrap();
-    let unit = station(2).port.height / 100.;
+    let unit = station(2).port.height / 32.;
     assert!(unit > 0.);
     let equal = |a: f64, b: f64| assert!((a - b).abs() < 1e-8, "{a} vs {b}");
     for (id, amount) in [
-        (1, 95.),
-        (2, 100.),
-        (3, 100.),
-        (4, 25.),
-        (5, 18.),
-        (6, 4.),
-        (7, 3.),
-        (8, 20.),
+        (1, 30.),
+        (2, 32.),
+        (3, 32.),
+        (4, 8.),
+        (5, 4.),
+        (6, 2.5),
+        (7, 1.5),
+        (8, 6.),
     ] {
         equal(station(id).port.height, amount * unit);
     }
-    equal(station(2).link_port.height, 75. * unit);
-    equal(station(2).attachment.height, 75. * unit);
+    equal(station(2).link_port.height, 24. * unit);
+    equal(station(2).attachment.height, 24. * unit);
     equal(station(4).attachment.top, station(2).port.top);
     equal(
         station(4).attachment.top + station(4).attachment.height,
@@ -844,7 +847,7 @@ fn split_tiles_the_source_and_only_onward_weight_reaches_the_pool() {
         station(4).port.top + station(4).port.height,
     );
     equal(station(3).attachment.height, station(2).port.height);
-    equal(hub.port.height, 95. * unit);
+    equal(hub.port.height, 30. * unit);
     assert_eq!(
         (station(2).stage, station(4).stage, station(5).stage),
         (-2, -1, 0)
@@ -858,14 +861,14 @@ fn split_tiles_the_source_and_only_onward_weight_reaches_the_pool() {
         let g = geometry::Geometry::new(&nodes, 45, false);
         equal(
             g.stations.last().unwrap().port.height / g.stations[0].port.height,
-            0.95,
+            0.9375,
         );
     }
 }
 
 #[test]
 fn side_destinations_keep_typed_focus_activation_and_copy_in_a_narrow_view() {
-    let mut f = Flow::new(Summary::new("Pool", vec![]), payroll_nodes(), vec![]).unwrap();
+    let mut f = Flow::new(Summary::new("Pool", vec![]), canal_nodes(), vec![]).unwrap();
     assert!(f.select(&5));
     assert!(f.is_expanded(&1) && f.is_expanded(&4));
     assert!(!f.is_expanded(&2));
@@ -886,7 +889,7 @@ fn side_destinations_keep_typed_focus_activation_and_copy_in_a_narrow_view() {
             Outcome::Message(5)
         );
         assert_eq!(f.copy_regions(), Some(vec![hit]));
-        assert_eq!(f.copy_text().as_deref(), Some("Withholding\t18"));
+        assert_eq!(f.copy_text().as_deref(), Some("Seedlings\t4"));
     }
     assert!(f.set_expanded(&4, false));
     assert_eq!(f.selected(), Some(&4));
@@ -896,7 +899,7 @@ fn side_destinations_keep_typed_focus_activation_and_copy_in_a_narrow_view() {
         f.event(Event::Action(Action::Accept, 1), Instant::now()),
         Outcome::Message(5)
     );
-    f.replace(Summary::new("Updated", vec![]), payroll_nodes(), vec![])
+    f.replace(Summary::new("Updated", vec![]), canal_nodes(), vec![])
         .unwrap();
     assert_eq!(f.selected(), Some(&5));
     let snapshot = f.clone();
@@ -904,11 +907,89 @@ fn side_destinations_keep_typed_focus_activation_and_copy_in_a_narrow_view() {
         .unwrap();
     assert_eq!(f.selected(), None);
     f = snapshot;
-    assert_eq!(f.copy_text().as_deref(), Some("Withholding\t18"));
+    assert_eq!(f.copy_text().as_deref(), Some("Seedlings\t4"));
     assert!(f.set_expanded(&1, false));
     assert_eq!(f.selected(), Some(&1));
     draw(&mut f, 80, 30, Theme::new(true));
     assert!(!f.hits.iter().any(|h| h.id == 4 || h.id == 5));
+}
+
+#[test]
+fn sparse_diversion_keeps_typed_targets_and_monochrome_focus_when_panning() {
+    use ratatui::style::Modifier;
+
+    #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+    enum Gauge {
+        Intake,
+        Supply(u16),
+        Nursery,
+        Tap(u16),
+        Outlet,
+    }
+    use Gauge::*;
+
+    let intake = Node::new(Intake, "Intake", "7 L/s", Some(7.))
+        .children(vec![Node::new(Supply(1), "Meter", "7 L/s", Some(7.))])
+        .split_out(
+            None,
+            vec![Node::new(Nursery, "Nursery", "?", None).children(vec![
+                Node::new(Tap(1), "Meter", "offline", None).value_role(Role::Warning),
+                Node::new(Tap(2), "Standby", "0 L/s", Some(0.)),
+            ])],
+        );
+    let mut flow = Flow::new(
+        Summary::new("Water", vec![]),
+        vec![intake, Node::new(Supply(2), "Well", "2 L/s", Some(2.))],
+        vec![Node::new(Outlet, "Orchard", "2 L/s", Some(2.))],
+    )
+    .unwrap()
+    .align_leaves_to_edges();
+
+    assert!(flow.select(&Supply(1)));
+    assert!(flow.set_expanded(&Nursery, true));
+    let plain = Theme::new(false);
+    draw(&mut flow, 32, 28, plain);
+    assert!(flow.hits.iter().any(|hit| hit.id == Supply(1)));
+    assert!(!flow.hits.iter().any(|hit| hit.id == Tap(1)));
+    assert_eq!(flow.copy_text().as_deref(), Some("Meter\t7 L/s"));
+
+    assert!(flow.select(&Tap(1)));
+    let buffer = draw(&mut flow, 32, 28, plain);
+    assert!(!flow.hits.iter().any(|hit| hit.id == Supply(1)));
+    let area = |id| flow.hits.iter().find(|hit| hit.id == id).unwrap().text;
+    let missing = area(Tap(1));
+    let zero = area(Tap(2));
+    let reading = |rect: Rect| {
+        (rect.x..rect.right())
+            .map(|x| buffer[(x, rect.y + 1)].symbol())
+            .collect::<String>()
+    };
+    assert_eq!(reading(missing), "offline");
+    assert!(reading(zero).starts_with("0 L/s"));
+    let reversed = |rect: Rect| {
+        buffer[(rect.x, rect.y)]
+            .modifier
+            .contains(Modifier::REVERSED)
+    };
+    assert!(reversed(missing) && !reversed(zero));
+    assert_eq!(flow.copy_regions(), Some(vec![missing]));
+    assert_eq!(flow.copy_text().as_deref(), Some("Meter\toffline"));
+    assert_eq!(
+        flow.event(Event::Action(Action::Accept, 1), Instant::now()),
+        Outcome::Message(Tap(1))
+    );
+    let click = Event::Mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: zero.x,
+        row: zero.y + 1,
+        modifiers: KeyModifiers::NONE,
+    });
+    assert_eq!(flow.event(click, Instant::now()), Outcome::Message(Tap(2)));
+    assert_eq!(flow.copy_regions(), Some(vec![zero]));
+    assert_eq!(flow.copy_text().as_deref(), Some("Standby\t0 L/s"));
+    assert!(flow.set_expanded(&Nursery, false));
+    assert_eq!(flow.selected(), Some(&Nursery));
+    assert!(flow.is_expanded(&Intake));
 }
 
 #[test]
@@ -956,6 +1037,11 @@ fn split_validation_is_atomic_and_missing_amounts_stay_unscaled() {
             Error::InvalidWeight,
         ),
         (vec![], vec![root(None, None, None)], Error::InvalidSplit),
+        (
+            vec![Node::new(3, "Intake", "?", None).split_out(None, vec![root(None, None, None)])],
+            vec![],
+            Error::InvalidSplit,
+        ),
         (
             vec![root(None, None, None)],
             vec![Node::new(2, "Duplicate", "?", None)],
@@ -1055,31 +1141,31 @@ fn pool_caption_keeps_the_theme_foreground_on_vivid_and_dark_ribbons() {
 #[test]
 fn edge_layout_keeps_collapsed_sources_and_diverted_sinks_at_opposite_edges() {
     let inputs = vec![
-        Node::new(1, "Income", "120", Some(120.))
+        Node::new(1, "Intake", "12", Some(12.))
             .children(vec![
-                Node::new(2, "Income Alex", "80", Some(80.)).children(vec![
-                    Node::new(3, "Employment", "60", Some(60.)).children(vec![Node::new(
+                Node::new(2, "Upland", "8", Some(8.)).children(vec![
+                    Node::new(3, "Springs", "6", Some(6.)).children(vec![Node::new(
                         4,
-                        "Salary",
-                        "60",
-                        Some(60.),
+                        "East",
+                        "6",
+                        Some(6.),
                     )]),
-                    Node::new(5, "Passive", "20", Some(20.)),
+                    Node::new(5, "Well", "2", Some(2.)),
                 ]),
-                Node::new(6, "Income Sam", "40", Some(40.)),
+                Node::new(6, "Rain tank", "4", Some(4.)),
             ])
-            .split_out(Some(90.), vec![Node::new(7, "Tax", "30", Some(30.))]),
-        Node::new(8, "Other", "10", Some(10.)),
+            .split_out(Some(9.), vec![Node::new(7, "Bypass", "3", Some(3.))]),
+        Node::new(8, "Creek", "1", Some(1.)),
     ];
     let outputs = vec![
-        Node::new(9, "Expenses", "45", Some(45.)),
-        Node::new(10, "Debt", "25", Some(25.)).children(vec![Node::new(
+        Node::new(9, "Vines", "4.5", Some(4.5)),
+        Node::new(10, "Orchard", "2.5", Some(2.5)).children(vec![Node::new(
             11,
-            "Mortgage",
-            "25",
-            Some(25.),
+            "Apples",
+            "2.5",
+            Some(2.5),
         )]),
-        Node::new(12, "Savings", "30", Some(30.)),
+        Node::new(12, "Herbs", "3", Some(3.)),
     ];
     let mut flow = Flow::new(Summary::new("Flows", vec![]), inputs, outputs)
         .unwrap()
@@ -1105,12 +1191,12 @@ fn edge_layout_keeps_collapsed_sources_and_diverted_sinks_at_opposite_edges() {
             assert_eq!(station(id).stage, right);
         }
         let hub = graph.stations.last().unwrap().port;
-        let tax = station(7);
+        let bypass = station(7);
         assert_eq!(station(1).stage, -1);
-        assert_eq!(tax.parent, Some(0));
-        assert!((tax.attachment.top - station(1).port.top).abs() < 1e-9);
-        let bypass = tax.via.iter().find(|(stage, _)| *stage == 0).unwrap().1;
-        assert!(bypass.port.top + bypass.port.height <= hub.top);
+        assert_eq!(bypass.parent, Some(0));
+        assert!((bypass.attachment.top - station(1).port.top).abs() < 1e-9);
+        let waypoint = bypass.via.iter().find(|(stage, _)| *stage == 0).unwrap().1;
+        assert!(waypoint.port.top + waypoint.port.height <= hub.top);
         if !expanded {
             for id in [7, 8] {
                 let link = station(id);
@@ -1123,30 +1209,31 @@ fn edge_layout_keeps_collapsed_sources_and_diverted_sinks_at_opposite_edges() {
                 );
             }
         }
-        assert!((hub.height / station(1).port.height - 100. / 120.).abs() < 1e-9);
+        assert!((hub.height / station(1).port.height - 10. / 12.).abs() < 1e-9);
         assert_eq!(station(8).via.len(), (-left - 1) as usize);
         assert_eq!(graph.stations.len(), nodes.len() + 1);
     }
     draw(&mut flow, 150, 48, Theme::new(true));
-    let tax = flow.hits.iter().find(|h| h.id == 7).unwrap().text;
-    let savings = flow.hits.iter().find(|h| h.id == 12).unwrap().text;
-    assert_eq!(tax.x, savings.x);
-    let other = flow.hits.iter().find(|h| h.id == 8).unwrap().text;
-    let first_bar = other.right() + 1;
-    let last_bar = savings.x - 1;
+    let bypass = flow.hits.iter().find(|h| h.id == 7).unwrap().text;
+    let herbs = flow.hits.iter().find(|h| h.id == 12).unwrap().text;
+    assert_eq!(bypass.x, herbs.x);
+    let creek = flow.hits.iter().find(|h| h.id == 8).unwrap().text;
+    let first_bar = creek.right() + 1;
+    let last_bar = herbs.x - 1;
     let hub_x = last_bar - (last_bar - first_bar) / 3;
-    let tax_center = |x| {
+    let bypass_center = |x| {
         let mut rows = (flow.ribbons.area.y..flow.ribbons.area.bottom())
             .filter(|&y| flow.ribbons.at(Position::new(x, y)) == Some(&7));
-        let first = rows.next().expect("connected Tax ribbon");
+        let first = rows.next().expect("connected Bypass ribbon");
         (f64::from(first) + f64::from(rows.next_back().unwrap_or(first))) / 2.
     };
     let stage_width = last_bar - hub_x;
-    let rise = tax_center(hub_x - stage_width + 1) - tax_center(last_bar - 1);
-    let middle_rise = tax_center(hub_x - stage_width / 4) - tax_center(hub_x + stage_width / 4);
+    let rise = bypass_center(hub_x - stage_width + 1) - bypass_center(last_bar - 1);
+    let middle_rise =
+        bypass_center(hub_x - stage_width / 4) - bypass_center(hub_x + stage_width / 4);
     assert!(
         middle_rise > rise / 4.,
-        "Tax flattened at the pool: {middle_rise} of {rise}"
+        "Bypass flattened at the pool: {middle_rise} of {rise}"
     );
     let hit = (flow.ribbons.area.y..flow.ribbons.area.bottom())
         .map(|y| Position::new(hub_x, y))
@@ -1161,7 +1248,7 @@ fn edge_layout_keeps_collapsed_sources_and_diverted_sinks_at_opposite_edges() {
     flow.event(click, Instant::now());
     draw(&mut flow, 40, 24, Theme::new(true));
     assert!(flow.hits.iter().any(|h| h.id == 7));
-    assert_eq!(flow.copy_text().as_deref(), Some("Tax\t30"));
+    assert_eq!(flow.copy_text().as_deref(), Some("Bypass\t3"));
     assert_eq!(
         flow.event(Event::Action(Action::Accept, 1), Instant::now()),
         Outcome::Message(7)
@@ -1201,5 +1288,55 @@ fn long_diversions_fit_above_the_pool_without_crossing_each_other() {
                 assert!(second_top + second.port.height <= fixed.port.top + 1e-9);
             }
         }
+    }
+}
+
+#[test]
+#[ignore = "opt-in release measurement of geometry without rasterization"]
+fn measure_expanded_geometry() {
+    use std::hint::black_box;
+
+    let inlet = Node::new(0, "Inlet", "9", Some(9.))
+        .split_out(Some(8.), vec![Node::new(1, "Bypass", "1", Some(1.))]);
+    let mut beds = vec![Node::new(2, "Bed", "0.008", Some(0.008))];
+    for id in 3..=6 {
+        beds = vec![Node::new(id, "Line", "0.008", Some(0.008)).children(beds)];
+    }
+    beds.extend((7_u16..1_006).map(|id| {
+        if id.is_multiple_of(4) {
+            Node::new(id, "Bed", "?", None)
+        } else {
+            Node::new(id, "Bed", "0.008", Some(0.008))
+        }
+    }));
+    let inputs = [inlet];
+    let nodes = visible(&inputs, &beds, &[3, 4, 5, 6].into());
+    assert_eq!(nodes.len(), 1_006);
+    for aligned in [false, true] {
+        let build = || geometry::Geometry::new(black_box(nodes.as_slice()), 32, aligned);
+        let start = Instant::now();
+        let first = build();
+        let first_ns = start.elapsed().as_nanos();
+        let routes = first.stations.iter().map(|s| s.via.capacity());
+        let route_buffers = routes.clone().filter(|&capacity| capacity > 0).count();
+        let retained_bytes = first.stations.capacity() * size_of::<geometry::Station>()
+            + routes.sum::<usize>() * size_of::<(i32, geometry::Knot)>();
+        drop(first);
+        for _ in 0..5 {
+            black_box(build());
+        }
+        let warm_ns: Vec<_> = (0..21)
+            .map(|_| {
+                let start = Instant::now();
+                let graph = black_box(build());
+                let elapsed = start.elapsed().as_nanos();
+                drop(graph);
+                elapsed
+            })
+            .collect();
+        println!(
+            "aligned={aligned} first_ns={first_ns} warm_ns={warm_ns:?} \
+             route_buffers={route_buffers} retained_bytes={retained_bytes}"
+        );
     }
 }
