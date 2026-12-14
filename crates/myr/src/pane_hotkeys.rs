@@ -303,11 +303,11 @@ macro_rules! pane_set {
         const {
             $crate::pane_hotkeys::PaneSet::checked([
                 $($crate::pane_hotkeys::PaneDefinition::checked(
-                    $id, $title, $crate::pane_set!(@shortcut $($shortcut)?), concat!("Focus ", $title)
+                    $id, $title, $crate::pane_set!(@shortcut $($shortcut)?), ::core::concat!("Focus ", $title)
                 )),*
             ])
         }
     };
-    (@shortcut $shortcut:literal) => { Some($shortcut) };
-    (@shortcut) => { None };
+    (@shortcut $shortcut:literal) => { ::core::option::Option::Some($shortcut) };
+    (@shortcut) => { ::core::option::Option::None };
 }

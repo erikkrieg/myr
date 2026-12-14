@@ -1,4 +1,4 @@
-"""Check Myr feature sets serially, or run a standalone default consumer."""
+"""Check Myr feature sets serially, or run a standalone consumer."""
 
 import argparse
 from itertools import combinations
@@ -42,12 +42,16 @@ def matrix():
         raise SystemExit("Failed feature checks:\n" + "\n".join(failures))
 
 
-def consumer():
+def consumer(*, macros=False):
     with tempfile.TemporaryDirectory(prefix="myr-consumer-") as directory:
         app = Path(directory)
         (app / "src").mkdir()
-        shutil.copyfile(ROOT / "tools/consumer.rs", app / "src/main.rs")
+        source = "macro_consumer.rs" if macros else "consumer.rs"
+        shutil.copyfile(ROOT / "tools" / source, app / "src/main.rs")
         dependency = json.dumps(str(ROOT / "crates/myr"), ensure_ascii=False)
+        entry = f'myr = {{ path = {dependency} }}'
+        if macros:
+            entry = f'ui = {{ package = "myr", path = {dependency}, features = ["derive"] }}'
         (app / "Cargo.toml").write_text(f"""[workspace]
 
 [package]
@@ -57,7 +61,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-myr = {{ path = {dependency} }}
+{entry}
 """, encoding="utf-8")
         # Resolve only the disposable lock to add the consumer and prune workspace packages.
         shutil.copyfile(ROOT / "Cargo.lock", app / "Cargo.lock")
@@ -67,8 +71,9 @@ myr = {{ path = {dependency} }}
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("check", choices=["matrix", "consumer"])
-    if parser.parse_args().check == "matrix":
+    parser.add_argument("check", choices=["matrix", "consumer", "macro-consumer"])
+    check = parser.parse_args().check
+    if check == "matrix":
         matrix()
     else:
-        consumer()
+        consumer(macros=check == "macro-consumer")
