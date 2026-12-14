@@ -10,5 +10,5 @@ myr-language = { path = "../myr-language" }
 lsp-server = "0.7.9"
 lsp-types = "0.97"
 serde = { workspace = true }
-serde_json = "1"
+serde_json = "1.0.157"
 myr-layout = { path = "../myr-layout" }

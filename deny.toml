@@ -1,0 +1,6 @@
+[advisories]
+yanked = "deny"
+ignore = [
+    # The period picker exposes these date types publicly. See docs/dependencies.md.
+    { id = "RUSTSEC-2026-0543", reason = "Framework maintainers will resolve the optional date API before 2027-02-01" },
+]
