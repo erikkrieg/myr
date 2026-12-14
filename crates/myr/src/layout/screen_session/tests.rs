@@ -251,3 +251,89 @@ fn navigation_requires_the_host_to_finish_its_floating_task() {
     assert_eq!(session.visit, router.current_id());
     assert!(host.navigate(&mut session.focus, Action::Escape));
 }
+
+#[test]
+fn explicit_repeat_visits_keep_navigation_guards_and_independent_state() {
+    let config = configuration(true);
+    let mut router = Router::new(Location(1), &Catalog)
+        .unwrap()
+        .protect_history_with(|state| state == "pending");
+    let mut session = ScreenSession::new(&router, &config, setup).unwrap();
+    let host = PaneHost::default();
+    let opening = router.current_id();
+    router.current_mut().state = "halfway".into();
+    session.focus.focus(PaneId("details"));
+    assert!(
+        !session
+            .navigate(
+                &mut router,
+                ScreenNavigation::Goto(Location(1)),
+                &Catalog,
+                &config,
+                &host,
+                setup,
+            )
+            .unwrap()
+    );
+    assert!(
+        session
+            .visit(
+                &mut router,
+                Location(1),
+                &Catalog,
+                &config,
+                &host,
+                |_, _| Err("invalid setup".into())
+            )
+            .is_err()
+    );
+    assert!(
+        session
+            .visit(&mut router, Location(99), &Catalog, &config, &host, setup)
+            .is_err()
+    );
+    assert_eq!(router.current_id(), opening);
+    assert_eq!(router.history().count(), 1);
+    session
+        .visit(&mut router, Location(1), &Catalog, &config, &host, setup)
+        .unwrap();
+    let next = router.current_id();
+    assert_ne!(opening, next);
+    assert_eq!(router.current().state, "draft 1");
+    assert_eq!(session.focus.context().pane, PaneId("body"));
+    router.current_mut().state = "pending".into();
+    assert!(
+        session
+            .navigate(
+                &mut router,
+                ScreenNavigation::Back,
+                &Catalog,
+                &config,
+                &host,
+                setup
+            )
+            .unwrap()
+    );
+    assert_eq!(router.current_id(), opening);
+    assert_eq!(session.focus.context().pane, PaneId("details"));
+    assert_eq!(router.current().state, "halfway");
+    assert!(
+        session
+            .visit(&mut router, Location(1), &Catalog, &config, &host, setup)
+            .is_err()
+    );
+    assert!(
+        session
+            .navigate(
+                &mut router,
+                ScreenNavigation::Forward,
+                &Catalog,
+                &config,
+                &host,
+                setup
+            )
+            .unwrap()
+    );
+    assert_eq!(router.current_id(), next);
+    assert_eq!(router.current().state, "pending");
+}

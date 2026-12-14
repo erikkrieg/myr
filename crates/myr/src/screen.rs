@@ -143,6 +143,8 @@ impl<R: Route, State> Router<R, State> {
     pub fn title(&self, catalog: &impl ScreenCatalog<Route = R, State = State>) -> String {
         catalog.title(self.current().route(), &self.current().state)
     }
+    /// Load a new visit only if the destination differs from the current route.
+    /// See [`visit`](Self::visit) for explicit repeat visits.
     pub fn goto(
         &mut self,
         route: R,
@@ -151,6 +153,16 @@ impl<R: Route, State> Router<R, State> {
         if self.current().route() == &route {
             return Ok(false);
         }
+        self.visit(route, catalog)?;
+        Ok(true)
+    }
+    /// Load an independent visit, including to the current route. A protected
+    /// forward branch or a load error leaves the current visit intact.
+    pub fn visit(
+        &mut self,
+        route: R,
+        catalog: &impl ScreenCatalog<Route = R, State = State>,
+    ) -> Result<(), String> {
         self.check_retention()?;
         let screen = Self::load(route, catalog)?;
         self.history.visit(screen);
@@ -158,7 +170,7 @@ impl<R: Route, State> Router<R, State> {
             self.history
                 .retain_recent(limit, |screen| (self.protected)(&screen.state));
         }
-        Ok(true)
+        Ok(())
     }
     /// Root-to-current routes, independent of the sequence of visits.
     pub fn ancestry(

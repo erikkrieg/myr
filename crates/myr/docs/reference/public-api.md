@@ -25,6 +25,16 @@ Keep `#[widget]` on the delegate field.
 The `myr-lsp` executable and Neovim plugin install separately. `myr-neovim`
 embeds syntax assets for the configuration editor.
 
+## Navigation and history
+
+`Router::goto` and `ScreenNavigation::Goto` leave the current route in place
+when its parameters match. For a meaningful return to the same destination,
+such as revisiting a heading after scrolling, call `Router::visit` or
+`ScreenSession::visit` once the host has ruled out a no-op. Back restores the
+previous visit's state. Both paths check protected forward entries and apply
+the configured history limit. A configured host passes its existing pane
+host and setup closure so layout and focus are validated before navigation.
+
 ## State and validation
 
 | Entry point | Caller contract |

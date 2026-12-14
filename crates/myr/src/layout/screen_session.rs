@@ -100,6 +100,38 @@ impl ScreenSession {
             saved_focus: BTreeMap::new(),
         })
     }
+    fn check_navigation(&self, host: &PaneHost<()>) -> Result<(), String> {
+        if host.floating().is_some() {
+            return Err("Close the floating pane before navigating".into());
+        }
+        if self.input.captured_pointer().is_some() {
+            return Err("Finish or cancel the pointer gesture before navigating".into());
+        }
+        Ok(())
+    }
+
+    /// Open a fresh visit even if the destination equals the current route.
+    ///
+    /// Use this when the current visit has moved away from its initial state,
+    /// for example after scrolling away from a linked heading. The host decides
+    /// when the move is meaningful. The same preparation and retention guards
+    /// apply as in [`navigate`](Self::navigate).
+    pub fn visit<R: Route, S>(
+        &mut self,
+        router: &mut Router<R, S>,
+        route: R,
+        catalog: &impl ScreenCatalog<Route = R, State = S>,
+        config: &Configuration,
+        host: &PaneHost<()>,
+        setup: impl FnOnce(&R, &ResolvedScreen) -> Result<ScreenSetup, String>,
+    ) -> Result<(), String> {
+        self.check_navigation(host)?;
+        let prepared = Prepared::new(&route, config, None, setup)?;
+        router.visit(route, catalog)?;
+        self.activate(router, prepared);
+        Ok(())
+    }
+
     /// Prepare layout, focus and bindings before changing history. A failed setup
     /// or catalog load leaves the current visit and UI state intact. The host must
     /// close or guard a floating task and cancel captured pointer input first.
@@ -112,45 +144,36 @@ impl ScreenSession {
         host: &PaneHost<()>,
         setup: impl FnOnce(&R, &ResolvedScreen) -> Result<ScreenSetup, String>,
     ) -> Result<bool, String> {
-        let destination = match &navigation {
-            ScreenNavigation::Goto(route) if route == router.current().route() => return Ok(false),
-            ScreenNavigation::Goto(route) => Some((None, route.clone())),
+        let destination = match navigation {
+            ScreenNavigation::Goto(route) if &route == router.current().route() => {
+                return Ok(false);
+            }
+            ScreenNavigation::Goto(route) => {
+                return self
+                    .visit(router, route, catalog, config, host, setup)
+                    .map(|()| true);
+            }
             ScreenNavigation::Back => router
                 .history()
                 .take_while(|e| !e.is_current)
                 .last()
-                .map(|e| (Some(e.id), e.screen.route().clone())),
+                .map(|e| (e.id, e.screen.route())),
             ScreenNavigation::Forward => router
                 .history()
                 .skip_while(|e| !e.is_current)
                 .nth(1)
-                .map(|e| (Some(e.id), e.screen.route().clone())),
+                .map(|e| (e.id, e.screen.route())),
             ScreenNavigation::Jump(id) => router
                 .history()
-                .find(|e| e.id == *id && !e.is_current)
-                .map(|e| (Some(e.id), e.screen.route().clone())),
+                .find(|e| e.id == id && !e.is_current)
+                .map(|e| (e.id, e.screen.route())),
         };
         let Some((id, route)) = destination else {
             return Ok(false);
         };
-        if host.floating().is_some() {
-            return Err("Close the floating pane before navigating".into());
-        }
-        if self.input.captured_pointer().is_some() {
-            return Err("Finish or cancel the pointer gesture before navigating".into());
-        }
-        let prepared = Prepared::new(
-            &route,
-            config,
-            id.and_then(|id| self.saved_focus.get(&id)),
-            setup,
-        )?;
-        let moved = match navigation {
-            ScreenNavigation::Goto(route) => router.goto(route, catalog)?,
-            ScreenNavigation::Back => router.back(),
-            ScreenNavigation::Forward => router.forward(),
-            ScreenNavigation::Jump(id) => router.jump(id),
-        };
+        self.check_navigation(host)?;
+        let prepared = Prepared::new(route, config, self.saved_focus.get(&id), setup)?;
+        let moved = router.jump(id);
         if moved {
             self.activate(router, prepared);
         }
