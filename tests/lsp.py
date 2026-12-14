@@ -139,7 +139,8 @@ try:
     send('textDocument/didClose', dict(textDocument=dict(uri=uri)))
     assert receive()['params']['diagnostics'] == []
     shutdown()
-    process = start('--catalog', str(Path(__file__).with_name('completion.catalog.json')))
+    catalog = Path(__file__).resolve().parents[1] / 'crates/myr-lsp/tests/fixtures/completion.catalog.json'
+    process = start('--catalog', str(catalog))
     initialize()
     completion_checks()
     shutdown()

@@ -54,7 +54,7 @@ vim.api.nvim_buf_set_name(buf, vim.fn.tempname() .. '.myr')
 vim.bo[buf].filetype = 'myr'
 document = { uri = vim.uri_from_bufnr(buf) }
 local server = vim.fn.fnamemodify(arg[1], ':p')
-local catalog = source .. '/../../tests/completion.catalog.json'
+local catalog = source .. '/../../crates/myr-lsp/tests/fixtures/completion.catalog.json'
 vim.api.nvim_buf_set_lines(buf, 0, -1, false, { '' })
 local received
 local id = assert(vim.lsp.start({

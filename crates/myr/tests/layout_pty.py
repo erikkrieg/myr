@@ -706,16 +706,16 @@ end })
 
 
 def floating_editor_workflow(binary, artifacts, width=120, plain=False):
-    import json
     import shlex
+    import subprocess
     import time
+    python = [sys.executable, "-I", "-B", "-S"]
     fixture = Path(__file__).resolve().parents[1] / "src/editor/external/fake_mux.py"
     for backend in ("zellij", "rex", "fallback"):
         with TemporaryDirectory(prefix="layout-floating-") as directory:
             root = Path(directory)
             cli = root / "multiplexer"
-            cli.write_text(fixture.read_text())
-            cli.chmod(0o700)
+            subprocess.run([*python, fixture, "--install", cli], check=True)
             if backend == "fallback":
                 (root / "reject").touch()
             config = root / "user.myr"
@@ -738,7 +738,7 @@ sys.exit(7)
             env = {"TUI_EDITOR_MODE":"auto", "TUI_ZELLIJ":str(cli), "TUI_REX":str(cli),
                    "TMUX":None, "ZELLIJ_SESSION_NAME":None, "ZELLIJ_PANE_ID":None,
                    "REX_SESSION":None, "REX_BLOCK":None,
-                   "EDITOR":shlex.join([sys.executable, str(editor), str(root)])}
+                   "EDITOR":shlex.join([*python, str(editor), str(root)])}
             if backend == "rex":
                 env.update(REX_SESSION="session:test", REX_BLOCK="block:origin")
             else:

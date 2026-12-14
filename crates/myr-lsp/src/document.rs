@@ -812,7 +812,7 @@ mod tests {
         Arc::new(
             Catalog::read(concat!(
                 env!("CARGO_MANIFEST_DIR"),
-                "/../../tests/completion.catalog.json"
+                "/tests/fixtures/completion.catalog.json"
             ))
             .unwrap(),
         )

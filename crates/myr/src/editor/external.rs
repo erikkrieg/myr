@@ -352,11 +352,32 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     fn fixture() -> (tempfile::TempDir, PathBuf) {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
         let cli = dir.path().join("fake multiplexer");
-        fs::write(&cli, include_str!("external/fake_mux.py")).unwrap();
-        fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
+        let script = dir.path().join("fake_mux.py");
+        fs::write(&script, include_str!("external/fake_mux.py")).unwrap();
+        let python = env::var_os("MYR_TEST_PYTHON").unwrap_or_else(|| "python3".into());
+        let status = Command::new(python)
+            .args(["-I", "-B", "-S"])
+            .arg(script)
+            .arg("--install")
+            .arg(&cli)
+            .status()
+            .expect("Set MYR_TEST_PYTHON or put python3 on PATH");
+        assert!(status.success(), "Failed to install fake multiplexer");
         (dir, cli)
+    }
+    fn test_editor(root: &Path, program: &str) -> Command {
+        let mut command = Command::new(program);
+        command
+            .current_dir(root)
+            .env("HOME", root)
+            .env_remove("BASH_ENV")
+            .env_remove("ENV");
+        command
     }
     fn target(cli: PathBuf, rex: bool) -> Target {
         if rex {
@@ -375,11 +396,26 @@ mod tests {
         }
     }
     #[test]
+    fn fake_multiplexer_keeps_its_interpreter_without_python_on_the_host_path() {
+        let (dir, cli) = fixture();
+        let output = Command::new(cli)
+            .args(["--autostart=false", "whoami", "--json"])
+            .env_clear()
+            .env("HOME", dir.path())
+            .env("PATH", dir.path())
+            .env("PYTHONHOME", dir.path())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let identity: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(identity["host_id"], "local-test");
+    }
+    #[test]
     fn editors_preserve_arguments_environment_and_nonzero_exit_without_relaunching() {
         for rex in [false, true] {
             let (dir, cli) = fixture();
             let file = dir.path().join("draft ' $(not-a-command).json5");
-            let mut command = Command::new("/bin/sh");
+            let mut command = test_editor(dir.path(), "sh");
             command
                 .args([
                     "-c",
@@ -424,11 +460,13 @@ mod tests {
         .unwrap();
         assert_eq!(temp_dir.as_ref(), Some(&host_temp));
         let file = dir.path().join("editor-environment");
-        let mut command = Command::new("/bin/sh");
+        let app_temp = dir.path().join("app-temp");
+        fs::create_dir(&app_temp).unwrap();
+        let mut command = test_editor(dir.path(), "sh");
         command
             .args(["-c", r#"printf '%s' "$TMPDIR" > "$1""#, "editor"])
             .arg(&file)
-            .env("TMPDIR", "app-temp");
+            .env("TMPDIR", &app_temp);
         let control = Control::new(&command).unwrap();
         let pane = Target::Zellij {
             cli,
@@ -440,7 +478,8 @@ mod tests {
         .unwrap();
         fs::write(control.path.join("go"), "").unwrap();
         assert!(wait(control, pane, &flag).unwrap().success());
-        assert_eq!(fs::read_to_string(file).unwrap(), "app-temp");
+        let editor_temp = fs::read_to_string(file).unwrap();
+        assert_eq!(editor_temp, app_temp.to_str().unwrap());
         assert!(dir.path().join("closed").exists());
         let temps: Vec<Option<PathBuf>> = fs::read_to_string(dir.path().join("temp-dirs"))
             .unwrap()
@@ -482,11 +521,12 @@ mod tests {
         let (dir, cli) = fixture();
         fs::write(dir.path().join("reject"), "").unwrap();
         let file = dir.path().join("must-not-run");
-        let mut command = Command::new("/usr/bin/touch");
+        let mut command = test_editor(dir.path(), "touch");
         command.arg(&file);
         let control = Control::new(&command).unwrap();
         let flag = AtomicBool::new(false);
         assert!(target(cli, false).open(&control, &flag).is_err());
+        assert!(dir.path().join("pid").is_file());
         drop(control);
         thread::sleep(Duration::from_millis(200));
         assert!(!file.exists());
@@ -495,7 +535,7 @@ mod tests {
     fn cancellation_closes_only_the_owned_editor_pane() {
         for rex in [false, true] {
             let (dir, cli) = fixture();
-            let control = Control::new(Command::new("/bin/sleep").arg("60")).unwrap();
+            let control = Control::new(test_editor(dir.path(), "sleep").arg("60")).unwrap();
             let flag = AtomicBool::new(false);
             let pane = target(cli, rex).open(&control, &flag).unwrap();
             fs::write(control.path.join("go"), "").unwrap();
@@ -516,7 +556,7 @@ mod tests {
                 fs::write(root.join("probe"), mode).unwrap();
                 let draft = root.join("draft");
                 let release = root.join("release");
-                let mut editor = Command::new("/bin/sh");
+                let mut editor = test_editor(root, "sh");
                 editor
                     .args([
                         "-c",
@@ -571,7 +611,7 @@ mod tests {
         for rex in [false, true] {
             let (dir, cli) = fixture();
             fs::write(dir.path().join("simulated"), "").unwrap();
-            let control = Control::new(&Command::new("/bin/true")).unwrap();
+            let control = Control::new(&test_editor(dir.path(), "true")).unwrap();
             let flag = AtomicBool::new(false);
             let pane = target(cli, rex).open(&control, &flag).unwrap();
             fs::write(dir.path().join("probe"), "exited").unwrap();
@@ -588,7 +628,7 @@ mod tests {
                 for cancel in [false, true] {
                     let (dir, cli) = fixture();
                     fs::write(dir.path().join("simulated"), "").unwrap();
-                    let control = Control::new(&Command::new("/bin/true")).unwrap();
+                    let control = Control::new(&test_editor(dir.path(), "true")).unwrap();
                     let flag = AtomicBool::new(false);
                     let pane = target(cli, rex).open(&control, &flag).unwrap();
                     assert_eq!(pane.probe(&flag), Probe::Running);
@@ -609,14 +649,22 @@ mod tests {
     }
     #[test]
     fn completion_never_mutates_the_original_command_for_suspend() {
-        let mut command = Command::new("/bin/echo");
+        let dir = tempfile::tempdir().unwrap();
+        let cwd = dir.path().join("editor cwd");
+        fs::create_dir(&cwd).unwrap();
+        let mut command = Command::new("echo");
         command
             .arg("a b")
             .env("EDITOR_TEST", "yes")
-            .current_dir("/private/tmp");
+            .current_dir(&cwd);
         let control = Control::new(&command).unwrap();
-        assert_eq!(command.get_program(), "/bin/echo");
+        assert_eq!(command.get_program(), "echo");
         assert_eq!(command.get_args().collect::<Vec<_>>(), ["a b"]);
+        let (key, value) = command.get_envs().next().unwrap();
+        assert_eq!(key, "EDITOR_TEST");
+        assert_eq!(value.unwrap(), "yes");
+        assert_eq!(command.get_current_dir(), Some(cwd.as_path()));
+        assert_eq!(control.cwd, fs::canonicalize(cwd).unwrap());
         assert!(control.cwd.is_absolute());
     }
     #[test]
@@ -624,7 +672,7 @@ mod tests {
     fn installed_multiplexer_runs_and_closes_a_floating_editor() {
         let directory = tempfile::tempdir().unwrap();
         let file = directory.path().join("edited file");
-        let mut command = Command::new("/bin/sh");
+        let mut command = test_editor(directory.path(), "sh");
         command
             .args(["-c", "printf 'edited' > \"$1\"; sleep 1; exit 7", "editor"])
             .arg(&file);

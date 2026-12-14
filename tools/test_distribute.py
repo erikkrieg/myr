@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import tarfile
 import tempfile
 import subprocess
@@ -74,10 +75,12 @@ class DistributionTests(DistributionFixture):
             root = Path(temp)
             revision = distribute.commit("HEAD")
             version = distribute.identity(revision)["version"]
+            shell = shutil.which("sh")
+            self.assertIsNotNone(shell, "The synthetic tool binaries require sh on PATH")
             binaries = []
             for name in ["myr-lsp", "myr-config"]:
                 binary = root / name
-                binary.write_text(f"#!/bin/sh\nprintf '%s\\n' '{name} {version} ({revision}; catalog 7)'\n")
+                binary.write_text(f"#!{shell}\nprintf '%s\\n' '{name} {version} ({revision}; catalog 7)'\n")
                 binary.chmod(0o755)
                 binaries.append(binary)
             destination = root / "tools"
@@ -90,7 +93,7 @@ class DistributionTests(DistributionFixture):
             })
             for name,digest in metadata["sha256"].items():
                 self.assertEqual(hashlib.sha256((destination / name).read_bytes()).hexdigest(),digest)
-            binaries[0].write_text("#!/bin/sh\necho mismatched\n")
+            binaries[0].write_text(f"#!{shell}\necho mismatched\n")
             with self.assertRaises(ValueError):
                 distribute.export_tools(root / "bad", revision, *binaries, "synthetic-target")
             self.assertFalse((root / "bad").exists())
