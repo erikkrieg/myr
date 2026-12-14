@@ -71,18 +71,34 @@ sys.exit(result.returncode)
 """
 
 
-def signal_group(pid, sig):
-    # A Darwin group exiting with its PTY can briefly report EPERM before ESRCH.
+def _owns_group(process):
+    # Darwin can report EPERM while our exited leader is still a zombie.
+    if process.poll() is None:
+        return True
+    # Surviving descendants keep the group ID reserved. A new process at
+    # the reaped leader's PID means the original group is gone.
+    try:
+        os.getpgid(process.pid)
+    except ProcessLookupError:
+        os.killpg(process.pid, 0)
+        return True
+    return False
+
+
+def signal_group(process, sig):
     for delay in (0.01, 0.04, None):
         try:
-            os.killpg(pid, sig)
-            return
+            if not _owns_group(process):
+                return False
+            os.killpg(process.pid, sig)
+            return True
         except ProcessLookupError:
-            return
+            return False
         except PermissionError:
             if delay is None or sys.platform != "darwin":
                 raise
             time.sleep(delay)
+
 
 class Session:
     def __init__(self, binary, width=120, args=(), env_overrides=None, mouse=True, height=34):
@@ -203,20 +219,26 @@ class Session:
         if self._closed:
             return
         self._closed = True
+        failure = sys.exc_info()[1]
         try:
             # A full PTY output buffer can block process exit even after SIGKILL.
             for fd in (self.master, self.slave):
                 if fd is not None:
                     os.close(fd)
             if self.process is not None:
-                signal_group(self.process.pid, signal.SIGTERM)
+                sent_term = signal_group(self.process, signal.SIGTERM)
                 try:
                     self.process.wait(3)
                 except subprocess.TimeoutExpired:
-                    signal_group(self.process.pid, signal.SIGKILL)
+                    signal_group(self.process, signal.SIGKILL)
                     self.process.wait(3)
                 finally:
-                    signal_group(self.process.pid, signal.SIGKILL)
+                    if sent_term:
+                        signal_group(self.process, signal.SIGKILL)
+        except PermissionError as error:
+            if failure is not None:
+                raise failure from error
+            raise
         finally:
             self._home.cleanup()
             if self._measurement is not None:
