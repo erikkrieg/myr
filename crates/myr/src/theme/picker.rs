@@ -17,7 +17,8 @@ use ratatui::{
     layout::Rect,
     widgets::{Paragraph, Wrap},
 };
-use std::time::Instant;
+use std::{path::Path, time::Instant};
+use unicode_width::UnicodeWidthStr;
 
 pub fn theme_action() -> ActionDefinition {
     ActionDefinition::new(Action::Custom("theme"), "Preview and choose a theme")
@@ -77,13 +78,27 @@ impl ThemePickerResult {
     }
 }
 
+struct PickerError {
+    details: String,
+    summary: Option<String>,
+}
+
+impl PickerError {
+    fn for_width(&self, width: u16) -> &str {
+        if self.details.width() > usize::from(width) {
+            return self.summary.as_deref().unwrap_or(&self.details);
+        }
+        &self.details
+    }
+}
+
 /// Choice focus previews a palette; cancellation restores the exact opening snapshot.
 /// The host applies messages to its theme and refreshes any cached styled content.
 pub struct ThemePicker {
     dialog: ChoiceDialog<String>,
     choices: Vec<ThemeChoice>,
     original: ThemeSelection,
-    error: Option<String>,
+    error: Option<PickerError>,
     palette: PalettePreview,
 }
 pub const THEMES: PaneId = PaneId("themes");
@@ -148,7 +163,7 @@ impl ThemePicker {
         self.dialog.picker.rows.current().map(String::as_str)
     }
     pub fn error(&self) -> Option<&str> {
-        self.error.as_deref()
+        self.error.as_ref().map(|error| error.details.as_str())
     }
     /// The lowest measurable accent contrast in the selected theme; never blocks acceptance.
     pub fn warning(&self) -> Option<String> {
@@ -172,7 +187,10 @@ impl ThemePicker {
     }
     /// Keep the picker open when the host cannot save an accepted choice.
     pub fn set_error(&mut self, error: impl Into<String>) {
-        self.error = Some(error.into());
+        self.error = Some(PickerError {
+            details: error.into(),
+            summary: None,
+        });
     }
     pub fn render_floating(&mut self, frame: &mut Frame, theme: Theme) {
         let area = pane::clear_overlay(
@@ -198,7 +216,20 @@ impl ThemePicker {
                 theme: *theme,
             }),
             Err(error) => {
-                self.error = Some(error.to_string());
+                let source = &error.source;
+                let summary = Path::new(&source.name).file_name().map(|name| {
+                    format!(
+                        "{}:{}:{}\n{}",
+                        name.to_string_lossy(),
+                        source.line,
+                        source.column,
+                        error.message
+                    )
+                });
+                self.error = Some(PickerError {
+                    details: error.to_string(),
+                    summary,
+                });
                 None
             }
         }
@@ -248,8 +279,8 @@ impl Widget for ThemePicker {
     fn render(&mut self, frame: &mut Frame, mut view: View) {
         let notice = self
             .error
-            .clone()
-            .map(|text| (text, Role::Negative))
+            .as_ref()
+            .map(|error| (error.for_width(view.area.width).to_owned(), Role::Negative))
             .or_else(|| self.warning().map(|text| (text, Role::Warning)));
         if let Some((text, role)) = notice {
             let height = view.area.height.min(3);
@@ -261,7 +292,9 @@ impl Widget for ThemePicker {
             );
             view.area.height -= height;
             frame.render_widget(
-                Paragraph::new(view.theme.line(text, role)).wrap(Wrap { trim: false }),
+                Paragraph::new(text)
+                    .style(view.theme.style(role))
+                    .wrap(Wrap { trim: false }),
                 area,
             );
         }

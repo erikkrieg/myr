@@ -633,6 +633,34 @@ mod picker {
         );
     }
     #[test]
+    fn long_palette_paths_keep_the_filename_and_reason_in_view() {
+        let path = format!("{}missing.json5", "directory/".repeat(40));
+        let mut source = myr::layout::Source::rust(&path);
+        source.line = 7;
+        source.column = 5;
+        let error = myr::layout::Error::new(&source, "Unknown palette entry")
+            .related(&myr::layout::Source::rust("settings.myr"));
+        let details = error.to_string();
+        let mut choices = ThemeChoice::builtins(true);
+        choices.push(ThemeChoice {
+            name: "broken".into(),
+            description: "Custom file".into(),
+            theme: Err(error),
+        });
+        let mut picker = ThemePicker::new(choices, opening()).unwrap();
+        assert_eq!(key(&mut picker, KeyCode::Char('G')), Outcome::Handled);
+        for width in [40, 80, 140] {
+            let buffer = palette_buffer(&mut picker, opening().theme, width, 24);
+            let text = buffer_text(&buffer);
+            assert!(text.contains("missing.json5:7:5"), "{text}");
+            assert!(text.contains("Unknown palette entry"), "{text}");
+            assert_eq!(picker.error(), Some(details.as_str()));
+        }
+        picker.set_error("Cannot save current theme");
+        let buffer = palette_buffer(&mut picker, opening().theme, 80, 24);
+        assert!(buffer_text(&buffer).contains("Cannot save current theme"));
+    }
+    #[test]
     fn clicking_a_theme_previews_it_and_unavailable_files_cannot_be_accepted() {
         let mut choices = ThemeChoice::builtins(true);
         choices.push(ThemeChoice {
