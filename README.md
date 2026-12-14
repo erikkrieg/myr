@@ -22,7 +22,8 @@
 [Configuration](crates/myr/docs/layout.md) ·
 [Themes & colors](crates/myr/docs/reference/palettes.md) ·
 [Demos](crates/myr/docs/playground.md) ·
-[Contributing](docs/contributing.md)
+[Changes](CHANGELOG.md) ·
+[Contributing](CONTRIBUTING.md)
 
 </div>
 
@@ -34,40 +35,41 @@ live reload. Your application owns its data and decides what user actions mean.
 
 ## Quickstart
 
-**Build a small profile editor in your own Rust app.** Navigate in Normal mode,
-type in Insert mode, and apply changes with `:w`. A `.myr` file defines the pane
-and its place on the screen.
+**Build a profile editor in your own Rust app.** Change Ada's team, apply the
+edit with `:w`, then switch themes by adding one line to a `.myr` file.
 
-You need Rust 1.90+ and an interactive terminal. Myr is currently private: your
-GitHub SSH identity must have access to `erikkrieg/myr`.
+Use an interactive terminal with **Rust 1.90+**, Cargo and Git. You can start
+without a Myr checkout.
 
-For a Nix-provided Rust toolchain, enter the consumer shell from any directory:
+<details>
+<summary>Get Rust and Git with Nix (optional)</summary>
+
+With flakes enabled, enter this shell and run the steps below inside it.
 
 ```sh
-nix develop 'git+ssh://git@github.com/erikkrieg/myr?ref=main#app'
+nix develop 'git+https://github.com/erikkrieg/myr.git?ref=main#app'
 ```
 
-This requires Nix with flakes enabled. It provides Rust and Git without a Myr
-checkout. If you already have Rust, skip the shell and run
-`export CARGO_NET_GIT_FETCH_WITH_CLI=true` so Cargo uses your configured SSH authentication.
+</details>
 
-Create your application:
+Create a new Rust app.
 
 ```sh
 cargo new hello-myr
 cd hello-myr
 ```
 
-Add Myr from `main` to `Cargo.toml`:
+Append this table to `Cargo.toml`. The only feature you need is `layout-config`.
 
 ```toml
 [dependencies.myr]
-git = "ssh://git@github.com/erikkrieg/myr.git"
+git = "https://github.com/erikkrieg/myr.git"
 branch = "main"
+default-features = false
 features = ["layout-config"]
 ```
 
-Create `src/app.myr`:
+Create `src/app.myr` to put one pane on the home screen.
 
 ```text
 pane profile {
@@ -77,8 +79,9 @@ pane profile {
 screen home [profile]
 ```
 
-Replace `src/main.rs` with the complete application below. It uses Myr's form
-controller for editing and keeps the saved values in application state.
+Expand the program below and replace `src/main.rs` with it. The form matches
+the [starter example](crates/myr/examples/starter/main.rs). Myr handles editing,
+and your app keeps the saved values in memory.
 
 <details>
 <summary><strong>Complete src/main.rs</strong></summary>
@@ -104,6 +107,7 @@ const TEAM: PaneId = PaneId("team");
 const APPLY: PaneId = PaneId("apply");
 
 struct App {
+    theme: Theme,
     screen: ResolvedScreen,
     form: FormSession,
     saved: String,
@@ -131,6 +135,7 @@ impl App {
         ])?
         .with_submit(Button::new(APPLY, "apply", 'a')?)?;
         Ok(Self {
+            theme: config.theme(std::env::var_os("NO_COLOR").is_none()),
             screen: config.screen("home").ok_or("Missing home screen")?.clone(),
             form: FormSession::new(form, APPLY, 'a')?,
             saved: "Saved: Ada · platform".into(),
@@ -140,9 +145,13 @@ impl App {
 }
 
 impl Application for App {
+    fn theme(&self) -> Theme {
+        self.theme
+    }
+
     fn draw(&mut self, frame: &mut Frame) {
         let area = frame.area();
-        let theme = Theme::new(std::env::var_os("NO_COLOR").is_none());
+        let theme = self.theme;
         let Ok(targets) = self.screen.layout().select(area.as_size()).targets(area) else {
             frame.render_widget(Paragraph::new("Resize to at least 28 × 12"), area);
             return;
@@ -205,28 +214,29 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 </details>
 
-Run it:
+Run the editor from `hello-myr`.
 
 ```sh
 cargo run
 ```
 
-The **profile** pane opens in **NORMAL** mode with a name, a team, and an apply
-button. Its footer shows **Saved: Ada · platform**.
+The **profile** pane opens in **NORMAL** mode with **name** focused. Its footer
+shows **Saved: Ada · platform**.
 
 | Try | What happens |
 | --- | --- |
 | `j`, then `i` | Focus **team**, then enter **INSERT** mode |
-| `Ctrl-u`, then type `jupiter` | Replace the team; `j` now types text instead of moving focus |
+| `Ctrl-u`, then type `jupiter` | The team changes. The footer still says **platform** |
 | `Esc` | Return to Normal mode, keeping the draft |
-| `:w`, then `Enter` | Apply the draft; the footer becomes **Saved: Ada · jupiter** |
+| `:w`, then `Enter` | Apply the draft. The footer becomes **Saved: Ada · jupiter** |
 | `q` | Quit from Normal mode |
 
-This example saves in memory; values reset on restart. To customize the frame,
-change `title` in `src/app.myr` and run `cargo run` again. The embedded configuration rebuilds with your app.
+Add `app { theme: 'paper' }` as the first line of `src/app.myr` and run
+`cargo run` again. With color enabled, look for a warm light background and a
+purple border. The footer is back to **Saved: Ada · platform** after restarting.
 
-**Continue:** [Your first Myr app](crates/myr/docs/getting-started.md) walks through
-the mode changes, the layout connection, and where your save logic belongs.
+[Your first Myr app](crates/myr/docs/getting-started.md) walks through the
+mode changes, how the layout works and where your save logic belongs.
 
 ## Build with Myr
 
@@ -238,8 +248,8 @@ the mode changes, the layout connection, and where your save logic belongs.
 | [Background work](crates/myr/docs/concepts/background-work.md) | Keep the UI responsive while your app loads and saves data |
 
 > [!IMPORTANT]
-> **Your app owns its data.** Myr handles presentation and interaction; your app
-> supplies models, queries, validation, and persistence. Multiple panes can share
+> **Your app owns its data.** Myr handles presentation and interaction. Your app
+> supplies models, queries, validation and persistence. Multiple panes can share
 > one model.
 
 Use the [guide index](crates/myr/docs/guide.md) to find an interaction, or
@@ -248,9 +258,9 @@ Check [compatibility](docs/releases.md) when updating your dependency.
 
 ## Configure with .myr
 
-The quickstart embeds `.myr` as application defaults: JSON5 settings describe the
-pane, and `[profile]` places it in a screen grid. Rust supplies the widget and
-its behavior.
+The quickstart embeds `.myr` as application defaults. JSON5 settings describe
+the pane, and `[profile]` places it in a screen grid. Rust supplies the widget
+and its behavior.
 
 Apps can also load user overrides so people can rearrange screens and change
 exposed settings while the app runs. Start with
@@ -262,25 +272,38 @@ are available for editing `.myr` files.
 
 ## Explore the demos
 
-Try the workbench pictured above without a manual checkout:
+Try the workbench pictured above with Nix and flakes enabled.
 
 ```sh
-nix run 'git+ssh://git@github.com/erikkrieg/myr?ref=main#demo-showcase'
+nix run 'git+https://github.com/erikkrieg/myr.git?ref=main#demo-showcase'
 ```
 
-The first run builds the demo if it is not cached. Demos use synthetic data and
-are optional; [the demo guide](crates/myr/docs/playground.md) covers interactions
-and the other available examples.
+The first run builds the demo if it is not cached. Demos use synthetic data.
+The [demo guide](crates/myr/docs/playground.md) covers interactions and the
+other available examples.
 
 ## Contribute
 
-Working on Myr itself? The [contributor guide](docs/contributing.md) covers the
-source checkout, development shell, `just` commands, examples, and focused tests.
-See the [workspace map](docs/architecture.md) for package boundaries and
-[distribution maintenance](docs/distributions.md) for releases and editor packaging.
+Start with the [contributor guide](CONTRIBUTING.md) and
+[code of conduct](CODE_OF_CONDUCT.md). For questions, see [Support](SUPPORT.md).
+To report a vulnerability, follow the [security policy](SECURITY.md).
+
+To run the same profile editor from a source checkout, clone Myr and run the
+[starter example](crates/myr/examples/starter).
+
+```sh
+git clone https://github.com/erikkrieg/myr.git
+cd myr
+cargo run --locked -p myr --no-default-features --features layout-config --example starter
+```
+
+[Development setup and tests](docs/contributing.md) ·
+[Workspace map](docs/architecture.md) ·
+[Distribution maintenance](docs/distributions.md)
 
 ## License
 
-Copyright © 2026 Erik Krieg. Choose either the [MIT License](LICENSE-MIT) or
-[Apache License 2.0](LICENSE-APACHE) for first-party code, examples and
-documentation. [Third-party notices](THIRD_PARTY.md) apply separately.
+Copyright © 2026 Erik Krieg. First-party code, examples and documentation use
+`MIT OR Apache-2.0`. Choose the [MIT License](LICENSE-MIT) or
+[Apache License 2.0](LICENSE-APACHE). [Third-party notices](THIRD_PARTY.md)
+apply separately.

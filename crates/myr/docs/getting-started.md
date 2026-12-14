@@ -8,44 +8,33 @@
 - [Before you start](#before-you-start)
 - [1. Create your application](#1-create-your-application)
 - [2. Define the pane and screen](#2-define-the-pane-and-screen)
-- [3. Connect a form](#3-connect-a-form)
-- [4. Navigate, edit, and apply](#4-navigate-edit-and-apply)
-- [5. Customize the pane](#5-customize-the-pane)
+- [3. Run the profile editor](#3-run-the-profile-editor)
+- [4. Edit and apply a draft](#4-edit-and-apply-a-draft)
+- [5. Try the Paper theme](#5-try-the-paper-theme)
 - [Build on it](#build-on-it)
 
 </details>
 
-**Build a small profile editor in your own Rust project.** You will use Normal,
-Insert, and Command modes, configure the pane in `.myr`, and handle the form's
-save action in your application.
+**Build a profile editor in your own Rust project.** Change Ada's team from
+`platform` to `jupiter`. Watch the team field and the saved value in the
+footer below. They'll match once you apply the draft.
 
-![Profile editor with the team field in Insert mode and saved values in the footer.](../../../docs/assets/starter.png)
+![The profile editor in Insert mode. The team field says jupiter while the saved team is still platform.](../../../docs/assets/starter.png)
 
 ## Before you start
 
-You need basic Rust knowledge, an interactive terminal, and Rust 1.90 or later.
-Myr is private; your GitHub SSH identity needs access to `erikkrieg/myr`.
-
-The consumer Nix shell supplies Rust and Git. From the directory where you keep
-your projects, run:
-
-```sh
-nix develop 'git+ssh://git@github.com/erikkrieg/myr?ref=main#app'
-```
-
-Nix needs flakes enabled. Keep this shell open for the tutorial; it does not
-require a Myr checkout.
+Start in a directory where you keep your projects. You need an interactive
+terminal, Git and **Rust 1.90+** with Cargo. Check your version with
+`rustc --version`. You can follow the whole tutorial without a Myr checkout.
 
 <details>
-<summary><strong>Already have Rust?</strong></summary>
+<summary>Get Rust and Git with Nix (optional)</summary>
 
-Skip Nix and tell Cargo to use Git's configured SSH authentication:
+With flakes enabled, enter this shell and keep it open for the tutorial.
 
 ```sh
-export CARGO_NET_GIT_FETCH_WITH_CLI=true
+nix develop 'git+https://github.com/erikkrieg/myr.git?ref=main#app'
 ```
-
-Check `rustc --version` reports 1.90 or later.
 
 </details>
 
@@ -56,22 +45,24 @@ cargo new hello-myr
 cd hello-myr
 ```
 
-Append the dependency to `Cargo.toml`:
+Cargo creates `Cargo.toml` and `src/main.rs`. Append this table to the end of
+`Cargo.toml`.
 
 ```toml
 [dependencies.myr]
-git = "ssh://git@github.com/erikkrieg/myr.git"
+git = "https://github.com/erikkrieg/myr.git"
 branch = "main"
+default-features = false
 features = ["layout-config"]
 ```
 
-`layout-config` enables parsing `.myr` files. Myr also re-exports the Ratatui and
-Crossterm versions used by its API, so this example needs no other dependencies.
-Cargo records the resolved commit from `main` in your app's `Cargo.lock`.
+The only feature this app needs is `layout-config` to read `.myr` files. Myr
+re-exports Ratatui and Crossterm, so you can use both through `myr`.
 
 ## 2. Define the pane and screen
 
-Create `src/app.myr` beside `src/main.rs`:
+The **pane** is the frame around the form. Create `src/app.myr` beside
+`src/main.rs` to give the pane a title and a border.
 
 ```text
 pane profile {
@@ -81,17 +72,13 @@ pane profile {
 screen home [profile]
 ```
 
-| Part | Meaning |
-| --- | --- |
-| `pane profile` | Declares settings for the pane registered as `profile` in Rust |
-| `title`, `border` | Control the pane's frame; the form supplies its content |
-| `screen home [profile]` | Places that pane in a one-cell screen grid |
+The last line places `profile` in the only cell on the `home` screen. Keep those
+two names the same in the file and in Rust.
 
-The settings block uses JSON5. The screen's bracketed grid describes where panes go.
+## 3. Run the profile editor
 
-## 3. Connect a form
-
-Replace `src/main.rs` with this complete program:
+Expand the program and replace all of `src/main.rs` with it. For now, look for
+the two `Field::new` lines. They set the name and team you'll see at startup.
 
 <details>
 <summary><strong>Complete src/main.rs</strong></summary>
@@ -224,82 +211,76 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 </details>
 
-| Part | Responsibility |
-| --- | --- |
-| `PaneCatalog` | Connects the file's `profile` name to a Rust pane ID and minimum size |
-| `parse` → `resolve` | Reads the embedded configuration and resolves pane and screen settings |
-| `Presentation` | Applies the pane settings and places the form inside its frame |
-| `FormSession` | Retains the draft, field focus, mode, and built-in form commands |
-| `App::saved` | Holds the applied value; your app decides what saving means |
-| `terminal::run` | Runs the event loop and restores the terminal on exit |
-
-## 4. Navigate, edit, and apply
+From `hello-myr`, run the app.
 
 ```sh
 cargo run
 ```
 
-The first run fetches and builds dependencies. The **profile** pane opens in
-**NORMAL** mode with **name** focused. The footer reads **Saved: Ada · platform**.
+Cargo fetches the dependencies, records the Myr revision in `Cargo.lock` and
+builds the app. Look for **profile** on the border, **NORMAL** at the top right
+and **Saved: Ada · platform** in the footer. The **name** field has focus.
 
-1. Press <kbd>j</kbd> to focus **team**, then <kbd>k</kbd> to return to **name**.
-   In Normal mode, these keys navigate.
-2. Press <kbd>j</kbd>, then <kbd>i</kbd>. The title now shows **INSERT**.
-3. Press <kbd>Ctrl-u</kbd> to clear the team, then type `jupiter`.
-   The `j` becomes text; focus stays in the input. The saved footer still says
-   **platform** because these are draft edits.
-4. Press <kbd>Esc</kbd> to leave Insert mode. The draft stays in the field.
-5. Type `:w`, then press <kbd>Enter</kbd>. Myr opens its form command input and
-   delivers a save action. The app applies the values, and the footer becomes
-   **Saved: Ada · jupiter**.
-6. Press <kbd>q</kbd> in Normal mode to exit. Your normal shell returns.
+If you see a resize message, enlarge the terminal to at least 28 columns and
+12 rows. You can exit at any point with <kbd>Ctrl-c</kbd>.
 
-The **apply** button performs the same update: in Normal mode, press its
-<kbd>a</kbd> shortcut, or move to it with <kbd>j</kbd> and press <kbd>Enter</kbd>.
-`:wq` applies and exits. While typing in Insert mode, `q` is ordinary text.
+## 4. Edit and apply a draft
 
-> [!NOTE]
-> This example applies values **in memory**. Restarting restores Ada and platform.
-> Replace the save-action branch with your app's validation and persistence;
-> [background work](concepts/background-work.md) keeps slow saves responsive.
+1. Press <kbd>j</kbd> to move to **team**. In Normal mode, <kbd>j</kbd> moves
+   down and <kbd>k</kbd> moves up.
+2. Press <kbd>i</kbd>. The top right now says **INSERT**.
+3. Press <kbd>Ctrl-u</kbd> to clear the team, then type `jupiter`. This time
+   the `j` goes into the field. The footer still says **platform**.
+4. Press <kbd>Esc</kbd>. You're back in **NORMAL** and the draft stays in place.
+5. Type `:w`. Look for **COMMAND**, then press <kbd>Enter</kbd>. The footer
+   now reads **Saved: Ada · jupiter**.
+6. Press <kbd>q</kbd> in Normal mode to return to your shell.
+
+`FormSession` keeps the draft while you edit. When it sends a save action,
+the app updates `self.saved` and calls `mark_saved()`. That saves the values
+in memory for this run.
+
+> [!TIP]
+> If `q` appears in a field, you're in Insert mode. Press <kbd>Esc</kbd> before
+> quitting. In Normal mode you can also apply with <kbd>a</kbd> or focus the
+> **apply** button and press <kbd>Enter</kbd>. Use `:wq` to apply and exit.
+
+## 5. Try the Paper theme
+
+Add `app { theme: 'paper' }` as the first line of `src/app.myr`, above
+`pane profile`. Leave the pane and screen in place. Run `cargo run` again.
+
+With color enabled, you should see a warm light background and a purple
+border. The footer reads **Saved: Ada · platform** again. Restarting brings
+back the initial field values.
+
+If you use `NO_COLOR`, try changing `title` to `'contact card'` and rerun.
+The border text changes even in monochrome. Keep the pane name `profile`.
 
 <details>
-<summary><strong>Troubleshooting the first run</strong></summary>
+<summary>How the configuration reaches the screen</summary>
 
-- If GitHub refuses the dependency fetch, check your SSH access to the private
-  repository. Outside Nix, ensure `CARGO_NET_GIT_FETCH_WITH_CLI=true` is exported.
-- If the app asks you to resize, enlarge the terminal to at least 28 columns and
-  12 rows.
-- <kbd>Ctrl-c</kbd> exits this app from any mode.
+1. `include_str!` embeds `app.myr` at compile time. Cargo rebuilds the app
+   when you edit the file and run it again.
+2. `PaneCatalog` connects `profile` to its Rust ID and minimum size. The app
+   parses the file and resolves the screen and theme at startup.
+3. `Application::theme` gives the terminal runner the background color.
+   `draw` uses that same theme for the pane and its form.
 
 </details>
-
-## 5. Customize the pane
-
-After quitting, change the title in `src/app.myr`:
-
-```diff
--  title: 'profile',
-+  title: 'contact card',
-```
-
-Save, then run `cargo run` again. The border now says **contact card**; the fields
-and modal interaction remain the same. The pane's name is still `profile`, so
-Rust and the screen grid continue to refer to the same pane.
-
-`include_str!` embeds these defaults in your binary. Changing this file requires
-a rebuild. [User overrides and live reload](recipes/configuration.md) are a
-separate integration you can add later.
 
 ## Build on it
 
 | Add… | Read |
 | --- | --- |
+| Another color scheme | [Choose or create a theme](recipes/themes.md) |
 | More pane settings and layout rules | [Customize the starter pane](recipes/first-layout.md) |
 | A selectable, sortable table | [Tables](reference/tables.md) |
 | Another screen and a record details route | [Navigation](concepts/navigation.md) |
 | More field types and form actions | [Forms](reference/interaction.md#forms) |
+| A save operation that takes time | [Background work](concepts/background-work.md) |
 | User overrides that reload while running | [Configuration integration](recipes/configuration.md) |
 
-[Explore the demos](playground.md) for optional hands-on examples. If you want to
-change Myr itself, use the separate [contributor guide](../../../docs/contributing.md).
+Compare your app with the [starter source](../examples/starter/main.rs) or
+[explore the demos](playground.md). To work on Myr itself, start with
+[Contributing](../../../CONTRIBUTING.md).
