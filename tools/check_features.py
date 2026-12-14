@@ -1,0 +1,74 @@
+"""Check Myr feature sets serially, or run a standalone default consumer."""
+
+import argparse
+from itertools import combinations
+import json
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import tempfile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+FEATURES = ("derive", "json5", "layout-config", "period-picker")
+
+
+def matrix_commands():
+    # Unqualified test targets include integration tests and doctests.
+    test = ["cargo", "test", "--locked", "-p", "myr", "--no-fail-fast"]
+    yield test
+    yield [*test, "--no-default-features"]
+    check = ["cargo", "check", "--locked", "-p", "myr", "--all-targets"]
+    for size in range(1, len(FEATURES)):
+        for enabled in combinations(FEATURES, size):
+            yield [*check, "--no-default-features", "--features", ",".join(enabled)]
+    yield [*check, "--all-features"]
+
+
+def run(command, cwd):
+    print(f"+ {shlex.join(command)}", flush=True)
+    subprocess.run(command, cwd=cwd, check=True)
+
+
+def matrix():
+    failures = []
+    for command in matrix_commands():
+        try:
+            run(command, ROOT)
+        except subprocess.CalledProcessError:
+            failures.append(shlex.join(command))
+    if failures:
+        raise SystemExit("Failed feature checks:\n" + "\n".join(failures))
+
+
+def consumer():
+    with tempfile.TemporaryDirectory(prefix="myr-consumer-") as directory:
+        app = Path(directory)
+        (app / "src").mkdir()
+        shutil.copyfile(ROOT / "tools/consumer.rs", app / "src/main.rs")
+        dependency = json.dumps(str(ROOT / "crates/myr"), ensure_ascii=False)
+        (app / "Cargo.toml").write_text(f"""[workspace]
+
+[package]
+name = "myr-consumer"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+myr = {{ path = {dependency} }}
+""", encoding="utf-8")
+        # Resolve only the disposable lock to add the consumer and prune workspace packages.
+        shutil.copyfile(ROOT / "Cargo.lock", app / "Cargo.lock")
+        run(["cargo", "tree", "--offline", "--depth", "1"], app)
+        run(["cargo", "run", "--offline", "--locked", "--jobs", "2"], app)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("check", choices=["matrix", "consumer"])
+    if parser.parse_args().check == "matrix":
+        matrix()
+    else:
+        consumer()

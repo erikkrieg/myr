@@ -54,6 +54,7 @@ impl PaneChooser {
             self.entries = entries;
         }
     }
+    #[cfg(feature = "layout-config")]
     pub(crate) fn set_error(&mut self, error: String) {
         self.error = Some(error);
     }

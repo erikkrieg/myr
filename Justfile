@@ -12,11 +12,19 @@ build:
 fmt:
     cargo fmt --all
 
+check-features:
+    python3 -B tools/check_features.py matrix
+    python3 -B tools/check_features.py consumer
+
+test-examples:
+    cargo test --locked -p myr --all-features --example layout --example starter --example showcase --no-fail-fast
+
 check:
     cargo fmt --all --check
     cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-    cargo check --locked -p myr --no-default-features
+    just check-features
     cargo test --locked --workspace --all-features
+    just test-examples
     just build
     target/debug/examples/palette_docs --check
     just test-syntax

@@ -61,6 +61,17 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use myr::theme::BuiltinTheme;
+
+    fn preview_paper(app: &mut App) {
+        app.theme_event(Event::Action(Action::Filter, 1));
+        app.theme_event(Event::Paste("paper".into()));
+        app.theme_event(Event::Action(Action::Accept, 1));
+        assert_eq!(app.theme_name, "paper");
+        assert_eq!(app.theme.palette(), BuiltinTheme::Paper.palette());
+        assert!(matches!(app.overlay, Some(Overlay::Themes(_))));
+    }
+
     #[test]
     fn previews_and_cancel_preserve_retained_views_and_help_lists_the_command() {
         let (panes, screens) = definitions();
@@ -69,6 +80,7 @@ mod tests {
             .resolve(&Overrides::default())
             .unwrap();
         let mut app = App::new(config).unwrap();
+        let opening_theme = app.theme;
         let visit = app.router.current_id();
         let page = &mut app.router.current_mut().state;
         page.picker.query = TextInput::new("Sample");
@@ -76,11 +88,10 @@ mod tests {
         page.picker.rows.select(&30);
         page.note = myr::input::TextArea::new("Draft");
         app.action(Action::Custom("theme"));
-        app.theme_event(Event::Action(Action::Last, 1));
-        assert_eq!(app.theme_name, "paper");
-        assert!(app.overlay.is_some());
+        preview_paper(&mut app);
         app.theme_event(Event::Action(Action::Escape, 1));
         assert_eq!(app.theme_name, "terminal");
+        assert_eq!(app.theme, opening_theme);
         assert!(app.overlay.is_none());
         assert_eq!(app.router.current_id(), visit);
         let page = &app.router.current().state;
@@ -88,9 +99,10 @@ mod tests {
         assert_eq!(page.picker.query.value(), "Sample");
         assert_eq!(page.note.value(), "Draft");
         app.open_themes();
-        app.theme_event(Event::Action(Action::Last, 1));
+        preview_paper(&mut app);
         app.theme_event(Event::Action(Action::Accept, 1));
         assert_eq!(app.theme_name, "paper");
+        assert!(app.overlay.is_none());
         app.open_themes();
         let Some(Overlay::Themes(picker)) = &app.overlay else {
             panic!()

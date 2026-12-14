@@ -1,10 +1,12 @@
 use super::*;
+#[cfg(feature = "layout-config")]
+use myr::layout::{ConfigSession, ConfigView};
 use myr::{
     Widget,
     crossterm::event::{Event as TerminalEvent, MouseButton, MouseEvent, MouseEventKind},
     interaction::{InputDispatcher, InputResult},
     keys::Keymap,
-    layout::{self, ConfigSession, ConfigView, PaneCatalog, PaneSpec, ResolvedScreen},
+    layout::{self, PaneCatalog, PaneSpec, ResolvedScreen},
     pane::PaneHost,
     ratatui::{Frame, layout::Size},
     terminal::{self, Application},
@@ -59,6 +61,7 @@ impl Widget for Wrapper {
     }
 }
 struct App {
+    #[cfg(feature = "layout-config")]
     session: ConfigSession,
     screen: ResolvedScreen,
     host: PaneHost<()>,
@@ -84,6 +87,7 @@ impl App {
                 .into(),
         )
         .unwrap();
+        #[cfg(feature = "layout-config")]
         let definition = layout::parse(
             "app.myr",
             "screen test {floating:['popup']} [canvas tools] cols < 40 [tools]",
@@ -91,6 +95,13 @@ impl App {
         .unwrap()
         .application(&catalog)
         .unwrap();
+        #[cfg(not(feature = "layout-config"))]
+        let definition = {
+            use layout::{ApplicationDefinition, GridSpec, LayoutSpec, ScreenSpec};
+            let grid = GridSpec::rows(&[&["canvas", "tools"]]);
+            let screen = ScreenSpec::new("test", LayoutSpec::new(grid)).with_floating(&["popup"]);
+            ApplicationDefinition::new(catalog, vec![screen])
+        };
         let configuration = definition.resolve(&Default::default()).unwrap();
         let screen = configuration.screen("test").unwrap().clone();
         let mut focus = Focus::new(screen.layout().panes(), CANVAS).unwrap();
@@ -103,6 +114,7 @@ impl App {
         )
         .unwrap();
         Self {
+            #[cfg(feature = "layout-config")]
             session: ConfigSession::new(definition, configuration, None, false),
             screen,
             focus,
@@ -133,12 +145,24 @@ impl App {
     }
     fn send(&mut self, event: Event) -> bool {
         let pane = self.host.focus(&self.focus).context().pane;
+        #[cfg(feature = "layout-config")]
         let result = self
             .session
             .input(&mut self.input, &mut self.host, &mut self.focus)
             .event(event, Instant::now(), |id| {
                 WidgetRef::new(&mut self.widgets[Self::index(id)], |m| m)
             })
+            .unwrap();
+        #[cfg(not(feature = "layout-config"))]
+        let result = self
+            .input
+            .event(
+                &mut self.host,
+                &mut self.focus,
+                &mut WidgetRef::new(&mut self.widgets[Self::index(pane)], |m| m),
+                event,
+                Instant::now(),
+            )
             .unwrap();
         match result {
             InputResult::Message(mark) => self.messages.push((pane, mark)),
@@ -168,6 +192,7 @@ impl App {
     }
 }
 impl Application for App {
+    #[cfg(feature = "layout-config")]
     fn configuration(&mut self) -> Option<ConfigView<'_>> {
         Some(ConfigView {
             session: &mut self.session,
@@ -312,6 +337,7 @@ fn pointer_capture_requires_opt_in_and_an_accepted_press() {
     assert!(app.messages.is_empty());
 }
 
+#[cfg(feature = "layout-config")]
 #[test]
 fn pointer_interruption_notifies_original_widget_before_new_input() {
     for event in [
@@ -338,6 +364,7 @@ fn pointer_interruption_notifies_original_widget_before_new_input() {
     assert_eq!(app.messages[2].0, TOOLS);
 }
 
+#[cfg(feature = "layout-config")]
 #[test]
 fn pointer_capture_cancels_when_focus_layout_or_floating_scope_changes() {
     for change in 0..5 {
@@ -429,20 +456,31 @@ fn pointer_capture_is_scoped_to_float_and_explicit_cancellation_preserves_messag
         Some((POPUP, MouseButton::Left))
     );
     assert!(app.messages.iter().all(|(id, _)| *id == POPUP));
-    let result = app
-        .session
-        .input(&mut app.input, &mut app.host, &mut app.focus)
-        .cancel_pointer(Instant::now(), |id| {
-            assert_eq!(id, POPUP);
-            &mut app.widgets[2]
-        });
-    assert_eq!(
-        result,
-        Some(Outcome::Message(Mark::Cancel(MouseButton::Left)))
-    );
+    #[cfg(feature = "layout-config")]
+    {
+        let result = app
+            .session
+            .input(&mut app.input, &mut app.host, &mut app.focus)
+            .cancel_pointer(Instant::now(), |id| {
+                assert_eq!(id, POPUP);
+                &mut app.widgets[2]
+            });
+        assert_eq!(
+            result,
+            Some(Outcome::Message(Mark::Cancel(MouseButton::Left)))
+        );
+    }
+    #[cfg(not(feature = "layout-config"))]
+    {
+        let (pane, button) = app.input.take_pointer_capture().unwrap();
+        assert!(app.pointer_cancelled(pane, button));
+        let expected = (POPUP, Mark::Cancel(MouseButton::Left));
+        assert_eq!(app.messages.last(), Some(&expected));
+    }
     assert!(app.input.captured_pointer().is_none());
 }
 
+#[cfg(feature = "layout-config")]
 #[test]
 #[ignore = "PTY fixture; run through crates/myr/tests/pointer_pty.py"]
 fn pointer_terminal_fixture() {

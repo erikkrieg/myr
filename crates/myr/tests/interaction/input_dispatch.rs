@@ -522,9 +522,7 @@ fn sort_overlay_routes_mouse_outside_owner_and_bypasses_parent_buttons() {
     {
         let mut adapted = WidgetRef::new(&mut panel, |m| m);
         assert!(adapted.overlay_active());
-        let copied = adapted.copy_text().unwrap();
-        assert!(copied.contains("descending"));
-        assert!(!copied.contains("Alpha"));
+        assert_eq!(adapted.copy_text().unwrap(), "Amount ↑ · ascending");
         assert_eq!(
             input
                 .event(
@@ -537,6 +535,7 @@ fn sort_overlay_routes_mouse_outside_owner_and_bypasses_parent_buttons() {
                 .unwrap(),
             InputResult::Handled
         );
+        assert_eq!(adapted.copy_text().unwrap(), "Amount ↓ · descending");
     }
     assert_eq!(focus.context().pane, TABLE);
     // Clicking beneath the dialog, Tab, and button shortcuts cannot activate the parent.

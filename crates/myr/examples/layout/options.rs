@@ -229,6 +229,21 @@ mod tests {
     #[cfg(feature = "layout-config")]
     #[test]
     fn embedded_defaults_combine_with_mutable_user_overrides() {
+        use crate::model::{NOTES, SUMMARY, TABLE};
+        use myr::{focus::PaneId, pane::PANE_CHOOSER, theme::THEMES};
+
+        fn assert_overview(config: &Configuration, expected: &[PaneId]) {
+            let layout = config.screen("Overview").unwrap().layout();
+            let (framework, app): (Vec<_>, Vec<_>) = layout
+                .panes()
+                .into_iter()
+                .map(|target| target.id)
+                .partition(|&id| ConfigSession::owns_pane(id));
+            assert_eq!(app, expected);
+            assert_eq!(framework, [THEMES, PANE_CHOOSER]);
+            assert!(layout.floating().map(|target| target.id).eq(framework));
+        }
+
         let directory = tempfile::tempdir().unwrap();
         let user_path = directory.path().join("user.myr");
         std::fs::write(&user_path, "screen Overview {title:'User title'}").unwrap();
@@ -239,16 +254,7 @@ mod tests {
             first.config.screen("Overview").unwrap().title().value,
             "User title"
         );
-        assert_eq!(
-            first
-                .config
-                .screen("Overview")
-                .unwrap()
-                .layout()
-                .panes()
-                .len(),
-            3
-        );
+        assert_overview(&first.config, &[TABLE, NOTES, SUMMARY]);
         std::fs::write(
             &user_path,
             "screen Overview {title:'Changed user title'} [table]",
@@ -259,12 +265,9 @@ mod tests {
             second.screen("Overview").unwrap().title().value,
             "Changed user title"
         );
-        assert_eq!(second.screen("Overview").unwrap().layout().panes().len(), 1);
+        assert_overview(&second, &[TABLE]);
         let defaults = options(&["--no-user-config"]).unwrap().config().unwrap();
-        assert_eq!(
-            defaults.screen("Overview").unwrap().layout().panes().len(),
-            3
-        );
+        assert_overview(&defaults, &[TABLE, NOTES, SUMMARY]);
         std::fs::write(&user_path, "screen Overview []").unwrap();
         assert!(settings.config().is_err());
     }
