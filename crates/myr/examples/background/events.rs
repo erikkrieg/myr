@@ -53,9 +53,7 @@ impl Application for App {
                 None => {
                     if context.mode == Mode::Insert
                         && let Page::Edit {
-                            form,
-                            saving: false,
-                            ..
+                            form, saving: None, ..
                         } = &mut self.router.current_mut().state
                     {
                         form.insert(context.pane, text);
@@ -125,6 +123,7 @@ impl Application for App {
                             {
                                 self.cancel_reads();
                                 self.router.jump(*visit);
+                                self.message.clear();
                                 self.restore_focus();
                                 self.start_reads(RefreshTarget::Screen);
                             }
@@ -172,9 +171,7 @@ impl Application for App {
                 Dispatch::Action(action, _) => self.action(action),
                 Dispatch::Text(key) => {
                     if let Page::Edit {
-                        form,
-                        saving: false,
-                        ..
+                        form, saving: None, ..
                     } = &mut self.router.current_mut().state
                     {
                         form.edit(context.pane, key);

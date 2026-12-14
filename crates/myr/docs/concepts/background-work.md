@@ -128,8 +128,19 @@ Track the originating draft separately, using a visit or draft ID for UI feedbac
 5. Close only if the successful save requested it. A background completion must
    not unexpectedly navigate the user to another screen.
 
-`RequestSlot<HistoryEntryId>` can track interest in feedback. It must not be the
-condition for accepting a successful write into shared application state.
+The [background example](../../examples/background/main.rs) allows one write at a
+time. The app uses a `RequestSlot<()>` to accept that operation's result exactly
+once. Each submitting editor keeps the corresponding `RequestId`. A successful
+write updates the cache and invalidates older record reads even if the editor
+has gone away. Only the matching editor gets a confirmation or failure message.
+Opening the same record in a new visit gives it a different editor.
+
+For heavy views, combine `Router::with_history_limit` with
+[`protect_history_with`](navigation.md#keep-drafts-safe-in-history). A limit of
+ten keeps the ten newest visits, including the current one, plus any older
+protected drafts or pending writes. The next successful new visit can release
+an older draft after you save or discard it. Back, Forward and jump preserve
+the retained visits. History is unlimited by default.
 
 The app decides whether leaving a view cancels a read, and whether revisiting it
 refreshes. Pending writes require explicit shutdown and discard policy.
@@ -177,6 +188,10 @@ flowchart LR
 A saved record updates both cached reports. Old pending reads are invalidated so
 they cannot undo the save. Another dirty draft keeps its base revision and receives
 a conflict if it later attempts to overwrite the newer record.
+
+If a new visit would replace a draft after Back, the example keeps the current
+screen and offers <kbd>f</kbd> for Forward. Follow the history forward to reopen
+the protected editor, including any error that arrived while you were away.
 
 These are example application policies, not a required Myr data architecture.
 Use your own service, query keys, cache, and executor. [Try the example](../playground.md#share-data-across-panes).

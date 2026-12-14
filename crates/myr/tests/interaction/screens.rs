@@ -299,6 +299,151 @@ fn guarded_visits_preserve_forward_drafts_until_explicitly_saved_or_discarded() 
 }
 
 #[test]
+fn history_limit_keeps_protected_visits_until_the_next_successful_load_after_release() {
+    let catalog = Catalog::new();
+    let mut router = Router::new(TestRoute::Home, &catalog)
+        .unwrap()
+        .with_history_limit(std::num::NonZeroUsize::MIN)
+        .protect_history_with(|s| !s.is_empty());
+    let root = router.current_id();
+    router.current_mut().state = "dirty".into();
+    router.goto(TestRoute::Record(1), &catalog).unwrap();
+    let pending = router.current_id();
+    router.current_mut().state = "pending".into();
+    router.goto(TestRoute::Record(2), &catalog).unwrap();
+    let newest = router.current_id();
+    assert!(router.jump(root));
+    assert!(router.goto(TestRoute::Record(2), &catalog).is_err());
+    assert!(router.forward());
+    assert_eq!(router.current_id(), pending);
+    router.current_mut().state.clear();
+    assert!(router.forward());
+    assert!(!router.goto(TestRoute::Record(2), &catalog).unwrap());
+    assert!(router.goto(TestRoute::Record(99), &catalog).is_err());
+    assert_eq!(router.history().count(), 3);
+    router.goto(TestRoute::Record(1), &catalog).unwrap();
+    assert!(router.current_id() > newest);
+    assert!(!router.jump(pending));
+    assert!(router.screen_mut(newest).is_none());
+    assert!(router.back());
+    assert_eq!(router.current_id(), root);
+    assert_eq!(router.current().state, "dirty");
+    router.current_mut().state.clear();
+    assert!(router.forward());
+    router.goto(TestRoute::Home, &catalog).unwrap();
+    assert!(!router.can_go_back());
+    assert!(!router.jump(root));
+}
+
+mod retention {
+    use super::*;
+    use std::{num::NonZeroUsize, rc::Rc};
+
+    const BYTES: usize = 4096;
+
+    struct Visit {
+        payload: Box<[u8]>,
+        live_bytes: Rc<Cell<usize>>,
+        draft: bool,
+    }
+    impl Drop for Visit {
+        fn drop(&mut self) {
+            self.live_bytes
+                .set(self.live_bytes.get() - self.payload.len());
+        }
+    }
+    struct MeasuredCatalog {
+        routes: Catalog,
+        live_bytes: Rc<Cell<usize>>,
+    }
+    impl ScreenCatalog for MeasuredCatalog {
+        type Route = TestRoute;
+        type State = Visit;
+
+        fn definitions(&self) -> &[ScreenDefinition] {
+            self.routes.definitions()
+        }
+        fn load(&self, route: &TestRoute) -> Result<Visit, String> {
+            self.routes.load(route)?;
+            let payload = vec![0; BYTES].into_boxed_slice();
+            self.live_bytes.set(self.live_bytes.get() + payload.len());
+            Ok(Visit {
+                payload,
+                live_bytes: self.live_bytes.clone(),
+                draft: false,
+            })
+        }
+        fn title(&self, _: &TestRoute, _: &Visit) -> String {
+            "Visit".into()
+        }
+        fn resolve(&self, input: &str, current: &TestRoute) -> Result<TestRoute, String> {
+            self.routes.resolve(input, current)
+        }
+        fn complete(&self, input: &str, current: &TestRoute) -> Vec<Destination<TestRoute>> {
+            self.routes.complete(input, current)
+        }
+    }
+
+    #[test]
+    fn history_payload_bytes_before_and_after_branching_halfway_back() {
+        for visits in [100, 1_000, 5_000] {
+            let half = visits / 2;
+            for limit in [None, NonZeroUsize::new(half + 1)] {
+                let catalog = MeasuredCatalog {
+                    routes: Catalog::new(),
+                    live_bytes: Rc::default(),
+                };
+                let mut router = Router::new(TestRoute::Home, &catalog)
+                    .unwrap()
+                    .protect_history_with(|visit| visit.draft);
+                if let Some(limit) = limit {
+                    router = router.with_history_limit(limit);
+                }
+                let root = router.current_id();
+                router.current_mut().state.draft = true;
+                for index in 1..visits {
+                    let route = if index % 2 == 0 {
+                        TestRoute::Home
+                    } else {
+                        TestRoute::Record(1)
+                    };
+                    assert!(router.goto(route, &catalog).unwrap());
+                }
+                let last = router.current_id();
+                router.current_mut().state.draft = true;
+                let before = catalog.live_bytes.get();
+                let expected = if limit.is_some() { half + 2 } else { visits };
+                assert_eq!(before, expected * BYTES);
+                for _ in 0..half {
+                    assert!(router.back());
+                }
+                let middle = router.current_id();
+                assert!(router.goto(TestRoute::Record(2), &catalog).is_err());
+                assert_eq!(router.current_id(), middle);
+                assert_eq!(catalog.live_bytes.get(), before);
+                assert!(router.jump(last));
+                assert!(router.current().state.draft);
+                router.current_mut().state.draft = false;
+                assert!(router.jump(middle));
+                assert!(router.goto(TestRoute::Record(2), &catalog).unwrap());
+                let after = catalog.live_bytes.get();
+                assert_eq!(after, before - half * BYTES + BYTES);
+                assert_eq!(router.history().count() * BYTES, after);
+                assert!(router.current_id() > last);
+                assert!(!router.jump(last));
+                assert!(router.back());
+                assert_eq!(router.current_id(), middle);
+                assert!(router.jump(root));
+                assert!(router.current().state.draft);
+                drop(router);
+                assert_eq!(catalog.live_bytes.get(), 0);
+                eprintln!("{visits} visits, limit {limit:?}, payload bytes {before} -> {after}");
+            }
+        }
+    }
+}
+
+#[test]
 fn command_dialog_control_jk_navigates_commands_and_destinations_without_editing() {
     use myr::{
         commands::{Command, Commands},

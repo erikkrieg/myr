@@ -61,7 +61,8 @@ pub enum Page {
     Edit {
         record: Record,
         form: Form,
-        saving: bool,
+        saving: Option<RequestId>,
+        feedback: String,
     },
 }
 impl Page {
@@ -73,9 +74,12 @@ impl Page {
         }
     }
     pub fn protected(&self) -> bool {
-        matches!(self, Self::Edit { form, saving, .. } if form.is_dirty() || *saving)
+        matches!(self, Self::Edit { form, saving, .. } if form.is_dirty() || saving.is_some())
     }
     pub fn edit(record: Record) -> Self {
+        Self::edit_with_feedback(record, String::new())
+    }
+    fn edit_with_feedback(record: Record, feedback: String) -> Self {
         let form = Form::new(vec![Field::new(NAME, "Name", &record.name)])
             .unwrap()
             .with_submit(Button::new(SAVE, "save", 's').unwrap())
@@ -83,7 +87,26 @@ impl Page {
         Self::Edit {
             record,
             form,
-            saving: false,
+            saving: None,
+            feedback,
+        }
+    }
+    pub fn finish_save(&mut self, request: RequestId, result: &Result<Record, String>) {
+        if let Self::Edit {
+            saving, feedback, ..
+        } = self
+            && *saving == Some(request)
+        {
+            match result {
+                Ok(saved) => {
+                    let message = format!("Saved revision {}", saved.revision);
+                    *self = Self::edit_with_feedback(saved.clone(), message);
+                }
+                Err(error) => {
+                    *saving = None;
+                    feedback.clone_from(error);
+                }
+            }
         }
     }
 }

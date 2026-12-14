@@ -1,3 +1,5 @@
+use std::num::NonZeroUsize;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct HistoryEntryId(usize);
 
@@ -93,6 +95,21 @@ impl<Screen> History<Screen> {
         self.entries.truncate(self.current + 1);
         self.entries.push(Entry { id, screen });
         self.current += 1;
+    }
+    pub(crate) fn retain_recent(
+        &mut self,
+        limit: NonZeroUsize,
+        protected: impl Fn(&Screen) -> bool,
+    ) {
+        let older = (self.current + 1).saturating_sub(limit.get());
+        if older == 0 {
+            return;
+        }
+        let first_recent = self.entries[older].id;
+        let before = self.entries.len();
+        self.entries
+            .retain(|entry| entry.id >= first_recent || protected(&entry.screen));
+        self.current -= before - self.entries.len();
     }
     pub fn back(&mut self) -> bool {
         if !self.can_go_back() {

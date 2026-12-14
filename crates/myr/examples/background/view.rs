@@ -25,8 +25,12 @@ pub fn draw(app: &mut App, frame: &mut Frame) {
         Route::Edit(id, _) => format!("Background example / Records / Record {id} / Edit"),
     };
     frame.render_widget(Paragraph::new(theme.line(title, Role::Strong)), parts[0]);
-    let status = if app.saves.pending().is_some() {
+    let status = if app.writes.pending().is_some() {
         "Saving… Write continues if you navigate."
+    } else if app.message.is_empty()
+        && let Page::Edit { feedback, .. } = &app.router.current().state
+    {
+        feedback
     } else {
         &app.message
     };
@@ -132,6 +136,7 @@ pub fn draw(app: &mut App, frame: &mut Frame) {
             form,
             record,
             saving,
+            ..
         } => {
             let areas =
                 Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).split(content);
@@ -140,7 +145,7 @@ pub fn draw(app: &mut App, frame: &mut Frame) {
                     format!(
                         "Base revision {} · {}",
                         record.revision,
-                        if *saving {
+                        if saving.is_some() {
                             "Saving"
                         } else if form.is_dirty() {
                             "Unsaved changes"
@@ -156,7 +161,7 @@ pub fn draw(app: &mut App, frame: &mut Frame) {
                 frame,
                 areas[1],
                 &mut app.focus,
-                app.overlay.is_none() && !*saving,
+                app.overlay.is_none() && saving.is_none(),
                 theme,
             );
         }

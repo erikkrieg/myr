@@ -6,7 +6,7 @@ mod view;
 mod worker;
 
 use data::{Change, Data, Job, OperationId, Reply};
-use model::{Query, Record};
+use model::{Query, Record, Saved};
 use myr::{
     Widget,
     button::Button,
@@ -14,13 +14,12 @@ use myr::{
     focus::{Context, Kind, Mode, PaneId},
     form::{Field, Form, FormSession},
     keys::{Action, Keymap, Keys},
-    navigation::HistoryEntryId,
     screen::Router,
     terminal::{self, Application},
     theme::Theme,
     widget::Event as WidgetEvent,
 };
-use std::{collections::BTreeMap, io, time::Instant};
+use std::{io, time::Instant};
 use view::{Catalog, Page};
 use worker::Worker;
 
@@ -33,11 +32,14 @@ const SAVE: PaneId = PaneId("save");
 struct Draft {
     base: Record,
     form: FormSession,
-    saving: bool,
+    pending: Option<OperationId>,
     close_after_save: bool,
     message: String,
 }
 impl Draft {
+    fn protected(&self) -> bool {
+        self.pending.is_some() || self.form.is_dirty()
+    }
     fn new(record: Record) -> Self {
         let form = Form::new(vec![
             Field::new(NAME, "name", &record.name),
@@ -49,9 +51,25 @@ impl Draft {
         Self {
             base: record,
             form: FormSession::new(form, SAVE, 's').unwrap(),
-            saving: false,
+            pending: None,
             close_after_save: false,
             message: String::new(),
+        }
+    }
+    fn finish_save(&mut self, operation: OperationId, result: &Result<Saved, String>) {
+        let origin = self.pending == Some(operation);
+        match result {
+            Ok(saved) if origin || (self.base.id == saved.record.id && !self.protected()) => {
+                *self = Self::new(saved.record.clone());
+                if origin {
+                    self.message = format!("Saved revision {}", saved.record.revision);
+                }
+            }
+            Err(error) if origin => {
+                self.pending = None;
+                self.message.clone_from(error);
+            }
+            _ => {}
         }
     }
 }
@@ -60,7 +78,7 @@ struct App {
     data: Data,
     worker: Worker,
     router: Router<Query, Page>,
-    origins: BTreeMap<OperationId, HistoryEntryId>,
+    navigation_error: Option<String>,
     editor: bool,
     help: bool,
     keys: Keys,
@@ -77,12 +95,8 @@ impl App {
             worker: Worker::start(),
             router: Router::new(Query::All, &Catalog)
                 .unwrap()
-                .protect_history_with(|page| {
-                    page.draft
-                        .as_ref()
-                        .is_some_and(|d| d.saving || d.form.form.is_dirty())
-                }),
-            origins: BTreeMap::new(),
+                .protect_history_with(|page| page.draft.as_ref().is_some_and(Draft::protected)),
+            navigation_error: None,
             editor: false,
             help: false,
             keys: Keys::default(),
@@ -115,12 +129,18 @@ impl App {
         }
     }
     fn navigate(&mut self, query: Query) {
-        if self.router.goto(query, &Catalog).is_ok() {
-            self.editor = false;
-            self.keys.reset();
-            self.project();
-            self.ensure_loaded();
+        match self.router.goto(query, &Catalog) {
+            Ok(true) => self.activate(),
+            Ok(false) => {}
+            Err(error) => self.navigation_error = Some(error),
         }
+    }
+    fn activate(&mut self) {
+        self.navigation_error = None;
+        self.editor = false;
+        self.keys.reset();
+        self.project();
+        self.ensure_loaded();
     }
     fn project(&mut self) {
         for screen in self.router.screens_mut() {
@@ -150,7 +170,7 @@ impl App {
             let draft = &mut self.router.current_mut().state.draft;
             if draft
                 .as_ref()
-                .is_none_or(|d| !d.saving && !d.form.form.is_dirty() && d.base.id != record.id)
+                .is_none_or(|d| !d.protected() && d.base.id != record.id)
             {
                 *draft = Some(Draft::new(record));
             }
@@ -161,7 +181,7 @@ impl App {
         let Some(draft) = self.router.current_mut().state.draft.as_mut() else {
             return;
         };
-        if draft.saving {
+        if draft.pending.is_some() {
             return;
         }
         let mut record = draft.base.clone();
@@ -176,10 +196,9 @@ impl App {
                 let Job::Save { operation, .. } = &job else {
                     unreachable!()
                 };
-                draft.saving = true;
+                draft.pending = Some(*operation);
                 draft.close_after_save = close;
-                draft.message = "Saving; you can close this pane or visit another screen.".into();
-                self.origins.insert(*operation, self.router.current_id());
+                draft.message = "Saving… You can close this pane or visit another screen.".into();
                 self.submit(job);
             }
             Err(error) => draft.message = error,
@@ -197,34 +216,16 @@ impl App {
                 }
             }
             Change::Saved(operation, result) => {
-                if let Some(visit) = self.origins.remove(&operation)
-                    && let Some(screen) = self.router.screen_mut(visit)
-                    && let Some(draft) = &mut screen.state.draft
+                if result.is_ok()
+                    && let Some(draft) = &self.router.current().state.draft
+                    && draft.pending == Some(operation)
+                    && draft.close_after_save
                 {
-                    draft.saving = false;
-                    match &result {
-                        Ok(saved) => {
-                            let close = draft.close_after_save;
-                            *draft = Draft::new(saved.record.clone());
-                            draft.message = format!("Saved revision {}", saved.record.revision);
-                            if close && self.router.current_id() == visit {
-                                self.editor = false;
-                            }
-                        }
-                        Err(error) => draft.message = error.clone(),
-                    }
+                    self.editor = false;
                 }
-                if let Ok(saved) = result {
-                    for screen in self.router.screens_mut() {
-                        if let Some(draft) = &mut screen.state.draft
-                            && draft.base.id == saved.record.id
-                            && !draft.saving
-                            && !draft.form.form.is_dirty()
-                        {
-                            let message = draft.message.clone();
-                            *draft = Draft::new(saved.record.clone());
-                            draft.message = message;
-                        }
+                for screen in self.router.screens_mut() {
+                    if let Some(draft) = &mut screen.state.draft {
+                        draft.finish_save(operation, &result);
                     }
                 }
                 self.project();
@@ -242,7 +243,7 @@ impl Application for App {
         if let Event::Paste(text) = event {
             if self.editor {
                 let draft = self.router.current_mut().state.draft.as_mut().unwrap();
-                if !draft.saving {
+                if draft.pending.is_none() {
                     draft.form.paste(&text);
                 }
             } else {
@@ -268,6 +269,7 @@ impl Application for App {
             self.help = false;
             return true;
         }
+        self.navigation_error = None;
         let mode = if self.editor {
             self.router
                 .current()
@@ -291,10 +293,22 @@ impl Application for App {
                     return true;
                 }
                 KeyCode::Char('b') => {
-                    self.router.back();
-                    self.editor = false;
-                    self.project();
-                    self.ensure_loaded();
+                    if self.router.back() {
+                        self.activate();
+                    }
+                    return true;
+                }
+                KeyCode::Char('f') if key.modifiers.is_empty() => {
+                    if self.router.forward() {
+                        self.activate();
+                        self.editor = self
+                            .router
+                            .current()
+                            .state
+                            .draft
+                            .as_ref()
+                            .is_some_and(Draft::protected);
+                    }
                     return true;
                 }
                 KeyCode::Char('?') => {
@@ -314,14 +328,15 @@ impl Application for App {
                 return true;
             }
             if mode == Mode::Normal && key.code == KeyCode::Char('D') {
-                if !self.router.current().state.draft.as_ref().unwrap().saving {
-                    self.router.current_mut().state.draft = None;
+                let draft = &mut self.router.current_mut().state.draft;
+                if draft.as_ref().unwrap().pending.is_none() {
+                    *draft = None;
                     self.editor = false;
                 }
                 return true;
             }
             let draft = self.router.current_mut().state.draft.as_mut().unwrap();
-            if !draft.saving
+            if draft.pending.is_none()
                 && let Some(action @ (Action::Save | Action::SaveClose | Action::Custom("submit"))) =
                     draft.form.key(key, Instant::now())
             {

@@ -113,7 +113,10 @@ impl App {
             Action::Custom("discard") => {
                 if matches!(
                     &self.router.current().state,
-                    Page::Edit { saving: true, .. }
+                    Page::Edit {
+                        saving: Some(_),
+                        ..
+                    }
                 ) {
                     self.message = "Save already dispatched; wait for its result".into();
                     return;
@@ -172,6 +175,9 @@ impl App {
                 self.message = "Pane read cancelled; other panes keep loading".into();
             }
             Action::Custom("quit") => {
+                if self.writes.pending().is_some() {
+                    return;
+                }
                 if self.router.history().any(|h| h.screen.state.protected()) {
                     self.message = "Save or discard retained drafts before quitting".into();
                 } else {
@@ -201,9 +207,7 @@ impl App {
             Action::Accept if editing == SAVE => self.save(),
             Action::Accept | Action::Insert => {
                 if let Page::Edit {
-                    form,
-                    saving: false,
-                    ..
+                    form, saving: None, ..
                 } = &mut self.router.current_mut().state
                 {
                     if self.focus.context().mode == Mode::Insert {

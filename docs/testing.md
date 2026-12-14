@@ -84,9 +84,24 @@ then configure the same widgets and publish. Make a later visit reject its setti
 Check the first widget, pending input, focus, bindings and palette before another
 poll or redraw. Test a successful retry using the same visits.
 
-For shared data, `cargo test --locked -p myr --all-features --example shared-data`
-covers service, query, draft routing and view retention. Its terminal journeys
-exercise 120 columns in color and 80 in monochrome. Flow covers expansion,
+The shared-data journey exercises blocked navigation, Forward, a failed save
+and discard. The background journey checks the updated record list and the
+original editor's confirmation. Run both at 120 columns in color and 80 in
+monochrome with the example binaries built above.
+
+```sh
+cargo test --locked -p myr --all-features --example shared-data --example background
+python3 -B crates/myr/tests/shared_data_pty.py "$examples/shared-data" --workflow sharing
+python3 -B crates/myr/tests/background_pty.py "$examples/background" --workflow background
+```
+
+Compare retained memory with unlimited and bounded screen history using
+`cargo test --locked -p myr --all-features --test interaction screens:: -- --nocapture`.
+The test counts live 4 KiB payloads at 100, 1,000 and 5,000 visits, including
+a protected draft outside the limit. It checks release on branching and
+router drop. Counts exclude allocator overhead and other process memory.
+
+Flow covers expansion,
 activation, clipboard content, diversion before the queue, host Back, pointer
 hits and terminal restoration at 80 and 120 columns.
 

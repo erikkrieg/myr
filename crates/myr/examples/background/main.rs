@@ -2,6 +2,8 @@ use myr::table::Direction as SortDirection;
 mod actions;
 mod events;
 mod model;
+#[cfg(test)]
+mod tests;
 mod view;
 mod worker;
 use model::{Catalog, LoadCommands, Page, Route};
@@ -20,7 +22,7 @@ use myr::{
     navigation::HistoryEntryId,
     picker::{Item, Picker, fuzzy_matches},
     ratatui::Frame,
-    request::{RefreshTarget, RequestSlot, Resource},
+    request::{RefreshTarget, RequestId, RequestSlot, Resource},
     screen::{Router, ScreenCatalog},
     selection::{Motion, Rows},
     table::{Column, Table},
@@ -51,7 +53,7 @@ struct App {
     cache: BTreeMap<u8, Record>,
     router: Router<Route, Page>,
     worker: Worker,
-    saves: RequestSlot<HistoryEntryId>,
+    writes: RequestSlot<()>,
     list: Picker<u8>,
     table: Table<u8>,
     focus: Focus,
@@ -120,7 +122,7 @@ impl App {
             cache,
             router,
             worker: Worker::start(),
-            saves: RequestSlot::default(),
+            writes: RequestSlot::default(),
             list,
             table,
             focus: Focus::new(vec![Target::new(LIST, Kind::List)], LIST).unwrap(),
@@ -246,13 +248,14 @@ impl App {
         }
     }
     fn save(&mut self) {
-        if self.saves.pending().is_some() {
+        if self.writes.pending().is_some() {
             return;
         }
         let Page::Edit {
             record,
             form,
             saving,
+            feedback,
         } = &mut self.router.current_mut().state
         else {
             return;
@@ -269,9 +272,11 @@ impl App {
         }
         let mut record = record.clone();
         record.name = name.into();
-        *saving = true;
+        let request = self.writes.begin(());
+        *saving = Some(request);
+        feedback.clear();
+        self.message.clear();
         self.focus.set_mode(Mode::Normal);
-        let request = self.saves.begin(self.router.current_id());
         let fail = std::mem::take(&mut self.fail_save);
         if self
             .worker
@@ -283,14 +288,9 @@ impl App {
             })
             .is_err()
         {
-            self.saves.cancel();
-            if let Page::Edit { saving, .. } = &mut self.router.current_mut().state {
-                *saving = false;
-            }
-            self.message = "Worker stopped; draft retained".into();
-        } else {
-            self.message =
-                "Saving… You may navigate; the write stays attached to this visit.".into();
+            self.writes.cancel();
+            *saving = None;
+            *feedback = "Worker stopped. Draft retained.".into();
         }
     }
     fn update_saved(&mut self, record: Record) {
@@ -301,8 +301,9 @@ impl App {
                 Page::Edit {
                     record: r,
                     form,
-                    saving,
-                } if r.id == record.id && !*saving && !form.is_dirty() => {
+                    saving: None,
+                    ..
+                } if r.id == record.id && !form.is_dirty() => {
                     screen.state = Page::edit(record.clone())
                 }
                 _ => {}
@@ -313,6 +314,11 @@ impl App {
     fn replies(&mut self) -> bool {
         let mut changed = false;
         while let Ok(reply) = self.worker.receive.try_recv() {
+            if let Reply::Saved(request, _) = &reply
+                && self.writes.finish(*request).is_none()
+            {
+                continue;
+            }
             let diagnostic = match &reply {
                 Reply::Loaded(request, Err(error)) => Some(("record.load", request, error)),
                 Reply::Context(request, Err(error)) => Some(("context.load", request, error)),
@@ -338,18 +344,15 @@ impl App {
             }
             match reply {
                 Reply::Loaded(request, result) => {
-                    let record = result.as_ref().ok().cloned();
-                    for screen in self.router.screens_mut() {
-                        if let Page::Record { data, .. } = &mut screen.state
-                            && data.complete(request, result.clone())
-                        {
-                            changed = true;
-                            if let Some(record) = &record {
-                                self.cache.insert(record.id, record.clone());
-                            }
-                        }
-                    }
-                    if changed {
+                    let accepted = self.router.screens_mut().any(|screen| {
+                        let Page::Record { data, .. } = &mut screen.state else {
+                            return false;
+                        };
+                        data.complete(request, result.clone())
+                    });
+                    changed |= accepted;
+                    if accepted && let Ok(record) = result {
+                        self.cache.insert(record.id, record);
                         self.rebuild_list();
                     }
                 }
@@ -360,24 +363,12 @@ impl App {
                         }
                     }
                 }
-                Reply::Saved(id, result) => {
-                    let Some(visit) = self.saves.finish(id) else {
-                        continue;
-                    };
-                    if let Some(screen) = self.router.screen_mut(visit) {
-                        if let Page::Edit { saving, .. } = &mut screen.state {
-                            *saving = false;
-                        }
-                        if let Ok(record) = &result {
-                            screen.state = Page::edit(record.clone());
-                        }
+                Reply::Saved(request, result) => {
+                    if let Ok(record) = &result {
+                        self.update_saved(record.clone());
                     }
-                    match result {
-                        Ok(record) => {
-                            self.message = format!("Saved revision {}", record.revision);
-                            self.update_saved(record);
-                        }
-                        Err(e) => self.message = e,
+                    for screen in self.router.screens_mut() {
+                        screen.state.finish_save(request, &result);
                     }
                     changed = true;
                 }

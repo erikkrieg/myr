@@ -125,7 +125,8 @@ nix run "$MYR_FLAKE#demo-background"
 1. Open **Birch** to watch a deliberately slow, 10-second load.
 2. Open **Cedar** to see its first read fail; retry with `:r` / `:refresh`.
 3. Edit a record, save, and navigate elsewhere while the write completes.
-4. Return through `:history`; inspect diagnostics in `:logs`.
+4. Check the updated name in the record list. Return to the original editor
+   through `:history` to see the save confirmation. Inspect failures in `:logs`.
 
 The record example refreshes its focused loadable pane. `:go screenRecord 1`
 demonstrates screen-scoped refresh. The title spinner disappears after success;
@@ -160,6 +161,10 @@ nix run "$MYR_FLAKE#demo-shared-data"
    mode; `s` or `:w` saves. Press `2` while saving to visit Priority projects.
 4. The completed save updates the shared data without returning you to the editor.
    Press `b` to restore the previous visit, then `e` to see its saved draft.
+5. Press Escape to hide the editor. Press `2`, edit a Priority project and leave
+   the change unsaved. From Normal mode, press `b` then `2`. The new visit would
+   replace your draft. Press `f` for Forward to reopen it, then `s` to save or
+   `D` to discard.
 
 Each screen visit retains its own draft. Escape hides it; `D` discards it in the
 editor's Normal mode. `?` lists the example's controls. The data is synthetic and

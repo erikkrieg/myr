@@ -2,7 +2,7 @@ use crate::{
     commands::validate_name,
     navigation::{History, HistoryEntry, HistoryEntryId},
 };
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, num::NonZeroUsize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ScreenId(pub &'static str);
@@ -64,6 +64,7 @@ impl<R, State> Screen<R, State> {
 pub struct Router<R, State> {
     history: History<Screen<R, State>>,
     protected: fn(&State) -> bool,
+    history_limit: Option<NonZeroUsize>,
 }
 impl<R: Route, State> Router<R, State> {
     pub fn new(
@@ -81,6 +82,7 @@ impl<R: Route, State> Router<R, State> {
         Ok(Self {
             history: History::new(Self::load(route, catalog)?),
             protected: |_| false,
+            history_limit: None,
         })
     }
     fn load(
@@ -97,9 +99,16 @@ impl<R: Route, State> Router<R, State> {
         let state = catalog.load(&route)?;
         Ok(Screen { route, state })
     }
-    /// Protect retained dirty drafts or in-flight writes from forward-branch replacement.
+    /// Protect dirty drafts or in-flight writes from branch replacement and history limits.
     pub fn protect_history_with(mut self, protected: fn(&State) -> bool) -> Self {
         self.protected = protected;
+        self
+    }
+    /// Keep the newest `limit` visits (including the current one) plus any older
+    /// [protected visits](Self::protect_history_with). History is unlimited by default.
+    /// Only a successful new visit prunes history. Back, Forward and jump never do.
+    pub fn with_history_limit(mut self, limit: NonZeroUsize) -> Self {
+        self.history_limit = Some(limit);
         self
     }
     fn check_retention(&self) -> Result<(), String> {
@@ -145,6 +154,10 @@ impl<R: Route, State> Router<R, State> {
         self.check_retention()?;
         let screen = Self::load(route, catalog)?;
         self.history.visit(screen);
+        if let Some(limit) = self.history_limit {
+            self.history
+                .retain_recent(limit, |screen| (self.protected)(&screen.state));
+        }
         Ok(true)
     }
     /// Root-to-current routes, independent of the sequence of visits.

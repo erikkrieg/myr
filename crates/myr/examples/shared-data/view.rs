@@ -6,6 +6,7 @@ use myr::{
     ratatui::{
         Frame,
         layout::{Constraint, Layout},
+        text::Line,
         widgets::Paragraph,
     },
     screen::{Destination, Route, ScreenCatalog, ScreenDefinition, ScreenId},
@@ -139,6 +140,7 @@ pub fn draw(app: &mut App, frame: &mut Frame) {
         Layout::vertical([Constraint::Percentage(55), Constraint::Percentage(45)]).split(parts[1])
     };
     let resource = &app.data.queries[&query];
+    let forward = app.router.can_go_forward();
     let page = &mut app.router.current_mut().state;
     let active = !app.editor && !app.help;
     let report = resource.value();
@@ -202,8 +204,18 @@ pub fn draw(app: &mut App, frame: &mut Frame) {
     summary
         .with_widget(TextView::new(&lines, &mut page.summary))
         .draw(frame, panes[1], theme);
-    frame.render_widget(
-        Paragraph::new(theme.line(
+    let status = if let Some(error) = &app.navigation_error {
+        if forward {
+            Line::from(vec![
+                theme.span("Draft protected · ", Role::Warning),
+                theme.span("f", Role::Keybind),
+                theme.span(" Forward to save or discard", Role::Text),
+            ])
+        } else {
+            theme.line(error, Role::Warning)
+        }
+    } else {
+        theme.line(
             if app.quit {
                 "Waiting for pending saves before quitting"
             } else if app.data.saving() {
@@ -214,9 +226,9 @@ pub fn draw(app: &mut App, frame: &mut Frame) {
                 page.table.mode().label()
             },
             Role::Muted,
-        )),
-        parts[2],
-    );
+        )
+    };
+    frame.render_widget(Paragraph::new(status), parts[2]);
     if app.editor
         && let Some(draft) = &mut page.draft
     {
@@ -228,9 +240,9 @@ pub fn draw(app: &mut App, frame: &mut Frame) {
                 height: 17,
             },
         );
-        let state = if draft.saving {
+        let state = if draft.pending.is_some() {
             "Saving"
-        } else if draft.form.form.is_dirty() {
+        } else if draft.form.is_dirty() {
             "Unsaved changes"
         } else {
             "Saved"
@@ -256,6 +268,31 @@ pub fn draw(app: &mut App, frame: &mut Frame) {
             },
         );
         let body = Pane::new("help").focused(true).render(frame, area, theme);
-        frame.render_widget(Paragraph::new("Tab       Focus projects / summary\nj/k       Move in the focused widget\n/         Filter projects locally\nr         Refresh the shared query (either pane)\ne / Enter Edit the selected project\n1 / 2     Visit All / Priority, even while saving\nb         Previous history visit\nEsc       Hide the editor; keep its draft\nD         Discard the current draft (editor, Normal mode)\ns / :w    Save the draft\nq         Quit after pending saves finish\nCtrl-c    Force quit this in-memory demo\n\nBoth panes read one app-owned report.\nEach history visit keeps its own view and draft."), body);
+        let mut lines = [
+            ("Tab", "Focus projects / summary"),
+            ("j/k", "Move in the focused widget"),
+            ("/", "Filter projects locally"),
+            ("r", "Refresh the shared query (either pane)"),
+            ("e / Enter", "Edit the selected project"),
+            ("1 / 2", "Visit All / Priority, even while saving"),
+            ("b / f", "Back / Forward through retained visits"),
+            ("Esc", "Hide the editor and keep its draft"),
+            ("D", "Discard draft (editor, Normal mode)"),
+            ("s / :w", "Save the draft"),
+            ("q", "Quit after pending saves finish"),
+            ("Ctrl-c", "Force quit this in-memory demo"),
+        ]
+        .into_iter()
+        .map(|(key, label)| {
+            Line::from(vec![
+                theme.span(format!("{key:<10}"), Role::Keybind),
+                theme.span(label, Role::Text),
+            ])
+        })
+        .collect::<Vec<_>>();
+        lines.push(Line::default());
+        lines.push("Both panes read one app-owned report.".into());
+        lines.push("Each history visit keeps its own view and draft.".into());
+        frame.render_widget(Paragraph::new(lines), body);
     }
 }

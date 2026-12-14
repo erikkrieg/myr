@@ -45,6 +45,12 @@ fn draw(app: &mut App, width: u16) -> String {
         .collect()
 }
 
+fn type_keys(app: &mut App, keys: &str) {
+    for key in keys.chars() {
+        app.event(Event::Key(KeyCode::Char(key).into()));
+    }
+}
+
 #[test]
 fn shared_query_coalesces_consumers_and_query_keys_isolate_late_reads() {
     let mut data = Data::default();
@@ -224,14 +230,9 @@ fn save_after_navigation_updates_data_and_origin_but_preserves_other_dirty_draft
     let mut record = repository.report(Query::All).records[0].clone();
     record.name = "Saved from all".into();
     let op = operation(&mut app.data, record.clone());
-    app.origins.insert(op, origin);
-    app.router
-        .current_mut()
-        .state
-        .draft
-        .as_mut()
-        .unwrap()
-        .saving = true;
+    let draft = app.router.current_mut().state.draft.as_mut().unwrap();
+    draft.pending = Some(op);
+    draft.close_after_save = true;
     app.navigate(Query::Priority);
     app.edit();
     let draft = app.router.current_mut().state.draft.as_mut().unwrap();
@@ -242,6 +243,7 @@ fn save_after_navigation_updates_data_and_origin_but_preserves_other_dirty_draft
         result: repository.save(record),
     });
     assert_eq!(app.query(), Query::Priority);
+    assert!(app.editor);
     let draft = app.router.current().state.draft.as_ref().unwrap();
     assert_eq!(draft.form.form.value(NAME), Some(draft_value.as_str()));
     assert_eq!(draft.base.revision, 1);
@@ -265,22 +267,142 @@ fn save_after_navigation_updates_data_and_origin_but_preserves_other_dirty_draft
 fn missing_feedback_target_cannot_discard_a_successful_write() {
     let mut app = app();
     let mut repository = Repository::default();
-    let mut record = repository.report(Query::All).records[0].clone();
+    let Job::Read { request, .. } = app.data.refresh(Query::All).unwrap() else {
+        panic!()
+    };
+    let stale = repository.report(Query::All);
+    let mut record = stale.records[0].clone();
     record.hours = 99;
+    type_keys(&mut app, "2e");
+    let origin = app.router.current_id();
+    let draft = app.router.current_mut().state.draft.as_mut().unwrap();
+    draft.form.form.set_value(HOURS, "99").unwrap();
     let op = operation(&mut app.data, record.clone());
-    assert!(app.origins.is_empty());
-    app.complete(Reply::Saved {
+    draft.pending = Some(op);
+    draft.close_after_save = true;
+    let saved = repository.save(record).unwrap();
+    type_keys(&mut app, "b");
+    // Detach the originating editor while the application still owns the operation.
+    app.router.screen_mut(origin).unwrap().state.draft = None;
+    type_keys(&mut app, "2e");
+    assert!(app.router.screen_mut(origin).is_none());
+    let visit = app.router.current_id();
+    let draft = app.router.current_mut().state.draft.as_mut().unwrap();
+    draft.form.form.insert(NAME, " local");
+    let local = draft.form.form.value(NAME).unwrap().to_owned();
+    assert!(app.complete(Reply::Saved {
         operation: op,
-        result: repository.save(record),
-    });
+        result: Ok(saved.clone()),
+    }));
+    assert!(!app.complete(Reply::Read {
+        query: Query::All,
+        request,
+        result: Ok(stale),
+    }));
     assert_eq!(
         app.data.queries[&Query::All].value().unwrap().records[0].hours,
         99
     );
+    let Job::Read { request, .. } = app.data.refresh(Query::All).unwrap() else {
+        panic!()
+    };
+    assert!(!app.complete(Reply::Saved {
+        operation: op,
+        result: Ok(saved),
+    }));
+    assert!(app.data.queries[&Query::All].loading());
+    assert!(app.complete(Reply::Read {
+        query: Query::All,
+        request,
+        result: Ok(repository.report(Query::All)),
+    }));
+    assert_eq!(app.router.current_id(), visit);
+    assert!(app.editor);
+    let draft = app.router.current().state.draft.as_ref().unwrap();
+    assert_eq!(draft.form.form.value(NAME), Some(local.as_str()));
+    assert_eq!(draft.base.revision, 1);
+    assert!(draft.message.is_empty());
     assert_eq!(
         app.data.queries[&Query::Priority].value().unwrap().records[0].hours,
         99
     );
+}
+
+#[test]
+fn forward_recovers_the_protected_draft_and_allows_discard_then_branch() {
+    let mut app = app();
+    let root = app.router.current_id();
+    type_keys(&mut app, "2");
+    let visit = app.router.current_id();
+    type_keys(&mut app, "ei");
+    app.event(Event::Key(myr::crossterm::event::KeyEvent::new(
+        KeyCode::Char('u'),
+        KeyModifiers::CONTROL,
+    )));
+    type_keys(&mut app, "Priority draft");
+    app.event(Event::Key(KeyCode::Esc.into()));
+    type_keys(&mut app, "b2");
+    assert_eq!(app.router.current_id(), root);
+    assert_eq!(app.router.history().count(), 2);
+    assert!(draw(&mut app, 80).contains("Draft protected · f Forward"));
+    type_keys(&mut app, "f");
+    assert_eq!(app.router.current_id(), visit);
+    assert!(app.editor);
+    let text = draw(&mut app, 80);
+    assert!(text.contains("Priority draft"));
+    assert!(text.contains("Unsaved changes"));
+    assert!(!text.contains("Draft protected"));
+    type_keys(&mut app, "Db2");
+    assert_eq!(app.query(), Query::Priority);
+    assert!(app.router.screen_mut(visit).is_none());
+    assert!(app.router.current().state.draft.is_none());
+}
+
+#[test]
+fn forward_restores_a_late_failure_and_retry_releases_the_branch() {
+    let mut app = app();
+    app.navigate(Query::Priority);
+    let visit = app.router.current_id();
+    app.edit();
+    let draft = app.router.current_mut().state.draft.as_mut().unwrap();
+    draft.form.form.set_value(NAME, "").unwrap();
+    let mut record = draft.base.clone();
+    record.name.clear();
+    let mut repository = Repository::default();
+    type_keys(&mut app, "s");
+    let draft = app.router.current().state.draft.as_ref().unwrap();
+    let first = draft.pending.unwrap();
+    type_keys(&mut app, "Db2");
+    assert!(draw(&mut app, 120).contains("f Forward"));
+    assert!(app.complete(Reply::Saved {
+        operation: first,
+        result: repository.save(record.clone()),
+    }));
+    assert!(!draw(&mut app, 120).contains("Name is required"));
+    type_keys(&mut app, "f");
+    assert_eq!(app.router.current_id(), visit);
+    assert!(draw(&mut app, 120).contains("Name is required"));
+    record.name = "Recovered".into();
+    type_keys(&mut app, "iRecovered");
+    app.event(Event::Key(KeyCode::Esc.into()));
+    type_keys(&mut app, "s");
+    let draft = app.router.current().state.draft.as_ref().unwrap();
+    let retry = draft.pending.unwrap();
+    assert_ne!(first, retry);
+    assert!(!app.complete(Reply::Saved {
+        operation: first,
+        result: Err("Duplicate".into()),
+    }));
+    let draft = app.router.current().state.draft.as_ref().unwrap();
+    assert_eq!(draft.pending, Some(retry));
+    assert!(app.complete(Reply::Saved {
+        operation: retry,
+        result: repository.save(record),
+    }));
+    assert!(draw(&mut app, 120).contains("Saved revision 2"));
+    type_keys(&mut app, "b2");
+    assert!(app.router.screen_mut(visit).is_none());
+    assert!(draw(&mut app, 120).contains("Recovered"));
 }
 
 #[test]
@@ -290,10 +412,9 @@ fn failed_save_feedback_stays_with_its_original_draft() {
     let origin = app.router.current_id();
     let draft = app.router.current_mut().state.draft.as_mut().unwrap();
     draft.form.form.insert(NAME, " draft");
-    draft.saving = true;
     let record = draft.base.clone();
     let op = operation(&mut app.data, record);
-    app.origins.insert(op, origin);
+    draft.pending = Some(op);
     app.navigate(Query::Priority);
     app.complete(Reply::Saved {
         operation: op,
@@ -310,7 +431,7 @@ fn failed_save_feedback_stays_with_its_original_draft() {
         .unwrap();
     assert!(draft.form.form.is_dirty());
     assert_eq!(draft.message, "Save failed");
-    assert!(!draft.saving);
+    assert!(draft.pending.is_none());
 }
 
 #[test]
