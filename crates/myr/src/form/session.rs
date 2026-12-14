@@ -240,6 +240,12 @@ impl FormSession {
             _ => None,
         }
     }
+    fn field_activation(&mut self, intent: Action) -> crate::widget::Outcome<Action> {
+        match intent {
+            Action::Custom("submit") => self.action(intent, 1),
+            _ => crate::widget::Outcome::Message(intent),
+        }
+    }
     /// Handle resolved actions without synthesizing keyboard events.
     pub fn action(&mut self, action: Action, count: usize) -> crate::widget::Outcome<Action> {
         use crate::widget::Outcome;
@@ -309,12 +315,12 @@ impl FormSession {
             }
             Action::Accept | Action::Insert => {
                 if context.pane == self.submit {
-                    return Outcome::Message(Action::Custom("submit"));
+                    return self.action(Action::Custom("submit"), 1);
                 }
                 if action == Action::Accept
                     && let Some((intent, _)) = self.form.activation(context.pane)
                 {
-                    return Outcome::Message(intent);
+                    return self.field_activation(intent);
                 }
                 self.form.begin_edit(context.pane);
                 self.focus.set_mode(Mode::Insert);
@@ -382,7 +388,7 @@ impl FormSession {
                         self.form.cancel_edit(self.focus.context().pane);
                         self.focus.focus(target);
                         self.focus.set_mode(Mode::Normal);
-                        return Some(action);
+                        return self.field_activation(action).message();
                     }
                     let chosen = self.form.choose_at(target, pos);
                     self.form.cancel_edit(self.focus.context().pane);

@@ -20,10 +20,39 @@ if required_temp.exists() and os.environ.get('TMPDIR') != required_temp.read_tex
 
 
 def spawn(argv):
+    (root / 'command').write_text(json.dumps(argv))
+    if (root / 'simulated').exists():
+        return
     child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, start_new_session=True)
     (root / 'pid').write_text(str(child.pid))
-    (root / 'command').write_text(' '.join(argv))
+
+
+def mode():
+    path = root / 'probe'
+    return path.read_text() if path.exists() else 'running'
+
+
+def command():
+    argv = json.loads((root / 'command').read_text())
+    if mode() == 'reused':
+        return ['/bin/other', *argv[1:]]
+    return argv
+
+
+def probe():
+    state = mode()
+    log = root / 'probes'
+    if state == 'transient':
+        state = 'running' if log.exists() else 'offline'
+    with log.open('a') as probes:
+        probes.write(state + '\n')
+    if state == 'offline':
+        sys.exit(1)
+    if state == 'malformed':
+        print('{}')
+        sys.exit(0)
+    return state
 
 
 def close():
@@ -40,15 +69,22 @@ elif 'api' in args:
     method, payload = args[-2], json.loads(args[-1])
     assert payload['session_id'] == 'session:test'
     if method == 'session.describe_block':
-        assert payload['block_id'] == 'block:origin'
-        print(json.dumps({'block': {'host_id': 'local-test', 'window_id': 'window:origin'}}))
+        block = {'host_id': 'local-test', 'window_id': 'window:origin'}
+        if payload['block_id'] == 'block:editor':
+            if mode() == 'offline':
+                sys.exit(1)
+            block['options'] = {'command': command()}
+        else:
+            assert payload['block_id'] == 'block:origin'
+        print(json.dumps({'block': block}))
     elif method == 'session.new_layer':
         assert payload['window_id'] == 'window:origin'
         assert payload['bounds'] == [0.1, 0.1, 0.8, 0.8]
         spawn(payload['layout']['block']['options']['command'])
         print(json.dumps({'layer_id': 'layer:editor', 'block_ids': ['block:editor']}))
     elif method == 'com.superlogical.terminal.process':
-        print(json.dumps({'last_exit': None}))
+        assert payload['block_id'] == 'block:editor'
+        print(json.dumps({'last_exit': 7 if probe() in ('exited', 'reused') else None}))
     elif method == 'block.close':
         assert payload['block_id'] == 'block:editor'
         close()
@@ -57,9 +93,11 @@ elif 'api' in args:
         raise AssertionError(method)
 elif 'list-panes' in args:
     assert args[:2] == ['--session', 'test']
-    print(json.dumps([{'id': 3, 'is_plugin': False, 'tab_id': 9},
-                      {'id': 7, 'is_plugin': False, 'exited': False,
-                       'pane_command': (root / 'command').read_text() if (root / 'command').exists() else ''}]))
+    panes = [{'id': 3, 'is_plugin': False, 'tab_id': 9}]
+    if (root / 'command').exists():
+        panes.append({'id': 7, 'is_plugin': False, 'exited': probe() == 'exited',
+                      'pane_command': ' '.join(command())})
+    print(json.dumps(panes))
 elif 'run' in args:
     assert args[args.index('--tab-id') + 1] == '9'
     assert os.environ['ZELLIJ_PANE_ID'] == '3'

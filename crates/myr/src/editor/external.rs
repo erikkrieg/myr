@@ -13,7 +13,7 @@ use std::{
 };
 
 mod multiplexers;
-use multiplexers::Pane;
+use multiplexers::{Pane, Probe};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum OpenMode {
@@ -129,9 +129,10 @@ fn execute(request: Request, cancel: &AtomicBool, opened: &AtomicBool) -> Outcom
         let pane = target.open(&control, cancel)?;
         // A late launcher response cannot start an editor after suspend fallback.
         if cancel.load(Ordering::Relaxed) {
+            pane.close_if_owned();
             return Err(io::ErrorKind::Interrupted.into());
         }
-        fs::write(control.path.join("go"), b"")?;
+        fs::write(control.path.join("go"), b"").inspect_err(|_| pane.close_if_owned())?;
         opened.store(true, Ordering::Relaxed);
         Ok(Some((control, pane)))
     })();
@@ -151,13 +152,16 @@ fn wait(control: Control, pane: Pane, cancel: &AtomicBool) -> io::Result<ExitSta
     let mut check = Instant::now();
     loop {
         if let Some(status) = control.status()? {
+            pane.close_if_owned();
             return Ok(status);
         }
         if cancel.load(Ordering::Relaxed) {
+            pane.close_if_owned();
             return Err(io::ErrorKind::Interrupted.into());
         }
         if Instant::now() >= check {
-            if !pane.running(cancel)? {
+            // A failed host query says nothing about the editor's unsaved work.
+            if pane.probe(cancel) == Probe::Exited {
                 return control.status()?.ok_or_else(|| {
                     io::Error::other("Floating editor closed before reporting its exit status")
                 });
@@ -501,6 +505,106 @@ mod tests {
                 io::ErrorKind::Interrupted
             );
             assert!(dir.path().join("closed").exists());
+        }
+    }
+    #[test]
+    fn unknown_probes_keep_the_editor_and_draft_until_the_editor_reports_status() {
+        for rex in [false, true] {
+            for mode in ["transient", "offline", "malformed"] {
+                let (dir, cli) = fixture();
+                let root = dir.path();
+                fs::write(root.join("probe"), mode).unwrap();
+                let draft = root.join("draft");
+                let release = root.join("release");
+                let mut editor = Command::new("/bin/sh");
+                editor
+                    .args([
+                        "-c",
+                        r#"printf pending > "$1"
+                           while [ ! -f "$2" ]; do [ -d "$3" ] || exit 1; sleep 0.02; done
+                           printf corrected > "$1"; exit 7"#,
+                        "editor",
+                    ])
+                    .arg(&draft)
+                    .arg(&release)
+                    .arg(root);
+                let control = Control::new(&editor).unwrap();
+                let flag = Arc::new(AtomicBool::new(false));
+                let pane = target(cli, rex).open(&control, &flag).unwrap();
+                fs::write(control.path.join("go"), "").unwrap();
+                let cancel = flag.clone();
+                let worker = thread::spawn(move || wait(control, pane, &cancel));
+                let deadline = Instant::now() + Duration::from_secs(10);
+                let expected = match mode {
+                    "transient" => "offline\nrunning\n",
+                    "offline" => "offline\noffline\n",
+                    _ => "malformed\nmalformed\n",
+                };
+                let probes = root.join("probes");
+                while !worker.is_finished() && Instant::now() < deadline {
+                    let log = fs::read_to_string(&probes).unwrap_or_default();
+                    if log.starts_with(expected)
+                        && fs::read_to_string(&draft).is_ok_and(|text| text == "pending")
+                    {
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(10));
+                }
+                let pending = fs::read_to_string(&draft).unwrap_or_default();
+                let log = fs::read_to_string(&probes).unwrap_or_default();
+                let open = !worker.is_finished() && !root.join("closed").exists();
+                fs::write(&release, "").unwrap();
+                while !worker.is_finished() && Instant::now() < deadline {
+                    thread::sleep(Duration::from_millis(10));
+                }
+                flag.store(true, Ordering::Relaxed);
+                let result = worker.join().unwrap();
+                assert!(open && log.starts_with(expected), "rex={rex} {mode}: {log}");
+                assert_eq!(pending, "pending");
+                assert_eq!(result.unwrap().code(), Some(7));
+                assert_eq!(fs::read_to_string(draft).unwrap(), "corrected");
+            }
+        }
+    }
+    #[test]
+    fn confirmed_exit_without_status_reports_failure_without_closing_again() {
+        for rex in [false, true] {
+            let (dir, cli) = fixture();
+            fs::write(dir.path().join("simulated"), "").unwrap();
+            let control = Control::new(&Command::new("/bin/true")).unwrap();
+            let flag = AtomicBool::new(false);
+            let pane = target(cli, rex).open(&control, &flag).unwrap();
+            fs::write(dir.path().join("probe"), "exited").unwrap();
+            assert_eq!(pane.probe(&flag), Probe::Exited);
+            let error = wait(control, pane, &flag).unwrap_err();
+            assert!(error.to_string().contains("before reporting"));
+            assert!(!dir.path().join("closed").exists());
+        }
+    }
+    #[test]
+    fn cleanup_requires_fresh_ownership_even_after_a_healthy_probe() {
+        for rex in [false, true] {
+            for mode in ["reused", "offline"] {
+                for cancel in [false, true] {
+                    let (dir, cli) = fixture();
+                    fs::write(dir.path().join("simulated"), "").unwrap();
+                    let control = Control::new(&Command::new("/bin/true")).unwrap();
+                    let flag = AtomicBool::new(false);
+                    let pane = target(cli, rex).open(&control, &flag).unwrap();
+                    assert_eq!(pane.probe(&flag), Probe::Running);
+                    fs::write(dir.path().join("probe"), mode).unwrap();
+                    if cancel {
+                        assert_eq!(pane.probe(&flag), Probe::Unknown);
+                        flag.store(true, Ordering::Relaxed);
+                        let error = wait(control, pane, &flag).unwrap_err();
+                        assert_eq!(error.kind(), io::ErrorKind::Interrupted);
+                    } else {
+                        fs::write(control.path.join("status"), "0\n").unwrap();
+                        assert!(wait(control, pane, &flag).unwrap().success());
+                    }
+                    assert!(!dir.path().join("closed").exists(), "rex={rex} {mode}");
+                }
+            }
         }
     }
     #[test]

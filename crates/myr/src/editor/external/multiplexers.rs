@@ -100,7 +100,7 @@ impl Target {
                 Ok(Pane {
                     target: self,
                     id: id.to_string(),
-                    control_path: control.path.display().to_string(),
+                    command: control.argv.clone(),
                 })
             }
             Self::Rex {
@@ -150,7 +150,7 @@ impl Target {
                 Ok(Pane {
                     target: self,
                     id,
-                    control_path: control.path.display().to_string(),
+                    command: control.argv.clone(),
                 })
             }
         }
@@ -160,46 +160,98 @@ impl Target {
 pub(super) struct Pane {
     target: Target,
     id: String,
-    control_path: String,
+    command: Vec<String>,
 }
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Probe {
+    Running,
+    Exited,
+    Unknown,
+}
+
 impl Pane {
-    fn owns_zellij(&self, pane: &Value) -> bool {
-        pane["pane_command"]
-            .as_str()
-            .is_some_and(|command| command.contains(&self.control_path))
+    fn zellij_probe(&self, listing: &Value) -> Probe {
+        let Some(panes) = listing.as_array() else {
+            return Probe::Unknown;
+        };
+        let Ok(expected) = self.id.parse::<u64>() else {
+            return Probe::Unknown;
+        };
+        let mut found = None;
+        for pane in panes {
+            if pane["is_plugin"] == true {
+                continue;
+            }
+            let Some(id) = terminal_id(pane) else {
+                return Probe::Unknown;
+            };
+            if id != expected {
+                continue;
+            }
+            if found.replace(pane).is_some() {
+                return Probe::Unknown;
+            }
+        }
+        let Some(pane) = found else {
+            return Probe::Exited;
+        };
+        let Some(command) = pane["pane_command"].as_str() else {
+            return Probe::Unknown;
+        };
+        if command != self.command.join(" ")
+            && !shell_words::split(command).is_ok_and(|argv| argv == self.command)
+        {
+            return Probe::Unknown;
+        }
+        match pane["exited"].as_bool() {
+            Some(false) => Probe::Running,
+            Some(true) => Probe::Exited,
+            None => Probe::Unknown,
+        }
     }
-    pub fn running(&self, cancel: &AtomicBool) -> io::Result<bool> {
+    fn owns_rex(&self, cli: &Path, session: &str, cancel: &AtomicBool) -> bool {
+        rex_api(
+            cli,
+            session,
+            "session.describe_block",
+            json!({"block_id": self.id}),
+            cancel,
+        )
+        .is_ok_and(|details| details["block"]["options"]["command"] == json!(self.command))
+    }
+    pub fn probe(&self, cancel: &AtomicBool) -> Probe {
         match &self.target {
             Target::Zellij {
                 cli,
                 session,
                 temp_dir,
                 ..
-            } => {
-                let id = self.id.parse::<u64>().map_err(io::Error::other)?;
-                Ok(zellij_panes(cli, session, temp_dir.as_deref(), cancel)?
-                    .as_array()
-                    .is_some_and(|panes| {
-                        panes.iter().any(|p| {
-                            terminal_id(p) == Some(id) && self.owns_zellij(p) && p["exited"] != true
-                        })
-                    }))
-            }
+            } => zellij_panes(cli, session, temp_dir.as_deref(), cancel)
+                .map_or(Probe::Unknown, |panes| self.zellij_probe(&panes)),
             Target::Rex { cli, session, .. } => {
-                let status = rex_api(
+                let Ok(status) = rex_api(
                     cli,
                     session,
                     "com.superlogical.terminal.process",
                     json!({"block_id": self.id, "args": {}}),
                     cancel,
-                )?;
-                Ok(status["last_exit"].is_null())
+                ) else {
+                    return Probe::Unknown;
+                };
+                match status.get("last_exit") {
+                    Some(Value::Null) => Probe::Running,
+                    Some(Value::Number(_) | Value::Object(_))
+                        if self.owns_rex(cli, session, cancel) =>
+                    {
+                        Probe::Exited
+                    }
+                    _ => Probe::Unknown,
+                }
             }
         }
     }
-}
-impl Drop for Pane {
-    fn drop(&mut self) {
+    pub fn close_if_owned(&self) {
         let cancel = AtomicBool::new(false);
         match &self.target {
             Target::Zellij {
@@ -208,18 +260,7 @@ impl Drop for Pane {
                 temp_dir,
                 ..
             } => {
-                let owned = zellij_panes(cli, session, temp_dir.as_deref(), &cancel)
-                    .ok()
-                    .is_some_and(|panes| {
-                        panes.as_array().is_some_and(|panes| {
-                            panes.iter().any(|pane| {
-                                terminal_id(pane).map(|id| id.to_string()).as_deref()
-                                    == Some(&self.id)
-                                    && self.owns_zellij(pane)
-                            })
-                        })
-                    });
-                if !owned {
+                if self.probe(&cancel) != Probe::Running {
                     return;
                 }
                 let _ = quiet(
@@ -233,6 +274,9 @@ impl Drop for Pane {
                 );
             }
             Target::Rex { cli, session, .. } => {
+                if !self.owns_rex(cli, session, &cancel) {
+                    return;
+                }
                 // Close only our block: the user may have added other blocks to the layer.
                 let _ = rex_api(
                     cli,

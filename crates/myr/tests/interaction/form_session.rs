@@ -10,6 +10,162 @@ const HOST: PaneId = PaneId("editor");
 const NAME: PaneId = PaneId("name");
 const OTHER: PaneId = PaneId("other");
 const SAVE: PaneId = PaneId("save");
+
+#[cfg(unix)]
+#[test]
+fn unresolved_json_blocks_every_submit_route_until_one_corrected_accept() {
+    use myr::{
+        Widget,
+        crossterm::event::{MouseButton, MouseEvent, MouseEventKind},
+        form::{FormSettings, SubmissionError, SubmissionMode},
+    };
+    use std::{fs, os::unix::process::ExitStatusExt, path::PathBuf, process::ExitStatus};
+
+    let dir = tempfile::tempdir().unwrap();
+    let old = dir.path().join("existing");
+    let new = dir.path().join("corrected");
+    fs::write(&old, b"original").unwrap();
+    let field = Field::new(NAME, "Path", old.to_str().unwrap()).on_activate("submit", "Save");
+    let mut form = FormSession::new(
+        Form::new(vec![field])
+            .unwrap()
+            .with_submit(Button::new(SAVE, "save", 's').unwrap())
+            .unwrap(),
+        SAVE,
+        's',
+    )
+    .unwrap();
+    form.configure(&FormSettings {
+        editor_enabled: true,
+        ..Default::default()
+    });
+    let mut focus = Focus::new(vec![Target::new(HOST, Kind::Input)], HOST).unwrap();
+    focus.set_area(HOST, Rect::new(0, 0, 80, 16));
+    let mut host = PaneHost::<()>::default();
+    let save = Binding::new(vec![Key::ctrl('s')], Action::Save, "Save");
+    let mut input = InputDispatcher::new(Keymap::new(vec![save]).unwrap());
+    let mut send = |input: &mut InputDispatcher, form: &mut FormSession, event| {
+        input
+            .event(&mut host, &mut focus, form, event, Instant::now())
+            .unwrap()
+    };
+    let enter = || Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    let edit = |input: &mut InputDispatcher, form: &mut FormSession| {
+        form.edit_with("unused-editor");
+        let request = input.take_editor_request(HOST, form).unwrap();
+        PathBuf::from(request.command.get_args().last().unwrap())
+    };
+    let finish = |input: &mut InputDispatcher, form: &mut FormSession| {
+        let status = Ok(ExitStatus::from_raw(0));
+        assert_eq!(
+            input.editor_finished(status, |_| WidgetRef::new(form, |a| a)),
+            Some(myr::widget::Outcome::Handled)
+        );
+    };
+    form.focus.focus(SAVE);
+    let path = edit(&mut input, &mut form);
+    assert_eq!(send(&mut input, &mut form, enter()), InputResult::Handled);
+    fs::write(&path, "{").unwrap();
+    finish(&mut input, &mut form);
+    assert!(input.editor_owner().is_none());
+    assert_eq!(form.form.value(NAME), old.to_str());
+
+    let mut terminal = Terminal::new(TestBackend::new(80, 16)).unwrap();
+    let render = |frame: &mut myr::ratatui::Frame, form: &mut FormSession| {
+        form.render(frame, frame.area(), true, Theme::new(false));
+    };
+    terminal.draw(|frame| render(frame, &mut form)).unwrap();
+    let click = |column, row| {
+        Event::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+    let click_control = |id| {
+        let (_, area) = form.focus.areas().find(|(pane, _)| *pane == id).unwrap();
+        click(area.x + 1, area.y + area.height / 2)
+    };
+    for event in [
+        enter(),
+        Event::Key(key('l')),
+        Event::Key(key('s')),
+        Event::Key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL)),
+        Event::Action(Action::Accept, 1),
+        Event::Action(Action::Insert, 1),
+        Event::Action(Action::Custom("submit"), 1),
+        Event::Action(Action::Save, 1),
+        Event::Action(Action::SaveClose, 1),
+        click_control(SAVE),
+        click_control(NAME),
+        Event::Action(Action::Accept, 1),
+        enter(),
+    ] {
+        assert_eq!(
+            send(&mut input, &mut form, event.clone()),
+            InputResult::Handled,
+            "{event:?}"
+        );
+    }
+    assert_eq!(form.focus.context().pane, NAME);
+    assert_eq!(form.key(key('i'), Instant::now()), None);
+    assert_eq!(form.mode(), Mode::Insert);
+    for action in [Action::Save, Action::SaveClose, Action::Escape] {
+        assert_eq!(
+            send(&mut input, &mut form, Event::Action(action, 1)),
+            InputResult::Handled
+        );
+    }
+    for command in ["w", "wq"] {
+        for event in [Event::Key(key(':')), Event::Paste(command.into()), enter()] {
+            assert_eq!(send(&mut input, &mut form, event), InputResult::Handled);
+        }
+        assert_eq!(form.mode(), Mode::Normal);
+    }
+    form.action(Action::Commands, 1);
+    form.paste("wq");
+    terminal.draw(|frame| render(frame, &mut form)).unwrap();
+    let buffer = terminal.backend().buffer();
+    let row = (0..15)
+        .rev()
+        .find(|&y| {
+            (0..80)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+                .contains("wq")
+        })
+        .unwrap();
+    let column = (0..80).find(|&x| buffer[(x, row)].symbol() == "w").unwrap();
+    assert_eq!(
+        send(&mut input, &mut form, click(column, row)),
+        InputResult::Handled
+    );
+    assert_eq!(form.mode(), Mode::Normal);
+    assert_eq!(
+        form.prepare_submission(SubmissionMode::All),
+        Err(SubmissionError::EditorDraftPending)
+    );
+    assert_eq!(fs::read(&path).unwrap(), b"{");
+    assert!(!new.exists());
+    assert_eq!(edit(&mut input, &mut form), path);
+    fs::write(&path, serde_json::json!({"name": new}).to_string()).unwrap();
+    finish(&mut input, &mut form);
+    form.focus.focus(SAVE);
+    assert_eq!(
+        send(&mut input, &mut form, enter()),
+        InputResult::Message(Action::Custom("submit"))
+    );
+    let submission = form.prepare_submission(SubmissionMode::All).unwrap();
+    let mut values = submission.values();
+    let (id, destination) = values.next().unwrap();
+    assert_eq!((id, Some(destination)), (NAME, new.to_str()));
+    assert_eq!(values.next(), None);
+    fs::write(destination, b"updated").unwrap();
+    assert_eq!(fs::read(new).unwrap(), b"updated");
+    assert_eq!(fs::read(old).unwrap(), b"original");
+}
+
 #[test]
 fn composed_forms_keep_field_input_and_discover_own_commands() {
     let mut form = FormSession::new(
