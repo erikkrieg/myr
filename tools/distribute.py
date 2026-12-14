@@ -1,47 +1,62 @@
 """Export editor distributions from a reviewed Myr commit."""
 import argparse
+import base64
+import difflib
 import gzip
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import tarfile
-import tempfile
 import tomllib
 import shutil
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "https://github.com/erikkrieg/myr"
+MIRROR = "erikkrieg/myr.nvim"
+MIRROR_URL = f"https://github.com/{MIRROR}"
+MIRROR_REF = "refs/heads/main"
+LICENSES = ("LICENSE-MIT", "LICENSE-APACHE")
 PLUGIN_FILES = (
+    *LICENSES,
     "README.md", "ftdetect/myr.vim", "syntax/myr.vim",
     "lua/myr/init.lua", "lua/myr/health.lua", "lsp/myr.lua",
     "doc/myr.txt", "ftplugin/myr.lua",
 )
 
 
-def git(*args):
-    return subprocess.check_output(["git", "-C", str(ROOT), *args])
+def git(*args, directory=None):
+    # A partial clone must fail offline rather than fetch an object during review.
+    env = dict(os.environ, GIT_ALLOW_PROTOCOL="", GIT_NO_LAZY_FETCH="1", GIT_NO_REPLACE_OBJECTS="1")
+    return subprocess.check_output(["git", "-C", str(directory or ROOT), *args], env=env)
 
 
 def commit(revision):
-    return git("rev-parse", "--verify", revision + "^{commit}").decode().strip()
+    return git("rev-parse", "--verify", "--end-of-options", revision + "^{commit}").decode().strip()
+
+
+def plugin_source(name):
+    return name if name in LICENSES else f"editors/neovim/{name}"
+
+
+def runtime_files(revision):
+    files = {name: git("cat-file", "blob", f"{revision}:{plugin_source(name)}") for name in PLUGIN_FILES}
+    hashes = {name: hashlib.sha256(content).hexdigest() for name, content in files.items()}
+    manifest = json.dumps({**identity(revision), "sha256": hashes}, indent=2) + "\n"
+    return {**files, "SOURCE.json": manifest.encode()}
 
 
 def export_plugin(destination, revision):
     revision = commit(revision)
+    files = runtime_files(revision)
     destination.mkdir(parents=True, exist_ok=False)
-    files = {}
-    for name in PLUGIN_FILES:
-        content = git("show", f"{revision}:editors/neovim/{name}")
+    for name, content in files.items():
         path = destination / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
-        files[name] = hashlib.sha256(content).hexdigest()
-    (destination / "SOURCE.json").write_text(json.dumps({
-        **identity(revision), "sha256": files,
-    }, indent=2) + "\n")
 
 
 def identity(revision):
@@ -67,6 +82,13 @@ def export_tools(destination, revision, server, config, target):
     destination.mkdir(parents=True, exist_ok=False)
     (destination / "bin").mkdir()
     hashes = {}
+    for name in (*LICENSES, "crates/myr-layout/licenses/Catppuccin.txt",
+                 "crates/myr-layout/licenses/Dracula.txt"):
+        path = destination / (name if name in LICENSES else f"licenses/{Path(name).name}")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        data = git("cat-file", "blob", f"{revision}:{name}")
+        path.write_bytes(data)
+        hashes[path.relative_to(destination).as_posix()] = hashlib.sha256(data).hexdigest()
     for name, binary in [("myr-lsp", server), ("myr-config", config)]:
         path = destination / "bin" / name
         shutil.copyfile(binary, path)
@@ -92,35 +114,121 @@ def archive(directory):
     return output
 
 
-def publish_plugin(repository, revision):
-    metadata = json.loads(subprocess.check_output([
-        "gh", "repo", "view", repository, "--json", "isPrivate,url",
-    ]))
-    if not metadata["isPrivate"]:
-        raise ValueError("Myr's generated plugin must remain private")
-    with tempfile.TemporaryDirectory(prefix="myr-plugin-") as temp:
-        destination = Path(temp) / "export"
-        export_plugin(destination, revision)
-        checkout = Path(temp) / "checkout"
-        subprocess.run(["git", "clone", "--quiet", metadata["url"], str(checkout)], check=True)
-        tracked = subprocess.check_output(["git", "-C", str(checkout), "ls-files", "-z"])
-        if tracked:
-            provenance = checkout / "SOURCE.json"
-            if not provenance.exists() or json.loads(provenance.read_text()).get("repository") != SOURCE:
-                raise ValueError("Refusing to replace a repository not generated from Myr")
-        subprocess.run(["git", "-C", str(checkout), "rm", "-r", "--ignore-unmatch", "."], check=True, stdout=subprocess.DEVNULL)
-        import shutil
-        shutil.copytree(destination, checkout, dirs_exist_ok=True)
-        subprocess.run(["git", "-C", str(checkout), "add", "."], check=True)
-        changed = subprocess.run(["git", "-C", str(checkout), "diff", "--cached", "--quiet"]).returncode
-        if changed == 0:
-            print("Plugin distribution is already current")
-            return
-        if changed != 1:
-            raise RuntimeError("Could not inspect generated plugin changes")
-        source_revision = json.loads((destination / "SOURCE.json").read_text())["revision"]
-        subprocess.run(["git", "-C", str(checkout), "commit", "-m", f"Generate Neovim runtime from Myr {source_revision[:12]}"], check=True)
-        subprocess.run(["git", "-C", str(checkout), "push", "origin", "HEAD:main"], check=True)
+def verified_mirror(directory, head):
+    paths = {*PLUGIN_FILES, "SOURCE.json"}
+    expected = {name: b"100644 blob" for name in paths}
+    for name in paths:
+        for parent in Path(name).parents[:-1]:
+            expected[str(parent)] = b"040000 tree"
+
+    entries = git("ls-tree", "-rz", "-t", "--full-tree", head, directory=directory)
+    blobs = {}
+    for entry in entries.rstrip(b"\0").split(b"\0"):
+        header, _, path = entry.partition(b"\t")
+        kind, _, oid = header.rpartition(b" ")
+        name = path.decode()
+        if expected.pop(name, None) != kind:
+            raise ValueError("Unexpected mirror path or file type")
+        if name in paths:
+            blobs[name] = oid.decode()
+    if expected:
+        raise ValueError("Missing mirror files")
+
+    manifest_bytes = git("cat-file", "blob", blobs["SOURCE.json"], directory=directory)
+    manifest = json.loads(manifest_bytes)
+    if not isinstance(manifest, dict) or manifest.get("repository") != SOURCE:
+        raise ValueError("Invalid mirror provenance")
+    previous = manifest.get("revision")
+    if not isinstance(previous, str) or not re.fullmatch("[0-9a-f]{40}(?:[0-9a-f]{24})?", previous):
+        raise ValueError("Expected a full source commit in SOURCE.json")
+    # Regenerate even the manifest. A hand-edited file and its updated hash must fail together.
+    files = runtime_files(commit(previous))
+    if files["SOURCE.json"] != manifest_bytes:
+        raise ValueError("Mirror manifest differs from its recorded source")
+    for name in PLUGIN_FILES:
+        if git("cat-file", "blob", blobs[name], directory=directory) != files[name]:
+            raise ValueError(f"Mirror differs from its recorded source: {name}")
+    return files
+
+
+def github(query, **variables):
+    request = json.dumps({"query": query, "variables": variables}).encode()
+    result = json.loads(subprocess.check_output([
+        "gh", "api", "--hostname", "github.com", "--method", "POST", "graphql", "--input", "-",
+    ], input=request))
+    if result.get("errors"):
+        raise ValueError("GitHub rejected the mirror request")
+    return result["data"]
+
+
+def update_private_mirror(head, revision, changes):
+    owner, name = MIRROR.split("/")
+    metadata = github("""
+        query($owner: String!, $name: String!, $ref: String!) {
+          repository(owner: $owner, name: $name) {
+            isPrivate visibility url ref(qualifiedName: $ref) { id target { oid } }
+          }
+        }
+    """, owner=owner, name=name, ref=MIRROR_REF)["repository"]
+    if not metadata or metadata.get("url") != MIRROR_URL:
+        raise ValueError("Unexpected mirror destination")
+    if metadata.get("isPrivate") is not True or metadata.get("visibility") != "PRIVATE":
+        raise ValueError("Expected the private Myr plugin repository")
+    branch = metadata["ref"]
+    if not branch or branch["target"]["oid"] != head:
+        raise ValueError("Mirror main has changed. Review a fresh snapshot")
+
+    # The server checks the exact parent again when committing, including races after the query.
+    result = github("""
+        mutation($input: CreateCommitOnBranchInput!) {
+          createCommitOnBranch(input: $input) { commit { oid } }
+        }
+    """, input={
+        "branch": {"id": branch["id"]},
+        "expectedHeadOid": head,
+        "message": {"headline": f"build(neovim): export runtime from Myr {revision[:12]}"},
+        "fileChanges": {"additions": [
+            {"path": name, "contents": base64.b64encode(content).decode()}
+            for name, content in changes.items()
+        ]},
+    })
+    print("Updated private mirror:", result["createCommitOnBranch"]["commit"]["oid"])
+
+
+def show_changes(before, changes):
+    for name, content in changes.items():
+        diff = difflib.unified_diff(
+            before[name].decode().splitlines(keepends=True),
+            content.decode().splitlines(keepends=True),
+            f"a/{name}", f"b/{name}",
+        )
+        for line in diff:
+            print(line, end="" if line.endswith("\n") else "\n\\ No newline at end of file\n")
+
+
+def publish_plugin(repository, revision, mirror, approval=None):
+    if repository != MIRROR:
+        raise ValueError(f"Only {MIRROR} is allowed")
+    head = git("rev-parse", "--verify", MIRROR_REF + "^{commit}", directory=mirror).decode().strip()
+    before = verified_mirror(mirror, head)
+    revision = commit(revision)
+    after = runtime_files(revision)
+    changes = {name: content for name, content in after.items() if before[name] != content}
+    if not changes:
+        print("Local mirror snapshot is already current")
+        return
+
+    manifest_hash = hashlib.sha256(after["SOURCE.json"]).hexdigest()
+    plan = [MIRROR_URL, MIRROR_REF, head, revision, manifest_hash]
+    token = hashlib.sha256(json.dumps(plan).encode()).hexdigest()
+    if approval is None:
+        print(f"Dry run: {MIRROR_URL} {MIRROR_REF} at {head} from Myr {revision}")
+        show_changes(before, changes)
+        print(f"Approval for this update: {token}")
+        return
+    if approval != token:
+        raise ValueError("Approval does not match this update. Repeat the local dry run")
+    update_private_mirror(head, revision, changes)
 
 
 def main():
@@ -137,12 +245,19 @@ def main():
     binaries.add_argument("--config", type=Path, required=True)
     binaries.add_argument("--target", required=True)
     binaries.add_argument("--archive", action="store_true")
-    publish = commands.add_parser("publish-neovim")
-    publish.add_argument("--repository", default="erikkrieg/myr.nvim")
+    publish = commands.add_parser("publish-neovim", allow_abbrev=False)
+    publish.add_argument("--repository", default=MIRROR, choices=[MIRROR])
+    publish.add_argument("--mirror", type=Path, required=True, help="local mirror snapshot with main")
     publish.add_argument("--revision", default="HEAD")
+    mode = publish.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="show a local diff only (default)")
+    mode.add_argument("--approve", metavar="TOKEN", help="apply the exact reviewed update")
     args = parser.parse_args()
     if args.command == "publish-neovim":
-        publish_plugin(args.repository, args.revision)
+        try:
+            publish_plugin(args.repository, args.revision, args.mirror, args.approve)
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            parser.error(str(error))
     elif args.command == "tools":
         export_tools(args.destination, args.revision, args.server, args.config, args.target)
         print(archive(args.destination) if args.archive else args.destination)

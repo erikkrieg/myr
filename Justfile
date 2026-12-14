@@ -73,8 +73,8 @@ test-lsp:
 dist-neovim destination:
     python3 -B tools/distribute.py neovim {{quote(destination)}} --archive
 
-publish-neovim revision="HEAD":
-    python3 -B tools/distribute.py publish-neovim --revision {{quote(revision)}}
+review-neovim mirror revision="HEAD":
+    python3 -B tools/distribute.py publish-neovim --mirror {{quote(mirror)}} --revision {{quote(revision)}} --dry-run
 
 # Bounded synthetic measurements; reuse already-built examples.
 measure:

@@ -105,13 +105,21 @@ token(3, '0x10', 'json5Number')
 token(5, 'table', 'myrReference')
 
 -- Existing application/example files and temporary scoped buffers share detection.
-local framework = root .. '/crates/myr'
-for _, path in ipairs({
-  framework .. '/examples/layout/app.myr',
-  framework .. '/examples/layout/user.myr',
-  framework .. '/examples/layout/example.myr',
-  vim.fn.tempname() .. '/ui.myr',
-}) do open(path) end
+local examples = vim.fs.normalize(source .. '/../../crates/myr/examples/layout')
+for _, fixture in ipairs({
+  {'app.myr', 1, 'app', 'myrDeclaration'},
+  {'user.myr', 1, 'Omitted values', 'myrComment'},
+  {'example.myr', 2, 'table', 'myrName'},
+}) do
+  local path = examples .. '/' .. fixture[1]
+  assert(vim.fn.filereadable(path) == 1 and vim.fn.getfsize(path) > 0, 'Missing or empty fixture: ' .. path)
+  open(path)
+  token(fixture[2], fixture[3], fixture[4])
+end
+
+local new_file = vim.fn.tempname() .. '/ui.myr'
+equal(vim.fn.filereadable(new_file), 0, 'new buffer has no backing file')
+open(new_file)
 vim.cmd('enew!')
 vim.cmd('setlocal filetype=json5')
 vim.cmd('doautocmd myr_filetype BufNewFile ui.myr')
