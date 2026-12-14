@@ -36,6 +36,7 @@ impl<T> Default for RequestSlot<T> {
 impl<T> RequestSlot<T> {
     pub fn begin(&mut self, context: T) -> RequestId {
         static NEXT: AtomicU64 = AtomicU64::new(0);
+        #[allow(deprecated, reason = "try_update is unstable on the minimum Rust 1.90")]
         let id = RequestId(
             NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
                 .expect("Request identity exhausted"),
