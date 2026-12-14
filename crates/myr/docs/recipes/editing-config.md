@@ -112,8 +112,8 @@ with suspend mode, sync occurs when the editor returns.
 | `TUI_EDITOR_MODE=suspend` | Always suspend and restore the terminal |
 
 Highlighting respects the user's init/colorscheme and explicit filetype/syntax
-choices. Temporary runtime files live beside the draft; no plugin is installed
-into personal configuration. See [external editor hosts](external-editors.md).
+choices. The buffer owns a temporary runtime directory separate from durable
+recovery files. See [external editor hosts](external-editors.md).
 
 ## Integrate it in an app
 
@@ -129,8 +129,9 @@ than duplicating command names and scope logic:
    present validation/editor errors through the app.
 
 Live buffers are checked every 250 ms and require two stable checks. Both floating
-and suspended modes perform a final sync, even on a nonzero editor exit. Report the
-editor failure separately; do not undo valid saves already synchronized.
+and suspended modes perform a final sync, even on a nonzero editor exit. If
+launch fails, the draft is retained without a final sync. Fix the editor command
+and retry the same scope. Previously synchronized saves remain in effect.
 
 `EditScope` supports File, Application, Pane, Screen, and ScreenPane.
 `prepare_buffer` creates the active draft; `sync` computes/publishes changes. Legacy `prepare_edit` directly targets

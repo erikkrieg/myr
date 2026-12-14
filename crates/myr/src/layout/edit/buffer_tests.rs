@@ -528,6 +528,55 @@ fn deleting_a_field_and_repeated_saves_preserve_untouched_explicit_overrides() {
 }
 
 #[test]
+fn resetting_inherited_border_preserves_explicit_peers_and_responsive_layout_on_reopen() {
+    use crate::focus::PaneId;
+    use ratatui::layout::Size;
+
+    let app = application();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    for (table, remaining) in [
+        ("table:{border:false},", ""),
+        (
+            "table:{border:false,/* pinned */ focusable:true},",
+            "table:{/* pinned */ focusable:true},",
+        ),
+    ] {
+        let source = |table: &str| {
+            format!(
+                "screen Overview {{title:'Mine',panes:{{{table}/* peer */ notes:{{title:'Note',border:true}}}}}} [table notes] cols < 80 [table]\r\n"
+            )
+        };
+        fs::write(&path, source(table)).unwrap();
+        let mut buffer = app.prepare_buffer(&path, screen_pane(), None).unwrap();
+        let draft = fs::read_to_string(buffer.path()).unwrap();
+        assert!(!draft.contains("notes"));
+        write(
+            &buffer,
+            &draft.replace("\"border\": false", "\"border\": true"),
+        );
+        assert!(buffer.sync(&app).unwrap());
+        drop(buffer);
+        assert_eq!(fs::read_to_string(&path).unwrap(), source(remaining));
+
+        let loaded = app.validate_file(&path).unwrap();
+        let screen = loaded.configuration.screen("Overview").unwrap();
+        assert_eq!(screen.title().value, "Mine");
+        assert!(screen.pane(PaneId("table")).unwrap().border.value);
+        assert_eq!(screen.pane(PaneId("notes")).unwrap().title.value, "Note");
+        for (width, count) in [(79, 1), (80, 2)] {
+            let grid = screen.layout().select(Size::new(width, 24));
+            assert_eq!(grid.panes().count(), count);
+        }
+        let mut reopened = app.prepare_buffer(&path, screen_pane(), None).unwrap();
+        let text = fs::read_to_string(reopened.path()).unwrap();
+        assert!(text.contains("\"border\": true"));
+        assert!(!reopened.sync(&app).unwrap());
+        assert_eq!(fs::read_to_string(&path).unwrap(), source(remaining));
+    }
+}
+
+#[test]
 fn screen_only_pane_edit_preserves_unselected_overrides_when_cleared() {
     let app = application();
     let dir = tempfile::tempdir().unwrap();

@@ -9,7 +9,7 @@ pub struct ConfigEditor {
     recovery: Option<PathBuf>,
 }
 impl ConfigEditor {
-    /// Retain drafts across restarts in an application-selected private directory.
+    /// Use a dedicated private directory, initially empty and separate from the destination.
     pub fn with_recovery(directory: impl Into<PathBuf>) -> Self {
         Self {
             recovery: Some(directory.into()),
@@ -18,10 +18,11 @@ impl ConfigEditor {
     }
     /// An existing draft may be reopened with the same scoped command or discarded explicitly.
     pub fn recovery_path(&self) -> Option<PathBuf> {
-        self.recovery
-            .as_ref()
-            .map(|p| p.join("ui.myr"))
-            .filter(|p| p.exists())
+        let root = self.recovery.as_ref()?;
+        if let Some(buffer) = &self.buffer {
+            return Some(buffer.path());
+        }
+        super::recovery::retained_path(root)
     }
     pub fn active(&self) -> bool {
         self.active
@@ -85,12 +86,21 @@ impl ConfigEditor {
         application: &ApplicationDefinition,
         result: std::io::Result<std::process::ExitStatus>,
     ) -> Result<bool, Error> {
+        if !self.active {
+            return Ok(false);
+        }
         self.active = false;
         self.command = None;
         let Some(buffer) = &mut self.buffer else {
             return Ok(false);
         };
         let source = Source::rust(buffer.path().display().to_string());
+        let status = result.map_err(|error| {
+            Error::new(
+                &source,
+                format!("Draft retained. Retry the same edit command. EDITOR error: {error}"),
+            )
+        })?;
         let changed = match buffer.sync(application) {
             Ok(changed) => changed,
             Err(error) => {
@@ -98,9 +108,14 @@ impl ConfigEditor {
                 return Err(error);
             }
         };
+        if buffer.read_draft()? != buffer.synced {
+            return Err(Error::new(
+                &source,
+                "Draft changed during synchronization. Retry the same edit command.",
+            ));
+        }
         buffer.clear_recovery()?;
         self.buffer = None;
-        let status = result.map_err(|e| Error::new(&source, e.to_string()))?;
         if !status.success() {
             return Err(Error::new(
                 &source,
@@ -131,6 +146,70 @@ impl ConfigEditor {
 mod tests {
     use super::*;
     use std::os::unix::process::ExitStatusExt;
+
+    #[test]
+    fn launch_failure_preserves_recovered_draft_and_destination_until_successful_retry() {
+        let app = super::super::tests::application();
+        for original in [None, Some("// keep\r\npane table {title:'Unchanged'}\r\n")] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("user.myr");
+            let root = dir.path().join("recovery");
+            if let Some(text) = original {
+                fs::write(&path, text).unwrap();
+            }
+            let buffer = app
+                .prepare_recoverable_buffer(&path, EditScope::Application, None, &root)
+                .unwrap();
+            let draft = buffer.path();
+            let edit = "app {startScreen:'Overview'}";
+            fs::write(&draft, edit).unwrap();
+            drop(buffer);
+            let metadata = fs::read(root.join("state.json")).unwrap();
+
+            let mut editor = ConfigEditor::with_recovery(&root);
+            editor
+                .open(&app, &path, EditScope::Application, None, "missing-editor")
+                .unwrap();
+            let error = editor
+                .finish(&app, Err(std::io::ErrorKind::NotFound.into()))
+                .unwrap_err();
+            assert!(error.message.contains("Retry the same edit command"));
+            assert!(!editor.active());
+            assert!(editor.take_command().is_none());
+            assert_eq!(editor.recovery_path().as_ref(), Some(&draft));
+            let success = std::process::ExitStatus::from_raw(0);
+            assert!(!editor.finish(&app, Ok(success)).unwrap());
+            drop(editor);
+            assert_eq!(fs::read(root.join("state.json")).unwrap(), metadata);
+            assert_eq!(fs::read_to_string(&draft).unwrap(), edit);
+            match original {
+                Some(text) => assert_eq!(fs::read_to_string(&path).unwrap(), text),
+                None => assert!(!path.exists()),
+            }
+
+            let mut retry = ConfigEditor::with_recovery(&root);
+            retry
+                .open(&app, &path, EditScope::Application, None, "unused-editor")
+                .unwrap();
+            assert_eq!(retry.buffer().unwrap().read_draft().unwrap(), edit);
+            assert!(retry.finish(&app, Ok(success)).unwrap());
+            assert!(retry.recovery_path().is_none());
+            assert!(!draft.exists());
+            let saved = fs::read_to_string(&path).unwrap();
+            assert!(saved.starts_with(original.unwrap_or_default()));
+            assert_eq!(saved.matches("startScreen").count(), 1);
+            assert_eq!(
+                app.validate_file(&path)
+                    .unwrap()
+                    .configuration
+                    .start_screen()
+                    .unwrap()
+                    .name(),
+                "Overview"
+            );
+        }
+    }
+
     #[test]
     fn errors_reopen_the_same_buffer_and_scope_changes_require_explicit_discard() {
         let app = super::super::tests::application();

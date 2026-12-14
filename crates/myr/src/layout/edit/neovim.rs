@@ -15,7 +15,7 @@ pub(super) fn command(
     {
         return Ok(original);
     }
-    let runtime = buffer.path().with_file_name("neovim");
+    let runtime = buffer.temporary.path().join("neovim");
     for (name, text) in myr_neovim::SESSION_FILES {
         let path = runtime.join(name);
         fs::create_dir_all(path.parent().unwrap())?;
@@ -73,23 +73,34 @@ mod tests {
     }
 
     #[test]
-    fn clearing_a_recoverable_draft_removes_its_generated_runtime() {
+    fn recoverable_drafts_isolate_generated_runtime_from_existing_editor_files() {
         let app = super::super::tests::application();
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("recovery");
         let buffer = app
             .prepare_recoverable_buffer(dir.path().join("user.myr"), EditScope::File, None, &root)
             .unwrap();
-        command(&buffer, "nvim", None).unwrap();
-        let runtime = root.join("neovim");
+        let unrelated = root.join("neovim");
+        fs::create_dir(&unrelated).unwrap();
+        fs::write(unrelated.join("session.lua"), "original").unwrap();
+        let runtime = buffer.temporary.path().join("neovim");
+        let launched = command(&buffer, "nvim", None).unwrap();
+        assert!(
+            launched
+                .get_envs()
+                .any(|(_, path)| path == Some(runtime.as_os_str()))
+        );
         assert!(runtime.join("syntax/myr.vim").is_file());
         drop(buffer);
-        assert!(runtime.exists());
+        assert!(!runtime.exists());
         let reopened = app
             .prepare_recoverable_buffer(dir.path().join("user.myr"), EditScope::File, None, &root)
             .unwrap();
         reopened.clear_recovery().unwrap();
-        assert!(!runtime.exists());
+        assert_eq!(
+            fs::read_to_string(unrelated.join("session.lua")).unwrap(),
+            "original"
+        );
         assert!(!reopened.path().exists());
         assert!(root.join("session.lock").is_file());
         reopened.clear_recovery().unwrap();

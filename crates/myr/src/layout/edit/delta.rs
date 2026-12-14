@@ -71,9 +71,7 @@ fn changes(user: &Options, before: &Options, after: &Options, inherited: &Option
             None => {
                 fields.remove(key);
             }
-            Some(value) if equal(Some(value), base) => {
-                fields.remove(key);
-            }
+            // A scoped object can omit siblings. Only its changed leaves can reset overrides.
             Some(value)
                 if value.fields().is_ok()
                     && (old.is_some_and(|v| v.fields().is_ok())
@@ -91,6 +89,9 @@ fn changes(user: &Options, before: &Options, after: &Options, inherited: &Option
                 } else {
                     fields.insert(key.clone(), updated);
                 }
+            }
+            Some(value) if equal(Some(value), base) => {
+                fields.remove(key);
             }
             Some(value) => {
                 fields.insert(key.clone(), value.clone());

@@ -11,8 +11,7 @@ mod splice;
 /// A private scoped draft. Only validated saves are synchronized to the user file.
 #[derive(Debug)]
 pub struct EditBuffer {
-    pub(super) directory: PathBuf,
-    pub(super) _temporary: Option<tempfile::TempDir>,
+    pub(super) temporary: tempfile::TempDir,
     pub(super) recovery: Option<super::recovery::Recovery>,
     pub(super) destination: PathBuf,
     pub(super) scope: EditScope,
@@ -25,18 +24,29 @@ pub struct EditBuffer {
 }
 impl EditBuffer {
     pub fn path(&self) -> PathBuf {
-        self.directory.join("ui.myr")
+        match &self.recovery {
+            Some(recovery) => recovery.path(),
+            None => self.temporary.path().join("ui.myr"),
+        }
     }
     pub fn scope(&self) -> &EditScope {
         &self.scope
     }
     pub fn command(&self, editor: &str) -> std::io::Result<std::process::Command> {
+        self.verify_session().map_err(std::io::Error::other)?;
         let setting = std::env::var_os("TUI_EDITOR_HIGHLIGHT");
         super::neovim::command(self, editor, setting.as_deref())
     }
+    pub(super) fn read_draft(&self) -> Result<String, Error> {
+        if let Some(recovery) = &self.recovery {
+            recovery.verify_draft()?;
+        }
+        parser::read_text(&self.path())
+    }
     /// Add diagnostics only after the editor closes, never while it may be writing.
     pub fn annotate_error(&mut self, error: &Error) -> Result<(), Error> {
-        let text = parser::read_text(&self.path())?;
+        self.verify_session()?;
+        let text = self.read_draft()?;
         let (header, mut body) = text
             .strip_prefix(reference::HEADER)
             .map_or(("", text.as_str()), |body| (reference::HEADER, body));
@@ -45,10 +55,11 @@ impl EditBuffer {
         }
         let diagnostic = error.to_string().replace(['\n', '\r'], " ");
         let annotated = format!("{header}// config-error: {diagnostic}\n{body}");
-        fs::write(self.path(), annotated).map_err(|e| Error::new(&error.source, e.to_string()))
+        write_config(&self.path(), Some(&text), &annotated)
+            .map_err(|e| Error::new(&error.source, e.to_string()))
     }
     pub fn has_unsynced_changes(&self) -> bool {
-        parser::read_text(&self.path()).is_ok_and(|text| text != self.synced)
+        self.read_draft().is_ok_and(|text| text != self.synced)
     }
     pub fn poll(&mut self, application: &ApplicationDefinition) -> Option<Result<bool, Error>> {
         self.poll_at(application, Instant::now())
@@ -62,7 +73,7 @@ impl EditBuffer {
             return None;
         }
         self.next_poll = now + Duration::from_millis(250);
-        let text = match parser::read_text(&self.path()) {
+        let text = match self.read_draft() {
             Ok(text) if text == self.seen => {
                 self.pending = None;
                 return None;
@@ -88,7 +99,7 @@ impl EditBuffer {
         Some(self.sync_text(application, &text))
     }
     pub fn sync(&mut self, application: &ApplicationDefinition) -> Result<bool, Error> {
-        let text = parser::read_text(&self.path())?;
+        let text = self.read_draft()?;
         self.seen.clone_from(&text);
         self.sync_text(application, &text)
     }
@@ -127,12 +138,16 @@ impl EditBuffer {
             text.to_owned(),
         )))?;
         if changed {
-            write_config(&self.destination, self.original.as_deref(), &candidate).map_err(|e| {
-                Error::new(
+            if let Err(error) =
+                write_config(&self.destination, self.original.as_deref(), &candidate)
+            {
+                // A failed publication must not be mistaken for a committed save on restart.
+                self.checkpoint(None)?;
+                return Err(Error::new(
                     &source,
-                    format!("{e}; draft retained in {}", self.path().display()),
-                )
-            })?;
+                    format!("{error}; draft retained in {}", self.path().display()),
+                ));
+            }
             self.original = Some(candidate);
         }
         self.synced = text.to_owned();
@@ -151,6 +166,18 @@ impl ApplicationDefinition {
         context: Option<&str>,
     ) -> Result<EditBuffer, Error> {
         let path = path.as_ref();
+        let buffer = self.new_edit_buffer(path, scope, context)?;
+        fs::write(buffer.path(), &buffer.synced)
+            .map_err(|e| Error::new(&Source::rust(path.display().to_string()), e.to_string()))?;
+        Ok(buffer)
+    }
+
+    pub(super) fn new_edit_buffer(
+        &self,
+        path: &Path,
+        scope: EditScope,
+        context: Option<&str>,
+    ) -> Result<EditBuffer, Error> {
         let source = Source::rust(path.display().to_string());
         let io_error = |e: std::io::Error| Error::new(&source, e.to_string());
         let destination = destination(path)?;
@@ -181,32 +208,31 @@ impl ApplicationDefinition {
                 ));
             }
         };
-        let directory = tempfile::Builder::new()
-            .prefix("tui-config-edit-")
-            .tempdir()
-            .map_err(io_error)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700))
-                .map_err(io_error)?;
-        }
-        let buffer = EditBuffer {
-            directory: directory.path().to_owned(),
-            _temporary: Some(directory),
+        Ok(EditBuffer {
+            temporary: temporary().map_err(io_error)?,
             recovery: None,
             destination,
             scope,
             original,
             repair,
             synced: text.clone(),
-            seen: text.clone(),
+            seen: text,
             next_poll: Instant::now(),
             pending: None,
-        };
-        fs::write(buffer.path(), text).map_err(io_error)?;
-        Ok(buffer)
+        })
     }
+}
+
+pub(super) fn temporary() -> std::io::Result<tempfile::TempDir> {
+    let directory = tempfile::Builder::new()
+        .prefix("tui-config-edit-")
+        .tempdir()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(directory)
 }
 
 #[cfg(test)]
