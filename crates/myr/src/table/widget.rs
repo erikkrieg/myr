@@ -22,7 +22,7 @@ impl<Id: Ord + Clone> Widget for TableView<'_, Id> {
     type Settings = ();
     type Message = Id;
     fn copy_regions(&self) -> Option<Vec<ratatui::layout::Rect>> {
-        Some(self.rows.copy_regions())
+        Some(self.table.copy_regions(self.rows))
     }
     fn copy_text(&self) -> Option<String> {
         Some(self.table.copy_text(self.rows))

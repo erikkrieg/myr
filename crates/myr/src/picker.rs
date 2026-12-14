@@ -4,7 +4,7 @@ use crate::{
 };
 use std::collections::BTreeMap;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item<Id> {
     pub id: Id,
     pub label: String,
@@ -28,17 +28,36 @@ impl<Id> Item<Id> {
 
 #[derive(Debug)]
 struct SearchText {
-    label: Vec<char>,
-    terms: Vec<char>,
-    combined: Vec<char>,
+    chars: Vec<char>,
+    label_len: usize,
 }
 impl SearchText {
+    fn new<Id>(item: &Item<Id>) -> Self {
+        #[cfg(test)]
+        tests::INDEXED_ITEMS.set(tests::INDEXED_ITEMS.get() + 1);
+
+        let label = item.label.to_lowercase();
+        let terms = item.search_terms.to_lowercase();
+        let mut chars = Vec::with_capacity(label.len() + terms.len() + 1);
+        chars.extend(label.chars());
+        let label_len = chars.len();
+        if !terms.is_empty() {
+            chars.push(' ');
+            chars.extend(terms.chars());
+        }
+        Self { chars, label_len }
+    }
     fn rank(&self, query: &[char]) -> Option<(bool, i64)> {
-        [&self.label, &self.terms, &self.combined]
+        let (label, suffix) = self.chars.split_at(self.label_len);
+        let exact = query == label;
+        let Some((_, terms)) = suffix.split_first() else {
+            return score(query, label).map(|rank| (exact, rank));
+        };
+        [label, terms, self.chars.as_slice()]
             .into_iter()
             .filter_map(|candidate| score(query, candidate))
             .max()
-            .map(|score| (query == self.label, score))
+            .map(|rank| (exact, rank))
     }
 }
 
@@ -54,35 +73,28 @@ pub struct Picker<Id: Ord> {
 }
 impl<Id: Ord + Clone> Picker<Id> {
     pub fn new(items: Vec<Item<Id>>) -> Result<Self, &'static str> {
-        let search = items
-            .iter()
-            .map(|i| {
-                let label = i.label.to_lowercase();
-                let terms = i.search_terms.to_lowercase();
-                let combined = if terms.is_empty() {
-                    vec![]
-                } else {
-                    format!("{label} {terms}").chars().collect()
-                };
-                SearchText {
-                    label: label.chars().collect(),
-                    terms: terms.chars().collect(),
-                    combined,
-                }
-            })
-            .collect();
-        let rows = Rows::new(items.iter().map(|i| i.id.clone()).collect())?;
-        let indices = items
+        let mut picker = Self::indexed(items)?;
+        picker
+            .rows
+            .set_visible(picker.items.iter().map(|item| item.id.clone()).collect())?;
+        Ok(picker)
+    }
+    pub(crate) fn indexed(items: Vec<Item<Id>>) -> Result<Self, &'static str> {
+        let indices: BTreeMap<_, _> = items
             .iter()
             .enumerate()
             .map(|(i, item)| (item.id.clone(), i))
             .collect();
+        if indices.len() != items.len() {
+            return Err("Duplicate row identity");
+        }
+        let search = items.iter().map(SearchText::new).collect();
         Ok(Self {
             items,
             search,
             indices,
             query: TextInput::default(),
-            rows,
+            rows: Rows::default(),
         })
     }
     pub fn items(&self) -> &[Item<Id>] {
@@ -95,13 +107,22 @@ impl<Id: Ord + Clone> Picker<Id> {
         self.item(self.rows.current()?)
     }
     pub fn refresh(&mut self) {
-        let query: Vec<_> = self
-            .query
-            .value()
+        let ids = self.matching_ids(self.query.value());
+        self.rows
+            .set_visible(ids)
+            .expect("Picker IDs validated on construction");
+        self.rows.move_cursor(Motion::First);
+    }
+    pub(crate) fn matching_ids(&self, query: &str) -> Vec<Id> {
+        let query: Vec<_> = query
             .to_lowercase()
             .chars()
             .filter(|c| !c.is_whitespace())
             .collect();
+        // An empty label still ranks as an exact match for an empty query.
+        if query.is_empty() && self.search.iter().all(|text| text.label_len > 0) {
+            return self.items.iter().map(|item| item.id.clone()).collect();
+        }
         let mut matches: Vec<_> = self
             .search
             .iter()
@@ -109,15 +130,10 @@ impl<Id: Ord + Clone> Picker<Id> {
             .filter_map(|(i, search)| search.rank(&query).map(|rank| (i, rank)))
             .collect();
         matches.sort_by_key(|(i, score)| (std::cmp::Reverse(*score), *i));
-        self.rows
-            .set_visible(
-                matches
-                    .iter()
-                    .map(|(i, _)| self.items[*i].id.clone())
-                    .collect(),
-            )
-            .expect("Picker IDs validated on construction");
-        self.rows.move_cursor(Motion::First);
+        matches
+            .into_iter()
+            .map(|(i, _)| self.items[i].id.clone())
+            .collect()
     }
 }
 
@@ -149,4 +165,50 @@ fn score(query: &[char], candidate: &[char]) -> Option<i64> {
         at = i + 1;
     }
     Some(score)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        Widget,
+        table::{Column, Table, TableSession},
+        widget::Event,
+    };
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use std::{cell::Cell, time::Instant};
+
+    thread_local! {
+        pub(super) static INDEXED_ITEMS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    #[test]
+    fn draft_refresh_indexes_each_item_once_and_edits_reuse_it() {
+        let table = Table::new(
+            vec![Column::text("Row", |i: &u8| i.to_string().into()).unsortable()],
+            vec![(1, 1), (2, 2), (3, 3)],
+            None,
+        )
+        .unwrap();
+        let items = vec![
+            Item::new(1, "Café", "").search_terms("North"),
+            Item::new(2, "", "").search_terms("Café"),
+            Item::new(3, "South", ""),
+        ];
+        let picker = Picker::new(items.clone()).unwrap();
+        let mut s = TableSession::new(table.clone(), picker).unwrap();
+        s.begin_filter();
+        s.event(Event::Paste("CAFÉ".into()), Instant::now());
+        assert_eq!(s.picker.rows.ids(), &[1, 2]);
+        INDEXED_ITEMS.set(0);
+        s.replace_items(table, items).unwrap();
+        for c in ['n', 'o'] {
+            let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
+            s.event(Event::Key(key), Instant::now());
+            assert_eq!(s.picker.rows.ids(), &[1]);
+        }
+        s.cancel_filter();
+        assert_eq!(s.picker.rows.ids(), &[2, 1, 3]);
+        assert_eq!(INDEXED_ITEMS.get(), 3);
+    }
 }

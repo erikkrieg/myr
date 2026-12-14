@@ -97,7 +97,8 @@ input and opens its preferred sort picker.
 
 | Session API | Behavior |
 | --- | --- |
-| `event(Event::Action(Action::Filter, 1), now)` | Begin a filter draft; Escape restores query, rows, marks and viewport |
+| `event(Event::Action(Action::Filter, 1), now)` | Begin a draft. Escape restores the query, surviving cursor, marks and viewport |
+| `replace_items(table, items)` | Refresh the active and opening queries against one new search index |
 | `set_sort(choice.sort)` | Sort visible rows, preserving the current ID and marks |
 | `set_sorting_enabled(false)` | Hide sorting while retaining its choice and typed values for re-enabling |
 | `replace(table, picker, visible_ids)` | Apply fresh data or a host-specific filter projection without replacing interaction state |
@@ -105,8 +106,14 @@ input and opens its preferred sort picker.
 The default matcher uses the picker's search text. Set
 `session.filtering = Filtering::Application` to update the query without local
 matching, then supply visible IDs and totals through `replace` after input events.
-This also supports search indexes larger than the formatted projection. Domain
-records and report calculations stay in the app. Clear `session.sort` before replacing a schema whose sortable columns differ.
+Keep all surviving IDs in the picker. The table can supply extra formatted rows
+without displaying them. If you omit a marked row, Myr reuses its last cells only
+when the picker item and ordered column titles match. Supply fresh cells for
+changed values, even when those values are absent from the search index.
+`replace` rejects an unavailable marked row before changing the session.
+Removing an ID from the picker drops its mark from both views.
+
+Clear `session.sort` before replacing a schema whose sortable columns differ.
 For simpler views, `Table::view(&mut rows)` remains available without a session.
 
 `Table::set_sorting_enabled` also works directly. Disabling preserves ranks and the
@@ -130,6 +137,14 @@ nor formatting closures after construction.
 | Cursor moves | Render cached cells; do not re-query or re-sort |
 
 The host decides whether a particular action supports multiple targets.
+Disabling `TableOptions::multi_select` on a `TableWidget` clears marks and visual
+selection, including the state Escape can restore.
+
+Copy uses the visible selection in display order, then hidden marks in ID order.
+Each ID appears once. Only rendered cells receive the highlight. Without a
+selection, copy uses the focused row. `Table::try_copy_text` returns an error if
+any target lacks formatted cells. In that case `Table::copy_text` returns empty
+text and the widget leaves the clipboard unchanged.
 
 ## Lists can share table spacing
 

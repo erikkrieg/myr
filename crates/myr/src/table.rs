@@ -27,7 +27,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::Paragraph,
 };
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, fmt::Write};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
@@ -47,6 +47,7 @@ enum ColumnSizing {
 pub struct Table<Id: Ord> {
     columns: Vec<column::Layout>,
     rows: BTreeMap<Id, Vec<Cell>>,
+    copy_only: BTreeMap<Id, Vec<Cell>>,
     widths: Vec<usize>,
     footer: Vec<Vec<Cell>>,
     show_header: bool,
@@ -118,6 +119,7 @@ impl<Id: Ord + Clone> Table<Id> {
         let mut table = Self {
             columns,
             rows,
+            copy_only: BTreeMap::new(),
             widths: Vec::new(),
             footer: footer
                 .into_iter()
@@ -133,29 +135,42 @@ impl<Id: Ord + Clone> Table<Id> {
         Ok(table)
     }
     /// Tab-separated formatted cells, without truncation, style or pane chrome.
-    /// Copies marked/visual rows (including hidden marks), or the focused row.
+    /// Returns empty text for no targets or incomplete data, suppressing clipboard writes.
+    /// Use [`Self::try_copy_text`] to distinguish missing formatted rows.
     pub fn copy_text(&self, rows: &Rows<Id>) -> String {
-        let selected = rows
-            .action_targets()
-            .into_iter()
-            .collect::<std::collections::BTreeSet<_>>();
-        let mut ids: Vec<_> = rows
-            .ids()
-            .iter()
-            .filter(|id| selected.contains(id))
-            .collect();
-        ids.extend(selected.iter().filter(|id| !rows.ids().contains(id)));
-        ids.into_iter()
-            .filter_map(|id| self.rows.get(id))
-            .map(|cells| {
-                cells
-                    .iter()
-                    .map(Cell::plain_text)
-                    .collect::<Vec<_>>()
-                    .join("\t")
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
+        self.try_copy_text(rows).unwrap_or_default()
+    }
+    /// Copy marked and visual rows once in display order, then hidden marks in ID order.
+    /// Without a selection, copy the focused row. Missing cells fail the entire copy.
+    pub fn try_copy_text(&self, rows: &Rows<Id>) -> Result<String, &'static str> {
+        let mut text = String::new();
+        for (index, id) in rows.copy_targets().enumerate() {
+            let cells = self
+                .copy_cells(id)
+                .ok_or("Missing formatted row for copy")?;
+            if index > 0 {
+                text.push('\n');
+            }
+            for (column, cell) in cells.iter().enumerate() {
+                if column > 0 {
+                    text.push('\t');
+                }
+                write!(text, "{cell}").expect("Writing to a String cannot fail");
+            }
+        }
+        Ok(text)
+    }
+    fn copy_cells(&self, id: &Id) -> Option<&[Cell]> {
+        self.rows
+            .get(id)
+            .or_else(|| self.copy_only.get(id))
+            .map(Vec::as_slice)
+    }
+    fn copy_regions(&self, rows: &Rows<Id>) -> Vec<Rect> {
+        if rows.copy_targets().any(|id| self.copy_cells(id).is_none()) {
+            return Vec::new();
+        }
+        rows.copy_regions()
     }
     /// Fit columns to cached cells in the current viewport, headers and totals.
     /// Widths may change as the user scrolls; row identity and sorting are unchanged.
@@ -232,7 +247,12 @@ impl<Id: Ord + Clone> Table<Id> {
             .iter()
             .map(|i| self.sort_ranks[*i].clone())
             .collect();
-        for row in self.rows.values_mut().chain(self.footer.iter_mut()) {
+        for row in self
+            .rows
+            .values_mut()
+            .chain(self.copy_only.values_mut())
+            .chain(self.footer.iter_mut())
+        {
             *row = indices.iter().map(|i| row[*i].clone()).collect();
         }
         self.default_sort = sort;

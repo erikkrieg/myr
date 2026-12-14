@@ -65,6 +65,17 @@ impl<Id: Ord + Clone> Rows<Id> {
         self.anchor = None;
         Ok(())
     }
+    pub(crate) fn projected(&self, ids: Vec<Id>) -> Result<Self, &'static str> {
+        let mut rows = Self::new(ids)?;
+        if let Some(id) = self.current() {
+            rows.select(id);
+        }
+        rows.view = self.view.clone();
+        rows.view
+            .restore_offset(self.view.offset().min(rows.cursor));
+        rows.marked = self.marked.clone();
+        Ok(rows)
+    }
     /// The last rendered body rows only; headers, padding, totals and scrollbars are excluded.
     pub fn row_at(&self, position: Position) -> Option<&Id> {
         self.rendered_rows
@@ -80,12 +91,33 @@ impl<Id: Ord + Clone> Rows<Id> {
         self.rendered_rows.push((area, id, cells));
     }
     pub(crate) fn copy_regions(&self) -> Vec<Rect> {
-        let selected = self.action_targets().into_iter().collect::<BTreeSet<_>>();
         self.rendered_rows
             .iter()
-            .filter(|(_, id, _)| selected.contains(id))
+            .filter(|(_, id, _)| {
+                if self.has_selection() {
+                    self.is_marked(id)
+                } else {
+                    self.current() == Some(id)
+                }
+            })
             .flat_map(|(_, _, cells)| cells.iter().copied())
             .collect()
+    }
+    fn has_selection(&self) -> bool {
+        self.is_visual() || !self.marked.is_empty()
+    }
+    pub(crate) fn copy_targets(&self) -> impl Iterator<Item = &Id> {
+        let selected = self.has_selection();
+        let visible = if selected { self.ids() } else { &[] };
+        let hidden = self
+            .marked
+            .iter()
+            .filter(move |id| !self.indices.contains_key(*id));
+        self.current()
+            .filter(|_| !selected)
+            .into_iter()
+            .chain(visible.iter().filter(move |id| self.is_marked(id)))
+            .chain(hidden)
     }
     pub fn ids(&self) -> &[Id] {
         &self.ids

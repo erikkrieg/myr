@@ -142,6 +142,77 @@ fn default_selection_copies_rows_without_activation_and_can_be_disabled() {
 }
 
 #[test]
+fn disabling_selection_during_filter_keeps_cancelled_focus_for_both_yanks() {
+    use myr::{
+        focus::{Focus, Kind, Target},
+        input::TextInput,
+        interaction::{InputDispatcher, InputResult},
+        keys::Keymap,
+        pane::PaneHost,
+    };
+
+    for visual in [false, true] {
+        let (table, items) = data(true);
+        let session = TableSession::new(table, Picker::new(items).unwrap()).unwrap();
+        let mut w = TableWidget::new(session);
+        key(&mut w, KeyCode::Char('/'));
+        w.event(Event::Paste("Al".into()), Instant::now());
+        key(&mut w, KeyCode::Enter);
+        if visual {
+            key(&mut w, KeyCode::Char('V'));
+        }
+        key(&mut w, KeyCode::Char(' '));
+        assert!(w.session.picker.rows.select(&2));
+        w.session.picker.rows.viewport(1);
+        assert_eq!(w.session.picker.rows.action_targets(), [1]);
+        assert_eq!(w.session.picker.rows.scroll_metrics().offset, 1);
+        w.session.begin_filter();
+        w.event(Event::Paste("pha".into()), Instant::now());
+        assert_eq!(w.session.picker.rows.ids(), &[1]);
+        w.configure(&TableOptions {
+            multi_select: false,
+            ..w.options()
+        });
+        assert!(w.session.picker.rows.marked().is_empty());
+        key(&mut w, KeyCode::Esc);
+        assert_eq!(w.session.mode(), Mode::Normal);
+        assert_eq!(w.session.picker.query.value(), "Al");
+        assert_eq!(w.session.picker.rows.ids(), &[1, 2]);
+        assert_eq!(w.session.picker.rows.current(), Some(&2));
+        assert_eq!(w.session.picker.rows.scroll_metrics().offset, 1);
+        assert!(w.session.picker.rows.marked().is_empty());
+        assert_eq!(w.session.picker.rows.action_targets(), [2]);
+
+        let mut focus = Focus::new(vec![Target::new(PANE, Kind::Rows)], PANE).unwrap();
+        let mut host = PaneHost::<()>::default();
+        let mut input = InputDispatcher::new(Keymap::new(vec![]).unwrap());
+        let commands = input
+            .active_for(focus.context(), &w)
+            .unwrap()
+            .actions(&Default::default())
+            .commands()
+            .unwrap();
+        let choice = commands.complete(&TextInput::new("yank"));
+        let action = commands.entries()[choice.current().unwrap().id].action;
+        assert_eq!(action, Action::Yank);
+        let y = KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE);
+        for event in [Event::Key(y), Event::Action(action, 1)] {
+            assert_eq!(
+                input
+                    .event(&mut host, &mut focus, &mut w, event, Instant::now())
+                    .unwrap(),
+                InputResult::Handled
+            );
+            assert_eq!(
+                input.clipboard().take_copy().as_deref(),
+                Some("Alpine\t$100")
+            );
+            assert!(input.clipboard().take_copy().is_none());
+        }
+    }
+}
+
+#[test]
 fn disabled_controls_and_actions_agree_with_help_and_rendering() {
     let mut w = widget();
     w.configure(&TableOptions {

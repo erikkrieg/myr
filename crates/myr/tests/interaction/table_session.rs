@@ -10,13 +10,14 @@ use std::time::Instant;
 
 fn data() -> (Table<u8>, Picker<u8>) {
     let records = vec![(1, ("Alpha", 2)), (2, ("Alpine", 100)), (3, ("Beta", 10))];
-    let picker = Picker::new(
-        records
-            .iter()
-            .map(|(id, (name, _))| Item::new(*id, *name, ""))
-            .collect(),
-    )
-    .unwrap();
+    let (table, items) = formatted(records);
+    (table, Picker::new(items).unwrap())
+}
+fn formatted(records: Vec<(u8, (&str, u32))>) -> (Table<u8>, Vec<Item<u8>>) {
+    let items = records
+        .iter()
+        .map(|(id, (name, _))| Item::new(*id, *name, ""))
+        .collect();
     let table = Table::new(
         vec![
             Column::text("Name", |r: &(&str, u32)| r.0.to_owned().into()).unsortable(),
@@ -28,7 +29,7 @@ fn data() -> (Table<u8>, Picker<u8>) {
         None,
     )
     .unwrap();
-    (table, picker)
+    (table, items)
 }
 fn session() -> TableSession<u8> {
     let (table, picker) = data();
@@ -125,8 +126,12 @@ fn replacement_errors_leave_the_current_session_intact() {
 
 #[test]
 fn application_filtering_accepts_a_search_index_larger_than_the_rendered_projection() {
+    use myr::ratatui::{Terminal, backend::TestBackend, layout::Rect};
+
     let mut session = session();
     session.filtering = myr::table::Filtering::Application;
+    session.picker.rows.mark(1);
+    session.picker.rows.mark(3);
     action(&mut session, Action::Filter);
     session.event(Event::Paste("Beta".into()), Instant::now());
     assert_eq!(session.picker.query.value(), "Beta");
@@ -145,11 +150,113 @@ fn application_filtering_accepts_a_search_index_larger_than_the_rendered_project
     let (_, picker) = data();
     session.replace(table, picker, vec![3]).unwrap();
     assert_eq!(session.picker.rows.ids(), &[3]);
+    assert_eq!(session.picker.rows.action_targets(), [1, 3]);
+    assert_eq!(session.copy_text().as_deref(), Some("10\t10\nAlpha\t$2"));
+    let mut terminal = Terminal::new(TestBackend::new(32, 5)).unwrap();
+    terminal
+        .draw(|frame| {
+            session.table.render(
+                frame,
+                frame.area(),
+                &mut session.picker.rows,
+                true,
+                myr::theme::Theme::new(false),
+            );
+        })
+        .unwrap();
+    assert_eq!(
+        session.copy_regions(),
+        Some(vec![Rect::new(0, 2, 24, 1), Rect::new(26, 2, 6, 1)])
+    );
     action(&mut session, Action::Escape);
     assert_eq!(session.picker.query.value(), "");
+    assert_eq!(session.copy_text().as_deref(), Some("Alpha\t$2\n10\t10"));
     let (table, picker) = data();
     session.replace(table, picker, vec![1, 2, 3]).unwrap();
     assert_eq!(session.picker.rows.ids(), &[1, 3, 2]);
+    assert_eq!(session.copy_text().as_deref(), Some("Alpha\t$2\nBeta\t$10"));
+}
+
+#[test]
+fn hidden_copy_uses_latest_cells_and_forgets_deleted_marks_even_on_cancel() {
+    use myr::table::{Filtering, TableWidget};
+
+    let project = |records: &[(u8, &str)]| {
+        Table::new(
+            vec![Column::text("Row", |label: &&str| label.to_string().into()).unsortable()],
+            records.to_vec(),
+            None,
+        )
+        .unwrap()
+    };
+    let index = |ids: &[u8]| {
+        Picker::new(ids.iter().map(|id| Item::new(*id, "search", "")).collect()).unwrap()
+    };
+    let table = project(&[(1, "one"), (2, "two"), (3, "three")]);
+    let mut s = TableSession::new(table, index(&[1, 2, 3])).unwrap();
+    s.filtering = Filtering::Application;
+    s.picker.rows.mark(1);
+    s.picker.rows.mark(3);
+    s.begin_filter();
+    for label in ["three", "updated"] {
+        s.replace(project(&[(3, label)]), index(&[1, 2, 3]), vec![3])
+            .unwrap();
+    }
+    s.accept_filter();
+    let mut widget = TableWidget::new(s);
+    assert_eq!(widget.copy_text().as_deref(), Some("updated\none"));
+    let s = &mut widget.session;
+    s.begin_filter();
+    s.replace(project(&[]), index(&[2, 3]), vec![]).unwrap();
+    assert_eq!(s.copy_text().as_deref(), Some("updated"));
+    s.cancel_filter();
+    assert_eq!(s.picker.rows.action_targets(), [3]);
+    assert_eq!(s.copy_text().as_deref(), Some("updated"));
+    s.replace(project(&[(2, "two")]), index(&[2]), vec![2])
+        .unwrap();
+    assert!(s.picker.rows.marked().is_empty());
+    assert_eq!(s.copy_text().as_deref(), Some("two"));
+}
+
+#[test]
+fn missing_copy_cells_never_publish_a_partial_result_or_replace_the_session() {
+    use myr::{
+        clipboard::Clipboard,
+        focus::PaneId,
+        ratatui::{buffer::Buffer, layout::Rect},
+    };
+
+    let mut s = session();
+    s.picker.rows.mark(1);
+    s.picker.rows.mark(3);
+    s.begin_filter();
+    let (table, original) = data();
+    let changed = Picker::new(vec![Item::new(1, "changed", ""), Item::new(3, "Beta", "")]).unwrap();
+    s.replace(table, original, vec![3]).unwrap();
+    let (projection, _) = formatted(vec![(3, ("Beta", 10))]);
+    assert!(projection.try_copy_text(&s.picker.rows).is_err());
+    assert_eq!(projection.copy_text(&s.picker.rows), "");
+    let pane = PaneId("projected");
+    let mut clipboard = Clipboard::default();
+    clipboard.capture(
+        "test",
+        vec![(pane, Rect::new(0, 0, 4, 1))],
+        &Buffer::with_lines(["Beta"]),
+    );
+    let view = projection.view(&mut s.picker.rows);
+    clipboard.yank(pane, || view.copy_text());
+    assert!(clipboard.take_copy().is_none());
+    assert_eq!(view.copy_regions(), Some(vec![]));
+    assert!(s.replace(projection, changed, vec![3]).is_err());
+    assert_eq!(s.copy_text().as_deref(), Some("Beta\t$10\nAlpha\t$2"));
+    s.cancel_filter();
+    assert_eq!(s.picker.rows.ids(), &[1, 3, 2]);
+    assert_eq!(s.copy_text().as_deref(), Some("Alpha\t$2\nBeta\t$10"));
+
+    let (table, items) = formatted(vec![(1, ("New", 8)), (3, ("Beta", 10))]);
+    s.replace(table, Picker::new(items).unwrap(), vec![3])
+        .unwrap();
+    assert_eq!(s.copy_text().as_deref(), Some("Beta\t$10\nNew\t$8"));
 }
 
 #[test]
@@ -207,4 +314,95 @@ fn an_empty_filtered_table_selects_first_match_after_refresh() {
     assert_eq!(session.picker.rows.current(), Some(&1));
     assert_eq!(session.picker.query.value(), "Al");
     assert_eq!(session.mode(), Mode::Filter);
+}
+
+#[test]
+fn cancelling_a_changed_sorted_query_uses_the_latest_rows_and_surviving_marks() {
+    let mut s = session();
+    let descending = Sort {
+        column: 1,
+        direction: Direction::Descending,
+    };
+    s.set_sort(descending).unwrap();
+    s.begin_filter();
+    s.event(Event::Paste("Al".into()), Instant::now());
+    s.accept_filter();
+    assert!(s.picker.rows.select(&2));
+    s.picker.rows.mark(1);
+    s.picker.rows.mark(3);
+    s.begin_filter();
+    s.event(Event::Paste("pha".into()), Instant::now());
+    assert_eq!(s.picker.rows.ids(), &[1]);
+
+    let (table, items) = formatted(vec![
+        (2, ("Alpine", 40)),
+        (3, ("Beta", 12)),
+        (4, ("Albatross", 20)),
+        (5, ("Alpha", 7)),
+    ]);
+    s.replace_items(table, items).unwrap();
+    assert_eq!(s.picker.query.value(), "Alpha");
+    assert_eq!(s.picker.rows.ids(), &[5]);
+    s.cancel_filter();
+    assert_eq!(s.sort, Some(descending));
+    assert_eq!(s.picker.query.value(), "Al");
+    assert_eq!(s.picker.rows.ids(), &[2, 4, 5]);
+    assert_eq!(s.picker.rows.current(), Some(&2));
+    assert_eq!(s.picker.rows.action_targets(), [3]);
+    assert_eq!(s.picker.rows.hidden_marks(), 1);
+    assert_eq!(s.copy_text().as_deref(), Some("Beta\t$12"));
+}
+
+#[test]
+fn bulk_copy_bounds_identity_comparisons_and_deduplicates_visual_marks() {
+    use myr::selection::{Motion, Rows};
+    use std::{
+        cmp::Ordering,
+        sync::atomic::{AtomicUsize, Ordering::Relaxed},
+    };
+
+    static COMPARISONS: AtomicUsize = AtomicUsize::new(0);
+    #[derive(Clone, Eq)]
+    struct Id(usize);
+    impl PartialEq for Id {
+        fn eq(&self, other: &Self) -> bool {
+            self.cmp(other).is_eq()
+        }
+    }
+    impl PartialOrd for Id {
+        fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+            Some(self.cmp(other))
+        }
+    }
+    impl Ord for Id {
+        fn cmp(&self, other: &Self) -> Ordering {
+            COMPARISONS.fetch_add(1, Relaxed);
+            self.0.cmp(&other.0)
+        }
+    }
+
+    const N: usize = 2048;
+    let table = Table::new(
+        vec![Column::text("Row", |value: &usize| value.to_string().into()).unsortable()],
+        (0..N).map(|id| (Id(id), id)).collect(),
+        None,
+    )
+    .unwrap();
+    let mut rows = Rows::new((1..N).step_by(2).rev().map(Id).collect()).unwrap();
+    let expected = (1..N)
+        .step_by(2)
+        .rev()
+        .chain((0..N).step_by(2))
+        .map(|n| n.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    for id in 0..N {
+        rows.mark(Id(id));
+    }
+    rows.begin_visual();
+    rows.move_cursor(Motion::Last);
+    COMPARISONS.store(0, Relaxed);
+    assert_eq!(table.copy_text(&rows), expected);
+    let comparisons = COMPARISONS.load(Relaxed);
+    assert!(comparisons < 256 * N, "{comparisons} identity comparisons");
 }

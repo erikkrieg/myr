@@ -312,16 +312,16 @@ impl<Id: Ord + Clone> Widget for TableWidget<Id> {
         self.sort.is_some()
     }
     fn copy_regions(&self) -> Option<Vec<ratatui::layout::Rect>> {
-        Some(match &self.sort {
-            Some(picker) => picker.dialog.picker.rows.copy_regions(),
-            None => self.session.picker.rows.copy_regions(),
-        })
+        match &self.sort {
+            Some(picker) => Some(picker.dialog.picker.rows.copy_regions()),
+            None => self.session.copy_regions(),
+        }
     }
     fn copy_text(&self) -> Option<String> {
-        Some(match &self.sort {
-            Some(picker) => picker.dialog.table.copy_text(&picker.dialog.picker.rows),
-            None => self.session.table.copy_text(&self.session.picker.rows),
-        })
+        match &self.sort {
+            Some(picker) => Some(picker.dialog.table.copy_text(&picker.dialog.picker.rows)),
+            None => self.session.copy_text(),
+        }
     }
     fn configure(&mut self, options: &TableOptions) {
         if self.options == *options {
@@ -339,8 +339,7 @@ impl<Id: Ord + Clone> Widget for TableWidget<Id> {
             self.sort = None;
         }
         if !options.multi_select {
-            self.session.picker.rows.clear_marks();
-            self.session.picker.rows.cancel_visual();
+            self.session.clear_selection();
         }
         self.options = *options;
         self.keys.reset();

@@ -10,7 +10,7 @@ use crate::{
     widget::{Event, Outcome, View},
 };
 use ratatui::Frame;
-use std::time::Instant;
+use std::{collections::BTreeSet, time::Instant};
 
 /// Choose whether input filters the local picker or requests a host projection.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -85,37 +85,24 @@ impl<Id: Ord + Clone> TableSession<Id> {
         Ok(())
     }
     /// Replace a host projection, keeping cursor, marks, filter draft and sort choice.
-    /// `visible` may use application-specific filtering and totals.
+    /// `visible` may use application-specific filtering and totals. Include all records
+    /// in the picker. Omitted marked rows reuse their last formatted cells only for
+    /// unchanged picker items and column titles. Supply fresh cells for changes,
+    /// including changes to values outside the search index, or clear those marks.
     pub fn replace(
         &mut self,
-        table: Table<Id>,
+        mut table: Table<Id>,
         mut picker: Picker<Id>,
         visible: Vec<Id>,
     ) -> Result<(), &'static str> {
-        let initial_selection = self.picker.rows.current().is_none();
-        let mut rows = self.picker.rows.clone();
         if visible
             .iter()
             .any(|id| picker.item(id).is_none() || !table.rows.contains_key(id))
         {
             return Err("Visible rows must belong to the table and picker");
         }
-        rows.retain_marks(|id| picker.item(id).is_some());
-        rows.set_visible(visible)?;
-        if let Some(sort) = self.sort
-            && table
-                .sort_ranks
-                .get(sort.column)
-                .is_none_or(|ranks| ranks.is_none())
-        {
-            return Err("Retained sort is not available in the replacement table");
-        }
-        if table.sorting_enabled() {
-            table.sort(&mut rows, self.sort)?;
-            if initial_selection {
-                rows.move_cursor(Motion::First);
-            }
-        }
+        self.prepare_rows(&table, &mut picker, visible)?;
+        self.retain_copy_cells(&mut table, &picker)?;
         if let Some(filter) = &mut self.filter {
             filter.update_snapshot(|_, snapshot| {
                 let ids = snapshot
@@ -128,13 +115,93 @@ impl<Id: Ord + Clone> TableSession<Id> {
                 snapshot.set_visible(ids).expect("retained IDs stay unique");
             });
         }
+        self.install(table, picker);
+        Ok(())
+    }
+    fn prepare_rows(
+        &self,
+        table: &Table<Id>,
+        picker: &mut Picker<Id>,
+        visible: Vec<Id>,
+    ) -> Result<(), &'static str> {
+        if let Some(sort) = self.sort
+            && table
+                .sort_ranks
+                .get(sort.column)
+                .is_none_or(|ranks| ranks.is_none())
+        {
+            return Err("Retained sort is not available in the replacement table");
+        }
+        let mut rows = self.picker.rows.projected(visible)?;
+        rows.retain_marks(|id| picker.item(id).is_some());
+        if table.sorting_enabled() {
+            table.sort(&mut rows, self.sort)?;
+            if self.picker.rows.current().is_none() {
+                rows.move_cursor(Motion::First);
+            }
+        }
         picker.query = self.picker.query.clone();
         picker.rows = rows;
+        Ok(())
+    }
+    fn retain_copy_cells(
+        &mut self,
+        table: &mut Table<Id>,
+        picker: &Picker<Id>,
+    ) -> Result<(), &'static str> {
+        let omitted = |id: &&Id| !table.rows.contains_key(*id) && picker.item(id).is_some();
+        let mut required: BTreeSet<_> = picker
+            .rows
+            .marked()
+            .iter()
+            .filter(omitted)
+            .cloned()
+            .collect();
+        let mut focus = None;
+        if let Some(filter) = &mut self.filter {
+            filter.update_snapshot(|_, snapshot| {
+                required.extend(snapshot.marked().iter().filter(omitted).cloned());
+                focus = snapshot
+                    .current()
+                    .into_iter()
+                    .chain(snapshot.ids())
+                    .find(|id| picker.item(id).is_some())
+                    .filter(omitted)
+                    .cloned();
+            });
+        }
+        let same_columns = self
+            .table
+            .columns
+            .iter()
+            .map(|column| &column.title)
+            .eq(table.columns.iter().map(|column| &column.title));
+        let available = |id: &Id| {
+            same_columns
+                && self.picker.item(id) == picker.item(id)
+                && self.table.copy_cells(id).is_some()
+        };
+        if !required.iter().all(available) {
+            return Err("Supply formatted cells for every changed or unavailable marked row");
+        }
+        required.extend(focus.filter(available));
+        // Move only after validation so a failed refresh leaves both selections intact.
+        table.copy_only.clear();
+        for id in required {
+            let cells = self
+                .table
+                .rows
+                .remove(&id)
+                .or_else(|| self.table.copy_only.remove(&id))
+                .expect("Validated copy source");
+            table.copy_only.insert(id, cells);
+        }
+        Ok(())
+    }
+    fn install(&mut self, table: Table<Id>, picker: Picker<Id>) {
         self.sort = self.sort.or(table.default_sort());
         self.table = table;
         self.picker = picker;
-        self.picker.rows.cancel_visual();
-        Ok(())
     }
     /// Replace locally filtered items, preserving the query, cursor and cancel snapshot.
     /// Use `replace` when the application supplies a filtered projection.
@@ -146,32 +213,39 @@ impl<Id: Ord + Clone> TableSession<Id> {
         if self.filtering != Filtering::Picker {
             return Err("Application filtering requires an explicit visible projection");
         }
-        let snapshot = self
-            .filter
-            .is_some()
-            .then(|| Picker::new(items.clone()))
-            .transpose()?;
-        let mut picker = Picker::new(items)?;
-        Self::validate_rows(&table, &picker)?;
-        picker.query = self.picker.query.clone();
-        picker.refresh();
-        let visible = picker.rows.ids().to_vec();
-        self.replace(table, picker, visible)?;
-        if let (Some(filter), Some(mut picker)) = (&mut self.filter, snapshot) {
+        let mut picker = Picker::indexed(items)?;
+        if picker
+            .items()
+            .iter()
+            .any(|item| !table.rows.contains_key(&item.id))
+        {
+            return Err("Picker rows must belong to the table");
+        }
+        let visible = picker.matching_ids(self.picker.query.value());
+        self.prepare_rows(&table, &mut picker, visible)?;
+        if let Some(filter) = &mut self.filter {
             filter.update_snapshot(|query, rows| {
-                picker.query = TextInput::new(query);
-                picker.refresh();
-                rows.set_visible(picker.rows.ids().to_vec())
-                    .expect("Validated item IDs");
                 rows.retain_marks(|id| picker.item(id).is_some());
-                if self.table.sorting_enabled() {
-                    self.table
-                        .sort(rows, self.sort)
-                        .expect("Retained table sort");
+                if query == picker.query.value() {
+                    rows.set_visible(picker.rows.ids().to_vec())
+                        .expect("Validated item IDs");
+                } else {
+                    rows.set_visible(picker.matching_ids(query))
+                        .expect("Validated item IDs");
+                    if table.sorting_enabled() {
+                        table.sort(rows, self.sort).expect("Retained table sort");
+                    }
                 }
             });
         }
+        self.install(table, picker);
         Ok(())
+    }
+    pub(super) fn clear_selection(&mut self) {
+        self.picker.rows.clear_marks();
+        if let Some(filter) = &mut self.filter {
+            filter.update_snapshot(|_, rows| rows.clear_marks());
+        }
     }
     pub fn begin_filter(&mut self) {
         if self.filter.is_none() {
@@ -193,11 +267,13 @@ impl<Id: Ord + Clone> TableSession<Id> {
         }
     }
     fn refresh_filter(&mut self) {
-        let current = self.picker.rows.current().cloned();
-        self.picker.query = self.filter.as_ref().unwrap().input.clone();
-        if self.filtering == Filtering::Application {
+        let input = &self.filter.as_ref().unwrap().input;
+        let changed = self.picker.query.value() != input.value();
+        self.picker.query.clone_from(input);
+        if !changed || self.filtering == Filtering::Application {
             return;
         }
+        let current = self.picker.rows.current().cloned();
         self.picker.refresh();
         if let Some(id) = current {
             self.picker.rows.select(&id);
@@ -210,7 +286,7 @@ impl<Id: Ord + Clone> TableSession<Id> {
 }
 impl<Id: Ord + Clone> Widget for TableSession<Id> {
     fn copy_regions(&self) -> Option<Vec<ratatui::layout::Rect>> {
-        Some(self.picker.rows.copy_regions())
+        Some(self.table.copy_regions(&self.picker.rows))
     }
     fn copy_text(&self) -> Option<String> {
         Some(self.table.copy_text(&self.picker.rows))
