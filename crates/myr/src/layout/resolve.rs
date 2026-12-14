@@ -1,7 +1,7 @@
 use super::*;
 use crate::focus::{Kind, PaneId};
 use ratatui::layout::Size;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Debug)]
 pub struct PaneSpec {
@@ -13,23 +13,66 @@ pub struct PaneSpec {
     pub widget: WidgetSettings,
     pub defaults: PanePatch,
 }
+
+fn framework_panes() -> [PaneSpec; 2] {
+    [
+        crate::theme::ThemePicker::spec(),
+        crate::pane::PaneChooser::spec(),
+    ]
+    .map(|mut pane| {
+        pane.name.source = Source::rust(format!("Myr framework pane {:?}", pane.name.value));
+        pane
+    })
+}
+
+impl PaneSpec {
+    fn reuses_framework_pane(&self, pane: &Self) -> bool {
+        self.name.value == pane.name.value
+            && self.id == pane.id
+            && self.kind == pane.kind
+            && self.minimum == pane.minimum
+            && self.widget.is_empty_contract()
+    }
+
+    fn collision(&self, other: &Self) -> Error {
+        Error::new(
+            &self.name.source,
+            format!(
+                "Duplicate pane name or identity: {:?} ({:?}) conflicts with {:?} ({:?})",
+                self.name.value, self.id, other.name.value, other.id
+            ),
+        )
+        .related(&other.name.source)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct PaneCatalog {
     panes: BTreeMap<String, PaneSpec>,
 }
 impl PaneCatalog {
+    /// Reserve framework names and IDs here so both application constructors can
+    /// add missing built-ins without introducing a second owner of either identity.
     pub fn new(panes: Vec<PaneSpec>) -> Result<Self, Error> {
         let mut result = Self {
             panes: BTreeMap::new(),
         };
-        let mut ids = BTreeSet::new();
+        let framework = framework_panes();
+        let mut ids = BTreeMap::<PaneId, String>::new();
         for pane in panes {
             valid_name(&pane.name)?;
-            if !ids.insert(pane.id) || result.panes.contains_key(&pane.name.value) {
-                return Err(Error::new(
-                    &pane.name.source,
-                    "Duplicate pane name or identity",
-                ));
+            if let Some(other) = framework
+                .iter()
+                .find(|other| pane.id == other.id || pane.name.value == other.name.value)
+                && !pane.reuses_framework_pane(other)
+            {
+                return Err(pane.collision(other));
+            }
+            if let Some(other) = result
+                .get(&pane.name.value)
+                .or_else(|| ids.get(&pane.id).and_then(|name| result.get(name)))
+            {
+                return Err(pane.collision(other));
             }
             if pane.minimum.width == 0 || pane.minimum.height == 0 {
                 return Err(Error::new(
@@ -37,6 +80,7 @@ impl PaneCatalog {
                     "Pane minimum dimensions must be positive",
                 ));
             }
+            ids.insert(pane.id, pane.name.value.clone());
             result.panes.insert(pane.name.value.clone(), pane);
         }
         Ok(result)
@@ -167,6 +211,11 @@ pub struct Configuration {
 }
 impl Configuration {
     #[cfg(feature = "layout-config")]
+    pub(super) fn set_theme(&mut self, selection: &crate::theme::ThemeSelection) {
+        self.app.theme_name = Setting::default(selection.name.clone());
+        self.app.theme = Setting::default(selection.theme.palette());
+    }
+    #[cfg(feature = "layout-config")]
     pub(crate) fn set_navigation_keys(&mut self, keys: myr_layout::NavigationKeys) {
         self.app.navigation_keys = Setting::default(keys);
     }
@@ -220,12 +269,9 @@ impl Configuration {
 
 impl PaneCatalog {
     fn include_framework(&mut self) {
-        self.panes
-            .entry("themes".into())
-            .or_insert_with(crate::theme::ThemePicker::spec);
-        self.panes
-            .entry("panes".into())
-            .or_insert_with(crate::pane::PaneChooser::spec);
+        for pane in framework_panes() {
+            self.panes.entry(pane.name.value.clone()).or_insert(pane);
+        }
     }
     pub fn model(&self) -> Result<myr_layout::PaneCatalog, Error> {
         myr_layout::PaneCatalog::new(

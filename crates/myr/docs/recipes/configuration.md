@@ -77,6 +77,12 @@ A `PaneCatalog` connects a stable name to a real widget contract:
 | Pane defaults | Appearance such as title and border |
 
 Names must be nonempty; `app`, `pane`, `screen`, and `empty` are reserved case-insensitively.
+Myr owns both the names and the `PaneId` values `themes` and `panes`.
+Both application constructors add these panes automatically. To supply presentation
+defaults in Rust, reuse `ThemePicker::spec()` or `PaneChooser::spec()` and change
+its `defaults`. `PaneCatalog::new` rejects a conflicting name, ID, kind, minimum
+size or widget contract and identifies both registrations.
+
 Register hidden and floating panes too. Widget validators are pure/thread-safe and
 run for resolved settings even when a pane is absent from the current grid.
 
@@ -234,8 +240,23 @@ reads, parses, and resolves candidates; the host consumes `take_update` on its e
 optional user file has existed once. Later deletion is an error, not an instruction
 to reset the app. Recreating the file resumes reload.
 
-The host must stage **all** dependent widget changes before swapping the active
-configuration. The watcher never owns models, drafts, widgets, or the router.
+With `ScreenSession`, prepare **every retained visit** before changing the active
+screen. Include forward history, omitted panes and shared widgets.
+
+1. Walk `router.history()`. Find each visit's screen in the candidate and call
+   `screen.prepare_widget(id, &widget)?` for each concrete widget. This validates
+   the instance and returns a typed settings reference borrowed from the candidate.
+   Stage any fallible model or projection changes in the host.
+2. Call `screens.refresh(&router, &candidate, setup)?` once. It installs focus,
+   actions and key bindings on success. On any preparation or refresh error, drop
+   the candidate. Pending keys, filters and the current palette stay intact.
+3. Without navigating, pair the prepared values with the same visits in
+   `router.screens_mut()`. Call `widget.configure(settings)` with the `Widget`
+   trait in scope, apply shared settings and call `config.publish(candidate)`.
+
+For a type-erased `WidgetRef`, use `pane.widget.validate(&view)` during preparation.
+Keep the same underlying widget for `pane.widget.configure(&mut view)` and stage
+any adapter-specific checks before refreshing the screen.
 
 <details>
 <summary><strong>How the layout example reconciles existing visits</strong></summary>

@@ -8,12 +8,12 @@ use std::{
 };
 
 /// Coordinates optional user configuration without owning application models or widgets.
-/// Candidates remain unpublished until the host stages its changes and calls `publish`.
+/// File changes and navigation commands wait for the host to call `publish`.
+/// A pathless theme choice applies immediately to this session.
 pub struct ConfigRuntime {
     definition: ApplicationDefinition,
     path: Option<PathBuf>,
     session: ConfigSession,
-    published: Configuration,
     watcher: Option<ConfigWatcher>,
     editor: ConfigEditor,
     pending: Option<Configuration>,
@@ -51,10 +51,9 @@ impl ConfigRuntime {
             _ => None,
         };
         Ok(Self {
-            session: ConfigSession::new(definition.clone(), published.clone(), path.clone(), color),
+            session: ConfigSession::new(definition.clone(), published, path.clone(), color),
             definition,
             path,
-            published,
             watcher,
             editor: ConfigEditor::default(),
             pending: None,
@@ -86,7 +85,7 @@ impl ConfigRuntime {
         &mut self.session
     }
     pub fn configuration(&self) -> &Configuration {
-        &self.published
+        self.session.configuration()
     }
     pub fn take_error(&mut self) -> Option<Error> {
         self.error.take()
@@ -120,25 +119,26 @@ impl ConfigRuntime {
         if let Some(error) = self.session.take_error() {
             self.error = Some(error);
         }
-        if let Some(candidate) = self.session.take_update() {
-            // A theme save may include concurrent host settings. Reconcile those before
-            // publishing the palette so rejecting them retains the complete last good state.
-            self.session.publish(self.published.clone());
+        if self.path.is_some()
+            && let Some(candidate) = self.session.take_update()
+        {
             self.pending = Some(candidate);
             self.request_reload();
         }
         if let Some(error) = self.error.take() {
             return Some(Err(error));
         }
-        if ready && !self.session.active() {
-            self.pending.take().map(Ok)
-        } else {
+        if !ready || self.session.active() {
             None
+        } else if self.path.is_none() {
+            // A pathless theme can still change while a navigation command is deferred.
+            self.session.take_update().map(Ok)
+        } else {
+            self.pending.take().map(Ok)
         }
     }
     /// Call only after all host validation and presentation staging succeeds.
     pub fn publish(&mut self, candidate: Configuration) {
-        self.published = candidate.clone();
         self.session.publish(candidate);
     }
     pub fn open_editor(
@@ -346,12 +346,8 @@ mod tests {
         assert!(runtime.poll(true).is_none());
         assert!(runtime.configuration().screen("home").is_some());
     }
-    #[test]
-    fn config_runtime_theme_save_waits_for_host_publication() {
+    fn choose_theme(runtime: &mut ConfigRuntime, theme: crate::theme::BuiltinTheme, accept: bool) {
         use crossterm::event::{Event, KeyCode};
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("ui.myr");
-        let mut runtime = ConfigRuntime::load(app(), Some(path.clone()), None, true).unwrap();
         let screen = runtime.configuration().screen("home").unwrap().clone();
         let mut host = PaneHost::default();
         let mut focus = Focus::new(screen.layout().panes(), PaneId("main")).unwrap();
@@ -361,12 +357,7 @@ mod tests {
         let mut input = crate::interaction::InputDispatcher::new(
             crate::keys::Keymap::new(crate::keys::Keymap::standard()).unwrap(),
         );
-        for event in [
-            Event::Key(KeyCode::Char('/').into()),
-            Event::Paste("paper".into()),
-            Event::Key(KeyCode::Enter.into()),
-            Event::Key(KeyCode::Enter.into()),
-        ] {
+        let mut send = |runtime: &mut ConfigRuntime, event| {
             ConfigView {
                 session: runtime.session_mut(),
                 screen: &screen,
@@ -376,19 +367,96 @@ mod tests {
                 input: &mut input,
             }
             .event(&event);
+        };
+        send(runtime, Event::Key(KeyCode::Char('/').into()));
+        send(runtime, Event::Paste(theme.name().into()));
+        send(runtime, Event::Key(KeyCode::Enter.into()));
+        assert!(runtime.session().active());
+        assert_eq!(runtime.session().theme().palette(), theme.palette());
+        assert!(runtime.poll(true).is_none());
+        let finish = if accept { KeyCode::Enter } else { KeyCode::Esc };
+        send(runtime, Event::Key(finish.into()));
+        assert!(!runtime.session().active());
+    }
+    #[test]
+    fn pathless_theme_and_navigation_compose_across_idle_deferral() {
+        use crate::{focus::NavigationKeys, theme::BuiltinTheme};
+        for navigation_first in [false, true] {
+            let mut runtime = ConfigRuntime::load(app(), None, None, true).unwrap();
+            if navigation_first {
+                runtime.navigation_command("escapeEnter").unwrap();
+                assert!(runtime.poll(false).is_none());
+            }
+            choose_theme(&mut runtime, BuiltinTheme::Paper, true);
+            let paper = runtime.session().theme();
+            assert_eq!(paper.palette(), BuiltinTheme::Paper.palette());
+            assert_eq!(runtime.configuration().app().theme_name.value, "paper");
+            assert_eq!(runtime.configuration().theme(true), paper);
+            if !navigation_first {
+                runtime.navigation_command("escapeEnter").unwrap();
+            }
+            assert!(runtime.poll(false).is_none());
+            choose_theme(&mut runtime, BuiltinTheme::Slate, false);
+            assert_eq!(runtime.session().theme(), paper);
+            assert_eq!(
+                runtime.configuration().app().navigation_keys.value,
+                NavigationKeys::Hl
+            );
+            let candidate = runtime.poll(true).unwrap().unwrap();
+            assert_eq!(candidate.app().theme_name.value, "paper");
+            assert_eq!(
+                candidate.app().navigation_keys.value,
+                NavigationKeys::EscapeEnter
+            );
+            runtime.publish(candidate);
+            assert_eq!(runtime.session().theme(), paper);
+            assert!(runtime.poll(true).is_none());
         }
+    }
+    #[test]
+    fn config_runtime_theme_save_waits_for_host_publication() {
+        use crate::{focus::NavigationKeys, theme::BuiltinTheme};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ui.myr");
+        let mut runtime = ConfigRuntime::load(app(), Some(path.clone()), None, true).unwrap();
+        let original = runtime.session().theme();
+        fs::write(
+            &path,
+            "app {navigationKeys:'shiftHjkl'} pane main {title:'Concurrent'}",
+        )
+        .unwrap();
+        choose_theme(&mut runtime, BuiltinTheme::Paper, true);
         assert!(fs::read_to_string(&path).unwrap().contains("paper"));
+        assert_eq!(runtime.session().theme(), original);
+        let published = runtime.session().configuration();
+        assert_eq!(published.app().theme_name.value, "terminal");
+        assert_eq!(published.app().navigation_keys.value, NavigationKeys::Hl);
+        fn title(config: &Configuration) -> &str {
+            let home = config.screen("home").unwrap();
+            &home.pane(PaneId("main")).unwrap().title.value
+        }
+        assert_ne!(title(published), "Concurrent");
         assert!(runtime.poll(false).is_none());
-        assert_eq!(
-            runtime.session().configuration().app().theme_name.value,
-            "terminal"
-        );
+        let rejected = runtime.poll(true).unwrap().unwrap();
+        assert_eq!(title(&rejected), "Concurrent");
+        assert_eq!(rejected.app().theme_name.value, "paper");
+        drop(rejected);
+        assert!(runtime.poll(true).is_none());
+        assert_eq!(runtime.session().theme(), original);
+        assert_ne!(title(runtime.configuration()), "Concurrent");
+
+        choose_theme(&mut runtime, BuiltinTheme::Paper, true);
         let saved = runtime.poll(true).unwrap().unwrap();
         assert_eq!(saved.app().theme_name.value, "paper");
         runtime.publish(saved);
+        assert_eq!(title(runtime.configuration()), "Concurrent");
         assert_eq!(
-            runtime.session().configuration().app().theme_name.value,
-            "paper"
+            runtime.session().theme().palette(),
+            BuiltinTheme::Paper.palette()
+        );
+        assert_eq!(
+            runtime.configuration().app().navigation_keys.value,
+            NavigationKeys::ShiftHjkl
         );
     }
     #[cfg(unix)]

@@ -7,10 +7,10 @@ type Decode =
     dyn Fn(&Options) -> Result<DecodedSettings, Error> + Send + Sync + std::panic::RefUnwindSafe;
 
 /// Explicit defaults and typed validation for application or widget settings.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct SettingsContract {
     pub defaults: Options,
-    decode: Arc<Decode>,
+    decode: Option<Arc<Decode>>,
 }
 impl fmt::Debug for SettingsContract {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -19,17 +19,13 @@ impl fmt::Debug for SettingsContract {
             .finish_non_exhaustive()
     }
 }
-impl Default for SettingsContract {
-    fn default() -> Self {
-        Self::new(Options::default(), |values| {
-            values.only(&[])?;
-            Ok(())
-        })
-    }
-}
 pub type WidgetSettings = SettingsContract;
 pub type ResolvedWidgetSettings = ResolvedSettings;
 impl SettingsContract {
+    pub(super) fn is_empty_contract(&self) -> bool {
+        self.decode.is_none() && self.defaults == Options::default()
+    }
+
     /// Keep application-defined JSON5 open when no typed decoder is registered.
     pub fn open(defaults: Options) -> Self {
         Self::new(defaults, |values| Ok(values.clone()))
@@ -45,7 +41,9 @@ impl SettingsContract {
     ) -> Self {
         Self {
             defaults,
-            decode: Arc::new(move |values| decode(values).map(|v| Arc::new(v) as DecodedSettings)),
+            decode: Some(Arc::new(move |values| {
+                decode(values).map(|v| Arc::new(v) as DecodedSettings)
+            })),
         }
     }
     #[cfg(feature = "layout-config")]
@@ -62,7 +60,13 @@ impl SettingsContract {
         Self::typed::<W::Settings>(defaults)
     }
     pub(crate) fn resolve(&self, values: Options) -> Result<ResolvedSettings, Error> {
-        let decoded = (self.decode)(&values)?;
+        let decoded: DecodedSettings = match &self.decode {
+            Some(decode) => decode(&values)?,
+            None => {
+                values.only(&[])?;
+                Arc::new(())
+            }
+        };
         Ok(ResolvedSettings { values, decoded })
     }
 }
@@ -71,6 +75,7 @@ pub struct ResolvedSettings {
     pub values: Options,
     decoded: DecodedSettings,
 }
+
 impl fmt::Debug for ResolvedSettings {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ResolvedSettings")
@@ -103,5 +108,33 @@ impl ResolvedSettings {
         W::Settings: 'static,
     {
         widget.configure_resolved(self)
+    }
+}
+
+impl super::ResolvedScreen {
+    /// Validate a concrete retained widget and borrow its typed settings from this screen.
+    /// Prepare every visit before refreshing focus or bindings, then apply the returned
+    /// values with infallible [`crate::Widget::configure`] on the same widgets.
+    /// For type-erased adapters use [`ResolvedSettings::validate`] instead.
+    pub fn prepare_widget<W: crate::Widget + ?Sized>(
+        &self,
+        id: crate::focus::PaneId,
+        widget: &W,
+    ) -> Result<&W::Settings, Error>
+    where
+        W::Settings: 'static,
+    {
+        let pane = self.pane(id).ok_or_else(|| {
+            Error::new(
+                self.layout_source(),
+                format!(
+                    "Missing registered pane {:?} on screen {:?}",
+                    id.0,
+                    self.name()
+                ),
+            )
+        })?;
+        pane.widget.validate(widget)?;
+        pane.widget.require::<W::Settings>()
     }
 }

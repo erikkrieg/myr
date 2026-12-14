@@ -426,7 +426,8 @@ impl ConfigSession {
             self.picker = None;
         }
     }
-    /// A framework save can include concurrent user edits; let the host apply custom settings too.
+    /// A file save can include concurrent edits. Validate the whole candidate and call
+    /// `publish` to apply it, or drop it to keep the published settings and palette.
     pub fn take_update(&mut self) -> Option<Configuration> {
         self.update.take()
     }
@@ -440,13 +441,8 @@ impl ConfigSession {
             return Ok(false);
         }
         use crate::focus::NavigationKeys;
-        let current = self
-            .update
-            .as_ref()
-            .unwrap_or(&self.configuration)
-            .app()
-            .navigation_keys
-            .value;
+        let base = self.update.as_ref().unwrap_or(&self.configuration);
+        let current = base.app().navigation_keys.value;
         let keys = match argument.trim() {
             "" if current == NavigationKeys::Hl => NavigationKeys::EscapeEnter,
             "" => NavigationKeys::Hl,
@@ -462,7 +458,7 @@ impl ConfigSession {
                 .save_navigation_keys(path, keys)?
                 .configuration
         } else {
-            let mut config = self.configuration.clone();
+            let mut config = base.clone();
             config.set_navigation_keys(keys);
             config
         };
@@ -525,22 +521,31 @@ impl ConfigSession {
         true
     }
     fn result(&mut self, result: ThemePickerResult) {
-        if matches!(result, ThemePickerResult::Accept(_))
-            && let Some(path) = &self.path
-        {
-            match self.definition.save_theme(path, &result.selection().name) {
-                Ok(reload) => {
-                    self.configuration = reload.configuration.clone();
-                    self.update = Some(reload.configuration);
+        let finished = result.finished();
+        self.selection = match (result, &self.path) {
+            (ThemePickerResult::Accept(selection), Some(path)) => {
+                let picker = self.picker.as_mut().unwrap();
+                match self.definition.save_theme(path, &selection.name) {
+                    Ok(reload) => self.update = Some(reload.configuration),
+                    Err(error) => {
+                        picker.set_error(error.to_string());
+                        return;
+                    }
                 }
-                Err(error) => {
-                    self.picker.as_mut().unwrap().set_error(error.to_string());
-                    return;
-                }
+                picker.original()
             }
-        }
-        self.selection = result.selection().clone();
-        if result.finished() {
+            (ThemePickerResult::Accept(selection), None) => {
+                self.configuration.set_theme(&selection);
+                if let Some(pending) = &mut self.update {
+                    pending.set_theme(&selection);
+                }
+                selection
+            }
+            (ThemePickerResult::Preview(selection) | ThemePickerResult::Cancel(selection), _) => {
+                selection
+            }
+        };
+        if finished {
             self.previewing = false;
             self.close_requested = true;
         }
@@ -726,18 +731,27 @@ mod tests {
         );
     }
     #[test]
-    fn acceptance_saves_latest_source_and_publishes_other_settings() {
+    fn theme_save_stages_concurrent_settings_until_publication() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("ui.myr");
         let mut state = session(Some(path.clone()));
+        let original = state.theme();
         state.action(Action::Custom("theme"));
         state.picker_event(&key(KeyCode::Char('G')));
         assert!(!path.exists());
         std::fs::write(&path, "// preserve\napp {interval: 42}\n").unwrap();
         state.picker_event(&key(KeyCode::Enter));
         assert!(!state.active());
+        assert_eq!(state.theme(), original);
+        assert_eq!(state.configuration().app().theme_name.value, "terminal");
+        let custom = &state.configuration().app().custom.values;
+        assert!(custom.optional("interval").is_none());
         let update = state.take_update().unwrap();
         assert_eq!(update.app().theme_name.value, "dracula");
+        assert!(update.app().custom.values.optional("interval").is_some());
+        state.publish(update);
+        assert_eq!(state.configuration().app().theme_name.value, "dracula");
+        assert_ne!(state.theme(), original);
         let saved = std::fs::read_to_string(&path).unwrap();
         assert!(saved.contains("interval: 42"));
         assert!(saved.starts_with("// preserve"));

@@ -64,7 +64,10 @@ the last valid preview. Fix the file and reopen the picker to try again.
 With a user config path, Myr saves `app.theme` when you accept a choice,
 so it is selected on the next launch. Previewing and cancelling never write to the
 file. Other settings and comments are preserved. A save error stays in the picker
-so you can retry or cancel. Without a user config path, choices last for the session.
+so you can retry or cancel. After a successful save the opening palette remains
+active until the host publishes the complete configuration. Without a user config
+path, accepting a theme updates the session immediately, including any pending
+navigation change. Cancelling a later preview restores that accepted palette.
 
 ## Customize a palette
 
@@ -168,9 +171,12 @@ Use `session.theme()` when drawing custom app chrome and
 `session.input(...).context(select_widget)` for the active input mode in a status
 bar. See [input composition](input-routing.md#include-framework-panes).
 
-At your normal safe reload boundary, call `session.publish(configuration)`. Drain `session.take_update()` to
-apply any custom settings included in a framework save. Pause external publication
-while `session.active()` so reload cannot interrupt an in-progress preview.
+With `ConfigRuntime`, use [the ordinary reload path](configuration.md#coordinate-the-config-lifecycle).
+If you manage `ConfigSession` directly, defer publication while `session.active()`.
+At an idle boundary, take the candidate from `session.take_update()`, validate
+concurrent settings across all visits and call `session.publish(candidate)` only
+on success. Dropping a rejected candidate keeps the previous UI and palette.
+The saved file still contains the edits.
 
 Custom widgets receive the theme in `widget::View`. Use its semantic roles instead
 of assigning colors directly:

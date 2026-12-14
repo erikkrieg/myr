@@ -65,6 +65,139 @@ fn override_screen(layout: Option<LayoutSpec>) -> ScreenOverride {
     }
 }
 #[test]
+fn framework_pane_collisions_report_both_registrations() {
+    for builtin in [
+        myr::theme::ThemePicker::spec(),
+        myr::pane::PaneChooser::spec(),
+    ] {
+        for (name, id) in [("body", builtin.id), (builtin.id.0, PaneId("body"))] {
+            let mut pane = builtin.clone();
+            pane.name = Located::at(name.to_owned(), Source::rust("app pane"));
+            pane.id = id;
+            let error = PaneCatalog::new(vec![pane]).unwrap_err();
+            assert_eq!(error.source.name, "app pane");
+            assert_eq!(error.related.len(), 1);
+            assert!(error.related[0].name.contains(builtin.id.0));
+            assert!(error.message.contains("body"));
+            assert!(error.message.contains(builtin.id.0));
+        }
+        let mut custom = builtin.clone();
+        custom.widget = WidgetSettings::open(Options::default());
+        assert!(PaneCatalog::new(vec![custom]).is_err());
+        let mut custom = builtin;
+        custom.kind = Kind::Display;
+        assert!(PaneCatalog::new(vec![custom]).is_err());
+    }
+    let mut first = catalog().get("b").unwrap().clone();
+    first.name.source = Source::rust("first");
+    let mut second = first.clone();
+    second.name = Located::at("other".to_owned(), Source::rust("second"));
+    let error = PaneCatalog::new(vec![first, second]).unwrap_err();
+    assert_eq!(error.source.name, "second");
+    assert_eq!(error.related, vec![Source::rust("first")]);
+}
+
+#[test]
+fn framework_pane_specs_are_reused_by_both_application_constructors() {
+    let layout = LayoutSpec::new(GridSpec::rows(&[&["themes", "panes"]]));
+    let declarations = Overrides {
+        screens: vec![override_screen(Some(layout.clone()))],
+        ..Default::default()
+    };
+    for mut builtin in [
+        myr::theme::ThemePicker::spec(),
+        myr::pane::PaneChooser::spec(),
+    ] {
+        let id = builtin.id;
+        builtin.defaults.title = Some("Reused".to_owned().into());
+        let catalog = PaneCatalog::new(vec![builtin]).unwrap();
+        let screen = ScreenSpec::new("Overview", layout.clone());
+        for app in [
+            ApplicationDefinition::new(catalog.clone(), vec![screen]),
+            ApplicationDefinition::from_declarations(&catalog, &declarations).unwrap(),
+        ] {
+            assert_eq!(app.panes.iter().count(), 2);
+            let config = app.resolve(&Overrides::default()).unwrap();
+            let screen = config.screen("Overview").unwrap();
+            assert_eq!(screen.panes().count(), 2);
+            assert_eq!(screen.pane(id).unwrap().title.value, "Reused");
+            for id in [myr::theme::THEMES, myr::pane::PANE_CHOOSER] {
+                assert_eq!(app.panes.get(id.0).unwrap().id, id);
+                assert!(screen.pane(id).is_some());
+            }
+        }
+    }
+}
+
+#[test]
+fn prepare_widget_checks_each_retained_instance_before_configuration() {
+    use myr::Widget;
+
+    struct View {
+        limit: u8,
+        capacity: u8,
+    }
+    impl Widget for View {
+        type Settings = u8;
+        type Message = ();
+        fn render(&mut self, _: &mut myr::ratatui::Frame, _: myr::widget::View) {}
+        fn validate_settings(&self, settings: &ResolvedWidgetSettings) -> Result<(), Error> {
+            if settings
+                .get::<u8>()
+                .is_some_and(|limit| *limit <= self.capacity)
+            {
+                Ok(())
+            } else {
+                Err(settings.values.error("Limit exceeds visit capacity"))
+            }
+        }
+        fn configure(&mut self, limit: &u8) {
+            self.limit = *limit;
+        }
+    }
+
+    let mut panes: Vec<_> = catalog().iter().cloned().collect();
+    let pane = panes.iter_mut().find(|pane| pane.id == B).unwrap();
+    pane.widget = WidgetSettings::new(Options::default(), |_| Ok(8_u8));
+    let catalog = PaneCatalog::new(panes).unwrap();
+    let config = resolve(&catalog, &[app()], &Overrides::default()).unwrap();
+    let screen = config.screen("Overview").unwrap();
+    let mut visits = [
+        View {
+            limit: 1,
+            capacity: 10,
+        },
+        View {
+            limit: 2,
+            capacity: 4,
+        },
+    ];
+    let apply = |visits: &mut [View]| -> Result<(), Error> {
+        let prepared = visits
+            .iter()
+            .map(|view| screen.prepare_widget(B, view))
+            .collect::<Result<Vec<_>, _>>()?;
+        for (view, limit) in visits.iter_mut().zip(prepared) {
+            view.configure(limit);
+        }
+        Ok(())
+    };
+    assert!(
+        screen
+            .prepare_widget(PaneId("missing"), &visits[0])
+            .is_err()
+    );
+    assert_eq!(
+        apply(&mut visits).unwrap_err().message,
+        "Limit exceeds visit capacity"
+    );
+    assert_eq!((visits[0].limit, visits[1].limit), (1, 2));
+    visits[1].capacity = 10;
+    apply(&mut visits).unwrap();
+    assert_eq!((visits[0].limit, visits[1].limit), (8, 8));
+}
+
+#[test]
 fn grid_validation_rejects_invalid_variants_and_disconnected_spans() {
     for grid in [
         GridSpec::rows(&[]),

@@ -78,6 +78,12 @@ python3 -B crates/myr/tests/playground_pty.py "$examples/playground" \
 python3 -B crates/myr/tests/playground_pty.py "$examples/playground" --workflow panes
 ```
 
+For [retained configuration](../crates/myr/docs/recipes/configuration.md#reload-without-losing-a-draft),
+prepare each widget with `ResolvedScreen::prepare_widget` before `ScreenSession::refresh`,
+then configure the same widgets and publish. Make a later visit reject its settings.
+Check the first widget, pending input, focus, bindings and palette before another
+poll or redraw. Test a successful retry using the same visits.
+
 For shared data, `cargo test --locked -p myr --all-features --example shared-data`
 covers service, query, draft routing and view retention. Its terminal journeys
 exercise 120 columns in color and 80 in monochrome. Flow covers expansion,

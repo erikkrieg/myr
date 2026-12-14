@@ -4,9 +4,9 @@ use myr::{
     commands::Command,
     crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind},
     focus::{Focus, Kind, Mode, PaneId},
-    form::{Field, Form, FormSession, SelectInput, SelectOption},
-    interaction::{CommandDialog, CommandResult},
-    keys::{Action, Dispatch, Keymap, Keys},
+    form::{Field, Form, FormSession, SelectInput, SelectOption, SubmissionMode},
+    interaction::{CommandDialog, CommandResult, InputDispatcher, InputResult},
+    keys::{Action, Keymap},
     layout::{self, Overrides, PaneCatalog, PanePatch, PaneSpec, ResolvedScreen, WidgetSettings},
     logs::{LogEntry, LogPane},
     pane::{Footer, Pane, PaneHost},
@@ -22,7 +22,7 @@ use myr::{
     terminal::{self, Application},
     text::TextView,
     theme::{Role, Theme},
-    widget::{Draw, Event as WidgetEvent},
+    widget::{Draw, Event as WidgetEvent, WidgetRef},
 };
 use std::{error::Error, time::Instant};
 
@@ -111,9 +111,7 @@ struct App {
     overlay: Option<Overlay>,
     screen: ResolvedScreen,
     focus: Focus,
-    keys: Keys,
-    keymap: Keymap,
-    input: myr::interaction::InputDispatcher,
+    input: InputDispatcher,
     table: Table<usize>,
     rows: Rows<usize>,
     response: Vec<Line<'static>>,
@@ -165,6 +163,7 @@ impl App {
                     | Action::HalfUp
                     | Action::HalfDown
                     | Action::FocusNext
+                    | Action::Escape
                     | Action::FocusPrevious
             )
         });
@@ -229,9 +228,7 @@ impl App {
             overlay: None,
             screen,
             focus,
-            keys: Keys::default(),
-            input: myr::interaction::InputDispatcher::new(Keymap::new(bindings.clone())?),
-            keymap: Keymap::new(bindings)?,
+            input: InputDispatcher::new(Keymap::new(bindings)?),
             table,
             rows: Rows::new((0..REQUEST_DATA.len()).collect())?,
             response: vec![],
@@ -287,6 +284,13 @@ impl App {
         use myr::widget::Outcome;
         match &mut self.overlay {
             Some(Overlay::Commands(dialog)) => match dialog.event(event, Instant::now()) {
+                Outcome::Message(CommandResult::Invocation(action, argument)) => {
+                    match self.config.invoke(action, &argument) {
+                        Ok(true) => self.overlay = None,
+                        Ok(false) => dialog.set_error("This command does not accept arguments"),
+                        Err(error) => dialog.set_error(error.to_string()),
+                    }
+                }
                 Outcome::Message(CommandResult::Action(Action::Save | Action::SaveClose)) => {
                     self.overlay = None;
                     self.save();
@@ -303,10 +307,19 @@ impl App {
         }
     }
     fn save(&mut self) {
-        if self
-            .form
-            .form
-            .value(TIMEOUT)
+        let submission = match self.form.prepare_submission(SubmissionMode::All) {
+            Ok(values) => values,
+            Err(error) => {
+                self.notice = error.to_string();
+                return;
+            }
+        };
+        let field = |id| {
+            submission
+                .values()
+                .find_map(|(key, value)| (key == id).then_some(value))
+        };
+        if field(TIMEOUT)
             .and_then(|s| s.parse::<u32>().ok())
             .is_none_or(|n| n == 0)
         {
@@ -315,98 +328,107 @@ impl App {
         }
         self.notice = format!(
             "Saved {} profile",
-            self.form.form.value(ENVIRONMENT).unwrap()
+            field(ENVIRONMENT).expect("environment is required")
         );
         self.form.form.mark_saved();
     }
-    fn key(&mut self, key: myr::crossterm::event::KeyEvent) {
-        if key.kind != KeyEventKind::Press {
-            return;
-        }
-        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
-            self.quit = true;
-            return;
-        }
+
+    fn commands(&mut self) {
         let current = self.focus.context().pane;
-        let typing = (current == SETTINGS && self.form.mode().is_text())
-            || (current == DIAGNOSTICS && self.logs.mode().is_text());
-        if !typing {
-            match key.code {
-                KeyCode::Char(':') => {
-                    let mut commands = vec![
-                        Command::new("quit", "Quit example", Action::Custom("quit"))
-                            .aliases(&["q"]),
-                    ];
-                    if current == SETTINGS {
-                        commands.extend([
-                            Command::new("write", "Save profile", Action::Save).aliases(&["w"]),
-                            Command::new("wq", "Save profile", Action::SaveClose),
-                        ]);
-                    }
-                    self.overlay = Some(Overlay::Commands(Box::new(CommandDialog::from_commands(
-                        self.config
-                            .actions(myr::actions::ActionCatalog::new(
-                                commands.into_iter().map(Into::into).collect(),
-                            ))
-                            .commands()
-                            .unwrap(),
-                        self.config.theme(),
-                    ))));
-                    return;
-                }
-                KeyCode::Char('q') => {
-                    self.quit = true;
-                    return;
-                }
-                KeyCode::Tab | KeyCode::BackTab => {
-                    self.focus.cycle(key.code == KeyCode::BackTab);
-                    return;
-                }
-                _ => (),
-            }
-            if let Dispatch::Action(action, count) =
-                self.keys
-                    .feed(&self.keymap, self.focus.context(), key, Instant::now())
-            {
-                match action {
-                    Action::FocusPane(id) => {
-                        self.focus.focus_visible(id);
-                        return;
-                    }
-                    _ if current == REQUESTS => {
-                        self.table.view(&mut self.rows).event(
-                            WidgetEvent::Action(action, count.unwrap_or(1)),
-                            Instant::now(),
-                        );
-                    }
-                    _ if current == RESPONSE => {
-                        TextView::new(&self.response, &mut self.scroll).event(
-                            WidgetEvent::Action(action, count.unwrap_or(1)),
-                            Instant::now(),
-                        );
-                    }
-                    _ if current == DIAGNOSTICS => {
-                        self.logs.event(
-                            WidgetEvent::Action(action, count.unwrap_or(1)),
-                            Instant::now(),
-                        );
-                        return;
-                    }
-                    _ => (),
-                }
-            }
-        }
+        let mut commands =
+            vec![Command::new("quit", "Quit example", Action::Custom("quit")).aliases(&["q"])];
         if current == SETTINGS {
-            if matches!(
-                self.form.key(key, Instant::now()),
-                Some(Action::Save | Action::SaveClose | Action::Custom("submit"))
-            ) {
-                self.save();
+            commands.extend([
+                Command::new("write", "Save profile", Action::Save).aliases(&["w"]),
+                Command::new("wq", "Save profile", Action::SaveClose),
+            ]);
+        }
+        self.overlay = Some(Overlay::Commands(Box::new(CommandDialog::from_commands(
+            self.config
+                .actions(myr::actions::ActionCatalog::new(
+                    commands.into_iter().map(Into::into).collect(),
+                ))
+                .commands()
+                .unwrap(),
+            self.config.theme(),
+        ))));
+    }
+
+    fn publish(&mut self, config: layout::Configuration) -> Result<(), Box<dyn Error>> {
+        let screen = config
+            .screen("workbench")
+            .ok_or("Missing workbench screen")?;
+        let logs = screen.prepare_widget(DIAGNOSTICS, &self.logs)?;
+        self.focus.replace_targets(screen.layout().panes())?;
+        self.logs.configure(logs);
+        self.screen = screen.clone();
+        self.config.publish(config);
+        self.input.reset();
+        Ok(())
+    }
+
+    fn widgets<'a>(
+        &'a mut self,
+    ) -> (
+        layout::ConfiguredInput<'a>,
+        impl FnOnce(PaneId) -> WidgetRef<'a, Option<Action>>,
+    ) {
+        let input = self
+            .config
+            .input(&mut self.input, &mut self.access, &mut self.focus);
+        (input, |pane| match pane {
+            REQUESTS => WidgetRef::new(self.table.view(&mut self.rows), |_| None),
+            RESPONSE => {
+                WidgetRef::new(
+                    TextView::new(&self.response, &mut self.scroll),
+                    |never| match never {},
+                )
             }
-        } else if current == DIAGNOSTICS {
-            self.logs.event(WidgetEvent::Key(key), Instant::now());
+            SETTINGS => WidgetRef::new(&mut self.form, Some),
+            DIAGNOSTICS => WidgetRef::new(&mut self.logs, Some),
+            _ => WidgetRef::new(
+                Draw(|_: &mut Frame, _: myr::widget::View| {}),
+                |never| match never {},
+            ),
+        })
+    }
+
+    fn dispatch(&mut self, event: WidgetEvent) -> Result<InputResult<Option<Action>>, String> {
+        let (mut input, select) = self.widgets();
+        input.event(event, Instant::now(), select)
+    }
+
+    fn handle(&mut self, event: WidgetEvent) -> Result<bool, String> {
+        let mut result = self.dispatch(event.clone())?;
+        if let InputResult::Focus(id, mouse) = result {
+            self.access.focus_mut(&mut self.focus).focus_visible(id);
+            result = self.dispatch(WidgetEvent::Mouse(mouse))?;
+        }
+        match result {
+            InputResult::Action(action, count) => {
+                self.action(action, count);
+            }
+            InputResult::Message(Some(action)) => {
+                self.action(action, 1);
+            }
+            InputResult::Ignored => {
+                if let WidgetEvent::Mouse(mouse) = event
+                    && mouse.kind == MouseEventKind::Down(MouseButton::Left)
+                    && self.focus.is_focused(REQUESTS)
+                    && let Some(id) = self
+                        .rows
+                        .row_at(Position::new(mouse.column, mouse.row))
+                        .copied()
+                {
+                    self.rows.select(&id);
+                } else {
+                    return Ok(false);
+                }
+            }
+            _ => (),
         }
         self.update_response();
+        Ok(true)
     }
 }
 impl Application for App {
@@ -425,7 +447,8 @@ impl Application for App {
     }
     fn action(&mut self, action: Action, _: usize) -> bool {
         match action {
-            Action::Commands => self.key(KeyCode::Char(':').into()),
+            Action::Commands => self.commands(),
+            Action::Save | Action::SaveClose | Action::Custom("submit") => self.save(),
             Action::Custom("quit") => self.quit = true,
             Action::FocusPane(id) => {
                 self.access.open(
@@ -474,10 +497,15 @@ impl Application for App {
             );
             return;
         };
+        let context = {
+            let (mut input, select) = self.widgets();
+            input.context(select)
+        };
         for target in targets {
             let settings = self.screen.pane(target.id).unwrap();
             let focused =
                 self.overlay.is_none() && self.access.focus(&self.focus).is_focused(target.id);
+            let active = focused && context.mode != Mode::Pane;
             if self.config.draw_pane(
                 frame,
                 target.id,
@@ -486,7 +514,7 @@ impl Application for App {
                     area: target.area,
                     screen: frame.area(),
                     focused,
-                    active: focused,
+                    active,
                     theme,
                 },
             ) {
@@ -494,9 +522,8 @@ impl Application for App {
             }
             let pane = Pane::from_definition(PANES.get(target.id))
                 .with_title(&settings.title.value)
-                .focused(
-                    self.overlay.is_none() && self.access.focus(&self.focus).is_focused(target.id),
-                );
+                .focused(focused)
+                .active(active);
             match target.id {
                 REQUESTS => {
                     pane.controls(theme.line("Recent requests · sandbox", Role::Muted))
@@ -561,15 +588,21 @@ impl Application for App {
                 },
             );
         }
-        let mode = if self.focus.is_focused(SETTINGS) {
-            self.form.mode()
-        } else if self.focus.is_focused(DIAGNOSTICS) {
-            self.logs.mode()
-        } else {
-            Mode::Normal
+        let help = match (
+            context.mode,
+            self.config.configuration().app().navigation_keys.value,
+        ) {
+            (Mode::Pane, _) => "h/j/k/l move · Enter/Space enter",
+            (Mode::Normal, myr::focus::NavigationKeys::ShiftHjkl) => "Shift-H/J/K/L switch pane",
+            (Mode::Normal, myr::focus::NavigationKeys::EscapeEnter) => "Esc switch panes",
+            (Mode::Normal, _) => "Tab switch pane",
+            _ => "Esc cancel",
         };
         frame.render_widget(
-            Paragraph::new(theme.line(mode.label(), Role::Muted)),
+            Paragraph::new(theme.line(
+                format!("{} · {help}", self.input.mode_label(context)),
+                Role::Muted,
+            )),
             footer,
         );
         match &mut self.overlay {
@@ -606,39 +639,59 @@ impl Application for App {
             }
             return true;
         }
-        match event {
-            Event::Key(key) => self.key(key),
-            Event::Paste(text) if self.focus.is_focused(SETTINGS) => self.form.paste(&text),
-            Event::Paste(text) if self.focus.is_focused(DIAGNOSTICS) => {
-                self.logs.event(WidgetEvent::Paste(text), Instant::now());
+        let typing = self.focus.is_focused(SETTINGS) && self.form.mode().is_text()
+            || self.focus.is_focused(DIAGNOSTICS) && self.logs.mode().is_text();
+        let input = match event {
+            Event::Key(key) if key.kind == KeyEventKind::Release => return false,
+            Event::Key(key)
+                if key.code == KeyCode::Char('c') && key.modifiers == KeyModifiers::CONTROL =>
+            {
+                self.quit = true;
+                return true;
             }
-            Event::Mouse(mouse) => {
-                let pos = Position::new(mouse.column, mouse.row);
-                if mouse.kind == MouseEventKind::Down(MouseButton::Left)
-                    && let Some(id) = self.focus.target_at(pos)
-                {
-                    self.focus.focus_visible(id);
-                    if id == REQUESTS
-                        && let Some(id) = self.rows.row_at(pos).copied()
-                    {
-                        self.rows.select(&id);
-                    }
-                }
-                if self.focus.target_at(pos) == Some(SETTINGS) {
-                    if matches!(self.form.mouse(mouse), Some(Action::Custom("submit"))) {
-                        self.save();
-                    }
-                } else if self.focus.target_at(pos) == Some(DIAGNOSTICS) {
-                    self.logs.event(WidgetEvent::Mouse(mouse), Instant::now());
-                } else if self.focus.target_at(pos) == Some(RESPONSE) {
-                    TextView::new(&self.response, &mut self.scroll)
-                        .event(WidgetEvent::Mouse(mouse), Instant::now());
-                }
-                self.update_response();
+            Event::Key(key) if !typing && key.code == KeyCode::Char(':') => {
+                self.commands();
+                return true;
             }
-            _ => (),
+            Event::Key(key) if !typing && key.code == KeyCode::Char('q') => {
+                self.quit = true;
+                return true;
+            }
+            Event::Key(key) => WidgetEvent::Key(key),
+            Event::Paste(text) => WidgetEvent::Paste(text),
+            Event::Mouse(mouse) => WidgetEvent::Mouse(mouse),
+            Event::Resize(_, _) => return true,
+            _ => return false,
+        };
+        match self.handle(input) {
+            Ok(changed) => changed,
+            Err(error) => {
+                self.notice = error;
+                true
+            }
+        }
+    }
+    fn tick(&mut self, _: Instant) -> bool {
+        if let Some(error) = self.config.take_error() {
+            self.notice = error.to_string();
+            return true;
+        }
+        if self.overlay.is_some() || self.access.floating().is_some() {
+            return false;
+        }
+        let Some(config) = self.config.take_update() else {
+            return false;
+        };
+        if let Err(error) = self.publish(config) {
+            self.notice = error.to_string();
         }
         true
+    }
+    fn take_editor_request(&mut self) -> Option<myr::editor::Request> {
+        self.input.take_editor_request(SETTINGS, &mut self.form)
+    }
+    fn editor_finished(&mut self, result: std::io::Result<std::process::ExitStatus>) {
+        self.input.editor_finished(result, |_| &mut self.form);
     }
     fn finished(&self) -> bool {
         self.quit

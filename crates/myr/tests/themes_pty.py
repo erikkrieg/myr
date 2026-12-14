@@ -85,6 +85,50 @@ def added_theme_picker(binary, artifacts):
                 reopened.close()
 
 
+def showcase_navigation(binary, artifacts):
+    with TemporaryDirectory(prefix="myr-workbench-") as directory:
+        config = Path(directory) / "user.myr"
+        source = "app {theme:'lavender', navigationKeys:'hl'}"
+        config.write_text(source)
+        args = ("--user-config", str(config))
+        ui = Session(binary, width=100, height=38, args=args)
+        try:
+            ui.wait("NORMAL · Tab switch pane")
+            ui.send("j")
+            ui.wait("201 · 87 ms")
+            ui.send(":navigationKeys invalid\r")
+            ui.wait("Use :navigationKeys hl,")
+            assert config.read_text() == source
+            ui.send("\x1b")
+            ui.send(":navigationKeys escapeEnter\r")
+            ui.wait("SCREEN · NORMAL")
+            assert "escapeEnter" in config.read_text()
+            ui.screenshot(artifacts, "navigation-screen", scale=2)
+            ui.send(" ")
+            ui.wait("PANE · NORMAL")
+            ui.wait("201 · 87 ms")
+            ui.send("\x1b")
+            ui.wait("SCREEN · NORMAL")
+            ui.send("q")
+            assert ui.process.wait(timeout=3) == 0
+        finally:
+            ui.close()
+
+        ui = Session(binary, width=100, height=38, args=args)
+        try:
+            ui.wait("SCREEN · NORMAL")
+            ui.send("\r")
+            ui.wait("PANE · NORMAL")
+            ui.send(":navigationKeys shiftHjkl\r")
+            ui.wait("Shift-H/J/K/L switch pane")
+            ui.send(":navigationKeys\r")
+            ui.wait("NORMAL · Tab switch pane")
+            assert '"hl"' in config.read_text()
+            ui.quit()
+        finally:
+            ui.close()
+
+
 def reload_file(binary, artifacts):
     with TemporaryDirectory(prefix="myr-theme-reload-") as directory:
         root = Path(directory)
@@ -296,6 +340,7 @@ if __name__ == "__main__":
     identify(workbench)
     if not args.picker_only:
         showcase(workbench, args.artifacts)
+        showcase_navigation(workbench, args.artifacts)
         reload_file(layout, args.artifacts)
     small_palette_preview(layout, args.artifacts)
     palette_preview(layout, args.artifacts)
