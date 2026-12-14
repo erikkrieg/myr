@@ -6,6 +6,7 @@ choose the concepts and interactions you need.
 | I want to… | Start with |
 | --- | --- |
 | Build an app using Myr | [Your first Myr app](getting-started.md) — add the dependency, write the app, and run it |
+| Connect a table to a details pane | [Build a directory](tutorials/directory.md) with filtering, drafts and live configuration |
 | Understand the design before coding | [Understand Myr](architecture.md) — widgets, panes, screens, and data ownership |
 | Try the available interactions | [Explore the playground](playground.md) — selection, navigation, forms, and loading |
 
@@ -32,6 +33,8 @@ choose the concepts and interactions you need.
 | Load and save without blocking | [Background work](concepts/background-work.md) | [background](../examples/background/main.rs) |
 | Share data across panes and screens | [Shared queries](concepts/background-work.md#share-a-query-between-views) | [shared-data](../examples/shared-data/main.rs) |
 | Open an external editor | [Editor hosts](recipes/external-editors.md) | [layout](../examples/layout/main.rs) |
+
+[Route pointer input and copy selections](recipes/pointer-tables.md) shows how two tables share a screen while keeping independent focus, marks and filters.
 
 ## Configure an app
 

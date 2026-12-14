@@ -9,7 +9,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVERS = ROOT / "crates/myr/tests"
-EXAMPLES = ("playground", "background", "shared-data", "flow", "layout")
+EXAMPLES = ("playground", "background", "shared-data", "flow", "layout", "directory")
 
 
 def pointer_executable():

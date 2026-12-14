@@ -9,8 +9,10 @@
 - [Apply and display the same sort](#apply-and-display-the-same-sort)
 - [Retain table interaction](#retain-table-interaction)
 - [Use stable row identities](#use-stable-row-identities)
+- [Refresh cached cells](#refresh-cached-cells)
 - [Lists can share table spacing](#lists-can-share-table-spacing)
 - [Fit columns to the viewport](#fit-columns-to-the-viewport)
+- [Keep column widths stable across filters](#keep-column-widths-stable-across-filters)
 - [Keep totals aligned](#keep-totals-aligned)
 
 </details>
@@ -133,8 +135,8 @@ nor formatting closures after construction.
 | Visibility/order changes | Cancel an uncommitted visual range |
 | Records are deleted | Use `retain_marks` to remove obsolete marks |
 | Row action | `action_targets` resolves marks/range before the cursor |
-| Source values, totals, or theme change | Rebuild the cached table |
-| Cursor moves | Render cached cells; do not re-query or re-sort |
+| Cursor moves | Redraw cached cells without re-querying or re-sorting |
+| Palette changes | [Redraw cached semantic cells](#refresh-cached-cells) |
 
 The host decides whether a particular action supports multiple targets.
 Disabling `TableOptions::multi_select` on a `TableWidget` clears marks and visual
@@ -145,6 +147,23 @@ Each ID appears once. Only rendered cells receive the highlight. Without a
 selection, copy uses the focused row. `Table::try_copy_text` returns an error if
 any target lacks formatted cells. In that case `Table::copy_text` returns empty
 text and the widget leaves the clipboard unchanged.
+
+## Refresh cached cells
+
+`Table::new` runs the formatters and computes sort ranks. A theme preview,
+acceptance or cancellation only needs another draw with the active theme.
+The table resolves semantic roles on that draw without formatting or sorting again.
+
+| What changed | What to update |
+| --- | --- |
+| Palette for `.role(...)`, `.role_by(...)` or `Cell::spans` | Redraw the retained table. The cached role uses the new palette. |
+| Explicit Ratatui style, including a color captured with `theme.line(...)` | Keep it if the color is intentionally fixed. To change it, rebuild the affected content or switch to a semantic role. |
+| Record values, formatting rules, role assignments or sort keys | Build a fresh table and update the retained session with `replace_items` or `replace`. Keep stable IDs. |
+| Totals alone | Replace the footer with `with_footer_cells` or `with_footer_rows`. Refit dataset widths if needed. |
+
+A `.role_by(...)` closure chooses a role when the table is built. Only the
+role's style changes at draw time. See [live theme edits](../recipes/themes.md#apply-edits-live)
+and [compare a preview with a data refresh](../recipes/pointer-tables.md#preview-a-theme-and-refresh-the-data).
 
 ## Lists can share table spacing
 

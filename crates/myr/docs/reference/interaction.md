@@ -14,6 +14,7 @@
   - [Copy pane text](#copy-pane-text)
   - [Captured drags](#captured-drags)
   - [Rows and scrolling](#rows-and-scrolling)
+  - [Selection notifications](#selection-notifications)
 - [Forms](#forms)
   - [Edit forms as JSON](#edit-forms-as-json)
 - [Batch form drafts](#batch-form-drafts)
@@ -83,8 +84,9 @@ In screen mode, Space also enters the selected pane unless it has an explicit sc
 Entering a pane leaves its current item untouched. Leaving a fixed pane
 keeps its draft, marks, filter and scroll position. A selected pane has a double
 border and, in color, a tinted background. Entering restores the ordinary frame
-and activates the widget cursor. Mouse clicks enter directly and still reach
-the widget. Captured drags stay with their widget.
+and activates the widget cursor. A press enters the selected pane directly.
+For another pane, [handle the focus request](#mouse-and-scrolling) first.
+Captured drags stay with their widget.
 Floating dialogs enter directly and return to the originating screen/pane scope.
 
 Inside a widget, `h` and `l` mean local left/right movement where the widget supports
@@ -205,25 +207,34 @@ pane or screen. Overlays clear their own surface and restore underlying content 
 
 ## Mouse and scrolling
 
-`Application::mouse_tracking` selects terminal reporting:
+`Application::mouse_tracking` chooses which events the runner asks the terminal
+to send. The dispatcher routes those events and the widget interprets them.
 
 | `MouseTracking` | Reports |
 | --- | --- |
-| `Disabled` | No mouse events; the default |
+| `Disabled` | No mouse events by default |
 | `Buttons` | Button press/release and wheel events |
-| `Drag` | Button events plus motion while a button is held; also reports terminal focus changes |
+| `Drag` | `Buttons` plus motion with a button held and terminal focus changes |
+| `Motion` | `Drag` plus movement with no button held, needed for hover |
 
 `Application::capture_mouse() -> true` selects `Buttons` unless
 `mouse_tracking` is overridden. Terminal cleanup disables reporting on normal,
 signal and panic exits; suspend/resume restores the selected mode.
 
-| Input | Expected action |
+With no captured gesture or widget overlay, `InputDispatcher::event` checks
+the active focus scope. The following table assumes Normal mode.
+
+| Input | Routing and table behavior |
 | --- | --- |
-| Click an enterable body row | Select it, then dispatch the same action as Enter |
-| Left, middle or right press on a focusable pane | Focus it, then deliver the same press once; the widget decides its action |
-| Click a pane with `focusable: false` | No action; keyboard focus stays put |
-| Vertical wheel | Scroll the hovered pane without changing keyboard focus |
-| Horizontal wheel / drag | Do not navigate screens or change focus |
+| Button press in another focusable pane | Returns `InputResult::Focus(id, mouse)`. If the host accepts, change focus and dispatch the same press once to the new widget. |
+| Left press on a focused `TableWidget` body row | Selects the row. Immediate activation requires [two options](#selection-notifications). |
+| Move over a focused table | The cursor stays put unless hover selection is enabled. |
+| Unmodified vertical wheel over the focused table body | Scrolls by up to three rows and keeps the cursor in view. |
+| Wheel or motion over another pane | Returns `InputResult::Ignored`. The host can leave it alone or route scrolling explicitly. |
+| Press outside the active scope or on a non-focusable pane | Ignored. Keyboard focus stays put. |
+
+See [Route pointer input between two tables](../recipes/pointer-tables.md)
+for a working focus policy and the difference between preview and activation.
 
 ### Copy pane text
 
@@ -237,20 +248,25 @@ Tables support marks and visual selection by default, even without bulk actions.
 An app can explicitly disable them with `TableOptions::multi_select: false`.
 
 Table cells are tab-separated, with full formatted values and no border, padding,
-header or footer. Hidden marked rows follow the visible selection. Text views
-copy all their lines, including text outside the viewport. Custom widgets default
-to their rendered pane interior and can implement `Widget::copy_text()` to provide
-full content. Widget adapters and `#[derive(Widget)]` forward this method.
+header or footer. [Hidden marks](tables.md#use-stable-row-identities) follow the
+visible selection. Text views copy all their lines, including text outside the viewport.
 
 Copying does not move the cursor or clear table marks. Mouse selection remains
 owned by the terminal; it cannot constrain selection to Myr pane boundaries.
 
-Copied text changes foreground and background colors for 120 ms. Custom widgets can return their last rendered content rectangles
-from `Widget::copy_regions()` to exclude controls or identify a selection. An empty
-list suppresses the highlight for copied items that are not visible.
+A composite widget supplies two independent answers. Forward both from the
+child that owns the selection, as [`ActionPanel` does](../../src/button/actions.rs).
 
-**Every focused pane gets yank by default** through `Application::configuration`
-and `terminal::run`. No app yank handler or clipboard code is required. Even when
+| Widget method | `None` | `Some` |
+| --- | --- | --- |
+| `copy_text()` | Fall back to the captured pane interior | Use the full payload. An empty string leaves the clipboard unchanged. |
+| `copy_regions()` | Highlight text across the pane interior | Highlight only these last-rendered rectangles in terminal coordinates. An empty vector suppresses the flash. |
+
+The runner clips the rectangles to the pane interior and highlights text for
+up to 120 ms. Hidden selections can supply text with no visible rectangles.
+
+With `layout-config`, `Application::configuration` and `terminal::run` provide
+**pane yank by default**. No app yank handler or clipboard code is required. Even when
 an app handles input outside `InputDispatcher`, the runner copies the pane on the
 next draw. `Pane::with_widget(...).draw(...)` supplies current widget content and
 mode; directly rendered panes use their border-free interior and host focus mode.
@@ -312,9 +328,10 @@ open, consume it from `Application::tick` only if pane and row still match.
 Cancel on intervening input; replace on another click. The playground uses 200 ms.
 Keyboard Enter remains immediate.
 
-`wheel_delta` and `Focus::target_at` respect the active floating scope. `Rows::scroll`
-keeps its cursor visible; textarea scrolling preserves the caret/draft. `Form::scroll_at`
-scrolls a nested control before the enclosing form.
+`scroll::wheel_delta` only decodes unmodified vertical wheel events. For custom
+wheel routing, use `host.focus(&focus).target_at(position)` to respect the active
+floating scope. `Rows::scroll` keeps its cursor visible. Textarea scrolling
+preserves the caret and draft. `Form::scroll_at` scrolls a nested control first.
 
 `TextView` contributes pane-scoped scrolling bindings through `Widget`: `j`/`k`
 and arrows, `gg`/`G`, and `Ctrl-u`/`Ctrl-d`. Use `InputDispatcher` to share those
@@ -334,11 +351,19 @@ Its `SelectionEvent::Changed(Option<Id>)` reports keyboard, pointer and filter
 changes; `None` clears a preview when no rows match. `Activated(Id)` reports
 acceptance separately. Changing rows programmatically does not emit an input event.
 
-The wrapper retains the table's `session` and configuration. Opt into
-`with_hover_selection(true)` for hover previews and `with_click_activation(true)`
-for immediate actions. Both default to false; click activation also requires
-`TableOptions::activate`. Hover reporting must be enabled in the terminal runner.
-Filtering and the sort picker keep ownership of input while open.
+The wrapper retains the table's `session` and configuration. In Normal mode
+with no editor open, the following options control body-row interactions.
+
+| Behavior | Required options |
+| --- | --- |
+| Activate with Enter | `TableOptions { activate: true, ..Default::default() }` |
+| Activate on left press | The same `activate` setting and `with_click_activation(true)` |
+| Select on hover | `MouseTracking::Motion` and `with_hover_selection(true)` |
+
+All three table options default to false. An activating press selects the row
+and emits just `Activated(id)`, even if the cursor moved. Hover emits
+`Changed(Some(id))` only when the ID changes. Filtering and the sort picker
+keep ownership of input while open.
 
 ### Action buttons inside a pane
 

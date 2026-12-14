@@ -224,8 +224,8 @@ class Session:
             if self.process is not None and sys.exc_info()[0] is not None:
                 print(f"Last screen for {self.binary} ({len(self.raw)} bytes)\n{self.text()[-8192:]}", file=sys.stderr)
 
-    def quit(self):
-        self.send("\x03")
+    def quit(self, keys="\x03"):
+        self.send(keys)
         until = time.monotonic()+3
         while time.monotonic()<until and self.process.poll() is None:
             self.pump()

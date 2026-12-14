@@ -73,3 +73,14 @@ test = true
 name = "flow"
 path = "examples/flow.rs"
 required-features = ["layout-config"]
+
+[[example]]
+name = "pointer-tables"
+path = "examples/pointer-tables/main.rs"
+required-features = ["layout-config"]
+test = true
+
+[[example]]
+name = "directory"
+path = "examples/directory/main.rs"
+required-features = ["layout-config"]

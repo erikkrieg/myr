@@ -1,0 +1,4 @@
+pane people { title: 'People', border: true }
+pane details { title: 'Details', border: true }
+
+screen home { floating: ['help', 'commands'] } [people details]
