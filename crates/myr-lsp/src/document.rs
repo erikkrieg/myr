@@ -98,93 +98,98 @@ impl OpenDocument {
         let Some(offset) = byte_offset(&self.text, position) else {
             return json!([]);
         };
-        if let Some((path, value)) = declaration_completion_context(&self.text[..offset], "app") {
-            return self.app_completion(&path, value);
-        }
-        if let Some((path, value)) = declaration_completion_context(&self.text[..offset], "screen")
-        {
-            if path.is_empty() && !value {
-                return json!([
-                    {"label":"title","kind":10},
-                    {"label":"backToParent","kind":10,"documentation":layout::catalog::BACK_TO_PARENT_HELP},
-                    {"label":"panes","kind":10},
-                    {"label":"floating","kind":10,"documentation":FLOATING_HELP},
-                ]);
-            }
-            if path == ["backToParent"] && value {
-                return json!([{"label":"true","kind":12},{"label":"false","kind":12}]);
-            }
-            if path == ["floating"] && value {
-                let mut names = std::collections::BTreeSet::new();
-                names.extend(
-                    self.names()
-                        .into_iter()
-                        .filter(|(_, _, kind)| *kind == "pane")
-                        .map(|(name, _, _)| name),
-                );
-                if let Some(catalog) = &self.catalog {
-                    names.extend(
-                        catalog
-                            .panes
-                            .iter()
-                            .map(|p| p.definition.name.value.as_str()),
-                    );
-                }
-                return json!(names.into_iter().map(|name| json!({"label":name,"kind":6,"insertText":serde_json::to_string(name).unwrap()})).collect::<Vec<_>>());
-            }
-        }
-        if let Some((pane, path)) = self.setting_context(offset, false) {
-            let mut items = Vec::new();
-            if path.is_empty() {
-                items.push(json!({"label":"focusable","kind":10,"detail":"Boolean","documentation":layout::catalog::FOCUSABLE_HELP}));
-            }
-            if let Some(metadata) = self.catalog.as_ref().and_then(|c| c.pane(&pane)) {
-                items.extend(metadata.settings.iter().filter(|s| s.path.len() == path.len()+1 && s.path.starts_with(&path) && s.path != ["focusable"]).map(|s| {
-                    let key = s.path.last().unwrap();
-                    json!({"label":key,"kind":10,"documentation":s.description,"detail":format!("{:?}",s.kind),"insertText":serde_json::to_string(key).unwrap()})
-                }));
-            }
-            return json!(items);
-        }
-        let Some(grid) = completion_context(
-            &self.text[self
-                .parsed
-                .declarations
-                .iter()
-                .filter(|s| s.bytes.start <= offset)
-                .map(|s| s.bytes.start)
-                .next_back()
-                .unwrap_or(0)..offset],
-        ) else {
+        let Some((target, range)) = completion_site(&self.parsed, offset) else {
             return json!([]);
         };
-        let words: &[&str] = if grid {
-            &["empty"]
-        } else {
-            &["app", "pane", "screen", "cols", "rows"]
-        };
-        let mut items = words
-            .iter()
-            .map(|word| json!({"label":word, "kind":14}))
-            .collect::<Vec<_>>();
-        if grid {
-            for (name, _, kind) in self
-                .names()
-                .into_iter()
-                .filter(|(_, _, kind)| *kind == "pane")
-            {
-                items.push(json!({"label":name, "kind":6, "detail":kind, "insertText":serde_json::to_string(name).unwrap()}));
+        let mut items = match target {
+            Completion::App(path, value) => self.app_completion(&path, value),
+            Completion::Pane(name, path, value) => self.pane_completion(&name, &path, value),
+            Completion::Screen(path, value) => self.screen_completion(&path, value),
+            Completion::Grid => {
+                let mut items = self.pane_names();
+                items.insert(0, json!({"label":"empty","kind":14}));
+                Value::Array(items)
             }
+            Completion::Keywords => {
+                json!(
+                    ["app", "pane", "screen", "cols", "rows"]
+                        .map(|word| json!({"label":word,"kind":14}))
+                )
+            }
+        };
+        for item in items.as_array_mut().unwrap() {
+            let text = item.get("insertText").unwrap_or(&item["label"]);
+            item["textEdit"] = json!({"range":range,"newText":text});
         }
-        if grid && let Some(catalog) = &self.catalog {
+        items
+    }
+
+    fn screen_completion(&self, path: &[String], value: bool) -> Value {
+        if path.is_empty() && !value {
+            return json!([
+                {"label":"title","kind":10},
+                {"label":"backToParent","kind":10,"documentation":layout::catalog::BACK_TO_PARENT_HELP},
+                {"label":"panes","kind":10},
+                {"label":"floating","kind":10,"documentation":FLOATING_HELP},
+            ]);
+        }
+        if path == ["backToParent"] && value {
+            return json!(boolean_items());
+        }
+        if (path == ["floating"] && value) || (path == ["panes"] && !value) {
+            return Value::Array(self.pane_names());
+        }
+        if let [panes, name, rest @ ..] = path
+            && panes == "panes"
+        {
+            return self.pane_completion(name, rest, value);
+        }
+        json!([])
+    }
+
+    fn pane_completion(&self, name: &str, path: &[String], value: bool) -> Value {
+        let mut items = vec![];
+        if value {
+            if path == ["focusable"] || path == ["border"] {
+                return json!(boolean_items());
+            }
+            if path == ["floating", "position"] {
+                return json!(["center", "bottom", "fill"].map(string_item));
+            }
+        } else if path.is_empty() {
+            items.push(json!({"label":"focusable","kind":10,"detail":"Boolean","documentation":layout::catalog::FOCUSABLE_HELP}));
+            items.extend(
+                ["title", "border", "floating"].map(|label| json!({"label":label,"kind":10})),
+            );
+        } else if path == ["floating"] {
+            items.extend(
+                ["position", "width", "height"].map(|label| json!({"label":label,"kind":10})),
+            );
+        }
+        if let Some(pane) = self.catalog.as_ref().and_then(|catalog| catalog.pane(name)) {
+            add_settings(&mut items, &pane.settings, path, value);
+        }
+        Value::Array(items)
+    }
+
+    fn pane_names(&self) -> Vec<Value> {
+        let mut items = vec![];
+        for (name, _, kind) in self
+            .names()
+            .into_iter()
+            .filter(|(_, _, kind)| *kind == "pane")
+        {
+            items.push(json!({"label":name, "kind":6, "detail":kind, "insertText":serde_json::to_string(name).unwrap()}));
+        }
+        if let Some(catalog) = &self.catalog {
             for pane in &catalog.panes {
                 let name = &pane.definition.name.value;
-                if !items.iter().any(|item| item["label"] == *name) {
+                if !self.parsed.overrides.panes.contains_key(name) {
                     items.push(json!({"label":name,"kind":6,"detail":"inherited pane","documentation":pane.description,"insertText":serde_json::to_string(name).unwrap()}));
                 }
             }
         }
-        json!(items)
+        items
     }
     fn app_completion(&self, path: &[String], value: bool) -> Value {
         let mut items = vec![];
@@ -194,12 +199,13 @@ impl OpenDocument {
             if let Some(catalog) = &self.catalog {
                 names.extend(catalog.screens.iter().map(|s| &s.name.value));
             }
-            items.extend(names.into_iter().map(|name| json!({"label":name,"kind":12,"insertText":serde_json::to_string(name).unwrap()})));
+            items.extend(names.into_iter().map(|name| string_item(name)));
             items.push(json!({"label":"null","kind":12,"documentation":"Use the host's default initial screen"}));
         } else if value && path == ["navigationKeys"] {
-            items.extend(["hl", "escapeEnter", "shiftHjkl"].map(|name| json!({"label":name,"kind":12,"insertText":serde_json::to_string(name).unwrap()})));
+            use myr_layout::NavigationKeys::{EscapeEnter, Hl, ShiftHjkl};
+            items.extend([Hl, EscapeEnter, ShiftHjkl].map(|profile| string_item(profile.name())));
         } else if value && path == ["floatingOverlay"] {
-            items.extend(["true", "false"].map(|label| json!({"label":label,"kind":12})));
+            return json!(boolean_items());
         } else if value
             && (path == ["theme"] || (path.len() == 3 && path[0] == "themes" && path[2] == "base"))
         {
@@ -220,16 +226,8 @@ impl OpenDocument {
                     }
                 }
             }
-            items.extend(names.into_iter().map(|name| json!({"label":name,"kind":12,"insertText":serde_json::to_string(&name).unwrap()})));
-        } else if value {
-            if let Some(setting) = self
-                .catalog
-                .as_ref()
-                .and_then(|c| c.app_settings.iter().find(|s| s.path == path))
-            {
-                items.extend(setting.choices.iter().map(|choice| json!({"label":choice,"kind":12,"insertText":serde_json::to_string(choice).unwrap()})));
-            }
-        } else {
+            items.extend(names.into_iter().map(|name| string_item(&name)));
+        } else if !value {
             if path.is_empty() {
                 items.push(json!({"label":"navigationKeys","kind":10,"documentation":layout::catalog::NAVIGATION_KEYS_HELP}));
                 items.push(json!({"label":"floatingOverlay","kind":10,"documentation":layout::catalog::FLOATING_OVERLAY_HELP}));
@@ -249,38 +247,13 @@ impl OpenDocument {
                         .map(|key| json!({"label":key,"kind":10})),
                 );
             }
-            if let Some(catalog) = &self.catalog {
-                items.extend(catalog.app_settings.iter().filter(|s| s.path.len() == path.len()+1 && s.path.starts_with(path)).map(|s| {
-                    let key = s.path.last().unwrap();
-                    json!({"label":key,"kind":10,"documentation":s.description,"insertText":serde_json::to_string(key).unwrap()})
-                }));
-            }
         }
-        json!(items)
+        if let Some(catalog) = &self.catalog {
+            add_settings(&mut items, &catalog.app_settings, path, value);
+        }
+        Value::Array(items)
     }
-    fn setting_context(&self, offset: usize, value: bool) -> Option<(String, Vec<String>)> {
-        let document = &self.parsed;
-        for (name, pane) in &document.overrides.panes {
-            let object = layout::editing::options_after(document, &pane.source).ok()??;
-            if object.source.bytes.contains(&offset) {
-                return Some((name.clone(), option_path(&object, offset, value)));
-            }
-        }
-        for screen in &document.overrides.screens {
-            if let Some(object) = layout::editing::options_after(document, &screen.name.source)
-                .ok()
-                .flatten()
-                && let Some(panes) = object.optional("panes")
-            {
-                for (name, settings) in panes.fields().ok()? {
-                    if settings.source.bytes.contains(&offset) {
-                        return Some((name.clone(), option_path(settings, offset, value)));
-                    }
-                }
-            }
-        }
-        None
-    }
+
     fn reference(&self, position: Position) -> Option<(&str, &Source, &str)> {
         let offset = byte_offset(&self.text, position)?;
         let document = &self.parsed;
@@ -389,138 +362,211 @@ impl OpenDocument {
     }
 }
 
-// Shared lexer tokens keep completion available while the JSON5 object is unfinished.
-fn declaration_completion_context(prefix: &str, declaration: &str) -> Option<(Vec<String>, bool)> {
-    use layout::syntax::{Kind, tokens};
-    struct Frame {
-        delimiter: char,
-        settings: bool,
-        path: Vec<String>,
-        key: Option<String>,
-        value: bool,
-    }
-    let mut stack: Vec<Frame> = vec![];
-    let mut previous = "";
-    let mut before_previous = "";
-    for token in tokens(prefix) {
-        let text = token.text(prefix);
-        if token.bytes.end == prefix.len()
-            && matches!(token.kind, Kind::LineComment | Kind::BlockComment)
-        {
-            return None;
+fn string_item(name: &str) -> Value {
+    json!({"label":name,"kind":12,"insertText":serde_json::to_string(name).unwrap()})
+}
+
+fn boolean_items() -> [Value; 2] {
+    ["true", "false"].map(|label| json!({"label":label,"kind":12}))
+}
+
+fn add_settings(
+    items: &mut Vec<Value>,
+    settings: &[layout::catalog::Setting],
+    path: &[String],
+    value: bool,
+) {
+    if value {
+        if let Some(setting) = settings.iter().find(|s| s.path == path) {
+            if matches!(setting.kind, Some(layout::catalog::Kind::Boolean)) {
+                items.extend(boolean_items());
+            }
+            items.extend(setting.choices.iter().map(|choice| string_item(choice)));
         }
-        if token.trivia() {
+        return;
+    }
+    let mut children = std::collections::BTreeMap::new();
+    for setting in settings {
+        if let Some([key, rest @ ..]) = setting.path.strip_prefix(path) {
+            let child = children.entry(key).or_default();
+            if rest.is_empty() {
+                *child = Some(setting);
+            }
+        }
+    }
+    let framework = items.len();
+    for (key, setting) in children {
+        if items[..framework].iter().any(|item| item["label"] == *key) {
             continue;
         }
-        match text {
-            "{" | "[" => {
-                let mut path = vec![];
-                let settings = if let Some(parent) = stack.last() {
-                    path = parent.path.clone();
-                    if let Some(key) = &parent.key {
-                        path.push(key.clone());
-                    }
-                    parent.settings
-                        && parent.value
-                        && parent.key.is_some()
-                        && (text == "{" || (declaration == "screen" && path == ["floating"]))
-                } else {
-                    text == "{"
-                        && if declaration == "app" {
-                            previous == "app"
-                        } else {
-                            before_previous == "screen"
-                        }
-                };
-                stack.push(Frame {
-                    delimiter: text.chars().next().unwrap(),
-                    settings,
-                    path,
-                    key: None,
-                    value: false,
-                });
-            }
-            "}" | "]" => {
-                stack.pop();
-            }
-            ":" => {
-                if let Some(frame) = stack.last_mut() {
-                    frame.value = true;
-                }
-            }
-            "," => {
-                if let Some(frame) = stack.last_mut() {
-                    frame.key = None;
-                    frame.value = false;
-                }
-            }
-            _ => {
-                if let Some(frame) = stack.last_mut()
-                    && frame.delimiter == '{'
-                    && !frame.value
-                {
-                    frame.key = token.name(prefix);
-                }
+        let mut item =
+            json!({"label":key,"kind":10,"insertText":serde_json::to_string(key).unwrap()});
+        if let Some(setting) = setting {
+            item["documentation"] = json!(setting.description);
+            if let Some(kind) = setting.kind {
+                item["detail"] = json!(format!("{kind:?}"));
             }
         }
-        before_previous = previous;
-        previous = text;
+        items.push(item);
     }
-    let frame = stack.pop()?;
-    if !frame.settings {
-        return None;
-    }
-    let mut path = frame.path;
-    if frame.value {
-        path.push(frame.key?);
-    }
-    Some((path, frame.value || frame.delimiter == '['))
 }
 
 const FLOATING_HELP: &str = "Optional panes, initially closed. Open through :panes or an application action. Inherits when omitted; [] clears. Must not also appear in a grid variant.";
 
-fn completion_context(prefix: &str) -> Option<bool> {
-    let mut chars = prefix.chars().peekable();
-    let (mut objects, mut grids) = (0usize, 0usize);
-    let (mut quote, mut line_comment, mut block_comment) = (None, false, false);
-    while let Some(ch) = chars.next() {
-        if line_comment {
-            line_comment = ch != '\n';
-            continue;
+enum Completion {
+    Keywords,
+    Grid,
+    App(Vec<String>, bool),
+    Screen(Vec<String>, bool),
+    Pane(String, Vec<String>, bool),
+}
+
+fn completion_site(document: &Document, offset: usize) -> Option<(Completion, Range)> {
+    use layout::syntax::{Kind, tokens};
+    let text = &document.text;
+    let base = document
+        .declarations
+        .iter()
+        .rev()
+        .find(|s| s.bytes.start <= offset)
+        .map_or(0, |s| {
+            if s.bytes.end <= offset {
+                s.bytes.end
+            } else {
+                s.bytes.start
+            }
+        });
+    let end = text[offset..]
+        .find('\n')
+        .map_or(text.len(), |n| offset + n + 1);
+    // Match the parser's input limit even when an oversized document has no declarations.
+    if end - base > 1024 * 1024 {
+        return None;
+    }
+    let source = &text[base..end];
+    let cursor = offset - base;
+    let mut prefix = tokens(source);
+    let mut replace = cursor..cursor;
+    for token in &prefix {
+        if token.bytes.start > cursor {
+            break;
         }
-        if block_comment {
-            if ch == '*' && chars.peek() == Some(&'/') {
-                chars.next();
-                block_comment = false;
+        if token.bytes.end >= cursor {
+            match token.kind {
+                Kind::LineComment => return None,
+                Kind::BlockComment
+                    if cursor < token.bytes.end || !token.text(source).ends_with("*/") =>
+                {
+                    return None;
+                }
+                Kind::Word | Kind::Quoted => {
+                    replace = token.bytes.clone();
+                    if token.kind == Kind::Quoted {
+                        if token.text(source).contains(['\r', '\n']) {
+                            return None;
+                        }
+                        let next = source[replace.end..].chars().next();
+                        if token.name(source).is_none()
+                            || next.is_some_and(|c| !c.is_whitespace() && !",:}]/".contains(c))
+                        {
+                            let suffix = &source[cursor..replace.end];
+                            replace.end = cursor + unfinished_suffix_len(suffix);
+                        }
+                    }
+                    break;
+                }
+                _ => (),
             }
-            continue;
         }
-        if let Some(end) = quote {
-            if ch == '\\' {
-                chars.next();
-            } else if ch == end {
-                quote = None;
+    }
+    prefix.retain(|token| !token.trivia() && token.bytes.end <= replace.start);
+    let target = completion_context(source, &prefix)?;
+    if matches!(target, Completion::Keywords) && source[replace.clone()].starts_with(['\'', '"']) {
+        return None;
+    }
+    let range = Range::new(
+        position(text, base + replace.start),
+        position(text, base + replace.end),
+    );
+    Some((target, range))
+}
+
+// An unclosed quote may run into a comment or the opening quote of the next value.
+fn unfinished_suffix_len(suffix: &str) -> usize {
+    let end = [
+        suffix.find([',', ':', '}', ']']),
+        suffix.find("//"),
+        suffix.find("/*"),
+    ]
+    .into_iter()
+    .flatten()
+    .min()
+    .unwrap_or(suffix.len());
+    suffix[..end].trim_end().len()
+}
+
+fn completion_context(source: &str, tokens: &[layout::syntax::Token]) -> Option<Completion> {
+    // Only unmatched containers lead to the cursor. Closed JSON5 values are opaque.
+    let mut open = vec![];
+    for (i, token) in tokens.iter().enumerate() {
+        match token.text(source) {
+            "{" | "[" => {
+                if open.len() == 64 {
+                    return None;
+                }
+                open.push(i);
             }
-            continue;
-        }
-        match ch {
-            '/' if chars.peek() == Some(&'/') => {
-                chars.next();
-                line_comment = true;
+            "}" | "]" => {
+                let opener = tokens[open.pop()?].text(source);
+                if (opener == "{") != (token.text(source) == "}") {
+                    return None;
+                }
             }
-            '/' if chars.peek() == Some(&'*') => {
-                chars.next();
-                block_comment = true;
-            }
-            '\'' | '"' => quote = Some(ch),
-            '{' => objects += 1,
-            '}' => objects = objects.saturating_sub(1),
-            '[' if objects == 0 => grids += 1,
-            ']' if objects == 0 => grids = grids.saturating_sub(1),
             _ => (),
         }
     }
-    (quote.is_none() && !line_comment && !block_comment && objects == 0).then_some(grids > 0)
+    let Some((&root, nested)) = open.split_first() else {
+        return Some(Completion::Keywords);
+    };
+    if tokens[root].text(source) == "[" {
+        return nested.is_empty().then_some(Completion::Grid);
+    }
+    let before = |i: usize| tokens.get(i.checked_sub(1)?);
+    let key_before = |i: usize| {
+        let key = before(i)?;
+        if key.kind == layout::syntax::Kind::Word && key.text(source).contains('\\') {
+            let object =
+                layout::parse_options("key", &format!("{{{}:null}}", key.text(source))).ok()?;
+            return object.fields().ok()?.keys().next().cloned();
+        }
+        key.name(source)
+    };
+    let mut path = Vec::new();
+    let mut array = false;
+    for &i in nested {
+        if array || before(i)?.text(source) != ":" {
+            return None;
+        }
+        path.push(key_before(i - 1)?);
+        array = tokens[i].text(source) == "[";
+    }
+    let value = match tokens.last()?.text(source) {
+        ":" if !array => {
+            path.push(key_before(tokens.len() - 1)?);
+            true
+        }
+        "{" | "[" | "," => array,
+        _ => return None,
+    };
+    let name = before(root)?;
+    if name.text(source) == "app" {
+        return (!array).then_some(Completion::App(path, value));
+    }
+    match before(root - 1)?.text(source) {
+        "pane" if !array => Some(Completion::Pane(name.name(source)?, path, value)),
+        "screen" if !array || path == ["floating"] => Some(Completion::Screen(path, value)),
+        _ => None,
+    }
 }
 
 pub fn source_range(text: &str, source: &Source) -> Range {
@@ -761,23 +807,221 @@ mod tests {
             );
         }
     }
+
+    fn completion_catalog() -> Arc<Catalog> {
+        Arc::new(
+            Catalog::read(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../tests/completion.catalog.json"
+            ))
+            .unwrap(),
+        )
+    }
+
+    fn apply_completion(catalog: &Arc<Catalog>, marked: &str, label: &str) -> String {
+        let cursor = marked.find('|').unwrap();
+        let mut text = marked.replace('|', "");
+        let doc =
+            OpenDocument::new("draft.myr", 1, text.clone()).with_catalog(Some(Arc::clone(catalog)));
+        let at = position(&text, cursor);
+        let items = doc.completion(at);
+        let item = items
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["label"] == label)
+            .unwrap_or_else(|| panic!("{marked}: missing {label} in {items}"));
+        let edit: lsp_types::TextEdit = serde_json::from_value(item["textEdit"].clone()).unwrap();
+        assert_eq!(edit.range.start.line, at.line);
+        assert_eq!(edit.range.end.line, at.line);
+        let start = byte_offset(&text, edit.range.start).unwrap();
+        let end = byte_offset(&text, edit.range.end).unwrap();
+        assert!((start..=end).contains(&cursor));
+        text.replace_range(start..end, &edit.new_text);
+        text
+    }
+
+    #[test]
+    fn completion_recovers_pane_paths_and_keeps_json5_open() {
+        let catalog = completion_catalog();
+        for (draft, label, expected, finish) in [
+            (
+                "pane profile {wr|",
+                "wrap",
+                r#"pane profile {"wrap""#,
+                ":true}",
+            ),
+            (
+                "screen home {panes:{profile:{wr|",
+                "wrap",
+                r#"screen home {panes:{profile:{"wrap""#,
+                ":false}}}",
+            ),
+            (
+                "pane profile {custom:[0x2, {note:'} //'},], fo|",
+                "focusable",
+                "pane profile {custom:[0x2, {note:'} //'},], focusable",
+                ":true}",
+            ),
+            (
+                "screen home {panes:{pro|file:{border:false}}}",
+                "profile",
+                r#"screen home {panes:{"profile":{border:false}}}"#,
+                "",
+            ),
+            (
+                r"screen home {panes:{'pro\u0066ile':{floating:{pos|",
+                "position",
+                r"screen home {panes:{'pro\u0066ile':{floating:{position",
+                ":'fill'}}}}",
+            ),
+            (
+                "pane /* scope */ 'profile' {st|",
+                "style",
+                r#"pane /* scope */ 'profile' {"style""#,
+                ":{}}",
+            ),
+            (
+                "screen home {panes:{profile:{style:{'line.m|ode':'compact'}}}}",
+                "line.mode",
+                r#"screen home {panes:{profile:{style:{"line.mode":'compact'}}}}"#,
+                "",
+            ),
+            (
+                r#"pane profile {style:{"line.mode":'a\'|old'}}"#,
+                "a\"b\\c",
+                r#"pane profile {style:{"line.mode":"a\"b\\c"}}"#,
+                "",
+            ),
+            (
+                "pane profile {wrap:f|alse, other:{free:true}}",
+                "true",
+                "pane profile {wrap:true, other:{free:true}}",
+                "",
+            ),
+        ] {
+            let result = apply_completion(&catalog, draft, label);
+            assert_eq!(result, expected, "{draft}");
+            let parsed = layout::parse("draft.myr", &(result + finish)).unwrap();
+            catalog.resolve(&parsed).unwrap();
+        }
+    }
+
+    #[test]
+    fn completion_replaces_quoted_tokens_and_utf16_suffixes() {
+        let catalog = completion_catalog();
+        for (draft, label, expected) in [
+            (
+                "app {navigationKeys:'esc|}",
+                "escapeEnter",
+                r#"app {navigationKeys:"escapeEnter"}"#,
+            ),
+            (
+                "// note\r\napp {tag:'😀', navigationKeys:'sh|iftHjkl', extra:1}",
+                "shiftHjkl",
+                "// note\r\napp {tag:'😀', navigationKeys:\"shiftHjkl\", extra:1}",
+            ),
+            (
+                r#"app {navigationKeys:"h|", custom:[true,]}"#,
+                "hl",
+                r#"app {navigationKeys:"hl", custom:[true,]}"#,
+            ),
+            (
+                "app {navigationKeys:'sh|, custom:'keep'}",
+                "shiftHjkl",
+                r#"app {navigationKeys:"shiftHjkl", custom:'keep'}"#,
+            ),
+            (
+                "app {navigationKeys:'sh| /* keep */ , custom:true}",
+                "shiftHjkl",
+                r#"app {navigationKeys:"shiftHjkl" /* keep */ , custom:true}"#,
+            ),
+            (
+                "screen home ['pr|ofile']",
+                "profile",
+                r#"screen home ["profile"]"#,
+            ),
+            (
+                "screen home {backToParent: f|oo}",
+                "false",
+                "screen home {backToParent: false}",
+            ),
+        ] {
+            let result = apply_completion(&catalog, draft, label);
+            assert_eq!(result, expected);
+            let parsed = layout::parse("draft.myr", &result).unwrap();
+            catalog.resolve(&parsed).unwrap();
+        }
+    }
+
+    #[test]
+    fn completion_ignores_comments_unrelated_values_and_invalid_positions() {
+        let catalog = completion_catalog();
+        for marked in [
+            "pane profile { // wr|",
+            "pane profile { /* wr| */ wrap:true}",
+            "screen home {panes:{profile:{custom:[{wr|",
+            "pane profile {title:'pane profile {wr|'}",
+            "pane profile {unknown:{wr|",
+            "pane profile {unknown:wr|",
+            "app {custom:{navigationKeys:'sh|",
+            "app {navigationKeys: /* sh|",
+            "screen home {panes:{profile:{floating:[|",
+        ] {
+            let text = marked.replace('|', "");
+            let at = position(&text, marked.find('|').unwrap());
+            let doc = OpenDocument::new("draft.myr", 1, text).with_catalog(Some(catalog.clone()));
+            assert_eq!(doc.completion(at), json!([]), "{marked}");
+        }
+        let other = "pane other {wr";
+        let doc = OpenDocument::new("draft.myr", 1, other.into()).with_catalog(Some(catalog));
+        let items = doc.completion(position(other, other.len()));
+        assert!(
+            items
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|i| i["label"] != "wrap")
+        );
+
+        let doc = OpenDocument::new("draft.myr", 1, "app {navigationKeys:'😀'}".into());
+        for at in [
+            Position::new(0, 22),
+            Position::new(0, 26),
+            Position::new(1, 0),
+        ] {
+            assert_eq!(doc.completion(at), json!([]));
+        }
+    }
+
     #[test]
     fn completion_respects_json5_quotes_comments_and_grids() {
         for text in [
-            "pane x {",
             "pane x {custom:[",
-            "screen Main ['name",
+            "pane x {custom:'name",
             "// pane x",
             "/* comment",
             "pane x {s:'}'} // note",
         ] {
-            assert_eq!(completion_context(text), None, "{text}");
+            let document = OpenDocument::new("user.myr", 1, text.into());
+            assert_eq!(document.completion(position(text, text.len())), json!([]));
         }
-        assert_eq!(
-            completion_context("pane x {s:'[\\\"'}\nscreen Main ["),
-            Some(true)
-        );
-        assert_eq!(completion_context("// note\nscreen Main [x] "), Some(false));
+        for (text, label) in [
+            ("pane x {", "focusable"),
+            ("screen Main {panes:{x:{bo", "border"),
+            ("pane x {s:'[\\\"'}\nscreen Main [", "empty"),
+            ("// note\nscreen Main [x] ", "pane"),
+        ] {
+            let document = OpenDocument::new("user.myr", 1, text.into());
+            let items = document.completion(position(text, text.len()));
+            assert!(
+                items
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|i| i["label"] == label)
+            );
+        }
         let document = OpenDocument::new(
             "file:///test.myr",
             1,
@@ -1081,10 +1325,8 @@ mod tests {
             "pane custom {banner:",
             "app {custom: [",
         ] {
-            assert!(
-                declaration_completion_context(draft, "app").is_none(),
-                "{draft}"
-            );
+            let document = OpenDocument::new("user.myr", 1, draft.into());
+            assert_eq!(document.completion(position(draft, draft.len())), json!([]));
         }
         let text = "app {banner:'Mine', startScreen:'local'}\nscreen local [records]";
         let document =

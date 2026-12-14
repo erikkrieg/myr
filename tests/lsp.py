@@ -7,9 +7,9 @@ import sys
 from threading import Thread
 from urllib.parse import quote
 
-process = subprocess.Popen([str(Path(sys.argv[1]).resolve()), '--stdio'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+server = str(Path(sys.argv[1]).resolve())
 messages = Queue()
-def read_messages():
+def read_messages(process):
     try:
         while header := process.stdout.readline():
             assert header.startswith(b'Content-Length: '), header
@@ -18,7 +18,11 @@ def read_messages():
             messages.put(json.loads(process.stdout.read(length)))
     except Exception as error:
         messages.put(error)
-Thread(target=read_messages, daemon=True).start()
+def start(*options):
+    process = subprocess.Popen([server, '--stdio', *options], stdin=subprocess.PIPE,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    Thread(target=read_messages, args=(process,), daemon=True).start()
+    return process
 def send(method, params=None, id=None):
     message = dict(jsonrpc='2.0', method=method)
     if params is not None: message['params'] = params
@@ -30,14 +34,70 @@ def receive():
     message = messages.get(timeout=5)
     if isinstance(message, Exception): raise message
     return message
-uri = 'file:///synthetic/' + quote('🦀.myr')
-valid = "pane 'café 😀' {custom:{values:[true,0x2,],}}\nscreen Main ['café 😀' empty]"
-try:
+def initialize():
     send('initialize', dict(processId=None, capabilities={}), 1)
     capabilities = receive()['result']['capabilities']
     assert capabilities['positionEncoding'] == 'utf-16'
     assert capabilities['documentFormattingProvider']
     send('initialized', {})
+
+def shutdown():
+    send('shutdown', None, 9)
+    assert receive()['id'] == 9
+    send('exit')
+    process.stdin.close()
+    assert process.wait(timeout=5) == 0
+    assert process.stderr.read() == b''
+
+def completion_checks():
+    document = dict(uri=uri)
+    send('textDocument/didOpen', dict(textDocument=dict(uri=uri, languageId='myr', version=1, text='')))
+    assert receive()['params']['diagnostics'] == []
+    version = 1
+
+    def change(text):
+        nonlocal version
+        version += 1
+        send('textDocument/didChange', dict(textDocument=dict(uri=uri, version=version),
+                                            contentChanges=[dict(text=text)]))
+        params = receive()['params']
+        assert params['version'] == version
+        return params['diagnostics']
+
+    def complete(column):
+        send('textDocument/completion', dict(textDocument=document, position=dict(line=0, character=column)), 12)
+        return receive()['result']
+
+    for draft, column, label, start_col, end_col, expected, tail in [
+        ('pane profile {wr', 16, 'wrap', 14, 16, 'pane profile {"wrap"', ':true}'),
+        ('screen home {panes:{profile:{wr', 31, 'wrap', 29, 31,
+         'screen home {panes:{profile:{"wrap"', ':false}}}'),
+        ("app {tag:'😀', navigationKeys:'shiftHjkl', extra:1}", 33, 'shiftHjkl', 30, 41,
+         """app {tag:'😀', navigationKeys:"shiftHjkl", extra:1}""", ''),
+        ("app {navigationKeys:'sh}", 23, 'shiftHjkl', 20, 23, 'app {navigationKeys:"shiftHjkl"}', ''),
+    ]:
+        change(draft)
+        item, = [item for item in complete(column) if item['label'] == label]
+        edit = item['textEdit']
+        assert edit['range'] == dict(start=dict(line=0, character=start_col),
+                                     end=dict(line=0, character=end_col)), edit
+        raw = draft.encode('utf-16-le')
+        result = (raw[:2 * start_col] + edit['newText'].encode('utf-16-le') + raw[2 * end_col:]).decode('utf-16-le')
+        assert result == expected, result
+        assert change(result + tail) == []
+
+    change("app {navigationKeys:'😀'}")
+    assert complete(22) == [] and complete(26) == []
+    change('pane profile { // wr')
+    assert complete(20) == []
+    send('textDocument/didClose', dict(textDocument=document))
+    assert receive()['params']['diagnostics'] == []
+
+uri = 'file:///synthetic/' + quote('🦀.myr')
+valid = "pane 'café 😀' {custom:{values:[true,0x2,],}}\nscreen Main ['café 😀' empty]"
+process = start()
+try:
+    initialize()
     send('textDocument/didOpen', dict(textDocument=dict(uri=uri,languageId='myr',version=1,text=valid)))
     assert receive()['params']['diagnostics'] == []
     send('textDocument/documentSymbol', dict(textDocument=dict(uri=uri)), 2)
@@ -78,13 +138,12 @@ try:
     assert receive()['error']['code'] == -32601
     send('textDocument/didClose', dict(textDocument=dict(uri=uri)))
     assert receive()['params']['diagnostics'] == []
-    send('shutdown', None, 9)
-    assert receive()['id'] == 9
-    send('exit')
-    process.stdin.close()
-    assert process.wait(timeout=5) == 0
-    assert process.stderr.read() == b''
-    print('LSP protocol: diagnostics, edits, Unicode, symbols, navigation and shutdown passed')
+    shutdown()
+    process = start('--catalog', str(Path(__file__).with_name('completion.catalog.json')))
+    initialize()
+    completion_checks()
+    shutdown()
+    print('LSP protocol: diagnostics, completion edits, Unicode, symbols, navigation and shutdown passed')
 finally:
     if process.poll() is None:
         process.terminate()

@@ -1,0 +1,51 @@
+{
+  "version": 6,
+  "application": "Synthetic completion",
+  "app": {
+    "value": {"Object": {}}, "layer": "Framework",
+    "source": {"name": "fixture", "bytes": {"start": 0, "end": 0}, "line": 1, "column": 1}
+  },
+  "panes": [{
+    "definition": {
+      "name": {
+        "value": "profile",
+        "source": {"name": "fixture", "bytes": {"start": 0, "end": 0}, "line": 1, "column": 1}
+      },
+      "minimum": {"width": 1, "height": 1},
+      "widget": {
+        "value": {"Object": {}}, "layer": "Framework",
+        "source": {"name": "fixture", "bytes": {"start": 0, "end": 0}, "line": 1, "column": 1}
+      },
+      "defaults": {
+        "floating": {},
+        "widget": {
+          "value": {"Object": {}}, "layer": "Framework",
+          "source": {"name": "fixture", "bytes": {"start": 0, "end": 0}, "line": 1, "column": 1}
+        }
+      }
+    },
+    "settings": [
+      {"path": ["wrap"], "kind": "boolean", "description": "Wrap long lines"},
+      {"path": ["style", "line.mode"], "kind": "string", "description": "Line style",
+       "choices": ["compact", "a\"b\\c"]}
+    ]
+  }],
+  "screens": [{
+    "name": {
+      "value": "home",
+      "source": {"name": "fixture", "bytes": {"start": 0, "end": 0}, "line": 1, "column": 1}
+    },
+    "settings": {"panes": {}},
+    "layout": {
+      "default": {
+        "value": {"cells": [[{
+          "value": "profile",
+          "source": {"name": "fixture", "bytes": {"start": 0, "end": 0}, "line": 1, "column": 1}
+        }]]},
+        "source": {"name": "fixture", "bytes": {"start": 0, "end": 0}, "line": 1, "column": 1}
+      },
+      "variants": []
+    },
+    "customizable": true
+  }]
+}
