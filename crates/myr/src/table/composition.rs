@@ -379,26 +379,43 @@ impl<Id: Ord + Clone> Widget for TableWidget<Id> {
             view.area = input.body;
         }
         let query = self.session.picker.query.value();
-        let hints = self.options.hints(&self.session);
+        let mut hints = self.options.hints(&self.session);
         let mut controls = Vec::new();
         let mut x = view.area.x;
-        for (key, label) in &hints {
-            let rect = if *key == "/" {
-                &mut self.filter_control
-            } else {
-                &mut self.sort_control
-            };
-            if view.area.height > 0 {
-                if !controls.is_empty() {
-                    x = x.saturating_add(3);
-                }
-                let width = (key.width() + 1 + label.width())
-                    .min(view.area.right().saturating_sub(x) as usize)
-                    as u16;
-                *rect = Rect::new(x, view.area.y, width, 1);
-                x = x.saturating_add(width);
-                controls.push((*key, label.as_str()));
+        for (key, label) in &mut hints {
+            if !controls.is_empty() {
+                x = x.saturating_add(" · ".width() as u16);
             }
+            let available = usize::from(view.area.right().saturating_sub(x));
+            let prefix = key.width() + 1;
+            if view.area.height == 0 || available < key.width() {
+                break;
+            }
+            if prefix + label.width() > available {
+                match *key {
+                    "s" if available >= prefix + "Sort".width() => *label = "Sort".into(),
+                    "s" if !controls.is_empty() => break,
+                    "/" if !query.is_empty() && available > prefix => {
+                        let text = if available >= prefix + "Filter: …".width() {
+                            label.as_str()
+                        } else {
+                            query
+                        };
+                        *label = super::clip(&text.into(), available - prefix).to_string();
+                    }
+                    "/" if available >= prefix + "Filter".width() => *label = "Filter".into(),
+                    _ => label.clear(),
+                }
+            }
+            let width = key.width() + usize::from(!label.is_empty()) + label.width();
+            let area = Rect::new(x, view.area.y, width as u16, 1);
+            if *key == "/" {
+                self.filter_control = area;
+            } else {
+                self.sort_control = area;
+            }
+            x = area.right();
+            controls.push((*key, label.as_str()));
         }
         if !controls.is_empty() {
             frame.render_widget(

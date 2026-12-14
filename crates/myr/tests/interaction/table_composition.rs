@@ -283,6 +283,50 @@ fn refresh_keeps_sort_picker_and_filter_draft_but_cancel_uses_current_records() 
     assert_eq!(w.session.picker.rows.ids(), &[2, 4, 3, 1]);
 }
 #[test]
+fn compact_controls_keep_complete_labels_and_matching_clicks() {
+    let mut w = widget();
+    let row = |w: &mut TableWidget<u8>, width: u16| {
+        let area = Rect::new(2, 2, width + 4, 8);
+        let t = render(w, area);
+        (4..4 + width)
+            .map(|x| t.backend().buffer()[(x, 3)].symbol())
+            .collect::<String>()
+            .trim_end()
+            .to_owned()
+    };
+    for width in 1..=40 {
+        let expected = match width {
+            1..=7 => "/",
+            8..=10 => "/ Filter",
+            11..=19 => "/ Filter: —",
+            20..=29 => "/ Filter: — · s Sort",
+            _ => "/ Filter: — · s Sort: Amount ↑",
+        };
+        assert_eq!(row(&mut w, width), expected, "width {width}");
+    }
+    let click = |column| {
+        Event::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column,
+            row: 3,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+    row(&mut w, 19);
+    w.event(click(22), Instant::now());
+    assert!(!w.sort_is_open());
+    row(&mut w, 20);
+    w.event(click(23), Instant::now());
+    assert!(w.sort_is_open());
+    key(&mut w, KeyCode::Esc);
+    key(&mut w, KeyCode::Char('/'));
+    w.event(Event::Paste("東京文書".into()), Instant::now());
+    key(&mut w, KeyCode::Enter);
+    assert_eq!(row(&mut w, 15).replace(' ', ""), "/Filter:東京…");
+    assert_eq!(w.session.picker.query.value(), "東京文書");
+}
+
+#[test]
 fn controls_are_clickable_and_filter_keeps_floating_border_corners() {
     let mut w = widget();
     let area = Rect::new(5, 3, 70, 16);
