@@ -142,8 +142,13 @@ Both views use `ChoiceSettings` for filtering and input placement. Register
 `input` in `.myr`. Selection cardinality remains an app decision because single
 and multiple choices produce different result types.
 
-`FileBrowser` uses the same `ChoiceSettings` and widget dispatch. Supply directory
-entries from the app; handle `Browse(path)`, `Accept(paths)` and `Close` messages.
+`FileBrowser` uses the same `ChoiceSettings` and widget dispatch. Give each entry a
+native path and a display label. Two names can look identical in the terminal.
+When the user opens a directory or moves to its parent, load the
+`Outcome::Directory(path)` target directly and call `replace` with the new listing.
+Interpret only `Outcome::Browse(text)` as user input. See the
+[file browser outcomes](../reference/interaction.md#selection-and-files).
+
 Space or a file click toggles a mark, Enter opens a directory or accepts files,
 `o` edits a path, and `:confirmFiles` accepts marks hidden by filtering. Yank copies
 marked paths (or the focused path) without confirming them.

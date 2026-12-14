@@ -500,10 +500,22 @@ With `multi_action`, Space toggles marks and Enter accepts all marks, including 
 ones. Enter while filtering first accepts the filter. The host decides what an empty
 selection means.
 
-`FileBrowser` consumes host-supplied entries and emits Browse/Accept/Close. The host
-owns directory reads, allowed paths, recursion/symlink policy, and opening files.
-Marks can span directories and filters; confirmation returns the complete marked set.
-`focus_at` only focuses; apply the same delayed activation policy as other lists.
+`FileBrowser::replace` takes a native directory and entries with unique `PathBuf`
+identities. The host controls directory reads, allowed paths, symlinks and file
+opening. Labels, search text and clipboard text are for display and can be lossy.
+
+| `myr::file_browser::Outcome` | Meaning |
+| --- | --- |
+| `None` | No host action. Widget dispatch reports this as handled. |
+| `Browse(String)` | Text submitted with `o` and Enter. The prompt starts empty if the current path is not UTF-8. |
+| `Directory(PathBuf)` | Native directory entry or parent. At the root, Parent returns the current directory. |
+| `Accept(Vec<PathBuf>)` | Marked files across listings and filters, or the focused file on Enter without marks. `:confirmFiles` returns only marks. |
+| `Close` | Close the browser. |
+
+**Migrating from a single `Browse` arm.** Add a `Directory(path)` arm to exhaustive
+matches. Pass its path through unchanged, even for UTF-8 names. Keep expression
+parsing and relative path resolution in the `Browse(text)` arm. `focus_at` only
+focuses a row.
 
 ## Period picker
 

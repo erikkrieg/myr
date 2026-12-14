@@ -25,7 +25,10 @@ pub struct Entry {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
     None,
+    /// Text submitted from the path prompt, for the host to interpret.
     Browse(String),
+    /// A directory entry or parent, already resolved in the host's native path space.
+    Directory(PathBuf),
     Accept(Vec<PathBuf>),
     Close,
 }
@@ -34,7 +37,7 @@ pub struct FileBrowser {
     help_title: String,
     pub dialog: ChoiceDialog<PathBuf>,
     pub directory: PathBuf,
-    entries: Vec<Entry>,
+    directories: BTreeSet<PathBuf>,
     marked: BTreeSet<PathBuf>,
     path: Option<TextInput>,
     help: bool,
@@ -58,7 +61,7 @@ impl FileBrowser {
                 .unwrap(),
             ),
             directory: PathBuf::new(),
-            entries: vec![],
+            directories: BTreeSet::new(),
             marked: selected.into_iter().collect(),
             path: None,
             help: false,
@@ -78,13 +81,6 @@ impl FileBrowser {
     }
     pub fn replace(&mut self, directory: PathBuf, entries: Vec<Entry>, theme: Theme) {
         self.directory = directory;
-        self.entries = entries;
-        let items = self
-            .entries
-            .iter()
-            .map(|e| Item::new(e.path.clone(), &e.label, "").search_terms(e.path.to_string_lossy()))
-            .collect();
-        self.dialog.picker = Picker::new(items).expect("Unique paths");
         self.dialog.table = Table::new(
             vec![
                 Column::text("Path", |e: &&Entry| theme.line(&e.label, Role::Text)).unsortable(),
@@ -93,20 +89,28 @@ impl FileBrowser {
                 })
                 .unsortable(),
             ],
-            self.entries.iter().map(|e| (e.path.clone(), e)).collect(),
+            entries.iter().map(|e| (e.path.clone(), e)).collect(),
             None,
         )
         .unwrap()
         .without_header();
+        self.directories.clear();
+        let items = entries
+            .into_iter()
+            .map(|entry| {
+                if entry.directory {
+                    self.directories.insert(entry.path.clone());
+                }
+                let terms = entry.path.to_string_lossy().into_owned();
+                Item::new(entry.path, entry.label, "").search_terms(terms)
+            })
+            .collect();
+        self.dialog.picker = Picker::new(items).expect("Unique paths");
         for path in &self.marked {
-            if self.dialog.picker.rows.select(path) {
-                self.dialog.picker.rows.toggle();
+            if self.dialog.picker.item(path).is_some() {
+                self.dialog.picker.rows.mark(path.clone());
             }
         }
-        self.dialog
-            .picker
-            .rows
-            .move_cursor(crate::selection::Motion::First);
     }
     pub fn focus_at(&mut self, position: Position) -> Option<PathBuf> {
         if self.path.is_some() || self.help {
@@ -115,7 +119,7 @@ impl FileBrowser {
         self.dialog.focus_at(position)
     }
     pub fn is_directory(&self, path: &std::path::Path) -> bool {
-        self.entries.iter().any(|e| e.path == path && e.directory)
+        self.directories.contains(path)
     }
     pub fn include(&mut self, path: PathBuf) -> Vec<PathBuf> {
         self.marked.insert(path);
@@ -169,7 +173,7 @@ impl FileBrowser {
         if self.dialog.context().mode == Mode::Normal {
             match action {
                 Action::Custom("filePath") => {
-                    self.path = Some(TextInput::new(self.directory.to_string_lossy()));
+                    self.path = Some(TextInput::new(self.directory.to_str().unwrap_or_default()));
                     return Outcome::None;
                 }
                 Action::Custom("confirmFiles") => {
@@ -177,7 +181,8 @@ impl FileBrowser {
                 }
                 Action::Toggle => {
                     if let Some(path) = self.dialog.picker.rows.current().cloned()
-                        && self.entries.iter().any(|e| e.path == path && !e.directory)
+                        && self.dialog.picker.item(&path).is_some()
+                        && !self.is_directory(&path)
                     {
                         if !self.marked.remove(&path) {
                             self.marked.insert(path);
@@ -187,20 +192,19 @@ impl FileBrowser {
                     return Outcome::None;
                 }
                 Action::Parent => {
-                    return Outcome::Browse(
+                    return Outcome::Directory(
                         self.directory
                             .parent()
                             .unwrap_or(&self.directory)
-                            .to_string_lossy()
-                            .into(),
+                            .to_owned(),
                     );
                 }
                 Action::Accept => {
                     if let Some(path) = self.dialog.picker.rows.current()
-                        && let Some(e) = self.entries.iter().find(|e| &e.path == path)
+                        && self.dialog.picker.item(path).is_some()
                     {
-                        return if e.directory {
-                            Outcome::Browse(path.to_string_lossy().into())
+                        return if self.is_directory(path) {
+                            Outcome::Directory(path.clone())
                         } else if self.marked.is_empty() {
                             Outcome::Accept(vec![path.clone()])
                         } else {
@@ -321,8 +325,9 @@ mod tests {
         let mut browser = FileBrowser::new(PaneId("files"), vec![], theme);
         browser.replace("/docs".into(), vec![entry("/docs/nested", true)], theme);
         browser.action(Action::Toggle);
-        assert!(
-            matches!(browser.action(Action::Accept),Outcome::Browse(path) if path=="/docs/nested")
+        assert_eq!(
+            browser.action(Action::Accept),
+            Outcome::Directory("/docs/nested".into())
         );
         browser.action(Action::Custom("filePath"));
         browser.text(crossterm::event::KeyEvent::new(
@@ -330,8 +335,60 @@ mod tests {
             crossterm::event::KeyModifiers::CONTROL,
         ));
         browser.paste("~/Downloads");
-        assert!(
-            matches!(browser.action(Action::Accept),Outcome::Browse(path) if path=="~/Downloads")
+        assert_eq!(
+            browser.action(Action::Accept),
+            Outcome::Browse("~/Downloads".into())
+        );
+    }
+    #[cfg(unix)]
+    #[test]
+    fn identical_labels_keep_native_file_directory_and_parent_paths() {
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+        let theme = Theme::new(false);
+        let mut browser = FileBrowser::new(PaneId("files"), vec![], theme);
+        let root = PathBuf::from("/docs");
+        let names = [OsStr::from_bytes(b"a\xfe"), OsStr::from_bytes(b"a\xff")];
+        let paths = names.map(|name| root.join(name));
+        assert_ne!(paths[0], paths[1]);
+        let entries = |directory| {
+            paths
+                .iter()
+                .map(|path| Entry {
+                    path: path.clone(),
+                    label: "same".into(),
+                    directory,
+                })
+                .collect()
+        };
+        for path in &paths {
+            browser.replace(root.clone(), entries(true), theme);
+            assert!(browser.dialog.picker.rows.select(path));
+            assert_eq!(
+                browser.action(Action::Accept),
+                Outcome::Directory(path.clone())
+            );
+            browser.replace(path.join("child"), vec![], theme);
+            assert_eq!(
+                browser.action(Action::Parent),
+                Outcome::Directory(path.clone())
+            );
+            browser.action(Action::Custom("filePath"));
+            assert_eq!(browser.input().unwrap().1.value(), "");
+            browser.paste("a\u{fffd}");
+            assert_eq!(
+                browser.action(Action::Accept),
+                Outcome::Browse("a\u{fffd}".into())
+            );
+        }
+        browser.replace(root, entries(false), theme);
+        for path in &paths {
+            assert!(browser.dialog.picker.rows.select(path));
+            browser.action(Action::Toggle);
+        }
+        assert_eq!(
+            browser.action(Action::Accept),
+            Outcome::Accept(paths.to_vec())
         );
     }
     #[test]
@@ -378,7 +435,7 @@ mod tests {
                 &mut focus,
                 key(KeyCode::Enter)
             ),
-            InputResult::Message(Outcome::Browse("/docs/nested".into()))
+            InputResult::Message(Outcome::Directory("/docs/nested".into()))
         );
         browser
             .dialog
