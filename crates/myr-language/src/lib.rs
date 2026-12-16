@@ -7,7 +7,9 @@ pub use parser::{
 /// Source edits for settings objects in a parsed `.myr` document.
 ///
 /// Offsets count UTF-8 bytes from zero. Use spans and objects from the same
-/// unmodified document. Stale offsets can cause a panic or edit the wrong text.
+/// unmodified document. The helpers reject a different source name and invalid
+/// outer byte ranges. An old span can still point to valid but unrelated text
+/// after a change. Parse the updated text before making another edit.
 pub mod editing {
     pub use crate::parser::{insert_option, missing_comma, options_after, remove_option};
 }

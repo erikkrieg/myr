@@ -264,11 +264,34 @@ fn parser_at(document: &Document, pos: usize) -> Parser<'_> {
             .collect(),
     }
 }
+
+fn source_text<'a>(document: &'a Document, source: &Source) -> Result<&'a str, Error> {
+    if source.name == document.source
+        && let Some(text) = document.text.get(source.bytes.clone())
+    {
+        return Ok(text);
+    }
+    Err(Error::new(
+        source,
+        "Source span does not match this document",
+    ))
+}
+
+fn object_body(document: &Document, object: &Options) -> Result<std::ops::Range<usize>, Error> {
+    let text = source_text(document, &object.source)?;
+    if !text.starts_with('{') || !text.ends_with('}') {
+        return Err(object.error("Expected a source span enclosing an object"));
+    }
+    let span = &object.source.bytes;
+    Ok(span.start + 1..span.end - 1)
+}
+
 /// Parses the settings object after the `app` keyword or a pane or screen name.
 /// Scanning starts at `name.bytes.end` and skips whitespace and comments.
 /// Returns `Ok(None)` if no opening brace follows, or an error for an
 /// unterminated comment or malformed object.
 pub fn options_after(document: &Document, name: &Source) -> Result<Option<Options>, Error> {
+    source_text(document, name)?;
     let mut parser = parser_at(document, name.bytes.end);
     if parser.next_is('{')? {
         parser.object(0).map(Some)
@@ -280,12 +303,36 @@ pub fn options_after(document: &Document, name: &Source) -> Result<Option<Option
 /// and before trailing comments. Returns `Ok(None)` for an empty object or an
 /// existing trailing comma. A non-object value or unterminated comment yields an error.
 pub fn missing_comma(document: &Document, object: &Options) -> Result<Option<usize>, Error> {
-    if let Some(last) = object.fields()?.values().max_by_key(|v| v.source.bytes.end) {
-        let mut parser = parser_at(document, last.source.bytes.end);
+    // Pane widget options omit framework fields but retain the entire object's span.
+    let mut last = object.fields()?.values().map(|v| v.source.bytes.end).max();
+    let body = object_body(document, object)?;
+    let start = last.unwrap_or(body.start);
+    let tail = document
+        .text
+        .get(start..body.end)
+        .filter(|_| start >= body.start)
+        .ok_or_else(|| object.error("Last value is outside the settings object"))?;
+    match tail.trim() {
+        "" => return Ok(last),
+        "," => return Ok(None),
+        _ => {}
+    }
+    let mut parser = parser_at(document, start);
+    parser.text = &document.text[..body.end];
+    loop {
         parser.space()?;
-        Ok((parser.peek() != Some(',')).then_some(last.source.bytes.end))
-    } else {
-        Ok(None)
+        if parser.peek().is_none() {
+            return Ok(last);
+        }
+        if last.is_some() {
+            parser.expect(",")?;
+            last = None;
+        } else {
+            parser.name()?;
+            parser.expect(":")?;
+            parser.node(1)?;
+            last = Some(parser.pos);
+        }
     }
 }
 /// Returns the byte ranges to delete for a decoded `key`, or an empty list if absent.
@@ -297,7 +344,10 @@ pub fn remove_option(
     object: &Options,
     key: &str,
 ) -> Result<Vec<std::ops::Range<usize>>, Error> {
+    object.fields()?;
+    object_body(document, object)?;
     let mut parser = parser_at(document, object.source.bytes.start);
+    parser.text = &document.text[..object.source.bytes.end];
     parser.expect("{")?;
     loop {
         parser.space()?;
@@ -339,14 +389,7 @@ pub fn insert_option(
     key: &str,
     value: &str,
 ) -> Result<String, Error> {
-    let last = object.fields()?.values().max_by_key(|v| v.source.bytes.end);
-    let separator = if let Some(last) = last {
-        let mut parser = parser_at(document, last.source.bytes.end);
-        parser.space()?;
-        (parser.peek() != Some(',')).then_some(last.source.bytes.end)
-    } else {
-        None
-    };
+    let separator = missing_comma(document, object)?;
     let mut text = document.text.clone();
     text.insert_str(
         object.source.bytes.end - 1,
