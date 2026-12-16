@@ -1,123 +1,151 @@
-# Compatibility and releases
+# Myr releases and compatibility
 
-[Contributing](contributing.md) / Release policy
+Myr is in pre-1.0 development. The manifest version `0.1.0` identifies a
+development line. Use the **full source revision** to identify a build.
+The initial release scope is source, with separate checks for any standalone
+tools or Neovim runtime. This scope excludes registry packages and demo
+binary archives.
 
-Myr is private and experimental. `0.1.0` is the current development line, not a
-promise that every commit on main is interchangeable. The guides follow `main`;
-Cargo records each application's resolved dependency in `Cargo.lock`. Release artifacts
-record their reviewed source revision. Breaking Rust API or `.myr` grammar
-changes require an upgrade note and a minor version bump before the next tagged
-release. Patch releases preserve public behavior and accepted configuration.
-Persisted recovery and catalog formats carry independent versions; unknown
-versions are rejected without deleting drafts or guessing their meaning.
+<details>
+<summary>Table of contents</summary>
 
-Use server, plugin and application catalog exports from the same release/source
-revision when possible. The plugin speaks standard LSP, but available settings and
-language features depend on the server and the host's catalog. Re-export the catalog
-after changing app defaults or declared settings. The plugin contains no server
-binary, application state or Rust sources. No public registry/Mason distribution
-or license change is implied.
+- [Choose a revision](#choose-a-revision)
+- [Compatibility](#compatibility)
+- [Test an upgrade and rollback](#test-an-upgrade-and-rollback)
+- [Upgrading this development line](#upgrading-this-development-line)
+- [Check a release candidate](#check-a-release-candidate)
+- [Release decisions](#release-decisions)
 
-Rust minimum: 1.90 (pinned in the workspace). Neovim minimum for the LSP setup and
-health module: 0.11. Nix definitions cover ARM/Intel macOS and Linux; this quality
-pass is verified on ARM macOS only. Other targets need a native smoke check before
-a release claims support. Windows terminal/editor integration is not qualified.
-Suspend remains the editor fallback when a supported multiplexer is unavailable.
+</details>
 
-## Manual release (CI is intentionally out of scope)
+## Choose a revision
 
-1. Review the changelog, API/language changes, catalog/recovery versions and upgrade
-   notes. Commit a clean source tree; record the exact revision and chosen targets.
-2. Run focused checks for changes, then the appropriate integration/package checks.
-   Keep Cargo/Nix runs serial and bounded as in `development-loop.md`. Build the
-   standalone tools with `MYR_BUILD_REVISION=COMMIT cargo build --locked --release
-   -p myr-lsp -p myr-language --bins`, or use the pinned Nix packages. Nix records its
-   source revision (and explicitly marks dirty inputs).
-3. Verify `myr-lsp --version`, `myr-config --version`, and an actual Neovim session.
-   Unstamped local builds report `development`; they are not release artifacts.
-4. Export the tools with `python3 -B tools/distribute.py tools DEST --revision COMMIT
-   --server target/release/myr-lsp --config target/release/myr-config
-   --target aarch64-apple-darwin --archive`. Export the plugin using the same revision
-   and `neovim DEST --revision COMMIT --archive`. Use Python 3.11 or newer.
-5. Check the manifest hashes, target and versions; install the exported runtime
-   without the monorepo on Neovim's runtime path. Smoke-test those binaries and
-   plugin. Archives have stable ordering, ownership and timestamps. Binary builds
-   are not claimed bit-reproducible across different compilers/platforms.
-6. Tag the reviewed commit and publish the private artifacts/plugin with source
-   metadata and checksums. Record validation and verified platforms. Do not publish
-   untested target binaries or user configuration. Update application pins only
-   after its focused integration checks pass.
+| Goal | What to use |
+| --- | --- |
+| Follow development | The guides track `main`. A new resolution can pick up breaking changes. Existing Cargo locks retain their resolved commit. |
+| Reproduce a build | Use the full commit in Cargo's `rev` **instead of** `branch`, commit the consumer's `Cargo.lock` and build with `--locked`. For Nix, retain `flake.lock` with the same revision and source hash. |
+| Evaluate a release | If a signed tag is available, verify its target and use the recorded commit, matching documentation and checked artifacts. |
 
-The exporter verifies tool-reported revision/version and records hashes; this is
-traceability, not a signed supply-chain attestation. It does not cross-compile.
-The declared target must match the machine that built and tested the executable.
+Fixes target the current development line. Do not assume older pins receive
+backports. If a historical pin is unavailable, keep its lockfile intact and
+choose a retrievable revision explicitly. Avoid global Git URL rewrites.
+
+## Compatibility
+
+- **Platform and tools.** Initial testing covers Apple silicon macOS only
+  (`aarch64-darwin` in Nix, `aarch64-apple-darwin` in Rust). Other flake
+  outputs do not establish support. Rust 1.90 is the minimum. Neovim 0.11
+  or newer is needed for the LSP setup and health checks.
+- **Rust and `.myr`.** Patch releases preserve public behavior and accepted
+  configuration. Breaking changes require migration notes and a minor
+  version bump before the next tagged release. Review changes to defaults,
+  command aliases and feature combinations as well as signatures.
+- **Tools.** Match `myr-config`, `myr-lsp` and the Neovim runtime to the
+  framework revision. The plugin contains no server. Re-export the app's
+  [catalog](catalogs.md#catalog-compatibility) after changing defaults or
+  declared settings. Readers expect **format 6**. Without a catalog, syntax checks
+  cannot validate the app's settings.
+- **Drafts.** Optional configuration recovery uses **version 2** metadata.
+  Preserve version 1, unknown or mismatched state for
+  [manual rescue](config-recovery.md#rescue-a-draft-without-trusted-metadata).
+
+## Test an upgrade and rollback
+
+1. Close the app and external editors. Retain the working commit, locks,
+   tool versions, configuration and complete recovery directory privately.
+2. In a separate environment, apply the [migration notes](../CHANGELOG.md)
+   to a copy. Rebuild the host, refresh its catalog and check startup, an edit,
+   reload and navigation with the selected profile.
+3. If the upgrade fails, preserve any new edits separately. Restore the
+   previous commit, locks, tools and matching files together. Reopen the
+   same scope and verify the old behavior. Never replace an entire user
+   configuration with a scoped draft.
 
 ## Upgrading this development line
 
-Existing pane/screen overrides remain accepted except for the newly reserved
-name `app` described below. A current application catalog is optional;
-without it the LSP offers syntax/document services and the CLI labels checks as
-syntax-only. Formatting is explicit. Durable drafts are opt-in for other apps;
-The layout playground enables them. Before upgrading with an editor
-open, close it and synchronize or retain the draft; do not delete the recovery
-metadata to clear a conflict.
+See the [changelog](../CHANGELOG.md#interaction-changes) for navigation,
+aliases, table selection and Flow. For Rust callers and existing layouts,
+check these changes as well.
 
 ### General-purpose theme accents
 
-Replace `Palette::chart` / `palette.chart` with `palette.accent2`, `Role::Chart`
-with `Role::Accent2`, and the custom theme color key `chart` with `accent2`.
-`accent3` and `accent4` provide additional choices. Direct `Palette` literals need
-all four accent fields; inheriting a built-in palette fills omitted config values.
-Apps choose the accents' meaning, including chart series. There is no `chart` alias.
-
-Low RGB accent contrast produces advisory diagnostics and a picker warning; it
-does not prevent loading or saving custom themes. See the
+Use `palette.accent2`, `Role::Accent2` and the custom color key `accent2` in
+place of `palette.chart`, `Role::Chart` and `chart`. There is no `chart`
+alias. Supply all four accents in direct `Palette` literals. Inheriting a
+built-in palette fills omitted configuration values. Low RGB contrast
+produces an advisory warning and still allows saving. See the
 [palette reference](../crates/myr/docs/reference/palettes.md#four-accents).
 
 ### Restore flat responsive grids
 
-`GridSpec` contains only `cells`. Use `GridSpec::rows` and repeat pane names for
-rectangular spans. `LayoutSpec::variants` and `.myr` conditions choose alternative
-grids from terminal dimensions. Remove `Track`, `GridSizing`, `GroupSpec`, sizing
-builders, and nested group declarations from callers and configuration.
+`GridSpec` contains only `cells`. Replace `Track`, `GridSizing`,
+`GroupSpec`, sizing builders and nested groups with `GridSpec::rows`.
+Repeat pane names for rectangular spans. Choose alternative grids with
+`LayoutSpec::variants` and `.myr` terminal-size conditions.
 
 `ArrangeError` now has only `Pane(TooSmall)`. Use `Layout::availability`,
-`pane_chooser`, and `PaneHost::open`; membership no longer needs a content rectangle.
-Catalog format **6** rejects older exports; re-export with the updated application.
-These Rust API changes require a minor version bump before the next tagged release.
+`pane_chooser` and `PaneHost::open`. Membership no longer needs a content
+rectangle.
 
 ### Application settings
 
-| Surface | Migration |
-| --- | --- |
-| Rust `ApplicationDefinition` | Prefer `new(panes, screens)`; struct literals need `settings` |
-| Rust `Overrides` | Add `app: None` or use `..Default::default()` |
-| Typed settings | `SettingsContract` / `ResolvedSettings` are shared by apps and widgets; old widget names remain aliases |
-| Scoped editors | Handle the new `EditScope::Application` variant and `editAppConfig` command |
-| `.myr` names | `app` is now reserved, case-insensitively, for the unnamed application block |
-| Tooling catalog | Version **3** carries app defaults and `app_settings`; re-export with matching tools |
+- Create `ApplicationDefinition` with `new(panes, screens)` or supply
+  `settings` in struct literals.
+- In `Overrides` literals, add `app: None` or use `..Default::default()`.
+- For typed settings, use `SettingsContract` (alias `WidgetSettings`)
+  and `ResolvedSettings` (alias `ResolvedWidgetSettings`).
+- In scoped editors, handle `EditScope::Application` and `editAppConfig`.
+- In `.myr` files, rename panes or screens called `app` in any letter case.
 
-Use `with_app_settings` to register app defaults and a custom decoder. Embedded
-values override contract defaults; user values override both. `startScreen` is
-validated by Myr and excluded from custom decoding. Consume it only at startup;
-configuration reload must preserve the current route and history. These Rust and
-reserved-name changes require a minor version bump before the next tagged release.
+Use `with_app_settings` to register defaults and a decoder. Embedded values
+override contract defaults. User values override both. Myr validates
+`startScreen` separately. Apply it at startup and preserve the current
+route and history on reload.
 
-## Screen floating panes
+### Screen floating panes
 
-`ScreenPatch` gains `floating`; struct literals should use `..Default::default()`
-or supply the field. `ScreenSpec::with_floating(&["notes"])` declares optional
-panes outside the grid. Runtime `Layout::panes()` now includes these targets;
-use `PaneHost::arrange` for visible fixed targets.
+Supply `floating` in `ScreenPatch` literals or use `..Default::default()`.
+`ScreenSpec::with_floating(&["notes"])` declares optional panes outside
+the grid. `Layout::panes()` includes them. Use `PaneHost::arrange` for
+visible fixed targets. Screens without `floating` inherit an empty list
+unless the app supplies one. Re-export catalogs to include floating panes
+and application defaults.
 
-Catalog version **4** records this presentation. Re-export catalogs and update
-the LSP/config CLI together; older tools cannot interpret the new membership.
-Existing `.myr` files keep their behavior. Screens without `floating` inherit an
-empty list unless the application supplies one.
+### Advisory name diagnostics
 
-## Advisory name diagnostics
+`myr_language::diagnostics::warnings(document, catalog)` combines parser
+warnings with case-mismatch analysis. `Document::warnings` remains the
+parser-only list. Supply `related: Vec<Source>` when constructing a
+`Warning`. Layout identity remains case-sensitive.
 
-`myr_language::diagnostics::warnings(document, catalog)` combines parser warnings
-with case-mismatch analysis. `Document::warnings` remains the parser-only list.
-`Warning` now includes `related: Vec<Source>`; callers constructing warnings must
-supply it. The catalog format and case-sensitive layout identity are unchanged.
+## Check a release candidate
+
+- Review the [changelog](../CHANGELOG.md) against the public API diff.
+  Record the commit, platform and [API comparison](api-review.md). Run the
+  [relevant checks](testing.md), review [CI results](ci.md) and repeat
+  the upgrade and rollback with synthetic files. Try a stale catalog and
+  verify the re-export diagnostic. With unsupported recovery metadata,
+  check that reopening and discarding both leave the draft intact.
+- Before claiming anonymous access, verify HTTPS retrieval without existing
+  Git configuration, credentials, an SSH agent, cached dependencies or
+  preloaded flake inputs. Exercise both consumer profiles, all
+  [five demos](contributing.md#maintain-distributions), CLI, server and
+  plugin from clean directories.
+- Check `myr-config --version` and `myr-lsp --version` against the commit.
+  A `development` stamp cannot identify a release. Test the standalone
+  runtime in Neovim without the checkout on its runtime path.
+- Inspect the source and any [extracted tools and runtime](artifact-checks.md)
+  for unintended files, local paths, secrets and missing notices. Record
+  target, hashes and results. Before changing visibility, review
+  hosted content, access, required checks and app permissions. Verify the
+  [private reporting path](../SECURITY.md) as an outside contributor.
+
+## Release decisions
+
+Only the repository owner can authorize a release. Review and testing
+alone grant no permission to share it. Obtain separate owner approval for
+each tag, upload, external communication, repository setting or visibility
+change. Record the exact revision, files and destination for each decision.
+
+Follow the [signed tag and independent verification rules](commits.md#release-tags).
+Hold the release if the signer, commit or digests cannot be verified. Never move a published tag.

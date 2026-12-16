@@ -18,6 +18,11 @@ If the editor fails to start, fix the editor command and retry the same scope.
 The draft stays available and Myr skips the final save. An editor that actually
 exits with an error status can still have made valid saves.
 
+A floating editor and its launcher can both return 126 or 127. Myr keeps
+the draft and skips the final sync in either case. Check the draft before
+retrying, even if the editor window appeared. Earlier live saves remain
+in effect.
+
 The metadata retains the original user file and effective buffer baseline.
 Synchronization compares edited values against that baseline and validates the
 result before saving. Myr checks the destination again before replacement and
@@ -35,8 +40,11 @@ app instance. The app lock cannot detect an unrelated editor holding the file.
 ## Rescue a draft without trusted metadata
 
 Myr refuses to overwrite or discard an unmarked, incomplete, mismatched or
-older recovery set. This includes version 1 drafts. Close any editors and
-copy the draft from the dedicated recovery directory to a new private file.
+older recovery set. This includes version 1 drafts and directories with
+only an empty `session.lock`. If Myr cannot identify a draft safely, the
+editor may have no recovery path to show. Locate the dedicated directory
+configured by your host. Close any editors and copy any draft you find
+to a new private file.
 Keep the original files intact. Choose a fresh recovery directory or move
 the dedicated draft directory aside. Reopen the same scope and transfer the
 wanted changes from the copy into the new buffer. A scoped draft can omit

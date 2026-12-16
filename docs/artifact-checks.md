@@ -3,6 +3,7 @@
 Use this procedure for a reviewed build of `myr-config`, `myr-lsp` and the
 Neovim runtime. It produces local archives and an inventory. Deciding which
 builds to distribute is a separate [release decision](releases.md).
+Include the extracted contents in the [private candidate review](ci.md#review-an-exact-candidate-privately).
 
 ## Build from a clean revision
 

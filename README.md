@@ -299,6 +299,7 @@ cargo run --locked -p myr --no-default-features --features layout-config --examp
 
 [Development setup and tests](docs/contributing.md) ·
 [Workspace map](docs/architecture.md) ·
+[Dependency checks](docs/dependencies.md) ·
 [Distribution maintenance](docs/distributions.md)
 
 ## License

@@ -146,9 +146,14 @@ require('myr').setup({
 })
 ```
 
-Catalogs are read at startup; re-export and restart the LSP after application
-defaults change. They have a version and 4 MiB limit. Unknown versions and malformed
-catalogs fail with diagnostics. Do not commit generated catalogs with personal data.
+Re-export the catalog when application defaults change. The CLI reads it on
+each invocation. The [language server](lsp.md) checks for a changed file
+before handling each message. Restart the server if you change the path.
+
+`Catalog::to_json` validates the exact export with the reader, including
+the final newline in the 4 MiB limit. Unsupported versions, excessive
+nesting and malformed catalogs fail with diagnostics. Keep generated
+catalogs containing personal data out of version control.
 
 With a catalog, the LSP completes startup screen names, inherited pane names
 (including the screen `floating` list), and

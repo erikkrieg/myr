@@ -82,9 +82,15 @@ parsing remains strict: recovered editor state is never published as app configu
 myr-lsp --stdio --catalog /path/to/app-catalog.json
 ```
 
-The catalog is an explicit snapshot loaded at startup; unsupported versions fail
-clearly. The server does not execute application code. Custom host validators
-remain authoritative, and undescribed JSON5 settings stay open.
+Export the catalog before starting the server. An unreadable or unsupported
+catalog prevents startup. The server checks the file metadata before each
+message. When it detects a replacement, it updates all open documents. If
+the new file is invalid, the server logs the error and continues without
+catalog features until the file changes again. Re-export the catalog and
+request completion or hover to check the replacement.
+
+The server never runs application code. Custom host validators remain
+authoritative, and undescribed JSON5 settings stay open.
 
 See [exporting a catalog](catalogs.md) and [Neovim setup](neovim.md).
 

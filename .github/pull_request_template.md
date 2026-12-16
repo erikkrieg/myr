@@ -1,15 +1,21 @@
-<!-- Use one conventional squash title, e.g. "fix(table): copy the focused row".
-See docs/commits.md. Mark breaking changes with ! before the colon. -->
+<!-- Use a squash title such as "fix(table): preserve marks after filtering".
+See docs/commits.md. Put ! before the colon for a breaking change.
+Keep sensitive reports private. See SECURITY.md before describing a vulnerability. -->
 
-## Scope and user impact
+## What changes for users?
 
-<!-- What changes, for whom and why? Link relevant public issues here.
-Keep private identifiers out of the title, description and examples. -->
+<!-- Describe one problem, the observable result and why it belongs here.
+Link relevant public issues or companion changes. Omit private identifiers. -->
 
-## Verification
+## How did you check it?
 
-<!-- Which checks did you run? Include results and any remaining gaps. -->
+<!-- Give a synthetic example, commands, results and gaps.
+See [CI checks](../docs/ci.md).
+List affected features. For UI changes include terminal size, mode and input.
+Remove private paths, local configuration and real data from examples and images. -->
 
 ## Compatibility and rollback
 
-<!-- Describe breaking changes, migration steps and how to undo the change. -->
+<!-- What must users change, if anything? Include API, bindings, .myr and stored formats
+where relevant. Explain how to restore the previous behavior without losing work.
+Identify any third-party material, its source and license. -->
