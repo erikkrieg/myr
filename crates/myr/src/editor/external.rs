@@ -164,6 +164,17 @@ fn execute(request: Request, cancel: &AtomicBool, opened: &AtomicBool) -> Outcom
 }
 
 fn wait(control: Control, pane: Pane, cancel: &AtomicBool) -> io::Result<ExitStatus> {
+    let status = wait_for_exit(control, pane, cancel)?;
+    // The shell or env can return these codes without ever starting the editor.
+    if let Some(code @ (126 | 127)) = status.code() {
+        return Err(io::Error::other(format!(
+            "Could not confirm the floating editor started (launcher status {code})"
+        )));
+    }
+    Ok(status)
+}
+
+fn wait_for_exit(control: Control, pane: Pane, cancel: &AtomicBool) -> io::Result<ExitStatus> {
     let mut check = Instant::now();
     loop {
         if let Some(status) = control.status()? {
@@ -426,6 +437,69 @@ mod tests {
         assert_eq!(identity["host_id"], "local-test");
     }
     #[test]
+    #[cfg(feature = "layout-config")]
+    fn floating_launch_failure_keeps_recovered_settings_unsaved() {
+        use crate::{
+            focus::PaneId,
+            layout::{ConfigEditor, EditScope, PaneCatalog, parse},
+            logs::LogPane,
+        };
+
+        let panes = PaneCatalog::new(vec![LogPane::spec("logs", PaneId("logs"))]).unwrap();
+        let app = parse("app.myr", "screen Overview [logs]")
+            .unwrap()
+            .application(&panes)
+            .unwrap();
+        for rex in [false, true] {
+            let (dir, cli) = fixture();
+            let destination = dir.path().join("user.myr");
+            let recovery = dir.path().join("draft");
+            let buffer = app
+                .prepare_recoverable_buffer(&destination, EditScope::Application, None, &recovery)
+                .unwrap();
+            let draft = buffer.path();
+            let proposed = "app {startScreen:'Overview'}";
+            fs::write(&draft, proposed).unwrap();
+            drop(buffer);
+            let mut editor = ConfigEditor::with_recovery(&recovery);
+            let missing = dir.path().join("missing-editor");
+            let setting = shell_words::quote(missing.to_str().unwrap());
+            editor
+                .open(&app, &destination, EditScope::Application, None, &setting)
+                .unwrap();
+            let control = Control::new(&editor.take_command().unwrap()).unwrap();
+            let cancel = AtomicBool::new(false);
+            let pane = target(cli, rex).open(&control, &cancel).unwrap();
+            fs::write(control.path.join("go"), "").unwrap();
+            let error = editor
+                .finish(&app, wait(control, pane, &cancel))
+                .unwrap_err();
+            assert!(
+                !destination.exists(),
+                "A missing editor must never submit the recovered draft"
+            );
+            assert_eq!(fs::read_to_string(&draft).unwrap(), proposed);
+            assert!(error.to_string().contains("Draft retained"), "{error}");
+            assert!(editor.recovery_path().is_some());
+        }
+    }
+
+    #[test]
+    fn launcher_exit_codes_do_not_authorize_a_final_save() {
+        for code in [126, 127] {
+            let (dir, cli) = fixture();
+            let mut command = test_editor(dir.path(), "sh");
+            command.args(["-c", &format!("exit {code}")]);
+            let control = Control::new(&command).unwrap();
+            let cancel = AtomicBool::new(false);
+            let pane = target(cli, false).open(&control, &cancel).unwrap();
+            fs::write(control.path.join("go"), "").unwrap();
+            let error = wait(control, pane, &cancel).unwrap_err();
+            assert!(error.to_string().contains(&code.to_string()));
+        }
+    }
+
+    #[test]
     fn editors_preserve_arguments_environment_and_nonzero_exit_without_relaunching() {
         for rex in [false, true] {
             let (dir, cli) = fixture();
@@ -589,14 +663,15 @@ mod tests {
                 fs::write(control.path.join("go"), "").unwrap();
                 let cancel = flag.clone();
                 let worker = thread::spawn(move || wait(control, pane, &cancel));
-                let deadline = Instant::now() + Duration::from_secs(10);
+                // Two five-second host calls and a retry interval can outlast ten seconds.
+                let probe_deadline = Instant::now() + Duration::from_secs(20);
                 let expected = match mode {
                     "transient" => "offline\nrunning\n",
                     "offline" => "offline\noffline\n",
                     _ => "malformed\nmalformed\n",
                 };
                 let probes = root.join("probes");
-                while !worker.is_finished() && Instant::now() < deadline {
+                while !worker.is_finished() && Instant::now() < probe_deadline {
                     let log = fs::read_to_string(&probes).unwrap_or_default();
                     if log.starts_with(expected)
                         && fs::read_to_string(&draft).is_ok_and(|text| text == "pending")
@@ -609,7 +684,8 @@ mod tests {
                 let log = fs::read_to_string(&probes).unwrap_or_default();
                 let open = !worker.is_finished() && !root.join("closed").exists();
                 fs::write(&release, "").unwrap();
-                while !worker.is_finished() && Instant::now() < deadline {
+                let exit_deadline = Instant::now() + Duration::from_secs(20);
+                while !worker.is_finished() && Instant::now() < exit_deadline {
                     thread::sleep(Duration::from_millis(10));
                 }
                 flag.store(true, Ordering::Relaxed);
