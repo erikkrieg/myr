@@ -94,10 +94,10 @@ file itself is invalid, `:editConfig` opens its source for repair in a buffer.
 
 ## Try it in the layout example
 
-With Neovim on PATH, Nix with flakes enabled, and SSH access to the private repository:
+In an empty directory, start the demo with Neovim on PATH and Nix flakes enabled.
 
 ```sh
-EDITOR='nvim -f' nix run 'git+ssh://git@github.com/erikkrieg/myr?ref=main#demo-layout' -- --user-config "$PWD/ui.myr"
+EDITOR='nvim -f' nix run 'git+https://github.com/erikkrieg/myr.git?ref=main#demo-layout' -- --user-config "$PWD/ui.myr"
 ```
 
 Run `:editScreenConfig`, change a title, save, and close the editor. Valid changes

@@ -20,19 +20,39 @@ other editors can launch `myr-lsp --stdio` with language ID `myr`.
 
 ## Install
 
-Myr's tools are currently private. You need Nix with flakes enabled and GitHub SSH
-access to `erikkrieg/myr`. Install the standalone server and CLI:
+With Nix and flakes enabled, install both tools from the same development branch.
 
 ```sh
-export MYR_FLAKE='git+ssh://git@github.com/erikkrieg/myr?ref=main'
+export MYR_FLAKE='git+https://github.com/erikkrieg/myr.git?ref=main'
 nix profile add "$MYR_FLAKE#myr-lsp" "$MYR_FLAKE#myr-config"
 myr-lsp --version
 myr-config --version
 ```
 
-Both version commands should print `0.1.0` and build identity. Ensure your Nix
-profile's `bin` directory is on PATH. The first install may build from source;
-no manual checkout is needed. Installation leaves your editor configuration alone.
+For a repeatable installation, replace `?ref=main` with `?rev=` followed by the
+full hash of the reviewed commit. Put the profile's `bin` directory on PATH.
+
+<details>
+<summary>Install with Cargo instead</summary>
+
+Use Rust 1.90 or newer and Git. Keep both packages on the same revision.
+
+```sh
+repo=https://github.com/erikkrieg/myr.git
+revision=$(git ls-remote "$repo" refs/heads/main | cut -f1)
+cargo install --locked --git "$repo" --rev "$revision" myr-lsp myr-language
+myr-lsp --version
+myr-config --version
+```
+
+Cargo puts both executables in its installation directory. The default
+is `~/.cargo/bin`. A local build without a stamped revision reports
+`development`. Retain the resolved commit with your lockfile.
+
+</details>
+
+Check that both commands report version `0.1.0` and the same build identity.
+Installation leaves your editor configuration alone.
 
 For Neovim, [install the small runtime plugin](neovim.md#install-the-plugin).
 Other editors can run `myr-lsp --stdio` with language ID `myr` and extension `.myr`.

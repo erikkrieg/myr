@@ -2,23 +2,22 @@
 
 MYR                                                         *myr* *myr-install*
 
-Myr highlights .myr files, including JSON5 settings and layout grids. Install
-private repository erikkrieg/myr.nvim as a normal Neovim runtime plugin. Your Git
-credentials must have access. The server is a separate installation; the plugin
-never downloads or builds it.
+Myr highlights .myr files, including JSON5 settings and layout grids.
+Install the runtime from https://github.com/erikkrieg/myr using the Nix
+output myr-neovim or the Git export described in docs/neovim.md. Put the
+runtime in pack/local/start/myr under your Neovim site directory.
+Generate help tags with :helptags /path/to/myr/doc if missing.
 
-With lazy.nvim: >lua
-  { 'erikkrieg/myr.nvim', main = 'myr', opts = {} }
+Syntax-only use needs no server. For diagnostics and completion, install
+myr-lsp separately and add this to init.lua: >lua
+  vim.cmd('packadd myr')
+  require('myr').setup()
 <
-Without a plugin manager, put the runtime in pack/local/start/myr. Generate help
-tags with :helptags /path/to/myr/doc if your manager does not do it automatically.
-Syntax-only use needs no setup call and no server.
 
 SERVER                                                        *myr-lsp*
 
-Install myr-lsp from the Myr repository with `nix build .#myr-lsp`, or use
-`cargo install --locked --path crates/myr-lsp --root ~/.local`. Put its bin
-directory on PATH. Neovim 0.11+ uses the standard LSP config: >lua
+With Neovim 0.11 or later, put myr-lsp on PATH. To specify a server
+instead, replace the setup call above: >lua
   require('myr').setup({ cmd = { '/absolute/path/to/myr-lsp' } })
 <
 Use the normal |vim.lsp| and |vim.diagnostic| commands for symbols, definitions,

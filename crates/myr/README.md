@@ -15,7 +15,7 @@ Your application owns models, background work, validation, and persistence.
 
 Create your own Rust application with the [complete quickstart](../../README.md#quickstart).
 The [first-app tutorial](docs/getting-started.md) covers dependency setup, a complete
-program, and running it. Myr is currently a private Git dependency, with an experimental API.
+program, and running it. Myr uses an experimental API. Keep the resolved Git revision in your lockfile.
 Use the [guide index](docs/guide.md) when you need a particular interaction.
 
 ## Optional features

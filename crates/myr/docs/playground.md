@@ -19,14 +19,13 @@
 **Try the interactions before implementing them.** These examples use synthetic,
 in-memory data and the same public components as a host application.
 
-You need Nix with flakes enabled, an interactive terminal, and GitHub SSH access
-to the private `erikkrieg/myr` repository. The first launch builds the demos if they
-are not cached. No manual source checkout is needed.
+Use an interactive terminal and Nix with flakes enabled. Nix fetches Myr
+over HTTPS and builds the demos on first use if they are missing from the cache.
 
 Use the flake from `main`, then start the playground:
 
 ```sh
-export MYR_FLAKE='git+ssh://git@github.com/erikkrieg/myr?ref=main'
+export MYR_FLAKE='git+https://github.com/erikkrieg/myr.git?ref=main'
 nix run "$MYR_FLAKE#demo-playground"
 ```
 
