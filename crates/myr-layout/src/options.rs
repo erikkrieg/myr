@@ -20,6 +20,8 @@ pub enum Value {
 }
 
 /// A JSON5 value with provenance at every object member and array item.
+///
+/// Enable `myr-layout/serde` to use `Options::decode`. `myr-language` enables it automatically.
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Options {
@@ -215,6 +217,8 @@ impl Options {
     }
     /// Deserializes these settings into an owned `T` using Serde. Errors point to the
     /// most specific source available, including nested members and array items.
+    ///
+    /// Requires the `myr-layout/serde` feature.
     #[cfg(feature = "serde")]
     pub fn decode<T: serde::de::DeserializeOwned>(&self) -> Result<T, Error> {
         T::deserialize(self).map_err(|e| e.located(self))

@@ -1,4 +1,4 @@
-use super::{Error, Located, Options, Source};
+use super::{Error, Located, Options, Source, Value};
 
 /// Identifies where a setting came from.
 ///
@@ -75,7 +75,8 @@ pub struct PanePatch {
 }
 impl PanePatch {
     /// Copies supplied pane and floating fields over the current defaults.
-    /// Widget objects merge recursively. Arrays and scalars replace earlier values.
+    /// An empty widget object leaves the widget untouched. Nonempty objects merge
+    /// recursively. Arrays and scalars replace earlier values.
     /// Incoming widget options receive `Layer::ApplicationPane`.
     pub fn overlay(&mut self, patch: &Self) {
         if patch.title.is_some() {
@@ -88,7 +89,13 @@ impl PanePatch {
             self.focusable.clone_from(&patch.focusable);
         }
         self.floating.overlay(&patch.floating);
-        self.widget.overlay(&patch.widget, Layer::ApplicationPane);
+        patch.apply_widget(&mut self.widget, Layer::ApplicationPane);
+    }
+
+    pub(crate) fn apply_widget(&self, target: &mut Options, layer: Layer) {
+        if !matches!(&self.widget.value, Value::Object(fields) if fields.is_empty()) {
+            target.overlay(&self.widget, layer);
+        }
     }
 }
 /// The settings a pane uses on a particular screen after resolution.

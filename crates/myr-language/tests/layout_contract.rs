@@ -109,6 +109,82 @@ notes]
 }
 
 #[test]
+fn omitted_widget_options_preserve_non_object_roots() {
+    let app = parse(
+        "app.myr",
+        "screen home {panes:{records:{border:false}}} [records]",
+    )
+    .unwrap();
+    let user = parse(
+        "user.myr",
+        "pane records {title:'Mine'} screen home {panes:{records:{focusable:false}}}",
+    )
+    .unwrap();
+    for (widget, expected) in [
+        (Options::from(false), "false"),
+        (Options::array([true.into()]), "[true]"),
+        (Options::new(Value::Null), "null"),
+    ] {
+        let mut pane = catalog().get("records").unwrap().clone();
+        pane.widget = widget.at(Source::rust("widget defaults"));
+        let panes = PaneCatalog::new(vec![pane]).unwrap();
+        let definition = ApplicationDefinition::from_declarations(&panes, &app.overrides).unwrap();
+        let config = definition.resolve(&user.overrides).unwrap();
+        let records = config.screen("home").unwrap().pane("records").unwrap();
+        assert_eq!(records.widget.to_json5(), expected);
+        assert_eq!(records.widget.source, Source::rust("widget defaults"));
+        assert_eq!(records.widget.layer, Layer::ApplicationPane);
+        assert_eq!(records.title.value, "Mine");
+        assert!(!records.border.value);
+        assert!(!records.focusable.value);
+    }
+}
+
+#[test]
+fn pane_declarations_inherit_widget_defaults_until_replaced() {
+    let mut pane = catalog().get("records").unwrap().clone();
+    pane.defaults.widget = Options::new(Value::Null);
+    let panes = PaneCatalog::new(vec![pane]).unwrap();
+    let app = parse(
+        "app.myr",
+        "pane records {title:'Rows'} screen home [records]",
+    )
+    .unwrap();
+    let definition = ApplicationDefinition::from_declarations(&panes, &app.overrides).unwrap();
+    let config = definition.resolve(&Overrides::default()).unwrap();
+    let records = config.screen("home").unwrap().pane("records").unwrap();
+    assert_eq!(records.title.value, "Rows");
+    assert_eq!(records.widget.value, Value::Null);
+
+    let user = parse(
+        "user.myr",
+        "pane records {custom:true} screen home {panes:{records:{custom:{}}}}",
+    )
+    .unwrap();
+    let config = definition.resolve(&user.overrides).unwrap();
+    let records = config.screen("home").unwrap().pane("records").unwrap();
+    let custom = records.widget.get("custom").unwrap();
+    assert!(custom.fields().unwrap().is_empty());
+    assert_eq!(custom.layer, Layer::UserScreen);
+}
+
+#[test]
+fn unknown_screen_pane_reports_the_declaring_layer() {
+    let invalid = "screen home {panes:{missing:{border:false}}}";
+    let valid = "screen home {title:'Mine'}";
+    for (app, user, source) in [(invalid, valid, "app.myr"), (valid, invalid, "user.myr")] {
+        let app = parse("app.myr", &format!("{app} [records]")).unwrap();
+        let user = parse("user.myr", user).unwrap();
+        let definition =
+            ApplicationDefinition::from_declarations(&catalog(), &app.overrides).unwrap();
+        let error = definition.resolve(&user.overrides).unwrap_err();
+        assert!(error.message.contains("Unknown pane override \"missing\""));
+        assert_eq!(error.source.name, source);
+        assert_eq!(&invalid[error.source.bytes], "home");
+    }
+}
+
+#[test]
 fn shared_validation_rejects_invalid_layouts_without_terminal_types() {
     for source in [
         "screen home [missing]",
@@ -184,5 +260,25 @@ fn nested_grids_are_rejected_but_group_is_an_ordinary_pane_name() {
             .cells[0]
             .len(),
         2
+    );
+}
+
+#[test]
+fn overlay_without_widget_fields_preserves_the_base_value() {
+    let mut base = PanePatch {
+        widget: Options::from(false),
+        ..Default::default()
+    };
+    let app = parse("app.myr", "pane records { border: false }").unwrap();
+    base.overlay(&app.overrides.panes["records"].value);
+    assert_eq!(base.widget.to_json5(), "false");
+    assert!(!base.border.as_ref().unwrap().value);
+    base.overlay(&PanePatch {
+        widget: Options::object([("value", true.into())]),
+        ..Default::default()
+    });
+    assert_eq!(
+        base.widget.path(&["value"]).unwrap().value,
+        Value::Bool(true)
     );
 }

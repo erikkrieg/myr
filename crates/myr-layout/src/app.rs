@@ -102,6 +102,8 @@ impl AppSettings {
     }
     /// Returns an owned `app` object with custom values and all resolved framework settings.
     /// An unset `startScreen` appears as `null`.
+    /// The root retains the source and layer of the last nonempty settings object.
+    /// With no supplied settings, the root keeps its framework origin.
     ///
     /// # Panics
     ///
@@ -149,6 +151,10 @@ impl AppSettings {
             },
         );
         fields.insert("themes".into(), self.theme.definitions.clone());
-        Options::object(fields)
+        Options {
+            value: Value::Object(fields),
+            source: self.custom.source.clone(),
+            layer: self.custom.layer,
+        }
     }
 }

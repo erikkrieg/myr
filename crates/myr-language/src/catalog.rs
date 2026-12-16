@@ -287,6 +287,8 @@ impl Catalog {
         self.explain_app_in(&self.resolve(document)?, path)
     }
     /// Explain an application setting in a configuration already resolved by this catalog.
+    /// An empty path explains the merged object. Its origin is the last nonempty
+    /// `app` layer, or the framework if all layers were empty.
     pub fn explain_app_in(
         &self,
         config: &Configuration,

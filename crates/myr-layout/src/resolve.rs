@@ -9,11 +9,13 @@ pub struct PaneSpec {
     pub name: Located<String>,
     /// Outer pane dimensions, including its border and padding.
     pub minimum: Size,
-    /// Base widget options, applied before `defaults.widget`.
+    /// Base widget options, applied before `defaults.widget`. Any JSON5 value is valid.
+    /// During resolution an empty widget object in a pane patch means no widget override.
     pub widget: Options,
     /// Application defaults shared by all screens that use this pane.
     pub defaults: PanePatch,
 }
+
 /// The registered panes that layouts and settings can reference.
 #[derive(Clone, Debug)]
 pub struct PaneCatalog {
@@ -360,11 +362,17 @@ pub fn resolve_with_settings(
             layer: Layer::Framework,
             source: source.clone(),
         };
-        for (settings, layer) in [
-            (app.map(|s| &s.settings), Layer::ApplicationScreen),
-            (over.map(|s| &s.settings), Layer::UserScreen),
+        for (screen, layer) in [
+            (
+                app.map(|s| (&s.settings, &s.name.source)),
+                Layer::ApplicationScreen,
+            ),
+            (
+                over.map(|s| (&s.settings, &s.name.source)),
+                Layer::UserScreen,
+            ),
         ] {
-            if let Some(settings) = settings {
+            if let Some((settings, screen_source)) = screen {
                 back_to_parent.apply(&settings.back_to_parent, layer);
                 if let Some(value) = &settings.title {
                     if value.value.chars().any(char::is_control) {
@@ -382,7 +390,7 @@ pub fn resolve_with_settings(
                 for pane in settings.panes.keys() {
                     if catalog.get(pane).is_none() {
                         return Err(Error::new(
-                            source,
+                            screen_source,
                             format!("Unknown pane override {pane:?}"),
                         ));
                     }
@@ -422,7 +430,7 @@ pub fn resolve_with_settings(
                     border.apply(&patch.border, layer);
                     focusable.apply(&patch.focusable, layer);
                     floating.apply(&patch.floating, layer)?;
-                    values.overlay(&patch.widget, layer);
+                    patch.apply_widget(&mut values, layer);
                 }
             }
             if title.value.chars().any(char::is_control) {

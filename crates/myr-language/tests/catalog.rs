@@ -182,6 +182,29 @@ fn catalog_rejects_declared_constraints_and_structural_errors() {
 }
 
 #[test]
+fn empty_app_path_tracks_the_last_nonempty_settings_object() {
+    let mut catalog = catalog();
+    let empty = parse("user.myr", "app {}").unwrap();
+    let root = catalog.explain_app(&empty, &[]).unwrap();
+    assert_eq!(root.layer, Layer::Framework);
+
+    catalog.app = Options::object([("banner", "Welcome".into())]).at(Source::rust("defaults"));
+    let root = catalog.explain_app(&empty, &[]).unwrap();
+    assert_eq!(root.layer, Layer::Application);
+    assert_eq!(root.source, Source::rust("defaults"));
+
+    let user = parse("user.myr", "app {floatingOverlay:true}").unwrap();
+    let config = catalog.resolve(&user).unwrap();
+    let root = catalog.explain_app_in(&config, &[]).unwrap();
+    assert_eq!(root.layer, Layer::User);
+    assert_eq!(root.source.name, "user.myr");
+    assert_eq!(&user.text[root.source.bytes], "{floatingOverlay:true}");
+    let banner = catalog.explain_app_in(&config, &["banner".into()]).unwrap();
+    assert_eq!(banner.layer, Layer::Application);
+    assert_eq!(banner.value, "\"Welcome\"");
+}
+
+#[test]
 fn app_catalog_metadata_validates_and_explains_effective_values() {
     let mut catalog = catalog();
     catalog.app = Options::object([
