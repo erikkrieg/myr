@@ -178,6 +178,88 @@ fn application_filtering_accepts_a_search_index_larger_than_the_rendered_project
 }
 
 #[test]
+fn cancelling_partial_projections_restores_renderable_rows_by_id() {
+    use myr::ratatui::{Terminal, backend::TestBackend, layout::Position};
+
+    let mut s = session();
+    s.filtering = myr::table::Filtering::Application;
+    s.picker.rows.select(&2);
+    s.picker.rows.mark(1);
+    s.picker.rows.viewport(1);
+    s.begin_filter();
+    s.event(Event::Paste("Beta".into()), Instant::now());
+    let (table, _) = formatted(vec![(3, ("Beta", 17))]);
+    let (_, picker) = data();
+    s.replace(table, picker, vec![3]).unwrap();
+    s.event(Event::Paste("x".into()), Instant::now());
+    let (empty, _) = formatted(vec![]);
+    let (_, picker) = data();
+    s.replace(empty.without_header().fit_dataset_columns(), picker, vec![])
+        .unwrap();
+
+    action(&mut s, Action::Escape);
+    assert_eq!(s.picker.query.value(), "");
+    assert_eq!(s.picker.rows.ids(), &[1, 3, 2]);
+    assert_eq!(s.picker.rows.current(), Some(&2));
+    assert_eq!(s.picker.rows.scroll_metrics().offset, 2);
+    assert_eq!(s.copy_text().as_deref(), Some("Alpha\t$2"));
+
+    let mut terminal = Terminal::new(TestBackend::new(32, 3)).unwrap();
+    terminal
+        .draw(|frame| {
+            s.table.render(
+                frame,
+                frame.area(),
+                &mut s.picker.rows,
+                true,
+                myr::theme::Theme::new(false),
+            );
+        })
+        .unwrap();
+    let buffer = terminal.backend().buffer();
+    for (y, id, name, amount) in [
+        (0, 1, "Alpha", "$2"),
+        (1, 3, "Beta", "$17"),
+        (2, 2, "Alpine", "$100"),
+    ] {
+        let line: String = (0..32).map(|x| buffer[(x, y)].symbol()).collect();
+        assert_eq!(line.split_whitespace().collect::<Vec<_>>(), [name, amount]);
+        assert_eq!(s.picker.rows.row_at(Position::new(0, y)), Some(&id));
+    }
+}
+
+#[test]
+fn omitted_cancel_rows_require_unchanged_items_and_columns() {
+    let mut s = session();
+    s.filtering = myr::table::Filtering::Application;
+    s.begin_filter();
+    s.event(Event::Paste("Beta".into()), Instant::now());
+    let (partial, _) = formatted(vec![(3, ("Beta", 10))]);
+    let changed = Picker::new(vec![Item::new(2, "New", ""), Item::new(3, "Beta", "")]).unwrap();
+    assert!(s.replace(partial, changed, vec![3]).is_err());
+
+    let renamed = Table::new(
+        vec![
+            Column::text("Label", |r: &u32| r.to_string().into()).unsortable(),
+            Column::value("Amount", |r: &u32| r.to_string().into())
+                .sort_by(|r| *r)
+                .default_sort(Direction::Ascending),
+        ],
+        vec![(3, 10)],
+        None,
+    )
+    .unwrap();
+    let (_, picker) = data();
+    assert!(s.replace(renamed, picker, vec![3]).is_err());
+    assert_eq!(s.picker.query.value(), "Beta");
+    assert_eq!(s.picker.rows.ids(), &[1, 3, 2]);
+    s.cancel_filter();
+    assert_eq!(s.picker.query.value(), "");
+    assert_eq!(s.picker.rows.ids(), &[1, 3, 2]);
+    assert_eq!(s.copy_text().as_deref(), Some("Alpha\t$2"));
+}
+
+#[test]
 fn hidden_copy_uses_latest_cells_and_forgets_deleted_marks_even_on_cancel() {
     use myr::table::{Filtering, TableWidget};
 

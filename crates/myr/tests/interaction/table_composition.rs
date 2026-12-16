@@ -439,6 +439,53 @@ fn controls_are_clickable_and_filter_keeps_floating_border_corners() {
 }
 
 #[test]
+fn sort_after_application_filter_cancel_waits_for_fresh_ranks() {
+    use myr::table::{Filtering, Sort};
+
+    let (table, items) = data(true);
+    let mut session = TableSession::new(table, Picker::new(items.clone()).unwrap()).unwrap();
+    session.filtering = Filtering::Application;
+    session.picker.rows.select(&4);
+    session.picker.rows.mark(1);
+    let mut w = TableWidget::new(session);
+    w.configure(&TableOptions {
+        activate: true,
+        ..w.options()
+    });
+    key(&mut w, KeyCode::Char('/'));
+    w.event(Event::Paste("Beta".into()), Instant::now());
+    let (partial, _) = data(false);
+    w.session
+        .replace(partial, Picker::new(items).unwrap(), vec![3])
+        .unwrap();
+    key(&mut w, KeyCode::Esc);
+
+    let choose_descending = |w: &mut TableWidget<u8>| {
+        key(w, KeyCode::Char('s'));
+        assert!(w.sort_is_open());
+        key(w, KeyCode::Char('j'));
+        assert_eq!(key(w, KeyCode::Enter), Outcome::Handled);
+        assert!(!w.sort_is_open());
+    };
+    assert!(!w.sorting_enabled());
+    key(&mut w, KeyCode::Char('s'));
+    assert!(!w.sort_is_open());
+    assert_eq!(w.session.sort, Some(Sort::ascending(1)));
+    assert_eq!(w.session.picker.rows.ids(), &[1, 3, 4, 2]);
+    assert_eq!(w.session.picker.rows.current(), Some(&4));
+    assert_eq!(w.session.picker.rows.action_targets(), [1]);
+
+    let (table, items) = data(true);
+    w.session
+        .replace(table, Picker::new(items).unwrap(), vec![1, 2, 3, 4])
+        .unwrap();
+    choose_descending(&mut w);
+    assert_eq!(w.session.picker.rows.ids(), &[2, 4, 3, 1]);
+    assert_eq!(w.session.picker.rows.current(), Some(&4));
+    assert_eq!(w.session.picker.rows.action_targets(), [1]);
+}
+
+#[test]
 fn schema_replacement_cancels_stale_sort_without_row_activation() {
     for remove_column in [true, false] {
         let primary = || {

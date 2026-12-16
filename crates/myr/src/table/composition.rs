@@ -317,19 +317,14 @@ impl<Id: Ord + Clone> TableWidget<Id> {
             .unwrap_or(ChoiceResult::None);
         match result {
             ChoiceResult::Accept(index) => {
-                picker
-                    .selection
-                    .apply(&mut self.session, index)
-                    .expect("Choices belong to the current schema");
-                self.sort = None;
-                self.keys.reset();
+                // A host can replace the projection while the dialog is open.
+                let _ = picker.selection.apply(&mut self.session, index);
             }
-            ChoiceResult::Close => {
-                self.sort = None;
-                self.keys.reset();
-            }
-            ChoiceResult::None => (),
+            ChoiceResult::Close => {}
+            ChoiceResult::None => return Outcome::Handled,
         }
+        self.sort = None;
+        self.keys.reset();
         Outcome::Handled
     }
 }

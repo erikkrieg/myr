@@ -1,4 +1,4 @@
-use super::{Sort, Table};
+use super::{ColumnSizing, Sort, Table};
 use crate::{
     Widget,
     focus::Mode,
@@ -18,7 +18,8 @@ pub enum Filtering {
     /// Match local items and reapply the enabled sort. This is the default.
     #[default]
     Picker,
-    /// Update the query and let the application supply matches via `TableSession::replace`.
+    /// The host must call [`TableSession::replace`] after each query change,
+    /// including cancellation, before rendering or sorting.
     Application,
 }
 
@@ -141,9 +142,10 @@ impl<Id: Ord + Clone> TableSession<Id> {
     }
     /// Replace a host projection, keeping cursor, marks, filter draft and sort choice.
     /// `visible` may use application-specific filtering and totals. Include all records
-    /// in the picker. Omitted marked rows reuse their last formatted cells only for
-    /// unchanged picker items and column titles. Supply fresh cells for changes,
-    /// including changes to values outside the search index, or clear those marks.
+    /// in the picker. Marked rows and rows saved for filter cancellation may be
+    /// omitted only if their cached cells, picker items and ordered column titles
+    /// are unchanged. Supply fresh cells for changes, even outside the search index.
+    /// Missing or incompatible cells for these rows leave the session unchanged.
     pub fn replace(
         &mut self,
         mut table: Table<Id>,
@@ -157,7 +159,7 @@ impl<Id: Ord + Clone> TableSession<Id> {
             return Err("Visible rows must belong to the table and picker");
         }
         self.prepare_rows(&table, &mut picker, visible)?;
-        self.retain_copy_cells(&mut table, &picker)?;
+        self.retain_cells(&mut table, &picker)?;
         if let Some(filter) = &mut self.filter {
             filter.update_snapshot(|_, snapshot| {
                 let ids = snapshot
@@ -199,30 +201,27 @@ impl<Id: Ord + Clone> TableSession<Id> {
         picker.rows = rows;
         Ok(())
     }
-    fn retain_copy_cells(
+    fn retain_cells(
         &mut self,
         table: &mut Table<Id>,
         picker: &Picker<Id>,
     ) -> Result<(), &'static str> {
-        let omitted = |id: &&Id| !table.rows.contains_key(*id) && picker.item(id).is_some();
-        let mut required: BTreeSet<_> = picker
-            .rows
-            .marked()
-            .iter()
-            .filter(omitted)
-            .cloned()
-            .collect();
-        let mut focus = None;
+        let omitted = |id: &Id| {
+            if table.rows.contains_key(id) {
+                return None;
+            }
+            picker.item(id).map(|item| &item.id)
+        };
+        let mut required: BTreeSet<_> = picker.rows.marked().iter().filter_map(omitted).collect();
         if let Some(filter) = &mut self.filter {
             filter.update_snapshot(|_, snapshot| {
-                required.extend(snapshot.marked().iter().filter(omitted).cloned());
-                focus = snapshot
-                    .current()
-                    .into_iter()
-                    .chain(snapshot.ids())
-                    .find(|id| picker.item(id).is_some())
-                    .filter(omitted)
-                    .cloned();
+                required.extend(
+                    snapshot
+                        .marked()
+                        .iter()
+                        .chain(snapshot.ids())
+                        .filter_map(omitted),
+                );
             });
         }
         let same_columns = self
@@ -236,19 +235,18 @@ impl<Id: Ord + Clone> TableSession<Id> {
                 && self.picker.item(id) == picker.item(id)
                 && self.table.copy_cells(id).is_some()
         };
-        if !required.iter().all(available) {
-            return Err("Supply formatted cells for every changed or unavailable marked row");
+        if !required.iter().copied().all(available) {
+            return Err("Supply fresh cells for marked or saved rows that cannot be reused");
         }
-        required.extend(focus.filter(available));
         // Move only after validation so a failed refresh leaves both selections intact.
         table.copy_only.clear();
         for id in required {
-            let cells = self
+            let (id, cells) = self
                 .table
                 .rows
-                .remove(&id)
-                .or_else(|| self.table.copy_only.remove(&id))
-                .expect("Validated copy source");
+                .remove_entry(id)
+                .or_else(|| self.table.copy_only.remove_entry(id))
+                .expect("Validated retained cells");
             table.copy_only.insert(id, cells);
         }
         Ok(())
@@ -316,15 +314,43 @@ impl<Id: Ord + Clone> TableSession<Id> {
     /// Ends editing and keeps the current query and results without activating a row.
     pub fn accept_filter(&mut self) {
         self.filter = None;
+        self.table
+            .copy_only
+            .retain(|id, _| self.picker.rows.marked().contains(id));
     }
     /// Restores the saved query, visible IDs, cursor, marks and scroll position, then
     /// ends editing. With `replace_items`, cancellation uses the latest records.
+    ///
+    /// With [`Filtering::Application`], call [`Self::replace`] for the restored query
+    /// before rendering or sorting. Cached cells can restore rows, but totals and
+    /// sort ranks belong to the last projection. Restoring any omitted row
+    /// disables sorting until the host supplies a fresh table.
     pub fn cancel_filter(&mut self) {
         if let Some(filter) = self.filter.take() {
             let (query, rows) = filter.cancel();
+            self.restore_cells(&rows);
             self.picker.query = TextInput::new(query);
             self.picker.rows = rows;
         }
+    }
+    fn restore_cells(&mut self, rows: &Rows<Id>) {
+        if self.table.copy_only.is_empty() {
+            return;
+        }
+        for id in rows.ids() {
+            let Some((id, cells)) = self.table.copy_only.remove_entry(id) else {
+                continue;
+            };
+            // Cached display cells have no typed ranks in the current projection.
+            self.table.sorting_enabled = false;
+            if let ColumnSizing::Dataset(widths) = &mut self.table.sizing {
+                for (width, cell) in widths.iter_mut().zip(&cells) {
+                    *width = (*width).max(cell.width());
+                }
+            }
+            self.table.rows.insert(id, cells);
+        }
+        self.table.measure_columns();
     }
     fn refresh_filter(&mut self) {
         let input = &self.filter.as_ref().unwrap().input;
