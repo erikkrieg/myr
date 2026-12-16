@@ -25,6 +25,28 @@ with language ID `myr`. Current services include diagnostics, symbols, completio
 hover, definition navigation and explicit document formatting with
 `vim.lsp.buf.format()`. Invalid files are left unchanged; format-on-save is not enabled.
 
+## Use different app catalogs
+
+With Neovim 0.11+ on macOS or Linux, map each configuration file to an
+[exported catalog](https://github.com/erikkrieg/myr/blob/main/docs/catalogs.md)
+in your own setup. Use absolute paths. With lazy.nvim, put `catalogs` in `opts`.
+
+```lua
+require('myr').setup({
+  catalogs = {
+    ['/work/demo/list.myr'] = '/work/catalogs/list.json',
+    ['/work/demo/chart.myr'] = '/work/catalogs/chart.json',
+  },
+})
+```
+
+Each buffer gets its own server. Unmatched files keep syntax checks and
+framework completions. The plugin never looks for catalogs in a project or
+runs an app to generate one. After replacing an export, run
+`:lua require('myr').restart()` in that buffer. See `:help myr-catalogs`.
+
+## Support
+
 This plugin is maintained in [Myr's monorepo](https://github.com/erikkrieg/myr/tree/main/editors/neovim).
 The standalone repository is generated from that source. Changes belong in Myr;
 `SOURCE.json` in an exported distribution records its source revision.

@@ -26,6 +26,34 @@ hover, completion and errors. No mappings or format-on-save hooks are installed.
 The server reports its available capabilities. Widget settings belong to the
 application; the plugin does not guess their schema.
 
+PER-BUFFER CATALOGS                                          *myr-catalogs*
+
+For independent apps in the same checkout, supply an exact path map in your
+own Neovim configuration. Use absolute paths on macOS or Linux. For the
+buffer path, see :lua print(vim.api.nvim_buf_get_name(0)). >lua
+  require('myr').setup({
+    cmd = { '/absolute/path/to/myr-lsp' },
+    catalogs = {
+      ['/work/demo/list.myr'] = '/work/catalogs/list.json',
+      ['/work/demo/chart.myr'] = '/work/catalogs/chart.json',
+    },
+  })
+<
+Use this setup alone. Omit --catalog from cmd and do not separately enable
+the shared myr client. In this mode each .myr buffer has its own server.
+Unmatched paths keep syntax checks and framework completions. Without the
+catalogs option, setup uses the normal |vim.lsp.enable()| configuration.
+
+Export trusted defaults yourself. The plugin ignores project files as sources
+of editor configuration and never runs an app to discover its settings.
+Catalogs must be regular files up to 4 MiB. A missing file, symlink or pipe
+leaves syntax checks available. The server validates the catalog format and
+may reject invalid data at startup. See :LspLog for details.
+
+Each client reads a temporary copy. After re-exporting a catalog, reload the
+file with :edit or keep unsaved edits and restart just its client with: >lua
+  require('myr').restart()
+<
 BUFFER DEFAULTS                                               *myr-buffer*
 
 With :filetype plugin on, untouched defaults use two-space indentation, expanded
