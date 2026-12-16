@@ -31,6 +31,55 @@ Compare the same workload/profile on the same machine; inspect distributions,
 CPU and RSS before attributing a regression to a particular implementation.
 No timing threshold is enforced by tests, and other platforms are not measured here.
 
+## Check allocations over a long session
+
+Run [the standalone probe](../tools/session_probe.rs) from the workspace root in
+the [pinned shell](development-loop.md) with dependencies already cached. Build
+one default-feature release library in a fresh local target directory. Reuse the
+same optimized probe for three independent runs on the native target.
+
+```sh
+(
+  set -eu
+  rustc -vV
+  cargo -V
+  host=$(rustc -vV | sed -n 's/^host: //p')
+  mkdir -p target
+  build=$(mktemp -d "$PWD/target/session.XXXXXXXX")
+  out="$build/$host/release"
+  cargo build --frozen --release --lib -p myr -j 2 --target "$host" --target-dir "$build"
+  rustc --edition 2024 -O --target "$host" tools/session_probe.rs \
+    --extern myr="$out/libmyr.rlib" -L "dependency=$out/deps" \
+    -L "dependency=$build/release/deps" -o "$out/session-probe"
+  for run in 1 2 3; do
+    echo "run=$run target=$host profile=release"
+    "$out/session-probe"
+  done
+)
+```
+
+One 10,000-row table and 120×34 in-memory terminal survive a warm-up window
+and ten measured windows. Each window moves down 1,000 rows and returns to
+the first. Every 100 moves the probe filters to one row, visits a new detail
+table, goes Back and cancels the draft. It checks each focused ID and painted
+label, the hidden and restored mark, and that replacing the forward visit
+keeps history at two entries.
+
+- `calls` counts successful allocations and reallocations per window.
+  `requested_bytes` includes the full new size of each successful reallocation.
+- `peak_bytes` and `live_bytes` show how many requested bytes were live at the
+  peak and end of each window. Compare each end with `warm_bytes` to spot
+  growth. Compare `after_drop_bytes` with `before_bytes` for memory still
+  live after the history and terminal drop.
+  These counters exclude allocator overhead and cannot measure RSS.
+- `elapsed_us` includes checks and allocator instrumentation. Compilation,
+  warm-up, reporting, watcher delay and terminal transport are outside the window.
+
+Record the revision, machine and toolchain output. Compare the median and range
+of window times and the live-byte trends across runs on the same target. Keep
+this probe opt-in and establish any target-specific budget from repeated runs
+on a controlled host.
+
 ## Robustness checks
 
 `myr-language/tests/generated.rs` exercises 96 deterministic JSON5/grid cases,
