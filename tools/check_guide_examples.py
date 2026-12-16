@@ -140,7 +140,13 @@ class GuideExamples(unittest.TestCase):
         self.assertEqual(json.loads(self.output(CLI, *title))["value"], '"Logs"')
 
         settings = section(DOCS / "layout.md", "Application settings")
-        reserved = re.findall(r"^\| `(\w+)` \| Myr \|", settings, re.M)
+        tables = [block for block in settings.split("\n\n") if block.startswith("| Myr key |")]
+        self.assertEqual(len(tables), 1, "Expected one table of reserved Myr keys")
+        reserved = []
+        for row in tables[0].splitlines()[2:]:
+            cell = row.split("|", 2)[1].strip()
+            self.assertRegex(cell, r"^`\w+`$")
+            reserved.append(cell[1:-1])
         self.assertCountEqual(reserved, ["startScreen", "theme", "themes", "floatingOverlay", "navigationKeys"])
         for key in reserved:
             self.assertTrue(json.loads(self.output(CLI, *banner[:-1], f"/{key}"))["description"])
