@@ -377,6 +377,37 @@ fn live_sync_waits_for_stable_saves_before_replacing_valid_configuration() {
 }
 
 #[test]
+fn draft_read_error_restarts_the_stable_save_check() {
+    let app = application();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    let before = "pane table {title:'Before'}";
+    let after = "pane table {title:'After'}";
+    fs::write(&path, before).unwrap();
+    let mut buffer = app.prepare_buffer(&path, EditScope::File, None).unwrap();
+    let start = Instant::now();
+    let interval = Duration::from_millis(250);
+
+    write(&buffer, after);
+    assert!(buffer.poll_at(&app, start).is_none());
+    fs::write(buffer.path(), [0xff]).unwrap();
+    assert!(matches!(
+        buffer.poll_at(&app, start + interval),
+        Some(Err(_))
+    ));
+
+    write(&buffer, after);
+    assert!(buffer.poll_at(&app, start + interval * 2).is_none());
+    assert_eq!(fs::read_to_string(&path).unwrap(), before);
+    assert!(buffer.poll_at(&app, start + interval * 3).unwrap().unwrap());
+    assert_eq!(
+        fs::read_to_string(path).unwrap(),
+        "pane table {title:\"After\"}"
+    );
+    assert!(buffer.poll_at(&app, start + interval * 4).is_none());
+}
+
+#[test]
 fn global_edits_preserve_existing_empty_blocks_and_their_comments() {
     let app = application();
     let dir = tempfile::tempdir().unwrap();

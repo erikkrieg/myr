@@ -92,7 +92,10 @@ impl EditBuffer {
                 return None;
             }
             Ok(text) => text,
-            Err(error) => return Some(Err(error)),
+            Err(error) => {
+                self.pending = None;
+                return Some(Err(error));
+            }
         };
         // Editors may truncate then rewrite; wait for a stable save before applying it.
         if self

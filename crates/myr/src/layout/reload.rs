@@ -129,14 +129,41 @@ impl ConfigWatcher {
 #[derive(Clone, Debug, PartialEq)]
 struct Snapshot {
     text: String,
-    theme: Option<String>,
+    theme: Option<PaletteSnapshot>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct PaletteSnapshot {
+    path: PathBuf,
+    declaration: Source,
+    text: String,
+}
+
+impl PaletteSnapshot {
+    // The loader may have read a different palette even if the file has since reverted.
+    fn matches(&self, result: &Result<Reload, Error>) -> bool {
+        let name = self.path.display().to_string();
+        let palette = || {
+            myr_language::parse_options(&name, &self.text)
+                .and_then(|options| crate::theme::Palette::from_options(&options))
+        };
+        match result {
+            Ok(reload) => palette() == Ok(reload.configuration.app().theme.value),
+            Err(error)
+                if error.source.name == name && error.related.contains(&self.declaration) =>
+            {
+                palette().is_err_and(|expected| expected.related(&self.declaration) == *error)
+            }
+            Err(_) => true,
+        }
+    }
 }
 
 fn theme_path(
     application: &ApplicationDefinition,
     path: &std::path::Path,
     text: &str,
-) -> Result<Option<PathBuf>, Error> {
+) -> Result<Option<(PathBuf, Source)>, Error> {
     let document = parse(&path.display().to_string(), text)?;
     let mut settings = application.settings.defaults.clone();
     if let Some(app) = &document.overrides.app {
@@ -145,7 +172,9 @@ fn theme_path(
     let theme = myr_layout::theme::ThemeSettings::from_options(&settings)?;
     match theme.source {
         myr_layout::theme::ThemeSource::Palette(_) => Ok(None),
-        myr_layout::theme::ThemeSource::File(file) => myr_language::themes::path(&file).map(Some),
+        myr_layout::theme::ThemeSource::File(file) => {
+            Ok(Some((myr_language::themes::path(&file)?, file.source)))
+        }
     }
 }
 
@@ -161,7 +190,7 @@ fn watch(
     let mut selected_file = Ok(None);
     let mut force = true;
     let mut seen_file = false;
-    loop {
+    let mut read_snapshot = || -> Result<Snapshot, Error> {
         let snapshot = if options.allow_initial_missing
             && !seen_file
             && path.try_exists().is_ok_and(|exists| !exists)
@@ -178,26 +207,44 @@ fn watch(
                 .and_then(|text| theme_path(application, path, text));
             config_text = Some(snapshot.clone());
         }
-        let snapshot = snapshot.and_then(|text| {
-            let theme = selected_file
-                .as_ref()
-                .map_err(Clone::clone)?
-                .as_ref()
-                .map(|path| read_text(path))
-                .transpose()?;
-            Ok(Snapshot { text, theme })
-        });
+        let text = snapshot?;
+        let theme = match selected_file.as_ref().map_err(Clone::clone)? {
+            Some((path, declaration)) => Some(PaletteSnapshot {
+                text: read_text(path)?,
+                path: path.clone(),
+                declaration: declaration.clone(),
+            }),
+            None => None,
+        };
+        Ok(Snapshot { text, theme })
+    };
+    loop {
+        let snapshot = read_snapshot();
         if edits.observed.as_ref() != Some(&snapshot) {
             updates.lock().unwrap_or_else(|p| p.into_inner()).take();
         }
         if let Some(source) = edits.observe(snapshot, Instant::now(), options.debounce, force) {
-            let result = source.and_then(|snapshot| {
-                let document = parse(&path.display().to_string(), &snapshot.text)?;
-                application.reload_document(document)
-            });
-            *updates.lock().unwrap_or_else(|p| p.into_inner()) = Some(result);
+            let (result, palette_matches) = match source {
+                Ok(snapshot) => {
+                    let result = parse(&path.display().to_string(), &snapshot.text)
+                        .and_then(|document| application.reload_document(document));
+                    let matches = snapshot.theme.is_none_or(|theme| theme.matches(&result));
+                    (result, matches)
+                }
+                Err(error) => (Err(error), true),
+            };
+            let current = read_snapshot();
+            let stale = !palette_matches || edits.observed.as_ref() != Some(&current);
+            if stale {
+                edits.restart(current, Instant::now());
+            }
+            *updates.lock().unwrap_or_else(|p| p.into_inner()) = (!stale).then_some(result);
         }
-        match options.poll_interval {
+        // A manual-only watcher still owes a result for an interrupted request.
+        let interval = options
+            .poll_interval
+            .or_else(|| edits.changed.map(|_| options.debounce));
+        match interval {
             Some(interval) => match requests.recv_timeout(interval) {
                 Ok(()) => force = true,
                 Err(mpsc::RecvTimeoutError::Timeout) => force = false,
@@ -224,6 +271,11 @@ impl<T> Default for Edits<T> {
     }
 }
 impl<T: Clone + PartialEq> Edits<T> {
+    fn restart(&mut self, snapshot: Result<T, Error>, now: Instant) {
+        self.observed = Some(snapshot);
+        self.changed = Some(now);
+    }
+
     fn observe(
         &mut self,
         snapshot: Result<T, Error>,
@@ -232,8 +284,7 @@ impl<T: Clone + PartialEq> Edits<T> {
         force: bool,
     ) -> Option<Result<T, Error>> {
         if self.observed.as_ref() != Some(&snapshot) {
-            self.observed = Some(snapshot);
-            self.changed = Some(now);
+            self.restart(snapshot, now);
         }
         if force
             || self
@@ -251,6 +302,103 @@ impl<T: Clone + PartialEq> Edits<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::layout::{PaneCatalog, SettingsContract};
+    use std::{fs, path::Path};
+
+    fn application(settings: SettingsContract) -> ApplicationDefinition {
+        ApplicationDefinition::new(PaneCatalog::new(vec![]).unwrap(), vec![])
+            .with_app_settings(settings)
+    }
+
+    fn first_check(path: &Path, app: &ApplicationDefinition) -> Option<Result<Reload, Error>> {
+        // Disconnect before starting so the worker exits at its first wait.
+        let (_, requests) = mpsc::channel();
+        let updates = Mailbox::default();
+        watch(path, app, WatchOptions::default(), requests, &updates);
+        updates.lock().unwrap().take()
+    }
+
+    #[test]
+    fn palette_change_during_validation_discards_the_resolved_theme() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ui.myr");
+        let palette = dir.path().join("dusk.json5");
+        fs::write(
+            &path,
+            "app {theme:'dusk', themes:{dusk:{file:'dusk.json5'}}}",
+        )
+        .unwrap();
+        fs::write(&palette, "{base:'slate'}").unwrap();
+        let settings = SettingsContract::new(Default::default(), move |_| {
+            fs::write(&palette, "{base:'paper'}").unwrap();
+            Ok(())
+        });
+
+        let app = application(settings);
+        assert!(first_check(&path, &app).is_none());
+        let reload = first_check(&path, &app).unwrap().unwrap();
+        assert_eq!(
+            reload.configuration.app().theme.value,
+            crate::theme::BuiltinTheme::Paper.palette()
+        );
+
+        fs::write(dir.path().join("dusk.json5"), "{base:'unknown'}").unwrap();
+        let error = first_check(&path, &app).unwrap().unwrap_err();
+        assert!(error.source.name.ends_with("dusk.json5"));
+    }
+
+    #[test]
+    fn config_change_during_validation_discards_the_obsolete_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ui.myr");
+        fs::write(&path, "app {invalid:true}").unwrap();
+        let target = path.clone();
+        let settings = SettingsContract::new(Default::default(), move |values| {
+            if values.optional("invalid").is_some() {
+                fs::write(&target, "app {}").unwrap();
+                return Err(values.error("Invalid setting"));
+            }
+            Ok(())
+        });
+
+        let app = application(settings);
+        assert!(first_check(&path, &app).is_none());
+        let reload = first_check(&path, &app).unwrap().unwrap();
+        assert_eq!(reload.document.text, "app {}");
+    }
+
+    #[test]
+    fn manual_only_watcher_retries_an_interrupted_read_with_zero_debounce() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ui.myr");
+        fs::write(&path, "app {replace:true}").unwrap();
+        let target = path.clone();
+        let settings = SettingsContract::new(Default::default(), move |values| {
+            if values.optional("replace").is_some() {
+                fs::write(&target, "app {theme:'paper'}").unwrap();
+            }
+            Ok(())
+        });
+        let options = WatchOptions {
+            poll_interval: None,
+            debounce: Duration::ZERO,
+            ..WatchOptions::default()
+        };
+        let mut watcher = ConfigWatcher::spawn(path, application(settings), options).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let reload = loop {
+            if let Some(update) = watcher.take_update() {
+                break update.unwrap();
+            }
+            assert!(
+                Instant::now() < deadline,
+                "No retry after the config changed"
+            );
+            thread::yield_now();
+        };
+        assert_eq!(reload.configuration.app().theme_name.value, "paper");
+    }
+
     #[test]
     fn partial_writes_are_debounced_and_manual_reload_can_retry_unchanged_text() {
         let mut edits = Edits::<String>::default();
