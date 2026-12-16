@@ -244,7 +244,7 @@ fn app_catalog_metadata_validates_and_explains_effective_values() {
 }
 
 #[test]
-fn floating_catalog_round_trip_retains_presentation_and_rejects_older_versions() {
+fn floating_catalog_round_trip_retains_presentation_and_rejects_unsupported_versions() {
     let mut catalog = catalog();
     let mut notes = catalog.panes[0].clone();
     notes.definition.name = "notes".to_owned().into();
@@ -275,19 +275,27 @@ fn flat_catalogs_round_trip_and_reject_obsolete_geometry() {
     decoded
         .resolve(&parse("user.myr", "screen home {title:'Mine'}").unwrap())
         .unwrap();
-    for version in [4, 5] {
-        let mut older = catalog.clone();
-        older.version = version;
-        assert!(older.validate().unwrap_err().message.contains("Re-export"));
+    for version in [4, 5, 7] {
+        let mut unsupported = catalog.clone();
+        unsupported.version = version;
+        assert!(
+            unsupported
+                .validate()
+                .unwrap_err()
+                .message
+                .contains("Re-export")
+        );
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("old.json");
-        std::fs::write(&path, serde_json::to_string(&older).unwrap()).unwrap();
+        let path = dir.path().join("incompatible.json");
+        let bytes = serde_json::to_vec(&unsupported).unwrap();
+        std::fs::write(&path, &bytes).unwrap();
         assert!(
             Catalog::read(&path)
                 .unwrap_err()
                 .message
                 .contains("Re-export")
         );
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
     }
     for field in ["sizing", "groups"] {
         let mut value: serde_json::Value = serde_json::from_str(&json).unwrap();

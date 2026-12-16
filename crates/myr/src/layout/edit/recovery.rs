@@ -449,6 +449,42 @@ mod tests {
     }
 
     #[test]
+    fn legacy_lock_survives_reopen_and_discard_with_or_without_a_draft() {
+        let app = super::super::tests::application();
+        let dir = buffer::temporary().unwrap();
+        let destination = dir.path().join("user.myr");
+        let recovery = buffer::temporary().unwrap();
+        let root = recovery.path();
+        let lock = root.join("session.lock");
+        let draft = root.join("ui.myr");
+        let state = root.join("state.json");
+        fs::write(&lock, []).unwrap();
+        let open =
+            || app.prepare_recoverable_buffer(&destination, EditScope::Application, None, root);
+        let mut editor = ConfigEditor::with_recovery(root);
+        assert!(open().is_err());
+        assert!(editor.discard().is_err());
+        assert!(!draft.exists() && !state.exists());
+        assert!(fs::read(&lock).unwrap().is_empty());
+
+        let text = "app {startScreen:'Overview'}";
+        let metadata = serde_json::json!({
+            "version": 1, "destination": destination, "scope": EditScope::Application,
+            "original": null, "synced": text, "repair": false, "pending": null,
+        });
+        let bytes = serde_json::to_vec(&metadata).unwrap();
+        fs::write(&state, &bytes).unwrap();
+        fs::write(&draft, text).unwrap();
+        assert_eq!(editor.recovery_path(), None);
+        assert!(open().unwrap_err().message.contains("Copy ui.myr"));
+        assert!(editor.discard().is_err());
+        assert!(fs::read(&lock).unwrap().is_empty());
+        assert_eq!(fs::read(&state).unwrap(), bytes);
+        assert_eq!(fs::read_to_string(&draft).unwrap(), text);
+        assert!(!destination.exists());
+    }
+
+    #[test]
     fn malformed_foreign_and_orphaned_drafts_survive_reopen_and_discard() {
         let app = super::super::tests::application();
         let dir = tempfile::tempdir().unwrap();
@@ -471,7 +507,10 @@ mod tests {
         foreign.owner.push('x');
         let mut overlap: Metadata = serde_json::from_slice(&original).unwrap();
         overlap.destination = path.clone();
+        let mut future: Metadata = serde_json::from_slice(&original).unwrap();
+        future.version = 3;
         for bytes in [
+            serde_json::to_vec(&future).unwrap(),
             b"{".to_vec(),
             serde_json::to_vec(&foreign).unwrap(),
             serde_json::to_vec(&overlap).unwrap(),
