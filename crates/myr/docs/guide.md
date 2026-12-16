@@ -22,17 +22,17 @@ choose the concepts and interactions you need.
 
 ## Build an interaction
 
-| Task | Guide | Example source |
-| --- | --- | --- |
-| Build a modal form with a `.myr` layout | [First app](getting-started.md) | [starter](../examples/starter/main.rs) |
-| Display and sort records | [Tables](reference/tables.md) | [playground](../examples/playground/main.rs) |
-| Explore incoming and outgoing hierarchies | [Flow diagrams](reference/flow.md) | [flow](../examples/flow.rs) |
-| Edit several selected records | [Batch editing](recipes/batch-editing.md) | `Form::changes` + `FormSession` |
-| Add keyboard, mouse, or form input | [Interaction](reference/interaction.md) | [playground](../examples/playground/main.rs) |
-| Add help, commands, logs, or history | [Utility panes](reference/utility-panes.md) | [layout](../examples/layout/main.rs) |
-| Load and save without blocking | [Background work](concepts/background-work.md) | [background](../examples/background/main.rs) |
-| Share data across panes and screens | [Shared queries](concepts/background-work.md#share-a-query-between-views) | [shared-data](../examples/shared-data/main.rs) |
-| Open an external editor | [Editor hosts](recipes/external-editors.md) | [layout](../examples/layout/main.rs) |
+| Task | Guide · Example source |
+| --- | --- |
+| Build a modal form with a `.myr` layout | [First app](getting-started.md) · [starter](../examples/starter/main.rs) |
+| Display and sort records | [Tables](reference/tables.md) · [playground](../examples/playground/main.rs) |
+| Explore incoming and outgoing hierarchies | [Flow diagrams](reference/flow.md) · [flow](../examples/flow.rs) |
+| Edit several selected records | [Batch editing](recipes/batch-editing.md) · `Form::changes` + `FormSession` |
+| Add keyboard, mouse, or form input | [Interaction](reference/interaction.md) · [playground](../examples/playground/main.rs) |
+| Add help, commands, logs, or history | [Utility panes](reference/utility-panes.md) · [layout](../examples/layout/main.rs) |
+| Load and save without blocking | [Background work](concepts/background-work.md) · [background](../examples/background/main.rs) |
+| Share data across panes and screens | [Shared queries](concepts/background-work.md#share-a-query-between-views) · [shared-data](../examples/shared-data/main.rs) |
+| Open an external editor | [Editor hosts](recipes/external-editors.md) · [layout](../examples/layout/main.rs) |
 
 [Route pointer input and copy selections](recipes/pointer-tables.md) shows how two tables share a screen while keeping independent focus, marks and filters.
 

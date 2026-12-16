@@ -4,11 +4,14 @@
 
 ## Real terminal captures
 
-| Image | Runnable example | Terminal size |
+| Image | Example | Size |
 | --- | --- | --- |
 | `showcase.png` | API workbench (`showcase`) | 100 × 38 |
 | `starter.png` | Modal profile editor (`starter`) | 60 × 14 |
-| `playground.png`, `help.png` | `playground --rows 24` | 120 × 34 |
+| `playground.png` and `help.png` | `playground` | 120 × 34 |
+
+Terminal sizes are in columns × rows. The driver runs `playground --rows 24`
+to capture both the playground and its help view.
 
 Use the prebuilt examples from the [terminal checks](../testing.md) in the
 development shell. Run from the repository root. The driver prints each

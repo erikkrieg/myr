@@ -95,24 +95,26 @@ Both source palettes use the MIT license; see the
 
 ## Where each color is used
 
-| Configuration key | Concrete UI example | Rust access |
-| --- | --- | --- |
-| `text` | A record's name or the value typed into an input | `palette.text`; `Role::Text` inherits the base foreground |
-| `background` | The surface behind a pane's content, including floating panes | `palette.background`; `Theme::base_style()` |
-| `muted` | A command description, field label or unfocused pane border | `palette.muted`; `Role::Muted` adds dim |
-| `accent` | The focused pane's border/title, a `:` prompt or scroll thumb | `palette.accent`; `Role::Accent` |
-| `accent2` | An app-selected category or series | `palette.accent2`; `Role::Accent2` |
-| `accent3` | Another category or identity | `palette.accent3`; `Role::Accent3` |
-| `accent4` | A fourth accent for app-defined emphasis | `palette.accent4`; `Role::Accent4` |
-| `positive` | A **Saved** result or a value with positive meaning | `palette.positive`; `Role::Positive` |
-| `negative` | A **Failed** result or a value with negative meaning | `palette.negative`; `Role::Negative` |
-| `warning` | A retry warning or an incomplete result needing attention | `palette.warning`; `Role::Warning` |
-| `busy` | The spinner beside **Loading** or **Saving** | `palette.busy`; `Role::Busy` |
-| `focus` | The background behind the selected table row or select option | `palette.focus`; `Theme::cursor()` |
-| `codeKey` | `name` in `{ name: 'Ada' }` | `palette.code_key`; `Role::CodeKey` |
-| `codeString` | `'Ada'` in `{ name: 'Ada' }` | `palette.code_string`; `Role::CodeString` |
-| `codeNumber` | `42` in `{ count: 42 }` | `palette.code_number`; `Role::CodeNumber` |
-| `codeLiteral` | `true`, `false` or `null` in JSON5 content | `palette.code_literal`; `Role::CodeLiteral` |
+Match the setting to its Rust field and the role or method that uses it.
+
+| Key | In the UI and in Rust |
+| --- | --- |
+| `text` | A record's name or the value typed into an input. `palette.text` · `Role::Text` inherits the base foreground |
+| `background` | The surface behind a pane's content, including floating panes. `palette.background` · `Theme::base_style()` |
+| `muted` | A command description, field label or unfocused pane border. `palette.muted` · `Role::Muted` adds dim |
+| `accent` | The focused pane's border/title, a `:` prompt or scroll thumb. `palette.accent` · `Role::Accent` |
+| `accent2` | An app-selected category or series. `palette.accent2` · `Role::Accent2` |
+| `accent3` | Another category or identity. `palette.accent3` · `Role::Accent3` |
+| `accent4` | A fourth accent for app-defined emphasis. `palette.accent4` · `Role::Accent4` |
+| `positive` | A **Saved** result or a value with positive meaning. `palette.positive` · `Role::Positive` |
+| `negative` | A **Failed** result or a value with negative meaning. `palette.negative` · `Role::Negative` |
+| `warning` | A retry warning or an incomplete result needing attention. `palette.warning` · `Role::Warning` |
+| `busy` | The spinner beside **Loading** or **Saving**. `palette.busy` · `Role::Busy` |
+| `focus` | The background behind the selected table row or select option. `palette.focus` · `Theme::cursor()` |
+| `codeKey` | `name` in `{ name: 'Ada' }`. `palette.code_key` · `Role::CodeKey` |
+| `codeString` | `'Ada'` in `{ name: 'Ada' }`. `palette.code_string` · `Role::CodeString` |
+| `codeNumber` | `42` in `{ count: 42 }`. `palette.code_number` · `Role::CodeNumber` |
+| `codeLiteral` | `true`, `false` or `null` in JSON5 content. `palette.code_literal` · `Role::CodeLiteral` |
 
 The four code roles require the `json5` feature. Comments and punctuation use
 `Muted`; they do not have separate palette colors. These roles style Myr's JSON5
@@ -120,84 +122,128 @@ viewer. Your editor's own colorscheme controls [Neovim highlighting](../../../..
 
 ## Exact values
 
-Names below are ANSI colors; `default` means the terminal's default for that
-foreground/background channel. Each column is a complete palette before overrides.
-A custom theme inherits omitted colors from its built-in `base` (default: `terminal`).
+Named colors use the terminal’s ANSI palette. `default` uses the terminal’s
+own foreground or background. Each column shows a built-in palette before
+overrides. Custom themes inherit omitted colors from their `base`, which
+defaults to `terminal`.
+
+The tables abbreviate `catppuccin-mocha` to **Mocha** and `catppuccin-latte`
+to **Latte**. Use the full names in settings.
 
 <!-- Generated region and palettes.svg: crates/myr-layout/examples/palette_docs.rs. -->
 <!-- BEGIN GENERATED PALETTE VALUES -->
 
-| Key | `terminal` | `lavender` | `slate` | `paper` |
-| --- | --- | --- | --- | --- |
-| `text` | `default` | `#e6e0f0` | `#e1e9f2` | `#292b38` |
-| `background` | `default` | `#181622` | `#17212d` | `#f5f1e9` |
-| `muted` | `default` | `#c1b7d0` | `#afbfce` | `#626273` |
-| `accent` | `magenta` | `#f080cb` | `#75c8e7` | `#6e43a3` |
-| `accent2` | `blue` | `#b9a0f3` | `#8aaff1` | `#315ea8` |
-| `accent3` | `cyan` | `#7edbd0` | `#c8aceb` | `#146b65` |
-| `accent4` | `yellow` | `#efc68d` | `#e9b38c` | `#94451e` |
-| `positive` | `green` | `#7cdda4` | `#8bd6ab` | `#226b42` |
-| `negative` | `red` | `#ff8292` | `#f18c9c` | `#b22d49` |
-| `warning` | `yellow` | `#f2cd86` | `#edc78d` | `#895700` |
-| `busy` | `blue` | `#b9a0f3` | `#75c8e7` | `#6e43a3` |
-| `focus` | `#2b273f` | `#353047` | `#2c4054` | `#ded7eb` |
-| `codeKey` | `cyan` | `#a1dce6` | `#75c8e7` | `#226375` |
-| `codeString` | `green` | `#9bd8ad` | `#8bd6ab` | `#35632f` |
-| `codeNumber` | `yellow` | `#eac28a` | `#edc78d` | `#85511f` |
-| `codeLiteral` | `magenta` | `#d7a6ef` | `#c8aceb` | `#804c9f` |
+| Key | terminal | lavender |
+| --- | --- | --- |
+| `text` | `default` | `#e6e0f0` |
+| `background` | `default` | `#181622` |
+| `muted` | `default` | `#c1b7d0` |
+| `accent` | `magenta` | `#f080cb` |
+| `accent2` | `blue` | `#b9a0f3` |
+| `accent3` | `cyan` | `#7edbd0` |
+| `accent4` | `yellow` | `#efc68d` |
+| `positive` | `green` | `#7cdda4` |
+| `negative` | `red` | `#ff8292` |
+| `warning` | `yellow` | `#f2cd86` |
+| `busy` | `blue` | `#b9a0f3` |
+| `focus` | `#2b273f` | `#353047` |
+| `codeKey` | `cyan` | `#a1dce6` |
+| `codeString` | `green` | `#9bd8ad` |
+| `codeNumber` | `yellow` | `#eac28a` |
+| `codeLiteral` | `magenta` | `#d7a6ef` |
 
-| Key | `catppuccin-mocha` | `catppuccin-latte` | `dracula` |
-| --- | --- | --- | --- |
-| `text` | `#cdd6f4` | `#4c4f69` | `#f8f8f2` |
-| `background` | `#1e1e2e` | `#eff1f5` | `#282a36` |
-| `muted` | `#a6adc8` | `#5c5f77` | `#f8f8f2` |
-| `accent` | `#cba6f7` | `#7e29ee` | `#bd93f9` |
-| `accent2` | `#89b4fa` | `#0a54e8` | `#8be9fd` |
-| `accent3` | `#94e2d5` | `#116c72` | `#ff79c6` |
-| `accent4` | `#fab387` | `#ab3f01` | `#ffb86c` |
-| `positive` | `#a6e3a1` | `#2d701e` | `#50fa7b` |
-| `negative` | `#f38ba8` | `#c30e35` | `#ff5555` |
-| `warning` | `#f9e2af` | `#895712` | `#f1fa8c` |
-| `busy` | `#b4befe` | `#7e29ee` | `#8be9fd` |
-| `focus` | `#313244` | `#dce0e8` | `#353747` |
-| `codeKey` | `#89b4fa` | `#0a54e8` | `#8be9fd` |
-| `codeString` | `#a6e3a1` | `#2d701e` | `#f1fa8c` |
-| `codeNumber` | `#fab387` | `#ab3f01` | `#ffb86c` |
-| `codeLiteral` | `#cba6f7` | `#7e29ee` | `#bd93f9` |
+| Key | slate | paper |
+| --- | --- | --- |
+| `text` | `#e1e9f2` | `#292b38` |
+| `background` | `#17212d` | `#f5f1e9` |
+| `muted` | `#afbfce` | `#626273` |
+| `accent` | `#75c8e7` | `#6e43a3` |
+| `accent2` | `#8aaff1` | `#315ea8` |
+| `accent3` | `#c8aceb` | `#146b65` |
+| `accent4` | `#e9b38c` | `#94451e` |
+| `positive` | `#8bd6ab` | `#226b42` |
+| `negative` | `#f18c9c` | `#b22d49` |
+| `warning` | `#edc78d` | `#895700` |
+| `busy` | `#75c8e7` | `#6e43a3` |
+| `focus` | `#2c4054` | `#ded7eb` |
+| `codeKey` | `#75c8e7` | `#226375` |
+| `codeString` | `#8bd6ab` | `#35632f` |
+| `codeNumber` | `#edc78d` | `#85511f` |
+| `codeLiteral` | `#c8aceb` | `#804c9f` |
+
+| Key | Mocha | Latte |
+| --- | --- | --- |
+| `text` | `#cdd6f4` | `#4c4f69` |
+| `background` | `#1e1e2e` | `#eff1f5` |
+| `muted` | `#a6adc8` | `#5c5f77` |
+| `accent` | `#cba6f7` | `#7e29ee` |
+| `accent2` | `#89b4fa` | `#0a54e8` |
+| `accent3` | `#94e2d5` | `#116c72` |
+| `accent4` | `#fab387` | `#ab3f01` |
+| `positive` | `#a6e3a1` | `#2d701e` |
+| `negative` | `#f38ba8` | `#c30e35` |
+| `warning` | `#f9e2af` | `#895712` |
+| `busy` | `#b4befe` | `#7e29ee` |
+| `focus` | `#313244` | `#dce0e8` |
+| `codeKey` | `#89b4fa` | `#0a54e8` |
+| `codeString` | `#a6e3a1` | `#2d701e` |
+| `codeNumber` | `#fab387` | `#ab3f01` |
+| `codeLiteral` | `#cba6f7` | `#7e29ee` |
+
+| Key | dracula |
+| --- | --- |
+| `text` | `#f8f8f2` |
+| `background` | `#282a36` |
+| `muted` | `#f8f8f2` |
+| `accent` | `#bd93f9` |
+| `accent2` | `#8be9fd` |
+| `accent3` | `#ff79c6` |
+| `accent4` | `#ffb86c` |
+| `positive` | `#50fa7b` |
+| `negative` | `#ff5555` |
+| `warning` | `#f1fa8c` |
+| `busy` | `#8be9fd` |
+| `focus` | `#353747` |
+| `codeKey` | `#8be9fd` |
+| `codeString` | `#f1fa8c` |
+| `codeNumber` | `#ffb86c` |
+| `codeLiteral` | `#bd93f9` |
 
 <details>
 <summary>Measured accent contrast</summary>
 
-| Theme | Accent | Normal background | Selected background |
+The Base column uses the normal background. Focus uses the selected row’s background. Terminal colors depend on the user’s palette.
+
+| Theme | Key | Base | Focus |
 | --- | --- | --- | --- |
-| `terminal` | `accent` | Terminal-defined | Terminal-defined |
-| `terminal` | `accent2` | Terminal-defined | Terminal-defined |
-| `terminal` | `accent3` | Terminal-defined | Terminal-defined |
-| `terminal` | `accent4` | Terminal-defined | Terminal-defined |
-| `lavender` | `accent` | 7.36:1 | 5.20:1 |
-| `lavender` | `accent2` | 7.98:1 | 5.64:1 |
-| `lavender` | `accent3` | 10.99:1 | 7.77:1 |
-| `lavender` | `accent4` | 11.16:1 | 7.89:1 |
-| `slate` | `accent` | 8.65:1 | 5.68:1 |
-| `slate` | `accent2` | 7.34:1 | 4.82:1 |
-| `slate` | `accent3` | 8.17:1 | 5.36:1 |
-| `slate` | `accent4` | 8.74:1 | 5.74:1 |
-| `paper` | `accent` | 6.22:1 | 5.02:1 |
-| `paper` | `accent2` | 5.65:1 | 4.56:1 |
-| `paper` | `accent3` | 5.61:1 | 4.52:1 |
-| `paper` | `accent4` | 5.96:1 | 4.80:1 |
-| `catppuccin-mocha` | `accent` | 8.07:1 | 6.19:1 |
-| `catppuccin-mocha` | `accent2` | 7.79:1 | 5.97:1 |
-| `catppuccin-mocha` | `accent3` | 11.01:1 | 8.44:1 |
-| `catppuccin-mocha` | `accent4` | 9.27:1 | 7.10:1 |
-| `catppuccin-latte` | `accent` | 5.40:1 | 4.62:1 |
-| `catppuccin-latte` | `accent2` | 5.39:1 | 4.61:1 |
-| `catppuccin-latte` | `accent3` | 5.44:1 | 4.65:1 |
-| `catppuccin-latte` | `accent4` | 5.39:1 | 4.61:1 |
-| `dracula` | `accent` | 5.90:1 | 4.87:1 |
-| `dracula` | `accent2` | 10.29:1 | 8.48:1 |
-| `dracula` | `accent3` | 5.97:1 | 4.92:1 |
-| `dracula` | `accent4` | 8.36:1 | 6.89:1 |
+| terminal | `accent` | Varies | Varies |
+| terminal | `accent2` | Varies | Varies |
+| terminal | `accent3` | Varies | Varies |
+| terminal | `accent4` | Varies | Varies |
+| lavender | `accent` | 7.36:1 | 5.20:1 |
+| lavender | `accent2` | 7.98:1 | 5.64:1 |
+| lavender | `accent3` | 10.99:1 | 7.77:1 |
+| lavender | `accent4` | 11.16:1 | 7.89:1 |
+| slate | `accent` | 8.65:1 | 5.68:1 |
+| slate | `accent2` | 7.34:1 | 4.82:1 |
+| slate | `accent3` | 8.17:1 | 5.36:1 |
+| slate | `accent4` | 8.74:1 | 5.74:1 |
+| paper | `accent` | 6.22:1 | 5.02:1 |
+| paper | `accent2` | 5.65:1 | 4.56:1 |
+| paper | `accent3` | 5.61:1 | 4.52:1 |
+| paper | `accent4` | 5.96:1 | 4.80:1 |
+| Mocha | `accent` | 8.07:1 | 6.19:1 |
+| Mocha | `accent2` | 7.79:1 | 5.97:1 |
+| Mocha | `accent3` | 11.01:1 | 8.44:1 |
+| Mocha | `accent4` | 9.27:1 | 7.10:1 |
+| Latte | `accent` | 5.40:1 | 4.62:1 |
+| Latte | `accent2` | 5.39:1 | 4.61:1 |
+| Latte | `accent3` | 5.44:1 | 4.65:1 |
+| Latte | `accent4` | 5.39:1 | 4.61:1 |
+| dracula | `accent` | 5.90:1 | 4.87:1 |
+| dracula | `accent2` | 10.29:1 | 8.48:1 |
+| dracula | `accent3` | 5.97:1 | 4.92:1 |
+| dracula | `accent4` | 8.36:1 | 6.89:1 |
 
 </details>
 
@@ -205,12 +251,12 @@ A custom theme inherits omitted colors from its built-in `base` (default: `termi
 
 ## Accepted color values
 
-| Value | Example | Meaning |
-| --- | --- | --- |
-| Six-digit RGB hex | `'#e7a0d6'` | Explicit red, green and blue channels |
-| ANSI name | `'magenta'` | One of the terminal's named colors |
-| Terminal default | `'default'` | Inherit the terminal foreground/background |
-| Integer from 0 to 255 | `177` or `0xb1` | Indexed terminal color |
+| Example | Accepted value |
+| --- | --- |
+| `'#e7a0d6'` | Six hexadecimal digits specifying red, green and blue |
+| `'magenta'` | A named ANSI color |
+| `'default'` | The terminal’s default foreground or background |
+| `177` or `0xb1` | A color index from 0 to 255 |
 
 ANSI names are case-sensitive: `black`, `red`, `green`, `yellow`, `blue`,
 `magenta`, `cyan`, `gray`, `darkGray`, `lightRed`, `lightGreen`, `lightYellow`,

@@ -173,13 +173,14 @@ See [how the app owns shared queries](concepts/background-work.md#share-a-query-
 
 ## Try configuration and periods
 
-| Example | Run | Try |
-| --- | --- | --- |
-| Live layout | `nix run "$MYR_FLAKE#demo-layout"` | `:panes`, `:editAppConfig`, `:editScreenConfig`, `:reloadConfig`, `:configErrors` |
-| Period picker | `nix run "$MYR_FLAKE#demo-playground"` | `:period`; presets use the shared select |
-| Large table | `nix run "$MYR_FLAKE#demo-playground" -- --rows 10000` | Scroll and filter cached rows |
-| Empty table | `nix run "$MYR_FLAKE#demo-playground" -- --rows 0` | Empty state and controls |
-| Monochrome | `nix run "$MYR_FLAKE#demo-playground" -- --no-color` | Bold/dim hierarchy and focus fallback |
+### Live layout
+
+```sh
+nix run "$MYR_FLAKE#demo-layout"
+```
+
+Try `:panes`, `:editAppConfig`, `:editScreenConfig`, `:reloadConfig` and
+`:configErrors`.
 
 The layout demo reads `myr-demo.myr` in your working directory; use
 `--user-config /path/to/ui.myr` for another location. App defaults are embedded.
@@ -197,8 +198,37 @@ table below 14 rows. The smallest table fits at 30 × 8. Use `:panes` to
 open omitted panes and `:editScreenConfig` to inspect the grids. Resizing
 retains filters and note drafts. [Grid reference →](layout.md#grids)
 
+### Period picker
+
+```sh
+nix run "$MYR_FLAKE#demo-playground"
+```
+
+Open the picker with `:period`. Its presets use the shared select.
+
 The period demo uses a fixed calendar reference of 2026-09-18. Apply or `:wq` saves
 and closes; `:w` applies while keeping the picker open.
+
+### Table size and color
+
+**Large table.** Scroll through the cached rows and filter them.
+
+```sh
+nix run "$MYR_FLAKE#demo-playground" -- --rows 10000
+```
+
+**Empty table.** Inspect the empty state and try the controls.
+
+```sh
+nix run "$MYR_FLAKE#demo-playground" -- --rows 0
+```
+
+**Monochrome.** Look for the bold and dim text that shows the visual hierarchy.
+Check how the demo indicates focus without color.
+
+```sh
+nix run "$MYR_FLAKE#demo-playground" -- --no-color
+```
 
 **Changing the examples themselves?** See [contributing](../../../docs/contributing.md)
 for checkout commands and focused checks.

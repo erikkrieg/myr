@@ -144,13 +144,14 @@ Continue with [input routing](../recipes/input-routing.md) to trace a key from
 the focused widget to the host. For a second screen, follow
 [configured navigation and history](../concepts/navigation.md#coordinate-configured-screens).
 
-In the separate `myr-apps` repository, start at the path shown for each app.
+Start at each app's source file in the separate `myr-apps` repository. The links
+open the Myr code that supports each interaction.
 
-| App and source file | What to trace | What Myr supplies |
-| --- | --- | --- |
-| Files · `apps/files/src/main.rs` | Open a directory and go back | [Retained visits](../../src/screen.rs) |
-| Todo · `apps/todo/src/main.rs` | Open one task or edit marked tasks | [Row selection](../../src/selection.rs) |
-| Monitor · `src/views.rs` | Follow a sample into a refreshed table | [Retained table state](../../src/table/session.rs) |
-| Myread · `apps/read/src/main.rs` | Follow a document link | [Route and history handling](../../src/screen.rs) |
-| Paint · `apps/paint/src/views.rs` | Follow a stroke outside the canvas | [Pointer capture](../../src/interaction/input_dispatch.rs) |
-| Sweeper · `apps/sweeper/src/main.rs` | Follow a key to a board action | [Key bindings](../../src/keys.rs) |
+| App | File and interaction to trace |
+| --- | --- |
+| Files | `apps/files/src/main.rs` · Open a directory and go back using [retained visits](../../src/screen.rs). |
+| Todo | `apps/todo/src/main.rs` · Follow [row selection](../../src/selection.rs) when opening one task or editing marked tasks. |
+| Monitor | `src/views.rs` · Follow a sample into a refreshed table and inspect [retained table state](../../src/table/session.rs). |
+| Myread | `apps/read/src/main.rs` · Follow a document link through [route and history handling](../../src/screen.rs). |
+| Paint | `apps/paint/src/views.rs` · Trace [pointer capture](../../src/interaction/input_dispatch.rs) as a stroke leaves the canvas. |
+| Sweeper | `apps/sweeper/src/main.rs` · Follow a key through [key bindings](../../src/keys.rs) to a board action. |

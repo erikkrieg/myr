@@ -100,13 +100,13 @@ Render with `Pane::with_widget(&mut disks)`, forward widget events, and include
 an in-pane sort chooser. The same controls work when the pane floats. Enabling
 `activate` makes Enter return the selected record ID for the app to interpret.
 
-| Option | Default | Effect |
-| --- | --- | --- |
-| `filtering` | `true` | Filter control, input and binding |
-| `sorting` | `true` | Sort control and chooser when the table has sortable columns |
-| `multi_select` | `true` | Marks and visual selection, including for copying rows |
-| `activate` | `false` | Row activation messages |
-| `filter_input` | `BottomBorder` | Placement of the filter input within the pane |
+| Option | Default behavior |
+| --- | --- |
+| `filtering` | `true` enables the filter control, input and binding |
+| `sorting` | `true` enables the sort control and chooser when the table has sortable columns |
+| `multi_select` | `true` enables marks and visual selection, including for copying rows |
+| `activate` | `false` suppresses row activation messages |
+| `filter_input` | `BottomBorder` places the filter input on the pane's bottom border |
 
 Selection is independent of activation or bulk editing. Set `multi_select: false`
 for a single-choice table; disabling it clears marks and leaves Visual mode.

@@ -54,15 +54,17 @@ floating pane changes its placement, not who owns that model.
 **Parent links describe where a screen belongs. History records where you went.**
 
 ```mermaid
-flowchart LR
+flowchart TB
+    accTitle: Record routes and visits
+    accDescr: Home opens Documents. Document 18 can open Document 19. Both documents return to Documents through the parent action.
     H[Home] -->|open| L[Documents]
     L -->|open| D[Document 18]
     D -.->|h: parent| L
     D -->|open related| R[Document 19]
     R -.->|h: parent| L
-    classDef root fill:#203647,color:#d8f5ff,stroke:#81d4fa
+    classDef collection fill:#203647,color:#d8f5ff,stroke:#81d4fa
     classDef record fill:#302744,color:#f3e7ff,stroke:#c4a7e7
-    class H,L root
+    class H,L collection
     class D,R record
 ```
 
@@ -104,6 +106,8 @@ custom widget does **not** automatically expose column configuration.
 
 ```mermaid
 sequenceDiagram
+    accTitle: Accepting the latest result
+    accDescr: The application requests data and keeps the old view visible. It checks the request ID before showing a result.
     participant W as Widget / view
     participant A as Application
     participant S as Service / worker

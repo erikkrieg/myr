@@ -44,11 +44,11 @@ impl Route for Destination {
 The app registers those definitions in a `ScreenCatalog`. It supplies parameter
 resolution, completion, titles, parent routes, and initial presentation state.
 
-| Identity | Example | Meaning |
-| --- | --- | --- |
-| Screen definition | `ScreenId("document")` | Which template to use |
-| Route | `Document { id: 18 }` | Which destination to open |
-| History entry | `HistoryEntryId` | Which retained visit to restore |
+| Identity | Example and use |
+| --- | --- |
+| Screen definition | `ScreenId("document")` names the template to use |
+| Route | `Document { id: 18 }` specifies the destination to open |
+| History entry | `HistoryEntryId` identifies the retained visit to restore |
 
 Use stable model IDs and all required context in routes. A title or filtered row
 index is not a reliable identity. History IDs are session-local, not bookmarks.
@@ -57,12 +57,14 @@ index is not a reliable identity. History IDs are session-local, not bookmarks.
 
 ```mermaid
 flowchart TB
+    accTitle: Two visits under one parent
+    accDescr: Documents is the parent of Document 18 and Document 19. Following a link from 18 to 19 changes history without changing the parent.
     L[Documents] --> A[Document 18]
     L --> B[Document 19]
     A -.->|open related| B
-    classDef root fill:#203647,color:#d8f5ff,stroke:#81d4fa
+    classDef collection fill:#203647,color:#d8f5ff,stroke:#81d4fa
     classDef record fill:#302744,color:#f3e7ff,stroke:#c4a7e7
-    class L root
+    class L collection
     class A,B record
 ```
 

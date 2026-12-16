@@ -22,6 +22,8 @@ result still belongs to the current request; your app runs workers and owns data
 
 ```mermaid
 sequenceDiagram
+    accTitle: A refresh through the event loop
+    accDescr: The app starts a request, shows retained data while the worker runs and accepts only a matching completion.
     participant V as View
     participant H as App event loop
     participant W as Worker
@@ -170,7 +172,9 @@ and summary over the same report. Their filters, selection, and scrolling stay
 local. Refresh from either pane reloads the report once and updates both.
 
 ```mermaid
-flowchart LR
+flowchart TB
+    accTitle: One result shared across views
+    accDescr: The app queries its service once. The table and summary present that result with independent view state. Edits carry a base revision.
     S[Application service: records and revisions] --> Q[App query: one shared result]
     Q --> T[Table: local selection and filter]
     Q --> M[Summary: local scroll]

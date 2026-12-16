@@ -37,12 +37,17 @@ host and setup closure so layout and focus are validated before navigation.
 
 ## State and validation
 
-| Entry point | Caller contract |
-| --- | --- |
-| `FormSession::new` | Supply the submit button's ID and shortcut. The host validates and saves. Mark the draft saved only after success. |
-| `TableSession::new` | Match picker and cell IDs. Initial focus follows sorting. Refresh with `replace_items` or `replace` to retain state. |
-| `SettingsContract::for_widget` | Register the concrete widget's decoder. `ApplicationDefinition::resolve` decodes merged options and rejects the whole candidate on error. |
-| `ConfigRuntime::load` | Invalid embedded defaults fail startup. A bad override reports an error and falls back to defaults. Failed reloads preserve the active configuration. |
+- `FormSession::new` takes the submit button's ID and shortcut. The host
+  validates and saves the draft, then marks it saved only after success.
+- `TableSession::new` requires matching picker and cell IDs. Initial focus
+  goes to the first row after sorting. Use `replace_items` or `replace` to
+  refresh the data and retain state.
+- `SettingsContract::for_widget` registers the concrete widget's decoder.
+  `ApplicationDefinition::resolve` decodes the merged options and rejects
+  the entire candidate configuration on error.
+- `ConfigRuntime::load` fails at startup if the embedded defaults are invalid.
+  A bad override at startup reports an error and falls back to the defaults.
+  Failed reloads leave the active configuration in place.
 
 Keep models and pending work in the host. Borrow retained widgets for drawing
 and dispatch. Validate widgets and stage focus and bindings before publishing

@@ -94,17 +94,17 @@ app {
 }
 ```
 
-| Key | Owner | Meaning |
-| --- | --- | --- |
-| `startScreen` | Myr | Exact screen name, or `null` to use the host's startup choice |
-| `theme` | Myr | Built-in or custom theme name; defaults to `terminal` |
-| `themes` | Myr | Named inline palettes or reusable JSON5 file references; see [Themes](recipes/themes.md) |
-| `floatingOverlay` | Myr | Boolean, default `false`; dims content behind the active floating pane |
-| `navigationKeys` | Myr | `hl` (default), `escapeEnter` or `shiftHjkl`; see [navigation controls](reference/interaction.md#choose-navigation-keys) |
-| All other keys | Application | Arbitrary JSON5, validated by the app's settings contract |
+| Myr key | Meaning |
+| --- | --- |
+| `startScreen` | Exact screen name, or `null` to use the host's startup choice |
+| `theme` | Built-in or custom theme name (default `terminal`) |
+| `themes` | [Named palettes](recipes/themes.md) defined inline or by reference to reusable JSON5 files |
+| `floatingOverlay` | Boolean (default `false`) that dims content behind the active floating pane when `true` |
+| `navigationKeys` | [Navigation controls](reference/interaction.md#choose-navigation-keys) set to `hl` (default), `escapeEnter` or `shiftHjkl` |
 
-`banner` is an example of an app-defined key, not a built-in Myr option. Application
-settings do not become pane or widget defaults.
+The app owns all other keys, including `banner` in this example. Their values
+can be any JSON5 that the app's settings contract accepts. Application settings
+do not become pane or widget defaults.
 
 **Priority:** Rust contract defaults → embedded `app` block → user `app` block.
 Objects merge recursively; arrays and scalars replace. Omission inherits. A missing
@@ -298,7 +298,9 @@ The screen inherits its existing layout because this declaration supplies no gri
 **Later layers win at each setting leaf.**
 
 ```mermaid
-flowchart LR
+flowchart TB
+    accTitle: Settings from lowest to highest priority
+    accDescr: App pane defaults come first, then app screen settings, user pane settings and user screen settings.
     A[App pane defaults] --> B[App screen settings]
     B --> C[User pane settings]
     C --> D[User screen settings]

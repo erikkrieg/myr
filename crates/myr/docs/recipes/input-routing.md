@@ -172,11 +172,11 @@ pane, keep its border focused and set `.active(context.mode != Mode::Pane)` on t
 `Pane`; `Presentation.active` provides the same distinction to configured panes.
 With `escapeEnter`, `Mode::Pane` represents **SCREEN · NORMAL**.
 
-| Profile | Focus and activation | Escape in a fixed pane |
+| Profile | Focus and keys | Escape in a fixed pane |
 | --- | --- | --- |
-| `hl` | Start in the widget. Standard bindings use `h` for parent and `l` or Enter for activation. | Widget cancellation, then host policy |
-| `escapeEnter` | Select with `hjkl` or arrows. Enter or Space enters the pane. Enter inside activates. | Cancel the active interaction first. From pane Normal, return to the screen. From the screen, request the parent. |
-| `shiftHjkl` | Start in the widget. In Normal mode, Shift+H/J/K/L moves left/down/up/right. | An Escape the widget leaves unhandled in Normal mode requests the parent. |
+| `hl` | Start in the widget. By default, use `h` for parent and `l` or Enter to activate. | Let the widget cancel first, then follow host policy. |
+| `escapeEnter` | Select with `hjkl` or arrows. Enter or Space enters the pane. Use Enter inside to activate. | Cancel the active interaction first. Pane Normal returns to the screen. Screen Normal requests the parent. |
+| `shiftHjkl` | Start in the widget. In Normal mode, Shift+H moves left, Shift+J down, Shift+K up and Shift+L right. | Request the parent if the widget ignores Escape in Normal mode. |
 
 The last two profiles respect `backToParent`. An explicit screen binding can
 claim Space. In a floating pane these profiles return an unconsumed Escape
@@ -302,20 +302,21 @@ require a host that supplies destinations.
 
 Use `TableWidget` for the complete table presentation. When an app combines table
 controls with report-specific controls, keep a `TableSession` and reuse the same
-policy through `TableOptions`:
+policy through `TableOptions`. Call these methods on your `options` value.
 
-| Method | Use |
-| --- | --- |
-| `options.bindings(&session, pane)` | Active bindings for dispatch, help and commands |
-| `options.hints(&session)` | Filter and sort labels for the app's control row |
-| `options.event(&mut session, event, now)` | Row/filter actions with disabled actions suppressed |
-| `SortPicker::new(pane, title, &session)` | Sort choices with the current order selected |
+- `bindings(&session, pane)` returns the active bindings for dispatch, help
+  and commands.
+- `hints(&session)` returns filter and sort labels for the app's control row.
+- `event(&mut session, event, now)` handles row and filter actions and
+  ignores disabled actions.
 
-`Action::Sort` is returned as ignored by `options.event`; the host opens the
-picker in its normal pane or overlay. `SortPicker::into_parts` provides a
-`ChoiceDialog` and `SortSelection`. Route the dialog normally, then pass its
-accepted index to `selection.apply(&mut session, index)`. This rejects stale
-choices after a schema change and preserves the query and marked rows.
+`options.event` ignores `Action::Sort`. Use
+`SortPicker::new(pane, title, &session)` to build the chooser with the current
+order selected. The host opens it in its normal pane or overlay.
+`SortPicker::into_parts` provides a `ChoiceDialog` and `SortSelection`.
+Route the dialog normally, then pass its accepted index to
+`selection.apply(&mut session, index)`. This rejects stale choices after a
+schema change and preserves the query and marked rows.
 
 Filter input placement remains independent: use `InputArea` with pane or screen
 scope. Custom controls own their hit rectangles. Application filters still query

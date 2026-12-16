@@ -19,6 +19,8 @@ Zellij/Rex host, or temporarily suspend the TUI and return afterward.
 
 ```mermaid
 flowchart TB
+    accTitle: Opening an editor
+    accDescr: An automatic request uses a supported floating host when available. Otherwise Myr suspends the terminal interface. The app receives the result after the editor closes.
     R[Editor request] --> H{Supported host available?}
     H -->|yes| F[One floating editor in existing tab/window]
     H -->|no| S[Suspend TUI and run editor]
@@ -66,13 +68,15 @@ permanent Neovim and LSP setup, see [editor installation](../../../../docs/neovi
 
 ## Connect the terminal hooks
 
-| Host hook / type | Responsibility |
+An `editor::Request` carries the command and the chosen open mode.
+Implement the editor hooks on `Application`.
+
+| Hook | Host action |
 | --- | --- |
-| `editor::Request` | Command plus chosen open mode |
-| `Application::take_editor_request` | Hand a request to the runtime |
-| `editor_finished` | Receive status; validate/apply according to app policy |
-| `editor_notice` | Present a fallback notice in the UI |
-| `take_terminal_command` | Legacy path that always suspends |
+| `take_editor_request` | Hand a pending request to the runtime |
+| `editor_finished` | Receive the exit status or error, then validate and apply edits according to app policy |
+| `editor_notice` | Show a fallback notice in the UI |
+| `take_terminal_command` | Run a command via the legacy path, which always suspends the TUI |
 
 During a floating edit, Myr continues drawing and ticking. Retain the originating
 view independently of current focus, and permit only one editor session at a time.

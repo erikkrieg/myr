@@ -50,10 +50,18 @@ fn xml(text: &str) -> String {
         .replace('"', "&quot;")
 }
 
+fn theme_label(theme: BuiltinTheme) -> &'static str {
+    match theme.name() {
+        "catppuccin-mocha" => "Mocha",
+        "catppuccin-latte" => "Latte",
+        name => name,
+    }
+}
+
 fn value_table(themes: &[BuiltinTheme]) -> String {
     let mut out = String::from("| Key |");
     for theme in themes {
-        write!(out, " `{}` |", theme.name()).unwrap();
+        write!(out, " {} |", theme_label(*theme)).unwrap();
     }
     out.push_str("\n| --- |");
     for _ in themes {
@@ -137,7 +145,7 @@ fn accent_illustration() -> String {
 
 fn contrast_table() -> String {
     let mut out = String::from(
-        "\n<details>\n<summary>Measured accent contrast</summary>\n\n| Theme | Accent | Normal background | Selected background |\n| --- | --- | --- | --- |\n",
+        "\n<details>\n<summary>Measured accent contrast</summary>\n\nThe Base column uses the normal background. Focus uses the selected row’s background. Terminal colors depend on the user’s palette.\n\n| Theme | Key | Base | Focus |\n| --- | --- | --- | --- |\n",
     );
     for theme in BuiltinTheme::ALL {
         let palette = theme.palette();
@@ -146,12 +154,12 @@ fn contrast_table() -> String {
                 color
                     .contrast_ratio(background)
                     .map(|ratio| format!("{ratio:.2}:1"))
-                    .unwrap_or_else(|| "Terminal-defined".into())
+                    .unwrap_or_else(|| "Varies".into())
             };
             writeln!(
                 out,
-                "| `{}` | `{key}` | {} | {} |",
-                theme.name(),
+                "| {} | `{key}` | {} | {} |",
+                theme_label(theme),
                 ratio(palette.background),
                 ratio(palette.focus)
             )
@@ -287,7 +295,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let updated = format!(
         "{before}{START}\n\n{}{END}{after}",
         BuiltinTheme::ALL
-            .chunks(4)
+            .chunks(2)
             .map(value_table)
             .collect::<Vec<_>>()
             .join("\n")

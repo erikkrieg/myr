@@ -97,13 +97,17 @@ It implements `Widget`; forward dispatched actions, text keys and paste events, 
 use `session.mode()` for the focused pane's input context. The host draws the filter
 input and opens its preferred sort picker.
 
-| Session API | Behavior |
-| --- | --- |
-| `event(Event::Action(Action::Filter, 1), now)` | Begin a draft. Escape restores the query, surviving cursor, marks and viewport |
-| `replace_items(table, items)` | Refresh the active and opening queries against one new search index |
-| `set_sort(choice.sort)` | Sort visible rows, preserving the current ID and marks |
-| `set_sorting_enabled(false)` | Hide sorting while retaining its choice and typed values for re-enabling |
-| `replace(table, picker, visible_ids)` | Apply fresh data or a host-specific filter projection without replacing interaction state |
+- `event(Event::Action(Action::Filter, 1), now)` starts a filter draft.
+  Escape restores the saved query, marks and viewport. It also restores
+  the cursor if its row still exists.
+- `replace_items(table, items)` builds one new search index and uses it to
+  refresh both the current query and the query saved when filtering began.
+- `set_sort(choice.sort)` sorts visible rows and preserves the current ID
+  and marks.
+- `set_sorting_enabled(false)` hides sorting controls and keeps the sort
+  choice and typed values for when you re-enable sorting.
+- `replace(table, picker, visible_ids)` applies fresh data or a
+  host-specific filter projection while retaining interaction state.
 
 The default matcher uses the picker's search text. Set
 `session.filtering = Filtering::Application` to update the query without local

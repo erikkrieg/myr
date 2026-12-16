@@ -17,11 +17,11 @@ Myr has one source repository and separate installation units:
 
 </details>
 
-| Consumer | Distribution | Contents |
+| For | Package | Contents |
 | --- | --- | --- |
-| Rust application | Pinned `myr` Git dependency | Framework and selected Cargo features |
-| Any LSP editor | `myr-lsp` executable | Shared language/model, no terminal runtime |
-| Neovim | Runtime directory, archive or private mirror | Syntax, filetype detection and standard LSP setup |
+| Rust app | Pinned `myr` Git dependency | Framework and selected Cargo features |
+| Any LSP editor | `myr-lsp` executable | Shared language tools and layout model, no terminal runtime |
+| Neovim | Runtime directory, archive or private mirror | Syntax highlighting, filetype detection and standard LSP setup |
 
 ## Server
 

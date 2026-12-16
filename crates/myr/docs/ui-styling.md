@@ -40,16 +40,17 @@ and spacing separate them. The default `terminal` theme uses ANSI colors with a
 See the [visual palette reference](reference/palettes.md) for swatches, exact values
 and usage examples for all 16 colors in every built-in theme.
 
-| Role | Rendering | Use |
+| Role | Style | Use |
 | --- | --- | --- |
 | `Text` | Theme foreground | Content and input values |
-| `Muted` | Theme muted color + dim | Supporting text, labels, metadata, rules |
+| `Muted` | Theme muted color plus dim | Supporting text, labels, metadata, rules |
 | `Strong` | Bold foreground | Headings, important values, totals |
-| `Keybind` | Bold foreground; clears inherited color/dim | Keys and exact-case mnemonics |
-| `Accent` | Accent color | Focused pane border/title, prompt marker, scroll thumb |
-| `Positive` / `Negative` | Positive / negative colors | Meaningful success/positive and error/negative values |
-| `Warning` | Warning color | Something requiring attention |
-| `Accent2` / `Accent3` / `Accent4` | Additional accent colors | App-defined categories, identities or chart series |
+| `Keybind` | Bold foreground, clearing inherited color and dimming | Keys and exact-case mnemonics |
+| `Accent` | Accent color | Focused pane borders and titles, prompt marker, scroll thumb |
+| `Positive` | Positive color | Success states and positive values |
+| `Negative` | Negative color | Errors and negative values |
+| `Warning` | Warning color | Conditions that need attention |
+| `Accent2` / `Accent3` / `Accent4` | Extra accent colors | App-defined categories, identities or chart series |
 | `Busy` | Busy color | Loading or saving spinner |
 
 Themes are shared across Myr applications. Custom widgets use the common palette;
@@ -194,13 +195,14 @@ Enable `json5`, then use `json5::highlight(source, theme)` for ordinary Ratatui 
 It is a tolerant lexer, not validation or formatting; cache lines until source or
 theme changes. Source spelling, whitespace, and incomplete drafts remain intact.
 
-| Role | Theme key | Monochrome |
+| Role | Theme key | No color |
 | --- | --- | --- |
 | `CodeKey` | `codeKey` | Bold |
 | `CodeString` | `codeString` | Normal |
 | `CodeNumber` | `codeNumber` | Normal |
 | `CodeLiteral` | `codeLiteral` | Bold |
-| Comments / punctuation | Muted | Dim |
+
+Comments and punctuation use the `Muted` role and appear dim in monochrome.
 
 For **editor** highlighting of whole `.myr` files, use [Neovim support](../../../docs/neovim.md).
 

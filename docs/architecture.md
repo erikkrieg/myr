@@ -18,6 +18,8 @@ an app's configuration without running its TUI or linking its widgets.
 
 ```mermaid
 flowchart TB
+    accTitle: How the workspace crates fit together
+    accDescr: Myr combines validated settings from source files and Rust declarations with an application model. The language server connects parsed source and an optional catalog to the editor.
     F[.myr source] --> L[myr-language: parse / format / source edits]
     L --> M[myr-layout: model / validate / merge]
     R[Rust declarations] --> M
@@ -38,15 +40,15 @@ flowchart TB
 
 ## Where to change something
 
-| Package / directory | Owns | Does not own |
-| --- | --- | --- |
-| [`myr-layout`](../crates/myr-layout) | Application settings, screens, pane references, grids, conditions, JSON5 values, provenance, layer resolution | Widgets, terminal rendering, callbacks, I/O |
-| [`myr-language`](../crates/myr-language) | Parsing, source ranges, diagnostics, formatting, source edits, config CLI | App persistence or a second layout resolver |
-| [`myr`](../crates/myr) | Widget binding, typed settings, geometry, focus, terminal runtime | Domain models or database queries |
-| [`myr-lsp`](../crates/myr-lsp) | Standard editor protocol backed by the language crate | Terminal framework or app execution |
-| [`myr-macros`](../crates/myr-macros) | `Widget` delegation derive | A separate widget runtime |
-| [`myr-period`](../crates/myr-period) | Pure calendar and period expressions | Report queries or account data |
-| [`editors/neovim`](../editors/neovim) | Neovim runtime and embeddable syntax assets | The LSP executable |
+| Component | Scope |
+| --- | --- |
+| [`myr-layout`](../crates/myr-layout) | Defines app settings, screens, pane references, grids, conditions and JSON5 values. Tracks provenance and resolves layers. Widgets, terminal rendering, callbacks and I/O stay outside the model. |
+| [`myr-language`](../crates/myr-language) | Handles parsing, source ranges, diagnostics, formatting, source edits and the config CLI. Reuses the resolver in `myr-layout`. The app persists its own data. |
+| [`myr`](../crates/myr) | Binds widgets, decodes typed settings and manages geometry, focus and the terminal runtime. The host owns domain models and database queries. |
+| [`myr-lsp`](../crates/myr-lsp) | Implements the standard editor protocol using `myr-language`. Runs without the terminal framework or the app. |
+| [`myr-macros`](../crates/myr-macros) | Derives `Widget` by delegating to a field. The generated code uses Myr's widget runtime. |
+| [`myr-period`](../crates/myr-period) | Provides pure calendar and period expressions. Report queries and account data stay in the app. |
+| [`editors/neovim`](../editors/neovim) | Provides the Neovim runtime and embeddable syntax assets. The LSP executable ships separately. |
 
 ## The language/runtime handoff
 

@@ -17,14 +17,15 @@
 **These are framework widgets with app-supplied content.** Register them like other
 panes so users can dock them, change their settings, or retain floating defaults.
 
-| Widget | App supplies | Framework supplies |
+| Pane | App supplies | Myr supplies |
 | --- | --- | --- |
-| `HelpPane` | Available actions and context | Grouped help, filtering, scrolling |
-| `CommandDialog` | Commands and destination provider | Input, ranking, completion, activation results |
-| `LogPane` | Entry snapshots, source label, collection errors | Styled diagnostics, filtering, anchored scrolling |
-| `HistoryPane<Id>` | Stable IDs, titles, context, current flag | Filterable visit list and Jump/Close results |
+| [Help](#help) | Available actions and context | Grouped help, filtering, scrolling |
+| [Commands](#commands) | Commands and destination provider | Input, ranking, completion, activation results |
+| [Logs](#logs) | Entry snapshots, source label, collection errors | Styled diagnostics, filtering, anchored scrolling |
+| [History](#history) | Stable IDs, titles, context, current flag | Filterable visit list and Jump/Close results |
 
-Their `spec(name, id)` helpers register capabilities and default settings.
+`HelpPane`, `CommandDialog`, `LogPane` and `HistoryPane<Id>` each provide a
+`spec(name, id)` helper to register capabilities and default settings.
 Applications put preferred defaults in their embedded `.myr`; user overrides apply
 normally. `Presentation` supplies geometry, active/focused state, and theme.
 Use `render_content` where offered when the host already draws the pane frame.

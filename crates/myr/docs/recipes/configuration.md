@@ -291,12 +291,15 @@ from your app's input, dialog and draft policy. Stage all host changes, then cal
 `config.publish(candidate)`. Rejecting a candidate leaves the published config and
 palette intact. Use `config.session_mut()` in `ConfigView` and for framework drawing.
 
-| Host hook | Runtime operation |
-| --- | --- |
-| Scoped edit command | `edit_command(command, screen_name, pane_name)` |
-| Terminal editor handoff | `take_editor_request()` / `editor_finished(result)` |
-| Explicit reload | `request_reload()` |
-| Recoverable editor drafts | `with_editor(ConfigEditor::with_recovery(path))` |
+Use these `ConfigRuntime` methods in your host.
+
+- **Scoped edits.** Call `edit_command` with `command`, `screen_name` and
+  `pane_name`, in that order.
+- **Terminal editor.** Hand the request from `take_editor_request()` to the
+  terminal runtime. Pass the result back with `editor_finished(result)`.
+- **Explicit reload.** Call `request_reload()`.
+- **Draft recovery.** Before the first edit, pass
+  `ConfigEditor::with_recovery(path)` to `with_editor`.
 
 No path means ephemeral configuration. `watch: None` disables the worker; use
 `WatchOptions { poll_interval: None, .. }` for manual reload without automatic reads.

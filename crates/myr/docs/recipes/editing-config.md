@@ -19,14 +19,16 @@ wall of commented-out defaults.
 
 ## Choose the scope
 
-| Command | Buffer contains | Changes apply to |
-| --- | --- | --- |
-| `:editConfig` | Application settings, registered panes, and screens | The user configuration as a whole |
-| `:editAppConfig` | Effective `app` block | Application settings only |
-| `:editPaneConfig` | Focused pane defaults | That pane across screens |
-| `:editScreenConfig` | Current screen settings, grid, and variants | That screen |
-| `:editScreenPaneConfig` | Focused pane's effective settings on this screen | That pane on this screen |
-| `:discardConfig` | No editor; discard a retained failed draft | Only the unsynchronized draft |
+| Command | Buffer and scope |
+| --- | --- |
+| `:editConfig` | App settings, registered panes and screens for the whole user config |
+| `:editAppConfig` | Only the effective `app` block |
+| `:editPaneConfig` | Focused pane's defaults across screens |
+| `:editScreenConfig` | Settings, grid and variants for the current screen only |
+| `:editScreenPaneConfig` | Focused pane's effective settings on this screen only |
+
+Use `:discardConfig` to discard only the unsynchronized draft from a failed
+edit. This command opens no editor.
 
 Apps register these commands using the integration below; the layout demo includes
 them. Application buffers contain the merged `app` block, including custom keys.
@@ -54,7 +56,9 @@ pane documents { title: 'files' }
 **The inherited border is not pinned.** A future app default can still change it.
 
 ```mermaid
-flowchart LR
+flowchart TB
+    accTitle: How a scoped edit reaches disk
+    accDescr: Saving compares parsed settings with the baseline and updates the changed user overrides before reloading.
     A[Active configuration] --> B[Pretty scoped buffer]
     B --> C[Edit and save]
     C --> D[Compare parsed values with baseline]

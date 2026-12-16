@@ -152,14 +152,17 @@ panes in the same drawing order as app panes and overlays. If an app-owned
 modal overlay temporarily owns input outside `PaneHost`, return `None` from
 `Application::configuration` while that overlay is open.
 
-Use the same active input for dispatch and discovery:
+Use the same active input for dispatch and discovery. Set `ConfigView::input`
+to the host dispatcher, including its global shortcuts. Pass your app's widget
+selector to both methods on `session.input(...)`.
 
-| Integration | App supplies |
-| --- | --- |
-| `ConfigView::input` | The host dispatcher, including its global shortcuts |
-| `session.input(...).active(select_widget)` | Supply an app widget selector; Myr chooses framework bindings when appropriate |
-| `Application::action(action, count)` | Handle resolved app intent directly, without replaying the key into another widget |
-| `session.input(...).event(event, now, select_widget)` | Route input and command-pane actions through the same composition |
+- `active(select_widget)` finds bindings for help and commands. When a
+  framework pane has focus, Myr uses that pane's bindings.
+- `event(event, now, select_widget)` routes input and command-pane actions
+  through the same input configuration.
+
+Handle the resolved app action directly in `Application::action(action, count)`.
+Do not replay the key into another widget.
 
 Include `session.actions(app_actions)` in the command/help catalog and forward
 otherwise unhandled actions to `session.action(action)`. Picker navigation,

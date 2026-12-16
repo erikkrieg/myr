@@ -28,13 +28,14 @@ Myr supplies mode-aware dispatch, focus, input widgets, and selection.
 
 ## Know which mode receives the key
 
-The default `navigationKeys: 'hl'` controls are:
+With `navigationKeys: 'hl'` (the default), the host decides whether Escape
+closes or cancels in Normal mode.
 
 | Mode | `j` / `k` | `h` / `l` | Escape |
 | --- | --- | --- | --- |
-| Normal | Move within the focused widget | Parent / activate | Host close/cancel policy |
+| Normal | Move in the focused widget | Parent / activate | Host policy |
 | Pane | Move focus | Move focus | Leave Pane mode |
-| Text input | Type text | Type text | Finish/cancel the input session |
+| Text input | Type text | Type text | Finish or cancel input |
 
 Normal-mode actions cannot fire while typing. `Ctrl-w` deletes a word in text
 input; leave Insert before entering Pane mode with `p`.
@@ -74,11 +75,15 @@ screen home { backToParent: false }
 In an embedded definition, put `backToParent` on the existing screen declaration
 and keep its grid. With `escapeEnter`, screen and pane focus work as follows.
 
-| Scope | `h` / `j` / `k` / `l` | Enter | Escape |
-| --- | --- | --- | --- |
-| **SCREEN · NORMAL** | Select a pane spatially; arrow keys also work | Enter the selected pane | Request the logical parent, if enabled |
-| **PANE · NORMAL** | Move within the widget where supported | Activate the current item or field | Leave a fixed pane; request dismissal of a float |
-| **PANE · INSERT / FILTER / VISUAL / COMMAND** | The active widget's input rules | The active widget's acceptance rules | Exit that interaction first |
+| Key | SCREEN · NORMAL | PANE · NORMAL |
+| --- | --- | --- |
+| `h` / `j` / `k` / `l` | Select a pane by direction. Arrow keys also work. | Move within the widget where supported. |
+| Enter | Enter the selected pane. | Activate the current item or field. |
+| Escape | Request the logical parent if enabled. | Leave a fixed pane or request dismissal of a float. |
+
+In **INSERT**, **FILTER**, **VISUAL** or **COMMAND** mode, the active pane's
+widget handles `h`, `j`, `k` and `l` according to its input rules. The widget
+decides what Enter accepts. Escape exits that interaction first.
 
 In screen mode, Space also enters the selected pane unless it has an explicit screen binding.
 Entering a pane leaves its current item untouched. Leaving a fixed pane
@@ -131,13 +136,14 @@ let actions = ActionCatalog::new(vec![
 let commands = actions.commands()?;
 ```
 
-| Integration | API |
+Use `ActionDefinition::from(binding)` to reuse an existing keybinding.
+
+| Goal | API |
 | --- | --- |
-| Existing keybindings | `ActionDefinition::from(binding)` |
-| Aliases or arguments | Convert a `Command` built with `aliases` / `with_arguments` |
-| Runtime labels or scopes | `ActionCatalog::define` replaces metadata and retains existing shortcuts |
-| Keyboard-only action | Leave `command` as `None` |
-| Command-only action | Leave `shortcuts` empty |
+| Aliases or arguments | Convert a `Command` built with `aliases` or `with_arguments` |
+| Change a label or scope at runtime | `ActionCatalog::define` replaces metadata and keeps existing shortcuts |
+| Keys only | Leave `command` as `None` |
+| Command only | Leave `shortcuts` empty |
 
 Availability stays in application Rust code: filter the snapshot before generating
 any of the three views. Shortcut modes/pane/kind control key dispatch; command scope
@@ -257,8 +263,12 @@ child that owns the selection, as [`ActionPanel` does](../../src/button/actions.
 
 | Widget method | `None` | `Some` |
 | --- | --- | --- |
-| `copy_text()` | Fall back to the captured pane interior | Use the full payload. An empty string leaves the clipboard unchanged. |
-| `copy_regions()` | Highlight text across the pane interior | Highlight only these last-rendered rectangles in terminal coordinates. An empty vector suppresses the flash. |
+| `copy_text()` | Copy the captured pane interior | Copy the full string |
+| `copy_regions()` | Highlight all text in the pane interior | Highlight text only in the given regions |
+
+An empty string leaves the clipboard unchanged. For `copy_regions()`, use
+rectangles from the last render in terminal coordinates. An empty vector
+suppresses the flash.
 
 The runner clips the rectangles to the pane interior and highlights text for
 up to 120 ms. Hidden selections can supply text with no visible rectangles.
@@ -352,11 +362,11 @@ acceptance separately. Changing rows programmatically does not emit an input eve
 The wrapper retains the table's `session` and configuration. In Normal mode
 with no editor open, the following options control body-row interactions.
 
-| Behavior | Required options |
+| Input | Required options |
 | --- | --- |
-| Activate with Enter | `TableOptions { activate: true, ..Default::default() }` |
-| Activate on left press | The same `activate` setting and `with_click_activation(true)` |
-| Select on hover | `MouseTracking::Motion` and `with_hover_selection(true)` |
+| Enter | Enable row activation with `TableOptions { activate: true, ..Default::default() }` |
+| Left press | Click activation requires both `activate` and `with_click_activation(true)` |
+| Hover | Select with `MouseTracking::Motion` and `with_hover_selection(true)` |
 
 All three table options default to false. An activating press selects the row
 and emits just `Activated(id)`, even if the cursor moved. Hover emits
@@ -393,7 +403,9 @@ including validation, saving and pending navigation; the widget performs no I/O.
 handles save intent.
 
 ```mermaid
-flowchart LR
+flowchart TB
+    accTitle: Handling a form save
+    accDescr: The host validates and persists the draft. On success it marks the form saved and can close the pane. Failure keeps the draft for correction.
     E[Edit fields] --> S[Save intent]
     S --> V{App validation / persistence}
     V -->|success| B[mark_saved: new baseline]
@@ -438,13 +450,16 @@ and trailing whitespace while preserving text after the caret.
 validating domain rules, writing data or marking the draft saved. Read its
 `values()` as field ID/string pairs; `is_empty()` identifies an empty changes patch.
 
-| Mode or error | Meaning |
+| `SubmissionMode` | Fields included |
 | --- | --- |
-| `SubmissionMode::All` | Include every field, even unchanged defaults |
-| `SubmissionMode::Changes` | Include only changed fields; preserve explicit empty strings |
-| `SubmissionError::EditorActive` | An external editor is still active |
-| `SubmissionError::EditorDraftPending` | An external-editor draft needs retry or discard |
-| `SubmissionError::MixedField(id)` | `All` cannot provide a single value for this unresolved mixed field |
+| `All` | Every field, including unchanged defaults |
+| `Changes` | Only changed fields, including explicit empty strings |
+
+| `SubmissionError` | Cause |
+| --- | --- |
+| `EditorActive` | An external editor is still active |
+| `EditorDraftPending` | Retry or discard the pending draft from the external editor |
+| `MixedField(id)` | `All` cannot supply a single value for this unresolved mixed field |
 
 Unconfirmed select highlights are excluded; submissions use accepted values.
 Preparation preserves text whitespace and leaves focus and dirty state unchanged.
@@ -463,11 +478,14 @@ pane brush {
 }
 ```
 
-| Setting | Default | Behavior |
+| `editor` key | Default | Effect |
 | --- | --- | --- |
-| `editor.enabled` | `false` | Add Normal-mode `e` and `:edit` to the form |
-| `editor.open` | `'form'` | `'editor'` opens JSON immediately when the app calls `FormSession::open()` |
-| `editor.mode` | `'auto'` | Use the current multiplexer, or suspend; also accepts `'suspend'`, `'zellij'`, `'rex'` |
+| `enabled` | `false` | Enable Normal-mode `e` and `:edit` on the form |
+| `open` | `'form'` | Use `'editor'` to open the JSON editor immediately on entry |
+| `mode` | `'auto'` | Use the current multiplexer or suspend. Other choices are `'suspend'`, `'zellij'` and `'rex'`. |
+
+With editing enabled, `FormSession::open()` uses `editor.open` to choose
+between the form and the JSON editor.
 
 After preparing a draft, apply the resolved pane settings with
 `pane.widget.configure(&mut form)`, then call `form.open()`. Reapplying settings
@@ -527,13 +545,17 @@ selection means.
 identities. The host controls directory reads, allowed paths, symlinks and file
 opening. Labels, search text and clipboard text are for display and can be lossy.
 
-| `myr::file_browser::Outcome` | Meaning |
+`FileBrowser::action` returns a `myr::file_browser::Outcome`.
+
+| Variant | Meaning |
 | --- | --- |
 | `None` | No host action. Widget dispatch reports this as handled. |
 | `Browse(String)` | Text submitted with `o` and Enter. The prompt starts empty if the current path is not UTF-8. |
 | `Directory(PathBuf)` | Native directory entry or parent. At the root, Parent returns the current directory. |
-| `Accept(Vec<PathBuf>)` | Marked files across listings and filters, or the focused file on Enter without marks. `:confirmFiles` returns only marks. |
+| `Accept(Vec<PathBuf>)` | Marked files across listings and filters, or the focused file on Enter without marks. |
 | `Close` | Close the browser. |
+
+`:confirmFiles` returns only marked files, even if the list is empty.
 
 **Migrating from a single `Browse` arm.** Add a `Directory(path)` arm to exhaustive
 matches. Pass its path through unchanged, even for UTF-8 names. Keep expression
