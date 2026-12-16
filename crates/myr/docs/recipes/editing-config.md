@@ -132,10 +132,14 @@ than duplicating command names and scope logic:
 4. Poll for saves, then finish through `editor_finished`. Request reload and
    present validation/editor errors through the app.
 
-Live buffers are checked every 250 ms and require two stable checks. Both floating
-and suspended modes perform a final sync, even on a nonzero editor exit. If
-launch fails, the draft is retained without a final sync. Fix the editor command
-and retry the same scope. Previously synchronized saves remain in effect.
+Myr checks a live buffer every 250 ms. Two consecutive successful reads
+must agree. A read error restarts that check.
+
+A confirmed editor exit triggers a final sync, even for a nonzero status.
+If launch fails, Myr retains the draft and skips that sync. A floating
+launcher can return 126 or 127 before starting the editor, so Myr treats
+either status as an unconfirmed launch. Check the editor command and retry
+the same scope. Previous saves remain in effect.
 
 `EditScope` supports File, Application, Pane, Screen, and ScreenPane.
 `prepare_buffer` creates the active draft; `sync` computes/publishes changes. Legacy `prepare_edit` directly targets

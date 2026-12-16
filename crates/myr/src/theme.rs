@@ -68,7 +68,8 @@ pub enum Role {
 pub struct Theme {
     /// Enables palette colors. Monochrome output still uses text emphasis.
     pub color: bool,
-    /// Base style for the focused row in color mode. Focused panes also use its background.
+    /// Base style for the cursor row in color mode. In Screen mode the
+    /// selected pane uses this background until the user enters the pane.
     pub focus_highlight: Style,
     palette: Palette,
 }

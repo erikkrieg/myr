@@ -45,7 +45,8 @@ uses the nearest ancestor. tmux and ambiguous ancestry use suspend.
 
 ## Pass arguments safely
 
-Commands are split into quoted arguments, never evaluated by a shell.
+Myr splits the editor setting into arguments. Shell expansion, pipes and
+redirection in the setting have no special meaning.
 
 ```sh
 export EDITOR='nvim -f'
@@ -69,6 +70,11 @@ permanent Neovim and LSP setup, see [editor installation](../../../../docs/neovi
 ## Connect the terminal hooks
 
 An `editor::Request` carries the command and the chosen open mode.
+If your command relies on clearing the environment with `Command::env_clear`,
+choose `OpenMode::Suspend`. A floating host reconstructs the environment
+from the parent process and explicit variable changes. It cannot detect a
+request to clear inherited variables.
+
 Implement the editor hooks on `Application`.
 
 | Hook | Host action |
@@ -80,8 +86,10 @@ Implement the editor hooks on `Application`.
 
 During a floating edit, Myr continues drawing and ticking. Retain the originating
 view independently of current focus, and permit only one editor session at a time.
-`Editor::prepare` protects dirty editor state; shutdown closes only the owned editor
-pane/block, never the host server or session.
+Input dispatch stores the requesting pane ID. If views reuse that ID, return
+the widget from the original visit when `editor_finished` asks for it.
+`Editor::prepare` protects dirty state. Shutdown closes only the editor pane
+or block owned by this request.
 
 ## Separate editing from saving
 

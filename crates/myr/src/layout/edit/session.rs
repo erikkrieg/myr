@@ -98,6 +98,8 @@ impl ConfigEditor {
     ///
     /// A launch error retains the draft without syncing. A nonzero exit still syncs
     /// valid changes before returning an error. A failed sync retains the draft for retry.
+    /// The floating runner reports status 126 or 127 as a launch error because
+    /// the launcher can return either code before the editor starts.
     pub fn finish(
         &mut self,
         application: &ApplicationDefinition,

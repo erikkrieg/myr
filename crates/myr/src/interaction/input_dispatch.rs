@@ -205,6 +205,9 @@ impl InputDispatcher {
     /// Clears editor ownership and calls `select` with the original pane ID even if
     /// focus moved. Passes the exit status or I/O error to that widget and returns
     /// its outcome. With no owner, returns `None` without calling `select`.
+    ///
+    /// Only the pane ID is stored. If the same ID can occur on another visit,
+    /// keep the original visit alive and have `select` return its widget.
     pub fn editor_finished<W: Widget>(
         &mut self,
         result: std::io::Result<std::process::ExitStatus>,

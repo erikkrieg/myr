@@ -129,6 +129,8 @@ impl ConfiguredInput<'_> {
     }
     /// Deliver the editor result once to the app pane that requested it, even if focus
     /// has moved. Return its outcome, or `None` without calling `select` if no request is pending.
+    /// The dispatcher remembers a pane ID. For a reused ID, resolve it on the
+    /// visit that opened the editor.
     pub fn editor_finished<W: Widget>(
         &mut self,
         result: std::io::Result<std::process::ExitStatus>,

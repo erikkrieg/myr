@@ -112,11 +112,19 @@ input and opens its preferred sort picker.
 The default matcher uses the picker's search text. Set
 `session.filtering = Filtering::Application` to update the query without local
 matching, then supply visible IDs and totals through `replace` after input events.
-Keep all surviving IDs in the picker. The table can supply extra formatted rows
-without displaying them. If you omit a marked row, Myr reuses its last cells only
-when the picker item and ordered column titles match. Supply fresh cells for
-changed values, even when those values are absent from the search index.
-`replace` rejects an unavailable marked row before changing the session.
+Keep all surviving IDs in the picker. A filter draft also remembers the rows
+that Escape can restore. For those rows and marked rows, Myr can reuse cached
+cells if their picker items and ordered column titles still match. Supply
+fresh cells for every changed value, including changes outside the search
+index. If required cells are missing or incompatible, `replace` returns an
+error and leaves the session intact.
+
+For example, suppose the table shows rows 1 and 2. A draft filter leaves
+only row 2 visible while row 1 gets a new price. Build the table with both
+rows and pass `vec![2]` as the visible IDs. On Escape, reproject the
+restored query through `replace` before rendering or sorting. Cached cells
+can show a row again, but only the host can restore totals and typed sort
+keys. Sorting stays unavailable until those keys are supplied.
 Removing an ID from the picker drops its mark from both views.
 
 Clear `session.sort` before replacing a schema whose sortable columns differ.

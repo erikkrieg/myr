@@ -33,6 +33,10 @@ pub enum OpenMode {
 /// A terminal editor request. Generic terminal commands still always suspend.
 pub struct Request {
     /// Command to run. Use a wait flag for editors that otherwise exit before editing ends.
+    ///
+    /// Use [`OpenMode::Suspend`] if the child must honor [`Command::env_clear`].
+    /// Floating hosts reconstruct the launch environment from the process and
+    /// explicit variable changes. They cannot detect an environment reset.
     pub command: Command,
     /// How the runner should hand the terminal to the editor.
     pub mode: OpenMode,
