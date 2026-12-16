@@ -131,7 +131,7 @@
           CARGO_NET_GIT_FETCH_WITH_CLI = "true";
         };
         default = s.pkgs.mkShell {
-          packages = [ s.toolchain s.pkgs.just s.pkgs.neovim (s.pkgs.python3.withPackages (p: [ p.pyte p.pillow ])) ];
+          packages = [ s.toolchain s.pkgs.just s.pkgs.neovim s.pkgs.cargo-deny (s.pkgs.python3.withPackages (p: [ p.pyte p.pillow ])) ];
           shellHook = ''
             export CARGO_HOME="$PWD/.cargo-home"
             export CARGO_TARGET_DIR="$PWD/target"

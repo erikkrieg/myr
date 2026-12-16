@@ -22,6 +22,9 @@ test-examples:
 check:
     python3 -I -B tools/check_dependencies.py
     cargo fmt --all --check
+    RUSTDOCFLAGS="-D warnings -D missing-docs" cargo doc --workspace --locked --lib --all-features --no-deps
+    RUSTDOCFLAGS="-D warnings -D missing-docs" cargo doc --locked -p myr --no-default-features --no-deps
+    python3 -I -B tools/check_docs.py --rust
     cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
     just check-features
     cargo test --locked --workspace --all-features
