@@ -163,7 +163,7 @@ def reload_file(binary, artifacts):
 
 
 def wait_for_missing_palette(ui):
-    # A long temporary path can wrap the filename within the picker border.
+    # Long paths switch the picker to a two-line filename and error summary.
     deadline = monotonic() + 5
     while monotonic() < deadline:
         ui.pump()
@@ -172,7 +172,7 @@ def wait_for_missing_palette(ui):
             right = row.find("┐", left + 1)
             if left >= 0 and right > left:
                 body = "".join(line[left + 1:right].strip() for line in ui.screen.display)
-                if "missing.json5:1:1:" in body:
+                if all(part in body for part in ("Palette unavailable", "missing.json5:1:1", "os error 2")):
                     return
     raise AssertionError(f"Missing palette diagnostic:\n{ui.text()}")
 
