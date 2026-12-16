@@ -36,6 +36,7 @@ pub struct CommandDialog<R = ()> {
     settings: CommandSettings,
     theme: Theme,
     area: Rect,
+    prompt_area: Rect,
 }
 impl<R: Clone + PartialEq> CommandDialog<R> {
     fn create(
@@ -57,6 +58,7 @@ impl<R: Clone + PartialEq> CommandDialog<R> {
             settings: CommandSettings::default(),
             theme,
             area: Rect::default(),
+            prompt_area: Rect::default(),
         }
     }
     /// Refresh available actions without resetting the input or an unchanged result selection.
@@ -75,18 +77,15 @@ impl<R: Clone + PartialEq> CommandDialog<R> {
             .cloned();
         self.menu.catalog = commands;
         self.refresh(destinations, theme);
-        if let Some(index) = self
-            .menu
-            .choices
-            .iter()
-            .position(|choice| match (&selected, choice) {
+        if let Some(index) = self.picker.rows.ids().iter().copied().find(|&id| {
+            match (&selected, &self.menu.choices[id]) {
                 (Some(CommandChoice::Action(a)), CommandChoice::Action(b)) => a == b,
                 (Some(CommandChoice::Destination(a)), CommandChoice::Destination(b)) => {
                     a.input == b.input && a.route == b.route
                 }
                 _ => false,
-            })
-        {
+            }
+        }) {
             self.picker.rows.select(&index);
         }
     }
@@ -123,6 +122,9 @@ impl<R: Clone + PartialEq> CommandDialog<R> {
     /// Selects the result at a terminal cell in the last render and returns its ID.
     /// Returns `None` outside the result rows, leaving the selection unchanged.
     pub fn focus_at(&mut self, position: Position) -> Option<usize> {
+        if self.prompt_area.contains(position) {
+            return None;
+        }
         let id = self.picker.rows.row_at(position).copied()?;
         self.picker.rows.select(&id);
         Some(id)
@@ -287,16 +289,16 @@ impl<R: Clone + PartialEq> CommandDialog<R> {
             },
             active: view.focused,
         };
-        if border_input {
-            line.render_on_border(frame, view.outer, &self.input, theme);
+        self.prompt_area = if border_input {
+            line.render_on_border(frame, view.outer, &self.input, theme)
         } else {
             line.render(
                 frame,
                 if reserve_input { areas[2] } else { view.area },
                 &self.input,
                 theme,
-            );
-        }
+            )
+        };
     }
 }
 
@@ -609,6 +611,67 @@ mod tests {
 
     fn key(dialog: &mut CommandDialog, code: KeyCode) -> CommandResult<()> {
         dialog.key_with(KeyEvent::new(code, KeyModifiers::NONE), None, dialog.theme)
+    }
+
+    #[test]
+    fn refresh_restores_the_visible_command_when_a_hidden_command_shares_its_action() {
+        let theme = Theme::new(false);
+        let next = Command::new("guideNext", "Next topic", Action::Forward);
+        let help = Command::new("guideHelp", "Show topics", Action::Help);
+        let commands = Commands::new(vec![next.clone(), help.clone()]).unwrap();
+        let mut dialog = CommandDialog::from_commands(commands, theme);
+        dialog.paste_with("guide", None, theme);
+        key(&mut dialog, KeyCode::Down);
+        assert_eq!(dialog.selected(), Some(1));
+
+        dialog.update_actions(
+            Commands::new(vec![
+                Command::new("help", "Show help", Action::Help),
+                next,
+                help,
+            ])
+            .unwrap(),
+            theme,
+        );
+        assert_eq!(dialog.picker.rows.ids(), &[1, 2]);
+        assert_eq!(dialog.selected(), Some(2));
+        assert!(matches!(
+            key(&mut dialog, KeyCode::Enter),
+            CommandResult::Action(Action::Help)
+        ));
+    }
+
+    #[test]
+    fn prompt_overlays_block_only_the_result_cells_they_cover() {
+        use crate::input_area::OverlayStyle;
+        use ratatui::{Terminal, backend::TestBackend};
+
+        let theme = Theme::new(false);
+        let commands = ["one", "two", "three", "four", "five"]
+            .into_iter()
+            .map(|name| Command::new(name, "", Action::Custom(name)))
+            .collect();
+        let mut dialog = CommandDialog::from_commands(Commands::new(commands).unwrap(), theme);
+        let mut terminal = Terminal::new(TestBackend::new(100, 7)).unwrap();
+        let mut draw = |dialog: &mut CommandDialog, style| {
+            dialog.settings.input = InputPresentation::Overlay(style);
+            terminal
+                .draw(|frame| dialog.render(frame, frame.area(), theme))
+                .unwrap();
+        };
+
+        draw(&mut dialog, OverlayStyle::Bottom);
+        assert_eq!(dialog.focus_at(Position::new(50, 4)), Some(3));
+        assert_eq!(dialog.focus_at(Position::new(50, 5)), None);
+        assert_eq!(dialog.selected(), Some(3));
+
+        draw(&mut dialog, OverlayStyle::Floating);
+        assert_eq!(dialog.focus_at(Position::new(50, 5)), Some(4));
+        for y in 2..=4 {
+            assert_eq!(dialog.focus_at(Position::new(50, y)), None);
+        }
+        assert_eq!(dialog.selected(), Some(4));
+        assert_eq!(dialog.focus_at(Position::new(3, 3)), Some(2));
     }
 
     #[test]
