@@ -3,7 +3,7 @@ use myr::{
     help::Help,
     keys::{Action, Binding, CommandScope, Key, Keymap},
     pane::Pane,
-    pane_hotkeys::{PaneMetadata, runtime_bindings},
+    pane_hotkeys::{PaneDefinition, PaneMetadata, runtime_bindings},
     ratatui::{Terminal, backend::TestBackend, style::Modifier},
     theme::Theme,
 };
@@ -65,6 +65,18 @@ fn runtime_validation_returns_errors_for_invalid_titles_and_scope_collisions() {
         "Duplicate pane identity in pane set"
     );
 }
+#[test]
+fn runtime_pane_rejects_the_yank_key() {
+    assert!(PaneMetadata::new(RECORDS, "Yearly records", Some('Y')).is_ok());
+    assert!(PaneMetadata::new(RECORDS, "Yearly records", Some('y')).is_err());
+}
+
+#[test]
+#[should_panic(expected = "Pane hotkey conflicts with a framework Normal-mode key")]
+fn static_pane_rejects_the_yank_key() {
+    PaneDefinition::checked(RECORDS, "Yearly records", Some('y'), "Focus yearly records");
+}
+
 #[test]
 fn command_catalog_retains_owned_binding_descriptions() {
     let map = Keymap::new(vec![

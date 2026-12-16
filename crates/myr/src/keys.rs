@@ -470,7 +470,7 @@ const NORMAL_CHARACTER_BINDINGS: &[StandardCharacterBinding] = &[
 ];
 
 pub(crate) const fn reserved_normal_key(key: char) -> bool {
-    if key == OPEN_KEY || key == SORT_KEY {
+    if key == OPEN_KEY || key == SORT_KEY || key == 'y' {
         return true;
     }
     let mut index = 0;
@@ -556,6 +556,9 @@ pub struct KeymapOptions {
 /// Explicit shortcuts override conflicting defaults added by [`Self::with_defaults`].
 /// Outside `Mode::Pane`, `InputDispatcher` gives active widget shortcuts
 /// priority over conflicting host shortcuts.
+/// In text modes, [`InputDispatcher::active`](crate::interaction::InputDispatcher::active)
+/// adds `Enter` for [`Action::Accept`] only when no active host or widget
+/// shortcut starts with unmodified `Enter`.
 #[derive(Debug)]
 pub struct Keymap {
     bindings: Vec<Binding>,
@@ -721,7 +724,7 @@ impl Keymap {
             && !widget
                 .iter()
                 .chain(self.active(context))
-                .any(|b| b.keys == [Key::code(KeyCode::Enter)])
+                .any(|b| b.keys.starts_with(&[Key::code(KeyCode::Enter)]))
         {
             widget.push(
                 Binding::new(

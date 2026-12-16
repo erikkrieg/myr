@@ -323,6 +323,66 @@ fn text_keys_paste_and_enter_reach_the_widget_and_bindings_validate() {
     );
 }
 
+fn enter_sequence() -> Binding {
+    Binding::new(
+        vec![Key::code(KeyCode::Enter), Key::char('x')],
+        Action::Custom("export"),
+        "Export",
+    )
+    .modes(&[Mode::Insert, Mode::Filter, Mode::Command])
+}
+
+fn assert_enter_sequence(host_bindings: Vec<Binding>, widget_bindings: Vec<Binding>) {
+    struct Input(Vec<Binding>);
+    impl Widget for Input {
+        type Settings = ();
+        type Message = KeyCode;
+        fn configure(&mut self, _: &()) {}
+        fn render(&mut self, _: &mut Frame, _: View) {}
+        fn bindings(&self, _: PaneId) -> Vec<Binding> {
+            self.0.clone()
+        }
+        fn event(&mut self, event: Event, _: Instant) -> Outcome<KeyCode> {
+            match event {
+                Event::Key(key) => Outcome::Message(key.code),
+                _ => Outcome::Ignored,
+            }
+        }
+    }
+
+    let mut input = InputDispatcher::new(Keymap::new(host_bindings).unwrap());
+    let mut widget = Input(widget_bindings);
+    let mut host = PaneHost::<()>::default();
+    let now = Instant::now();
+    for (mode, kind) in [
+        (Mode::Insert, Kind::Input),
+        (Mode::Filter, Kind::Rows),
+        (Mode::Command, Kind::Input),
+    ] {
+        let mut focus = Focus::new(vec![Target::new(TABLE, kind)], TABLE).unwrap();
+        assert!(focus.set_mode(mode));
+        let mut send = |code| {
+            input
+                .event(&mut host, &mut focus, &mut widget, key(code), now)
+                .unwrap()
+        };
+        let x = KeyCode::Char('x');
+        assert_eq!(send(x), InputResult::Message(x));
+        assert_eq!(send(KeyCode::Enter), InputResult::Handled);
+        assert_eq!(send(x), InputResult::Action(Action::Custom("export"), 1));
+    }
+}
+
+#[test]
+fn host_enter_sequence_takes_precedence_over_text_accept() {
+    assert_enter_sequence(vec![enter_sequence()], vec![]);
+}
+
+#[test]
+fn widget_enter_sequence_takes_precedence_over_text_accept() {
+    assert_enter_sequence(vec![], vec![enter_sequence()]);
+}
+
 #[test]
 fn widget_context_drives_discovery_and_dispatch_until_pane_mode_takes_over() {
     let mut widget = super::table_composition::widget();
