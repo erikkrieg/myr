@@ -10,36 +10,41 @@
 | `starter.png` | Modal profile editor (`starter`) | 60 × 14 |
 | `playground.png`, `help.png` | `playground --rows 24` | 120 × 34 |
 
-All examples use synthetic records. The shared PTY harness decodes
-actual terminal output with pyte, then renders the resulting styled cells with
-Pillow. The palette is the harness's reference palette; a user's ANSI palette may differ.
-No UI content is redrawn by hand and no personal application data is used.
-
-From the repository root:
-
-```sh
-nix develop
-cargo build --locked -p myr --all-features --example starter --example playground --example showcase
-python3 -B tools/capture_docs.py "$(mktemp -d)" --binary-dir "${CARGO_TARGET_DIR:-target}/debug/examples"
-```
-
-The script captures the workbench, exercises selection, form saving and log filtering,
-then captures the playground, opens contextual help, and exercises Normal/Insert/Command
-modes and applying values in the starter.
-It writes PNGs and decoded text outside the repository. Inspect the PNGs before
-copying selected images here; do not commit raw terminal traces or test artifacts.
-
-To update just the starter, build and capture only that example:
+Use the prebuilt examples from the [terminal checks](../testing.md) in the
+development shell. Run from the repository root. The driver prints each
+executable's path and SHA-256 hash, starts it in a disposable home and checks
+the decoded terminal text with pyte. Omit the output directory to check the
+views without Pillow or fonts.
 
 ```sh
-cargo build --locked -p myr --features layout-config --example starter
-python3 -B tools/capture_docs.py "$(mktemp -d)" --binary-dir "${CARGO_TARGET_DIR:-target}/debug/examples" --example starter
+examples="${CARGO_TARGET_DIR:-target}/debug/examples"
+python3 -B tools/capture_docs.py --binary-dir "$examples"
 ```
 
-The checked-in images render at 3× resolution on macOS with Menlo's actual regular,
-bold, italic and bold-italic faces. The renderer joins terminal box/block glyphs at
-cell boundaries. Other systems use its font fallback. Keep source examples and the capture script
-as the reproducible inputs; screenshots need regeneration only when their UI changes.
+For repeatable images, point `MYR_CAPTURE_FONT_DIR` at the directory containing
+these four DejaVu Sans Mono 2.37 files. The renderer uses them directly.
+
+- `DejaVuSansMono.ttf`
+- `DejaVuSansMono-Bold.ttf`
+- `DejaVuSansMono-Oblique.ttf`
+- `DejaVuSansMono-BoldOblique.ttf`
+
+```sh
+export MYR_CAPTURE_FONT_DIR=/path/to/dejavu/ttf
+images=$(mktemp -d) &&
+  python3 -B tools/capture_docs.py "$images" --binary-dir "$examples"
+```
+
+The output directory must be new or empty and outside the checkout. Add
+`--example starter`, `--example showcase` or `--example playground` to run
+one example. Playground also captures its focused help.
+
+Pillow renders the actual synthetic terminal cells at 3× with the harness
+palette. With the variable unset, local previews use Menlo or Pillow's
+default font. Compare each PNG with its decoded `.txt` file at reading size.
+Check the workbench controls, the unsaved team in Insert mode, the table
+cursor and the help filter. Copy only reviewed PNGs here. Keep text and
+logs outside the repository and leave the cells and pixels unedited.
 
 ## Theme previews
 

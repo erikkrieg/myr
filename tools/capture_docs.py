@@ -9,12 +9,21 @@ from test_support.gate import capture_directory, executable, identify
 from test_support.terminal import Session
 
 
+def frame(ui, output, name, *labels):
+    ui.settle()
+    text = ui.text()
+    for label in labels:
+        assert label in text, f"{name}: missing {label!r}"
+    ui.screenshot(output, name, scale=3)
+
+
 def capture_showcase(output, binary):
     showcase = Session(binary, width=100, height=38)
     try:
         showcase.wait('response body')
         showcase.wait('Retry after 30 seconds')
-        showcase.screenshot(output, 'showcase', scale=3)
+        frame(showcase, output, 'showcase', 'NORMAL · Tab switch pane',
+              'request settings', '[ save ]', 'diagnostics', 'latency')
         showcase.send('j')
         showcase.wait('201 · 87 ms')
         showcase.send('e')
@@ -32,10 +41,11 @@ def capture_playground(output, binary):
     playground = Session(binary, width=120, args=('--rows', '24'))
     try:
         playground.wait('24 visible')
-        playground.screenshot(output, 'playground', scale=3)
+        frame(playground, output, 'playground', 'UI playground', '/ Filter:',
+              's Sort: Name', 'Row 1/24', '0 marked')
         playground.send('?')
         playground.wait('Focused pane')
-        playground.screenshot(output, 'help', scale=3)
+        frame(playground, output, 'help', 'Contextual help', 'Focused pane', '/ Filter:')
         playground.quit()
     finally:
         playground.close()
@@ -55,7 +65,8 @@ def capture_starter(output, binary):
         starter.send('q')
         starter.wait('jupiterq')
         starter.send('\x7f')
-        starter.screenshot(output, 'starter', scale=3)
+        frame(starter, output, 'starter', 'INSERT', 'team', 'jupiter', '[ apply ]',
+              'Saved: Ada · platform')
         starter.send('\x1b')
         starter.wait('NORMAL')
         starter.send(':w')
@@ -81,8 +92,9 @@ def capture_starter(output, binary):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('output', type=capture_directory, help='Temporary directory for PNGs and decoded terminal text')
-    parser.add_argument('--binary-dir', type=Path, default=ROOT / 'target/debug/examples')
+    parser.add_argument('output', nargs='?', type=capture_directory,
+                        help='New or empty external directory for PNGs and text. Omit to check only.')
+    parser.add_argument('--binary-dir', type=Path, required=True)
     captures = {'showcase': capture_showcase, 'playground': capture_playground, 'starter': capture_starter}
     parser.add_argument('--example', choices=captures, help='Capture only this example')
     args = parser.parse_args()

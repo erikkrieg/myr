@@ -1,4 +1,6 @@
 """Rasterize decoded terminal cells at their final resolution, preserving font weights."""
+from io import BytesIO
+import os
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
@@ -34,13 +36,38 @@ def color(value, default):
     return COLORS.get(value, f"#{value}" if len(value) == 6 else default)
 
 
+def capture_fonts(size):
+    directory = os.environ.get("MYR_CAPTURE_FONT_DIR")
+    if directory is not None:
+        if not directory:
+            raise ValueError("MYR_CAPTURE_FONT_DIR must name a font directory")
+        fonts = []
+        for suffix in ("", "-Bold", "-Oblique", "-BoldOblique"):
+            path = Path(directory) / f"DejaVuSansMono{suffix}.ttf"
+            # Open the exact file so Pillow cannot search system font directories.
+            data = path.read_bytes()
+            if "Version 2.37".encode("utf-16-be") not in data:
+                raise ValueError(f"Expected DejaVu Sans Mono 2.37 in {path}")
+            face = ImageFont.truetype(BytesIO(data), size, layout_engine=ImageFont.Layout.BASIC)
+            family, style = face.getname()
+            if family != "DejaVu Sans Mono" or style.replace(" ", "") != (suffix[1:] or "Book"):
+                raise ValueError(f"Unexpected font face in {path}: {family} {style}")
+            fonts.append(face)
+        return fonts
+    font = Path("/System/Library/Fonts/Menlo.ttc")
+    if font.is_file():
+        return [ImageFont.truetype(str(font), size, index=i) for i in range(4)]
+    return [ImageFont.load_default(size=size)] * 4
+
+
 def render_png(screen, destination, *, scale=1):
     if not isinstance(scale, int) or scale < 1:
         raise ValueError("Capture scale must be a positive integer")
-    font_path = Path("/System/Library/Fonts/Menlo.ttc")
-    fonts = [ImageFont.truetype(str(font_path), 16 * scale, index=i) for i in range(4)] if font_path.exists() else [ImageFont.load_default(size=16 * scale)] * 4
+    fonts = capture_fonts(16 * scale)
+    symbols = fonts[0]
     symbol_path = Path("/System/Library/Fonts/Apple Symbols.ttf")
-    symbols = ImageFont.truetype(str(symbol_path), 16 * scale) if symbol_path.exists() else fonts[0]
+    if "MYR_CAPTURE_FONT_DIR" not in os.environ and symbol_path.is_file():
+        symbols = ImageFont.truetype(str(symbol_path), 16 * scale)
     image = Image.new("RGB", ((screen.columns * 10 + 20) * scale, (screen.lines * 22 + 20) * scale), "#171621")
     draw = ImageDraw.Draw(image)
     cells = []
