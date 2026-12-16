@@ -18,6 +18,11 @@ PIN = "git+https://github.com/erikkrieg/myr.git?branch=main#" + "a" * 40
 INDEX = "THIRD-PARTY/inventory.json"
 
 
+def mit_grant():
+    license_text = (Path(__file__).resolve().parents[1] / "LICENSE-MIT").read_bytes()
+    return license_text[license_text.index(b"Permission is hereby granted"):]
+
+
 def write(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
@@ -142,6 +147,86 @@ class NoticeTests(unittest.TestCase):
         index = json.loads(notices.notice_files(self.metadata)[INDEX])
         self.assertEqual(index["packages"][0]["license"], "MIT/Apache-2.0")
 
+    def test_complete_mit_alternative_preserves_declaration_files_and_choice(self):
+        grant = b"Copyright (c) Example\r\n" + mit_grant().replace(b"\n", b"\r\n")
+        write(self.source / "LICENSE", grant)
+        write(self.source / "NOTICE", b"Example attribution")
+        apache = b"Apache License\nVersion 2.0\n"
+        write(self.source / "LICENSE-APACHE", apache)
+        for expression in ("MIT OR Apache-2.0", "Apache-2.0 OR MIT", "MIT/Apache-2.0",
+                           "Apache-2.0/MIT", "Unlicense OR MIT"):
+            with self.subTest(expression=expression):
+                self.library["license"] = expression
+                files = notices.notice_files(self.metadata)
+                entry = json.loads(files[INDEX])["packages"][0]
+                self.assertEqual(entry["license"], expression)
+                self.assertEqual(entry["selected_license"], "MIT")
+                path = "THIRD-PARTY/example-1.0.0/LICENSE"
+                self.assertEqual(entry["selected_license_file"], path)
+                self.assertEqual(files[path], grant)
+                self.assertEqual(entry["sha256"][path], hashlib.sha256(grant).hexdigest())
+                self.assertEqual(files[path + "-APACHE"], apache)
+                self.assertEqual(files["THIRD-PARTY/example-1.0.0/NOTICE"], b"Example attribution")
+        self.library["license"] = "MIT OR Apache-2.0"
+        write(self.source / "LICENSE-APACHE", APACHE)
+        entry = json.loads(notices.notice_files(self.metadata)[INDEX])["packages"][0]
+        self.assertNotIn("selected_license", entry)
+
+    def test_mit_alternative_requires_one_complete_eligible_text(self):
+        grant = mit_grant()
+        self.library["license"] = "MIT OR Apache-2.0"
+        write(self.source / "NOTICE", grant)
+        write(self.source / "LICENSE-THIRD-PARTY", grant)
+        for data in (MIT, grant[:-20], grant.replace(b"modify", b"delete"), b"See LICENSE-MIT"):
+            with self.subTest(data=data[:30]), self.assertRaisesRegex(ValueError, "Apache-2.0"):
+                write(self.source / "LICENSE", data)
+                notices.export_notices(self.dest, self.metadata)
+        self.assertFalse(self.dest.exists())
+
+    def test_complete_mit_does_not_relax_compound_or_unknown_declarations(self):
+        write(self.source / "LICENSE", mit_grant())
+        for expression in ("(MIT OR Apache-2.0) AND Unicode-3.0",
+                           "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+                           "MIT OR LicenseRef-Unreviewed", "MPL-2.0 OR MIT"):
+            with self.subTest(expression=expression), self.assertRaises(ValueError):
+                self.library["license"] = expression
+                notices.notice_files(self.metadata)
+
+    def test_detached_ident_case_attribution_cannot_be_omitted_or_substituted(self):
+        self.library.update(name="ident_case", version="1.0.1", license="MIT/Apache-2.0")
+        write(self.source / "LICENSE", b"MIT License\n\n" + mit_grant())
+        with self.assertRaisesRegex(ValueError, "lib.rs"):
+            notices.notice_files(self.metadata)
+        write(self.source / "src/lib.rs", b"// Copyright Example\n// Changed\n\nfn example() {}\n")
+        with self.assertRaisesRegex(ValueError, "changed ident_case"):
+            notices.notice_files(self.metadata)
+
+    def test_mpl_title_excerpts_and_badges_are_insufficient(self):
+        self.library["license"] = "MPL-2.0"
+        for data in (b"MPL-2.0", b"Mozilla Public License Version 2.0\n"
+                     b"3.2. Distribution of Executable Form\nExhibit A\nExhibit B\n"):
+            with self.subTest(data=data), self.assertRaisesRegex(ValueError, "text for MPL-2.0"):
+                write(self.source / "LICENSE", data)
+                notices.notice_files(self.metadata)
+
+    def test_workspace_cannot_claim_mpl_without_evidence(self):
+        self.cli["license"] = "MPL-2.0"
+        with self.assertRaisesRegex(ValueError, "registry sources only"):
+            notices.notice_files(self.metadata)
+
+    def test_missing_triple_license_texts_block_the_entire_export(self):
+        for name in ("first", "second"):
+            package = self.package(name)
+            package["license"] = "Zlib OR Apache-2.0 OR MIT"
+            write(Path(package["manifest_path"]).parent / "README.md", b"[License](../../LICENSE.md)")
+            self.edge(self.cli, package)
+        with self.assertRaises(ValueError) as caught:
+            notices.export_notices(self.dest, self.metadata)
+        for name in ("first", "second"):
+            self.assertIn(f"{name}-1.0.0: Missing or unrecognized license text for Apache-2.0, MIT, Zlib",
+                          str(caught.exception))
+        self.assertFalse(self.dest.exists())
+
     def test_reports_all_unresolved_packages_before_writing(self):
         self.library["license"] = "MIT OR LicenseRef-Unreviewed"
         missing = self.package("absent")
@@ -214,6 +299,10 @@ class NoticeTests(unittest.TestCase):
         self.assertEqual(json.loads(files[INDEX])["packages"][1]["source"], PIN)
         (repo / "LICENSE-MIT").unlink()
         with self.assertRaisesRegex(ValueError, "text for MIT"):
+            notices.notice_files(self.metadata, ["fictional-app"])
+        write(repo / "LICENSE-MIT", mit_grant())
+        (repo / "LICENSE-APACHE").unlink()
+        with self.assertRaisesRegex(ValueError, "text for Apache-2.0"):
             notices.notice_files(self.metadata, ["fictional-app"])
 
     def test_bad_graph_and_unsafe_names_fail_closed(self):
