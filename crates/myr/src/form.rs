@@ -392,12 +392,13 @@ impl Form {
     pub fn insert(&mut self, id: PaneId, value: &str) {
         self.follow_focus = true;
         if let Some(field) = self.fields.iter_mut().find(|field| field.id == id) {
+            let previous_len = field.input.value().len();
             match &mut field.input {
                 FieldInput::Text(input) => input.insert(value),
                 FieldInput::TextArea { input, .. } => input.insert(value),
                 _ => return,
             }
-            field.assigned |= !value.is_empty();
+            field.assigned |= field.input.value().len() != previous_len;
         }
     }
     pub(super) fn choose_at(&mut self, id: PaneId, position: Position) -> bool {

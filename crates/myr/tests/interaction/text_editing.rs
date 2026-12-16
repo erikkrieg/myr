@@ -14,6 +14,39 @@ fn word_backspaces() -> [KeyEvent; 4] {
 }
 
 #[test]
+fn backspace_removes_a_flag_joined_by_the_previous_backspace() {
+    let mut input = TextInput::new("🇺x🇸");
+    input.edit(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE));
+    input.edit(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE));
+    assert_eq!(input.value(), "🇺🇸");
+    input.edit(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE));
+    assert_eq!(input.value(), "");
+}
+
+#[test]
+fn deleting_a_line_break_keeps_the_cursor_after_the_joined_grapheme() {
+    let mut area = TextArea::new("a\n\u{301}tail");
+    area.edit(KeyEvent::new(KeyCode::End, KeyModifiers::NONE));
+    area.edit(KeyEvent::new(KeyCode::Delete, KeyModifiers::NONE));
+    assert_eq!(area.value(), "a\u{301}tail");
+    area.edit(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE));
+    assert_eq!(area.value(), "tail");
+}
+
+#[test]
+fn word_backspace_keeps_the_cursor_after_the_joined_grapheme() {
+    for key in word_backspaces() {
+        let mut area = TextArea::new("one two\n\u{301}tail");
+        area.edit(KeyEvent::new(KeyCode::End, KeyModifiers::NONE));
+        area.edit(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE));
+        assert!(area.edit(key));
+        assert_eq!(area.value(), "one \u{301}tail");
+        area.edit(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE));
+        assert_eq!(area.value(), "onetail");
+    }
+}
+
+#[test]
 fn word_backspace_preserves_suffix_and_graphemes_in_shared_inputs() {
     for key in word_backspaces() {
         for (prefix, expected) in [

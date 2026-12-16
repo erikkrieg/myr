@@ -2,6 +2,7 @@ mod textarea;
 pub use textarea::{TextArea, TextAreaViewport};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
@@ -46,16 +47,18 @@ impl TextInput {
         self.insert_clean(&clean);
     }
     fn insert_clean(&mut self, clean: &str) {
-        self.text.insert_str(self.cursor, clean);
-        self.cursor += clean.len();
-        // An inserted combining character can join the following grapheme.
-        while self.cursor < self.text.len()
-            && !self
+        self.replace_range(self.cursor..self.cursor, clean);
+    }
+    fn replace_range(&mut self, range: Range<usize>, value: &str) {
+        self.cursor = range.start + value.len();
+        self.text.replace_range(range, value);
+        // Insertion and deletion can both join graphemes across the cursor.
+        if self.cursor < self.text.len() {
+            self.cursor = self
                 .text
                 .grapheme_indices(true)
-                .any(|(i, _)| i == self.cursor)
-        {
-            self.cursor += self.text[self.cursor..].chars().next().unwrap().len_utf8();
+                .find(|&(i, _)| i >= self.cursor)
+                .map_or(self.text.len(), |(i, _)| i);
         }
     }
     fn delete_previous_word(&mut self) {
@@ -66,7 +69,7 @@ impl TextInput {
         while self.cursor > 0 && !self.text[self.previous()..self.cursor].trim().is_empty() {
             self.cursor = self.previous();
         }
-        self.text.drain(self.cursor..end);
+        self.replace_range(self.cursor..end, "");
     }
     /// Applies an editing key and returns `true` if the text or cursor changed.
     /// `Ctrl+W`, `Ctrl+Backspace` and `Alt+Backspace` delete whitespace before the
@@ -110,12 +113,10 @@ impl TextInput {
                 KeyCode::Home => self.cursor = 0,
                 KeyCode::End => self.cursor = self.text.len(),
                 KeyCode::Backspace if self.cursor > 0 => {
-                    let previous = self.previous();
-                    self.text.drain(previous..self.cursor);
-                    self.cursor = previous;
+                    self.replace_range(self.previous()..self.cursor, "");
                 }
                 KeyCode::Delete if self.cursor < self.text.len() => {
-                    self.text.drain(self.cursor..self.next());
+                    self.replace_range(self.cursor..self.next(), "");
                 }
                 _ => {}
             }

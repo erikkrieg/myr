@@ -117,6 +117,29 @@ mod tests {
         );
     }
     #[test]
+    fn filtered_pastes_leave_mixed_fields_unassigned() {
+        let mut session = session(vec![
+            Field::new(TITLE, "Title", "").mixed(),
+            Field::textarea(NOTES, "Notes", "", 3).mixed(),
+        ]);
+        session.form.insert(TITLE, "\t");
+        session.form.insert(NOTES, "\t");
+        let changes = session.prepare_submission(SubmissionMode::Changes).unwrap();
+        assert!(changes.is_empty());
+        assert!(!session.is_dirty());
+        assert_eq!(session.form.value(TITLE), None);
+        assert_eq!(session.form.value(NOTES), None);
+
+        session.form.set_value(TITLE, "").unwrap();
+        session.form.insert(TITLE, "\t");
+        session.form.insert(NOTES, "\t\r\n");
+        let changes = session.prepare_submission(SubmissionMode::Changes).unwrap();
+        assert_eq!(
+            changes.values().collect::<Vec<_>>(),
+            [(TITLE, ""), (NOTES, "\n")]
+        );
+    }
+    #[test]
     fn changes_distinguish_unresolved_mixed_fields_from_explicit_clears() {
         let mut session = session(vec![
             Field::new(TITLE, "Title", "Shared"),
