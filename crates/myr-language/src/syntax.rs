@@ -1,29 +1,44 @@
 //! Lossless tokens for editor recovery and formatting. Validation remains in the parser.
 use std::ops::Range;
+/// How a token is written, before the parser checks its meaning.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
+    /// Unquoted text such as a name, keyword, or numeric literal.
     Word,
+    /// Text starting with a single or double quote, including any closing quote.
     Quoted,
+    /// One punctuation or operator character. For example, `<=` spans two tokens.
     Symbol,
+    /// Whitespace, including line breaks and a leading byte order mark.
     Whitespace,
+    /// A `//` comment up to but excluding the line break.
     LineComment,
+    /// A `/*` comment through the first `*/` or the end of the input.
     BlockComment,
 }
+/// A span in the original input. Keep the source text to read the token.
 #[derive(Clone, Debug)]
 pub struct Token {
+    /// Category used to distinguish names, punctuation, whitespace, and comments.
     pub kind: Kind,
+    /// Zero-based UTF-8 byte range in the source, with an exclusive end.
     pub bytes: Range<usize>,
 }
 impl Token {
+    /// Borrows the exact spelling from the input passed to `tokens`.
+    /// Panics if the range is out of bounds or splits a UTF-8 character.
     pub fn text<'a>(&self, source: &'a str) -> &'a str {
         &source[self.bytes.clone()]
     }
+    /// Returns `true` for whitespace and comments, including those spanning lines.
     pub fn trivia(&self) -> bool {
         matches!(
             self.kind,
             Kind::Whitespace | Kind::LineComment | Kind::BlockComment
         )
     }
+    /// Copies a bare word or decodes a quoted JSON5 string from the original `source`.
+    /// Returns `None` for malformed strings and all other token kinds.
     pub fn name(&self, source: &str) -> Option<String> {
         match self.kind {
             Kind::Word => Some(self.text(source).into()),
@@ -32,6 +47,8 @@ impl Token {
         }
     }
 }
+/// Splits `source` into contiguous tokens that cover every byte in order.
+/// Unfinished strings and comments still produce tokens. Use `parse` to check syntax.
 pub fn tokens(source: &str) -> Vec<Token> {
     let mut result = vec![];
     let mut chars = source.char_indices().peekable();

@@ -9,18 +9,26 @@ use ratatui::{
     widgets::Paragraph,
 };
 
+/// One destination in the navigation bar, with a label and a keyboard shortcut.
 pub struct ScreenLink<Id> {
+    /// Route used for exact highlighting and returned by `ScreenNavigation::target_at`.
     pub route: Id,
+    /// Label displayed beside the hotkey and used to describe its binding.
     pub title: &'static str,
+    /// ASCII letter or digit that triggers the action in Normal mode.
     pub hotkey: char,
+    /// Action the application handles to open `route` from the keyboard.
     pub action: Action,
 }
 
+/// A single row of screen links with keyboard bindings and clickable labels.
 pub struct ScreenNavigation<Id> {
     links: Vec<ScreenLink<Id>>,
     hit_areas: Vec<(Rect, Id)>,
 }
 impl<Id: Clone + Eq> ScreenNavigation<Id> {
+    /// Takes links in display order. Rejects duplicate routes, duplicate hotkeys, and
+    /// any hotkey that is not an ASCII letter or digit. Hotkeys are case-sensitive.
     pub fn new(links: Vec<ScreenLink<Id>>) -> Result<Self, &'static str> {
         for (index, link) in links.iter().enumerate() {
             if !link.hotkey.is_ascii_alphanumeric() {
@@ -38,6 +46,8 @@ impl<Id: Clone + Eq> ScreenNavigation<Id> {
             hit_areas: vec![],
         })
     }
+    /// Returns one Normal mode binding per link, in display order. Numeric hotkeys
+    /// conflict with counted motions when building a keymap.
     pub fn bindings(&self) -> Vec<Binding> {
         self.links
             .iter()
@@ -47,6 +57,8 @@ impl<Id: Clone + Eq> ScreenNavigation<Id> {
             })
             .collect()
     }
+    /// Clones the route under the terminal cell `position` in the last render.
+    /// Returns `None` outside visible links, before rendering, or when links were disabled.
     pub fn target_at(&self, position: Position) -> Option<Id> {
         self.hit_areas
             .iter()

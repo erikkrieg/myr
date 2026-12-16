@@ -26,23 +26,35 @@ use std::time::Instant;
 /// Host-supplied presentation data. Identity refers to a visit, not its row index or title.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HistoryEntry<Id> {
+    /// Unique visit ID to return on activation. Keep it stable across updates.
     pub id: Id,
+    /// Searchable screen title. Several visits can share a title.
     pub title: String,
+    /// Searchable detail that distinguishes visits, shown when space permits.
     pub context: String,
+    /// Shows the `Current` marker. The first marked visit gets the initial selection.
     pub is_current: bool,
 }
+/// A request from the history pane for the application to handle.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HistoryResult<Id> {
+    /// Restore the selected visit by ID.
     Jump(Id),
+    /// Dismiss history without changing visits.
     Close,
 }
 
+/// A filterable list of visits supplied by the application. Accepting a row emits
+/// `HistoryResult::Jump` so the application can restore that visit.
 pub struct HistoryPane<Id: Ord> {
     entries: Vec<HistoryEntry<Id>>,
     dialog: ChoiceDialog<Id>,
     settings: HistorySettings,
 }
 impl<Id: Ord + Clone> HistoryPane<Id> {
+    /// Takes entries in display order and rejects duplicate IDs. Selects the first visit
+    /// marked current, or the first row if none is marked. Empty lists have no selection.
+    /// The theme supplied at draw time determines the colors.
     pub fn new(entries: Vec<HistoryEntry<Id>>, theme: Theme) -> Result<Self, &'static str> {
         let (picker, table) = choices(&entries, theme)?;
         Ok(Self {
@@ -51,6 +63,8 @@ impl<Id: Ord + Clone> HistoryPane<Id> {
             settings: HistorySettings::default(),
         })
     }
+    /// Builds a list pane specification with layout name `name`, focus ID `id`,
+    /// title `History`, and a minimum size of 16 columns by 4 rows.
     pub fn spec(name: impl Into<String>, id: PaneId) -> PaneSpec {
         PaneSpec {
             name: name.into().into(),
@@ -78,9 +92,12 @@ impl<Id: Ord + Clone> HistoryPane<Id> {
         self.entries = entries;
         Ok(true)
     }
+    /// Borrows the ID under the cursor, or returns `None` if no rows match.
     pub fn selected(&self) -> Option<&Id> {
         self.dialog.picker.rows.current()
     }
+    /// Borrows the ID of the rendered row at terminal cell `position`, or returns
+    /// `None` if the cell lies outside the rows.
     pub fn row_at(&self, position: Position) -> Option<&Id> {
         self.dialog.picker.rows.row_at(position)
     }
@@ -88,29 +105,39 @@ impl<Id: Ord + Clone> HistoryPane<Id> {
     pub fn focus_at(&mut self, position: Position) -> Option<Id> {
         self.dialog.focus_at(position)
     }
+    /// Scrolls by rows, down for positive values and up for negative values.
+    /// Keeps the cursor in view and returns `true` if the offset changed.
     pub fn scroll(&mut self, amount: i32) -> bool {
         self.dialog.picker.rows.scroll(amount)
     }
+    /// Returns the number of matching rows above the viewport.
     pub fn offset(&self) -> usize {
         self.dialog.picker.rows.scroll_metrics().offset
     }
+    /// Borrows the filter text currently applied to the list, including edits in progress.
     pub fn query(&self) -> &str {
         self.dialog.picker.query.value()
     }
+    /// Returns `Mode::Filter` while editing the query and `Mode::Normal` otherwise.
     pub fn mode(&self) -> Mode {
         self.dialog.context().mode
     }
+    /// Borrows the filter editor only while a query is being edited.
     pub fn filter_input(&self) -> Option<&TextInput> {
         self.dialog.filter_input()
     }
+    /// Returns the configured scope and placement of the filter editor.
     pub fn input_placement(&self) -> InputPlacement {
         self.settings.input
     }
+    /// Returns the filter hint and current query, or `None` when filtering is disabled.
     pub fn controls(&self, theme: Theme) -> Option<Line<'static>> {
         self.settings
             .filter_enabled
             .then(|| self.dialog.controls(theme))
     }
+    /// Applies the resolved settings and draws the pane in the supplied presentation area.
+    /// Returns an error before drawing if the widget settings have the wrong type.
     pub fn draw(
         &mut self,
         frame: &mut Frame,

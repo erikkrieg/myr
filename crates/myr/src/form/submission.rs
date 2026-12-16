@@ -21,6 +21,8 @@ impl Submission {
     pub fn values(&self) -> impl ExactSizeIterator<Item = (PaneId, &str)> {
         self.values.iter().map(|(id, value)| (*id, value.as_str()))
     }
+    /// Returns `true` if the snapshot contains no fields. An explicit clear
+    /// counts as a field even when its value is `""`.
     pub fn is_empty(&self) -> bool {
         self.values.is_empty()
     }

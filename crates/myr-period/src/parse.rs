@@ -227,6 +227,12 @@ fn term(input: &str, ctx: Context) -> Result<Term> {
     Err("Use a year, month, ISO date, preset, or range such as Jun ... Nov".into())
 }
 
+/// Resolves a period expression to inclusive dates. `last 7 days` includes
+/// `ctx.today`, and `> Q2` starts on the first day of the next quarter.
+///
+/// An omitted year comes from the other endpoint, as in `Jun ... Nov 2025`,
+/// or defaults to `ctx.reference_year`. Specify both years to cross a year boundary.
+/// Invalid expressions, reversed bounds and years outside `0001`–`9999` return an error.
 pub fn resolve(input: &str, ctx: Context) -> Result<Range> {
     if !(1..=9999).contains(&ctx.reference_year) || !(1..=9999).contains(&ctx.today.year()) {
         return Err("Reference year/date must be within 0001–9999".into());

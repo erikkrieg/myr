@@ -6,15 +6,22 @@ use crate::{
 };
 use std::collections::BTreeMap;
 
+/// A named action with searchable text and optional aliases in the command palette.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Command {
+    /// Primary spelling shown in the palette, without the `:` prompt.
     pub name: &'static str,
+    /// Searchable explanation displayed beside the name.
     pub description: std::borrow::Cow<'static, str>,
+    /// Alternate spellings for this row. An alias may end in a single `!`.
     pub aliases: &'static [&'static str],
+    /// Action the host receives when the command is accepted.
     pub action: Action,
+    /// Whether an exact name or alias can introduce arguments for the host to validate.
     pub accepts_arguments: bool,
 }
 impl Command {
+    /// Creates a command with no aliases or arguments. `Commands::new` validates the name.
     pub fn new(
         name: &'static str,
         description: impl Into<std::borrow::Cow<'static, str>>,
@@ -28,6 +35,8 @@ impl Command {
             accepts_arguments: false,
         }
     }
+    /// Creates `go` with alias `goto` and action `Action::Custom("goto")`.
+    /// A routed `CommandDialog` uses it to offer destinations from the screen catalog.
     pub fn go(description: impl Into<std::borrow::Cow<'static, str>>) -> Self {
         Self::new("go", description, Action::Custom("goto")).aliases(&["goto"])
     }
@@ -53,12 +62,15 @@ impl Command {
         self.accepts_arguments = true;
         self
     }
+    /// Replaces all aliases. `Commands::new` checks their spelling and uniqueness.
     pub fn aliases(mut self, aliases: &'static [&'static str]) -> Self {
         self.aliases = aliases;
         self
     }
 }
 
+/// Checks a primary command name. Returns an error unless it starts with an ASCII
+/// lowercase letter and contains only ASCII letters and digits.
 pub fn validate_name(name: &str) -> Result<(), String> {
     if !name.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
         || !name.bytes().all(|c| c.is_ascii_alphanumeric())
@@ -70,11 +82,17 @@ pub fn validate_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Validated commands in registration order. Picker and table IDs index `entries()`.
 #[derive(Debug, PartialEq)]
 pub struct Commands {
     entries: Vec<Command>,
 }
 impl Commands {
+    /// Registers commands in order. Invalid names or aliases and case-insensitive
+    /// name or alias conflicts return an error. Aliases may end in a single `!`.
+    ///
+    /// A repeated name is allowed only when its spelling, action, aliases, and
+    /// argument policy match the first entry. The first description wins.
     pub fn new(entries: Vec<Command>) -> Result<Self, String> {
         let mut names = BTreeMap::<String, usize>::new();
         let mut unique: Vec<Command> = vec![];
@@ -112,9 +130,12 @@ impl Commands {
         }
         Ok(Self { entries: unique })
     }
+    /// Borrows the commands in registration order, with one entry per primary name.
     pub fn entries(&self) -> &[Command] {
         &self.entries
     }
+    /// Builds a picker that searches names, aliases, and descriptions.
+    /// Each item ID indexes `entries()` even after filtering.
     pub fn picker(&self) -> Picker<usize> {
         Picker::new(
             self.entries
@@ -131,6 +152,9 @@ impl Commands {
         )
         .expect("Command indices are unique")
     }
+    /// Returns the entry index and borrowed arguments for an exact name or alias
+    /// followed by whitespace. Leading whitespace is skipped before both parts.
+    /// The arguments may be empty. Returns `None` if no matching command accepts them.
     pub fn invocation<'a>(&self, input: &'a str) -> Option<(usize, &'a str)> {
         self.entries
             .iter()
@@ -150,6 +174,8 @@ impl Commands {
                 .position(|command| command.name == name || command.aliases.contains(&name))
         })
     }
+    /// Copies the input into a picker. An exact name, alias, or invocation selects
+    /// that command alone. Other input uses fuzzy search.
     pub fn complete(&self, input: &crate::input::TextInput) -> Picker<usize> {
         let mut picker = self.picker();
         picker.query = input.clone();
@@ -163,6 +189,8 @@ impl Commands {
         }
         picker
     }
+    /// Builds a headerless table of names and descriptions keyed by picker ID.
+    /// Styling uses the theme passed to `Table::render`.
     pub fn table(&self, _theme: Theme) -> Table<usize> {
         Table::new(
             vec![

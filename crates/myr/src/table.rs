@@ -31,9 +31,15 @@ use std::{collections::BTreeMap, fmt::Write};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
+/// How a column uses horizontal space. A visible header always reserves room for its title.
 #[derive(Clone, Debug)]
 pub enum Width {
-    Flexible { min: usize },
+    /// Reserve at least `min` terminal cells, then share spare space with other flexible columns.
+    Flexible {
+        /// Minimum width in terminal cells before sharing any spare space.
+        min: usize,
+    },
+    /// Fit the widest measured cell. By default this includes every body and footer row.
     Content,
 }
 #[derive(Clone, Debug, Default)]
@@ -43,6 +49,8 @@ enum ColumnSizing {
     Viewport,
     Dataset(Vec<usize>),
 }
+/// Formatted cells and sort ranks indexed by stable row ID. Supply `Rows` separately
+/// to control display order, cursor position and selection.
 #[derive(Clone, Debug)]
 pub struct Table<Id: Ord> {
     columns: Vec<column::Layout>,
@@ -57,6 +65,12 @@ pub struct Table<Id: Ord> {
     sizing: ColumnSizing,
 }
 impl<Id: Ord + Clone> Table<Id> {
+    /// Consumes `(id, record)` pairs and formats each record once per column.
+    /// The table retains cells and sort ranks, so records may borrow application data.
+    ///
+    /// Returns an error for duplicate IDs, no columns or a footer whose length differs
+    /// from the column count. Only sortable columns may declare a default. If any
+    /// column is sortable, exactly one must declare a default, even for an empty table.
     pub fn new<R>(
         columns: Vec<Column<'_, R>>,
         rows: Vec<(Id, R)>,
@@ -189,6 +203,7 @@ impl<Id: Ord + Clone> Table<Id> {
         );
         self
     }
+    /// Disables sorting while retaining sort ranks and the default order for later use.
     pub fn without_sorting(mut self) -> Self {
         self.sorting_enabled = false;
         self
@@ -201,6 +216,7 @@ impl<Id: Ord + Clone> Table<Id> {
         self.sorting_enabled = enabled;
         Ok(())
     }
+    /// Returns whether sorting is enabled and the table has a default sort column.
     pub fn sorting_enabled(&self) -> bool {
         self.sorting_enabled && self.default_sort.is_some()
     }
@@ -315,10 +331,13 @@ impl<Id: Ord + Clone> Table<Id> {
             .len()
             .saturating_add(usize::from(!self.footer.is_empty()))
     }
+    /// Hides the column titles and their separator, freeing two terminal rows.
     pub fn without_header(mut self) -> Self {
         self.show_header = false;
         self
     }
+    /// Returns the height in terminal lines for `rows` body rows plus any header,
+    /// footer and separators. The result saturates at `u16::MAX`.
     pub fn height_for_rows(&self, rows: usize) -> u16 {
         rows.saturating_add(usize::from(self.show_header) * 2)
             .saturating_add(self.footer_height())
@@ -328,6 +347,8 @@ impl<Id: Ord + Clone> Table<Id> {
     pub fn default_sort(&self) -> Option<Sort> {
         self.default_sort.filter(|_| self.sorting_enabled)
     }
+    /// Lists both directions for each sortable column in column order, ascending first.
+    /// Returns an empty list when sorting is disabled.
     pub fn sort_choices(&self) -> Vec<SortChoice> {
         self.columns
             .iter()
@@ -347,6 +368,9 @@ impl<Id: Ord + Clone> Table<Id> {
             })
             .collect()
     }
+    /// Formats the column title and direction arrow. Pass `None` to use the default.
+    /// Returns `None` if sorting is disabled, the requested column is unknown or
+    /// unsortable, or a requested default is missing.
     pub fn sort_label(&self, sort: impl Into<Option<Sort>>) -> Option<String> {
         if !self.sorting_enabled {
             return None;
@@ -601,6 +625,9 @@ fn rule(frame: &mut Frame, area: Rect, theme: Theme) {
         );
     }
 }
+/// Fits a line into `limit` terminal cells, reserving one cell for `…` when truncated.
+/// Keeps whole graphemes within each span and preserves their styles. A zero limit
+/// produces no visible text.
 pub fn clip<'a>(line: &Line<'a>, limit: usize) -> Line<'a> {
     if line.width() <= limit {
         return line.clone();

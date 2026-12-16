@@ -15,9 +15,13 @@ impl std::ops::Deref for Document {
     }
 }
 impl Document {
+    /// Treat this document as application defaults. Each screen must supply a layout
+    /// and each top-level pane declaration must name a registered or built-in pane.
     pub fn application(&self, panes: &PaneCatalog) -> Result<ApplicationDefinition, Error> {
         ApplicationDefinition::from_declarations(panes, &self.overrides)
     }
+    /// Apply this document as user overrides to the supplied panes and screens.
+    /// Invalid layouts, theme loading failures, and widget decode errors reject the result.
     pub fn resolve(
         &self,
         panes: &PaneCatalog,
@@ -36,9 +40,13 @@ pub fn load(
     let config = document.resolve(panes, screens)?;
     Ok((document, config))
 }
+/// Read and parse a UTF-8 `.myr` file of at most 1 MiB. I/O, size, encoding,
+/// and syntax errors carry the source path.
 pub fn read(path: impl AsRef<Path>) -> Result<Document, Error> {
     myr_language::read(path).map(Document)
 }
+/// Parse up to 1 MiB of `.myr` text, returning the first error on failure.
+/// Use the source path as `name` for diagnostics and relative theme file paths.
 pub fn parse(name: &str, text: &str) -> Result<Document, Error> {
     myr_language::parse(name, text).map(Document)
 }

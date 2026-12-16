@@ -6,80 +6,126 @@ use myr_layout::{
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, io::Read, path::Path};
 
+/// Required catalog format version. Re-export the application catalog when this changes.
 pub const VERSION: u32 = 6;
 const MAX_BYTES: usize = 4 * 1024 * 1024;
+/// Help for `focusable`, including how disabling focus affects input and pane selection.
 pub const FOCUSABLE_HELP: &str = "Whether this pane accepts focus. Defaults to true. False keeps it in the layout while excluding it from keyboard/mouse routing, the pane chooser and floating activation.";
+/// A snapshot of application defaults and setting descriptions for tools that
+/// check `.myr` files without running the application.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Catalog {
+    /// Format version. Readers require an exact match with `catalog::VERSION`.
     pub version: u32,
+    /// Nonblank application name shown in catalog diagnostics.
     pub application: String,
+    /// Default `app` settings before user overrides.
     pub app: Options,
+    /// Descriptions and constraints for custom `app` settings. Defaults to an empty list.
     #[serde(default)]
     pub app_settings: Vec<Setting>,
+    /// Registered panes available to screen layouts and floating pane lists.
     pub panes: Vec<Pane>,
+    /// Application screens with their layouts, settings, and customization policies.
     pub screens: Vec<ScreenSpec>,
 }
+/// A pane definition with optional editor help and constraints on widget settings.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Pane {
+    /// Pane name, minimum size, and defaults used when resolving screens.
     pub definition: PaneSpec,
+    /// Help shown when completing the pane name. Defaults to an empty string.
     #[serde(default)]
     pub description: String,
+    /// Descriptions and constraints for widget settings, checked on every resolved screen.
     #[serde(default)]
     pub settings: Vec<Setting>,
 }
+/// Help and optional constraints for one application or widget setting.
+/// Missing members are allowed. Each parent present along the path must be an object.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Setting {
     /// Object-member path; names containing dots or slashes are literal strings.
     pub path: Vec<String>,
+    /// Help shown in completions and explanations for this path.
     pub description: String,
+    /// Expected JSON5 type when present. `None` leaves the type unrestricted.
     pub kind: Option<Kind>,
     /// Optional enumeration for string settings. Other settings are not implicitly closed.
     #[serde(default)]
     pub choices: Vec<String>,
 }
+/// JSON5 type a setting must have when its path is present.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Kind {
+    /// An explicit `null` value.
     Null,
+    /// Either `true` or `false`.
     Boolean,
+    /// A JSON5 number, including `Infinity` and `NaN`.
     Number,
+    /// A string, optionally limited to `Setting::choices`.
     String,
+    /// An array with no constraint on its elements.
     Array,
+    /// An object whose members can have their own setting descriptions.
     Object,
 }
+/// The effective value of a pane setting on one screen and where it came from.
 #[derive(Debug, Serialize)]
 pub struct Explanation {
+    /// Screen whose overrides apply to this lookup.
     pub screen: String,
+    /// Registered pane name used for the lookup.
     pub pane: String,
+    /// Literal keys relative to the pane's settings.
     pub path: Vec<String>,
+    /// Effective value as JSON5 text, including quotes around strings.
     pub value: String,
+    /// Layer that last supplied or updated this value.
     pub layer: Layer,
+    /// Source span of the value or a label identifying a built-in or Rust default.
     pub source: Source,
+    /// Help for `focusable` or the catalog description for this exact path, if available.
     pub description: Option<String>,
 }
 /// Effective application setting and its winning layer.
 #[derive(Debug, Serialize)]
 pub struct AppExplanation {
+    /// Literal keys relative to the `app` object.
     pub path: Vec<String>,
+    /// Effective value as JSON5 text, including quotes around strings.
     pub value: String,
+    /// Layer that last supplied or updated this value.
     pub layer: Layer,
+    /// Source span of the value or a label identifying a built-in or Rust default.
     pub source: Source,
+    /// Framework help or an application description for the requested setting, if available.
     pub description: Option<String>,
 }
 
+/// Help for `theme`, including the built-in names available for selection.
 pub const THEME_HELP: &str = "Active built-in or custom theme name. Built-ins: terminal, lavender, slate, paper, catppuccin-mocha, catppuccin-latte, dracula.";
+/// Help for `themes`, covering inline palettes and relative file references.
 pub const THEMES_HELP: &str = "Named custom themes: {base, colors} or {file}. Relative JSON5 file paths use the declaring config directory.";
 
+/// Help for `floatingOverlay`, which controls dimming behind a floating pane.
 pub const FLOATING_OVERLAY_HELP: &str = "Dim content behind the active floating pane. Boolean, default false. Applies live to application and framework panes; closing the float restores the background.";
 
+/// Help for `navigationKeys`, including how each profile moves focus between panes.
 pub const NAVIGATION_KEYS_HELP: &str = "Navigation keys: hl preserves parent/open controls; escapeEnter uses Escape to leave a widget and Enter to enter it, with hjkl moving between panes at screen level. shiftHjkl moves between panes with Shift+H/J/K/L and uses Escape to cancel or go back. Default hl.";
+/// Help for the screen setting `backToParent` and when Escape can request the parent.
 pub const BACK_TO_PARENT_HELP: &str = "Allow Escape to request the logical parent in escapeEnter and shiftHjkl. Boolean, default true. Does not dismiss inputs or save/discard drafts.";
+/// Help for `startScreen`, including how `null` selects the application's startup default.
 pub const START_SCREEN_HELP: &str = "Initial screen name, or null for the host default. Applies at startup; live reload does not navigate.";
 
 impl Catalog {
+    /// Copies the defaults, panes, and screens from `app` into a catalog named `name`.
+    /// Pane descriptions and setting lists start empty. Call `validate` after adding metadata.
     pub fn new(name: impl Into<String>, app: &ApplicationDefinition) -> Self {
         Self {
             version: VERSION,
@@ -98,6 +144,8 @@ impl Catalog {
                 .collect(),
         }
     }
+    /// Reads and validates a JSON catalog from `path`. Returns an error on I/O
+    /// failure, input over 4 MiB, a version mismatch, or invalid catalog data.
     pub fn read(path: impl AsRef<Path>) -> Result<Self, Error> {
         let path = path.as_ref();
         let source = Source::rust(path.display().to_string());
@@ -131,6 +179,8 @@ impl Catalog {
         result.validate()?;
         Ok(result)
     }
+    /// Returns indented JSON ending in a newline. Reports serialization errors and
+    /// rejects output that `read` cannot load. The 4 MiB limit includes the newline.
     pub fn to_json(&self) -> Result<String, Error> {
         let mut json = serde_json::to_string_pretty(self).map_err(|e| self.error(e.to_string()))?;
         json.push('\n');
@@ -141,6 +191,9 @@ impl Catalog {
     fn error(&self, text: impl Into<String>) -> Error {
         Error::new(&Source::rust(&self.application), text)
     }
+    /// Rebuilds an owned application definition from the catalog defaults.
+    /// Rejects a version mismatch, invalid or duplicate pane names, and zero minimum
+    /// dimensions. Use `validate` to check screens and setting constraints as well.
     pub fn application(&self) -> Result<ApplicationDefinition, Error> {
         if self.version != VERSION {
             return Err(self.error(format!(
@@ -153,6 +206,10 @@ impl Catalog {
             screens: self.screens.clone(),
         })
     }
+    /// Checks the application name, format, declarations, and setting metadata.
+    /// Rejects empty or duplicate paths within each list, attempts to redefine
+    /// framework `app` settings, and choices on non-string settings. Resolves the
+    /// defaults and checks declared constraints without reading palette files.
     pub fn validate(&self) -> Result<(), Error> {
         if self.application.trim().is_empty() {
             return Err(self.error("Catalog application name must not be empty"));
@@ -185,6 +242,9 @@ impl Catalog {
         let defaults = self.application()?.resolve(&Default::default())?;
         self.validate_settings(&defaults)
     }
+    /// Applies `document` as user overrides and returns the effective configuration.
+    /// Checks layouts and declared constraints on every screen. Returns an error if
+    /// these checks fail or the active palette file cannot be read or validated.
     pub fn resolve(&self, document: &Document) -> Result<Configuration, Error> {
         self.resolve_tracking(document, |_| {})
     }
@@ -216,6 +276,9 @@ impl Catalog {
         }
         Ok(())
     }
+    /// Resolves `document` and explains the effective `app` value at `path`.
+    /// Pass one literal key per level, or an empty slice for all application settings.
+    /// Returns an error if resolution fails, a key is missing, or a parent is not an object.
     pub fn explain_app(
         &self,
         document: &Document,
@@ -256,9 +319,14 @@ impl Catalog {
             description,
         })
     }
+    /// Borrows the pane whose name matches `name` exactly, or returns `None`.
     pub fn pane(&self, name: &str) -> Option<&Pane> {
         self.panes.iter().find(|p| p.definition.name.value == name)
     }
+    /// Resolves `document` and explains a setting for `pane` on `screen`.
+    /// Pass one literal key per level, such as `floating` then `width`. An empty
+    /// path selects the widget options. Returns an error if resolution fails,
+    /// either name is unknown, or the path cannot be followed.
     pub fn explain(
         &self,
         document: &Document,

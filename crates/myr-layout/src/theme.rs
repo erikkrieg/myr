@@ -499,12 +499,20 @@ impl Palette {
     }
 }
 
+/// A complete palette or a reference to a palette file.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ThemeSource {
+    /// Colors resolved from a built-in theme or an inline definition.
     Palette(Palette),
+    /// A path and its declaration site, so the loader can resolve relative paths.
     File(Setting<String>),
 }
 impl ThemeSource {
+    /// Parses one entry in `themes` without opening any files.
+    ///
+    /// If present, `file` must be the only key and its value must be a nonempty
+    /// string. Otherwise, `colors` override a built-in `base` that defaults to
+    /// `terminal`. Invalid keys, bases, and colors produce errors at their source.
     pub fn from_options(options: &Options) -> Result<Self, Error> {
         if let Some(file) = options.optional("file") {
             options.only(&["file"])?;
@@ -519,13 +527,24 @@ impl ThemeSource {
     }
 }
 
+/// The selected theme and all custom definitions from the merged app options.
 #[derive(Clone, Debug)]
 pub struct ThemeSettings {
+    /// Case-sensitive selection from `theme`, defaulting to `terminal`.
     pub name: Setting<String>,
+    /// All custom definitions, including source locations for individual color overrides.
     pub definitions: Options,
+    /// The selected palette or the file reference the caller still needs to load.
     pub source: ThemeSource,
 }
 impl ThemeSettings {
+    /// Selects `theme` from the built-ins and the supplied `themes` object.
+    /// Pass merged app options. Within an inline theme's `colors`, user values
+    /// take precedence over application defaults for each key.
+    ///
+    /// Checks every definition, even when unused. Errors identify the location of
+    /// an unknown selection, an invalid definition, or an attempt to redefine a
+    /// built-in theme. The loader checks file contents separately.
     pub fn from_options(options: &Options) -> Result<Self, Error> {
         let name = match options.optional("theme") {
             Some(value) => value.string()?,

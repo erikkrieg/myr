@@ -17,17 +17,24 @@ use crate::{
     theme::{Role, Theme},
 };
 
+/// A command picker row for the current query.
 #[derive(Clone)]
 pub enum CommandChoice<R> {
+    /// An action selected by command name, alias, or search.
     Action(Action),
+    /// A screen suggestion that can supply a route or complete part of the input.
     Destination(Destination<R>),
 }
+/// Command and destination completions for a host that draws its own palette.
 pub struct CommandMenu<R> {
     catalog: Commands,
+    /// Choices indexed by picker ID. Each `refresh` replaces this list.
     pub choices: Vec<CommandChoice<R>>,
+    /// Feedback supplied by the host and cleared on the next `refresh`.
     pub error: Option<String>,
 }
 impl<R> CommandMenu<R> {
+    /// Takes ownership of the catalog. Call `refresh` to populate the first choices.
     pub fn new(catalog: Commands) -> Self {
         Self {
             catalog,
@@ -52,6 +59,8 @@ impl<R> CommandMenu<R> {
             None => arguments(input, "goto"),
         }
     }
+    /// Copies the arguments when `input` invokes a command registered for `action`.
+    /// Returns `None` for a different action, disabled arguments, or blank text.
     pub fn action_arguments(&self, input: &str, action: Action) -> Option<String> {
         self.catalog
             .invocation(input)
@@ -59,6 +68,9 @@ impl<R> CommandMenu<R> {
             .map(|(_, args)| args.to_owned())
             .filter(|args| !args.trim().is_empty())
     }
+    /// Rebuilds `choices` and returns a picker and table keyed by index into that list.
+    /// For destination queries, `screens` supplies suggestions relative to `current`.
+    /// Exact, prefix, and fuzzy name matches rank ahead of the remaining suggestions.
     pub fn refresh(
         &mut self,
         input: &TextInput,
@@ -155,11 +167,18 @@ impl<C: ScreenCatalog> Destinations<C::Route> for RouteDestinations<'_, C> {
     }
 }
 
+/// A searchable snapshot of retained screen visits, newest first.
 pub struct HistoryChoices {
+    /// Searches titles and context, with the current visit initially selected.
     pub picker: Picker<usize>,
+    /// Displays the picker's visits and marks the current one.
     pub table: Table<usize>,
+    /// Maps each picker ID to the stable visit ID accepted by `Router::jump`.
     pub entries: Vec<HistoryEntryId>,
 }
+/// Lists all retained visits, including forward history, using titles from `catalog`.
+/// `context` supplies extra searchable text for each route. Return an empty string
+/// for every route to omit the context column.
 pub fn history_choices<R: Route, S>(
     router: &Router<R, S>,
     catalog: &impl ScreenCatalog<Route = R, State = S>,
@@ -189,11 +208,14 @@ pub fn history_choices<R: Route, S>(
 
 /// Snapshot a filter's query and host-owned viewport/selection state for Escape restoration.
 pub struct FilterSession<S> {
+    /// Editable query for previewing the filter while the session is open.
     pub input: TextInput,
     original: String,
     state: S,
 }
 impl<S> FilterSession<S> {
+    /// Saves the original query and takes ownership of the state to restore on cancel.
+    /// The cursor starts at the end of the query.
     pub fn new(query: impl Into<String>, state: S) -> Self {
         let original = query.into();
         Self {
@@ -205,9 +227,11 @@ impl<S> FilterSession<S> {
     pub(crate) fn update_snapshot(&mut self, update: impl FnOnce(&str, &mut S)) {
         update(&self.original, &mut self.state);
     }
+    /// Consumes the session and returns the original query and saved state for restoration.
     pub fn cancel(self) -> (String, S) {
         (self.original, self.state)
     }
+    /// Consumes the session and returns the edited query, dropping the saved state.
     pub fn accept(self) -> String {
         self.input.value().to_owned()
     }

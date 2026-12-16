@@ -22,11 +22,15 @@ use unicode_width::UnicodeWidthStr;
 /// Interaction policy, independent of the app's optional configuration schema.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TableOptions {
+    /// Allow editing the filter query. Enabled by default.
     pub filtering: bool,
+    /// Offer sort controls on sortable tables. Enabled by default.
     pub sorting: bool,
     /// Enable row marks and visual selection, including for tables without activation.
     pub multi_select: bool,
+    /// Send the focused row's ID on acceptance. Disabled by default.
     pub activate: bool,
+    /// Where the query editor appears within the pane. Defaults to `BottomBorder`.
     pub filter_input: InputPresentation,
 }
 impl Default for TableOptions {
@@ -42,6 +46,7 @@ impl Default for TableOptions {
 }
 
 impl TableOptions {
+    /// Returns whether both this policy and the session's table allow sorting.
     pub fn sorting_enabled<Id: Ord + Clone>(&self, session: &TableSession<Id>) -> bool {
         self.sorting && session.table.sorting_enabled()
     }
@@ -140,7 +145,9 @@ impl TableOptions {
 /// A sort chooser usable in a host's ordinary pane or overlay.
 /// Use `into_parts` when the host already routes `ChoiceDialog` interactions.
 pub struct SortPicker {
+    /// Dialog that returns the selected choice's original index, even after filtering.
     pub dialog: ChoiceDialog<usize>,
+    /// Maps the accepted ID to a sort request and checks it against the current table.
     pub selection: SortSelection,
 }
 /// Captured choices checked against the current schema before applying a selection.
@@ -148,9 +155,13 @@ pub struct SortSelection {
     choices: Vec<super::SortChoice>,
 }
 impl SortSelection {
+    /// Returns whether sorting remains enabled with the same choices in the same order.
     pub fn is_current<Id: Ord + Clone>(&self, session: &TableSession<Id>) -> bool {
         session.table.sorting_enabled() && self.choices == session.table.sort_choices()
     }
+    /// Applies the sort at the zero-based `index` returned by `ChoiceResult::Accept`.
+    /// Returns an error if the choices changed, sorting is disabled, the index is out
+    /// of range or the session cannot apply the sort.
     pub fn apply<Id: Ord + Clone>(
         &self,
         session: &mut TableSession<Id>,
@@ -164,6 +175,8 @@ impl SortSelection {
     }
 }
 impl SortPicker {
+    /// Builds a titled chooser for `pane` with the current sort selected when available.
+    /// Returns `None` if sorting is disabled or the table offers no choices.
     pub fn new<Id: Ord + Clone>(
         pane: PaneId,
         title: impl Into<String>,
@@ -206,6 +219,8 @@ impl SortPicker {
             selection: SortSelection { choices },
         })
     }
+    /// Separates the dialog from its choices so the host can route events and pass
+    /// the accepted ID to `SortSelection::apply`.
     pub fn into_parts(self) -> (ChoiceDialog<usize>, SortSelection) {
         (self.dialog, self.selection)
     }
@@ -213,6 +228,7 @@ impl SortPicker {
 
 /// Retained table controls, filter input and sort selection. Domain records stay in the app.
 pub struct TableWidget<Id: Ord> {
+    /// Retained query, row state and sort choice together with the formatted table.
     pub session: TableSession<Id>,
     options: TableOptions,
     sort: Option<SortPicker>,
@@ -224,6 +240,7 @@ pub struct TableWidget<Id: Ord> {
     empty: String,
 }
 impl<Id: Ord + Clone> TableWidget<Id> {
+    /// Takes ownership of the session and adds controls using `TableOptions::default`.
     pub fn new(session: TableSession<Id>) -> Self {
         Self {
             session,
@@ -237,22 +254,32 @@ impl<Id: Ord + Clone> TableWidget<Id> {
             empty: "No rows".into(),
         }
     }
+    /// Sets the message for an empty table with no query. Defaults to `No rows`.
     pub fn with_empty_message(mut self, text: impl Into<String>) -> Self {
         self.empty = text.into();
         self
     }
+    /// Returns a copy of the current interaction settings.
     pub fn options(&self) -> TableOptions {
         self.options
     }
+    /// Returns whether the widget's options and table both allow sorting.
     pub fn sorting_enabled(&self) -> bool {
         self.options.sorting && self.session.table.sorting_enabled()
     }
+    /// Returns whether the sort picker is handling input.
     pub fn sort_is_open(&self) -> bool {
         self.sort.is_some()
     }
+    /// Returns whether the user is editing the filter or choosing a sort order.
     pub fn is_editing(&self) -> bool {
         self.sort.is_some() || self.session.filter.is_some()
     }
+    /// Replaces the local table and items while keeping the query, surviving marks and
+    /// cursor where possible. Closes the sort picker if its choices are no longer valid.
+    ///
+    /// Returns an error for application filtering, duplicate item IDs, missing table rows
+    /// or an unavailable retained sort. On error the widget keeps its previous data.
     pub fn replace_items(
         &mut self,
         table: Table<Id>,

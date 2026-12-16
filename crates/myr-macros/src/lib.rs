@@ -1,3 +1,5 @@
+//! Derive `myr::Widget` for a wrapper by marking one field with `#[widget]`.
+//! Enable Myr's `derive` feature to use the macro through `myr`.
 use proc_macro::TokenStream;
 use quote::quote;
 use syn::{Data, DeriveInput, Member, parse_macro_input};

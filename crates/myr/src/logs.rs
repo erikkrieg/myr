@@ -22,10 +22,15 @@ use ratatui::{Frame, layout::Rect, text::Line};
 pub struct LogEntry {
     /// Stable, unique host identity. Empty IDs preserve offsets but cannot anchor live updates.
     pub id: String,
+    /// Host-formatted time shown before the operation. Leave empty to omit it.
     pub timestamp: String,
+    /// Operation name shown in the heading and searched alongside the message.
     pub operation: String,
+    /// Muted text below the heading, excluded from filter matching.
     pub context: String,
+    /// Searchable diagnostic text displayed with `Role::Negative`.
     pub message: String,
+    /// Additional text blocks shown in order for each match. Each can span multiple lines.
     pub details: Vec<String>,
 }
 
@@ -40,6 +45,7 @@ pub struct LogView {
     area: Rect,
 }
 impl LogView {
+    /// Take the entries in display order and start at the top with an empty query.
     pub fn new(entries: Vec<LogEntry>) -> Self {
         Self {
             entries,
@@ -95,6 +101,7 @@ impl LogView {
                 .update(content.height(self.area), usize::from(self.area.height));
         }
     }
+    /// Return `Mode::Filter` only during editing. An accepted filter uses `Mode::Normal`.
     pub fn mode(&self) -> Mode {
         if self.filter.is_some() {
             Mode::Filter
@@ -102,6 +109,8 @@ impl LogView {
             Mode::Normal
         }
     }
+    /// Borrow the current filter, including edits in progress. Matching uses the
+    /// operation and message together and ignores case.
     pub fn query(&self) -> &str {
         &self.query
     }
@@ -109,12 +118,16 @@ impl LogView {
     pub fn filter_input(&self) -> Option<&TextInput> {
         self.filter.as_ref().map(|filter| &filter.input)
     }
+    /// Send an editing key to the active filter. Changing the query scrolls to the top.
+    /// Keys have no effect outside filter mode.
     pub fn text(&mut self, key: KeyEvent) {
         if let Some(filter) = &mut self.filter {
             filter.input.edit(key);
             self.update_query();
         }
     }
+    /// Insert text at the filter cursor, dropping control characters. A changed query
+    /// scrolls to the top. Pasting outside filter mode has no effect.
     pub fn paste(&mut self, text: &str) {
         if let Some(filter) = &mut self.filter {
             filter.input.insert(text);
@@ -129,6 +142,7 @@ impl LogView {
             self.scroll.restore_offset(0);
         }
     }
+    /// Format the `/` shortcut and query, using a dash when the filter is empty.
     pub fn controls(&self, theme: Theme) -> Line<'static> {
         Line::from(vec![
             theme.span("/", Role::Keybind),
@@ -143,9 +157,12 @@ impl LogView {
             ),
         ])
     }
+    /// Count wrapped rows above the viewport, including rows for the source and error.
     pub fn offset(&self) -> usize {
         self.scroll.offset()
     }
+    /// Scroll by wrapped rows. Positive values move down, negative values move up.
+    /// Return `true` only if the offset changed.
     pub fn scroll(&mut self, amount: i32) -> bool {
         self.scroll.scroll(amount)
     }
@@ -187,6 +204,9 @@ impl LogView {
         };
         self.scroll.move_view(motion)
     }
+    /// Return all matching entries as styled lines before wrapping or scrolling.
+    /// Source and error text appear regardless of the query. Newlines split lines
+    /// and other control characters are escaped.
     pub fn lines(&self, theme: Theme) -> Vec<Line<'static>> {
         self.content(&self.query).lines(theme)
     }

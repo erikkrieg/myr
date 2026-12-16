@@ -12,10 +12,14 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Timing and missing-file policy for the configuration watcher.
+/// By default it polls every 100 ms and requires the file to exist.
 #[derive(Clone, Copy, Debug)]
 pub struct WatchOptions {
     /// None disables automatic reads; request_reload still works.
     pub poll_interval: Option<Duration>,
+    /// How long an observed change must remain stable before automatic reload.
+    /// Defaults to 200 ms. Explicit requests bypass this delay.
     pub debounce: Duration,
     /// An absent optional file inherits defaults until it has existed once.
     pub allow_initial_missing: bool,
@@ -30,9 +34,12 @@ impl Default for WatchOptions {
     }
 }
 
+/// A parsed document and its resolved configuration, ready for host validation.
 #[derive(Debug)]
 pub struct Reload {
+    /// The parsed user declarations, including source locations and advisory warnings.
     pub document: Document,
+    /// Settings and screens resolved against the application defaults.
     pub configuration: Configuration,
 }
 
@@ -64,6 +71,11 @@ pub struct ConfigWatcher {
     updates: Mailbox,
 }
 impl ConfigWatcher {
+    /// Start a worker that owns `application` and reads `path` and any selected theme
+    /// file on startup, even when automatic polling is disabled.
+    ///
+    /// Returns an I/O error for a zero polling interval or a failure to start the thread.
+    /// Use `take_update` for read errors, validation errors, and successful candidates.
     pub fn spawn(
         path: impl Into<PathBuf>,
         application: ApplicationDefinition,

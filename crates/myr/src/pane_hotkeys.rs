@@ -55,6 +55,7 @@ use crate::{
     keys::{Action, Binding, CommandScope, Key, reserved_normal_key},
 };
 
+/// A static pane title and optional focus shortcut declared together with `pane_set!`.
 #[derive(Clone, Copy, Debug)]
 pub struct PaneDefinition {
     id: PaneId,
@@ -102,12 +103,15 @@ impl PaneDefinition {
             label,
         }
     }
+    /// Returns the target ID used by the pane's focus binding.
     pub const fn id(self) -> PaneId {
         self.id
     }
+    /// Returns the declared title without shortcut styling.
     pub const fn title(self) -> &'static str {
         self.title
     }
+    /// Returns the case-sensitive focus key, or `None` if the pane has no shortcut.
     pub const fn shortcut(self) -> Option<char> {
         self.shortcut
     }
@@ -116,6 +120,8 @@ impl PaneDefinition {
     }
 }
 
+/// A set of `N` pane definitions for one focus scope. `pane_set!` checks that pane IDs
+/// and assigned shortcuts are unique within the set.
 #[derive(Clone, Copy, Debug)]
 pub struct PaneSet<const N: usize> {
     panes: [PaneDefinition; N],
@@ -140,6 +146,7 @@ impl<const N: usize> PaneSet<N> {
         }
         Self { panes }
     }
+    /// Returns a copy of the definition for `id`. Panics if the set has no such pane.
     pub const fn get(&self, id: PaneId) -> PaneDefinition {
         let mut index = 0;
         while index < N {
@@ -150,14 +157,20 @@ impl<const N: usize> PaneSet<N> {
         }
         panic!("Pane is not declared in this pane set");
     }
+    /// Borrows all definitions in declaration order, including panes without shortcuts.
     pub const fn definitions(&self) -> &[PaneDefinition] {
         &self.panes
     }
+    /// Returns bindings that let every pane use the set's shortcuts in `Mode::Normal`,
+    /// including panes with no shortcut of their own.
     pub fn bindings(&self) -> Vec<Binding> {
         bindings(&self.panes)
     }
 }
 
+/// Builds `Action::FocusPane` bindings for `Mode::Normal`. Each pane can use every
+/// shortcut in the slice, including its own. Supply one scope with unique pane IDs
+/// and shortcuts.
 pub fn bindings(panes: &[PaneDefinition]) -> Vec<Binding> {
     panes
         .iter()
@@ -187,6 +200,10 @@ pub struct PaneMetadata<'a> {
     label: std::borrow::Cow<'a, str>,
 }
 impl<'a> PaneMetadata<'a> {
+    /// Accepts a borrowed or owned title and defaults the help label to `Focus <title>`.
+    /// Returns an error for an empty title or an invalid shortcut. A shortcut must be
+    /// an unreserved ASCII letter or digit that occurs in the title with matching case.
+    /// Use `runtime_bindings` to check for conflicts across the scope.
     pub fn new(
         id: PaneId,
         title: impl Into<std::borrow::Cow<'a, str>>,
@@ -220,19 +237,24 @@ impl<'a> PaneMetadata<'a> {
             label,
         })
     }
+    /// Replaces the focus binding's help label while keeping the title and shortcut.
     pub fn with_label(mut self, label: impl Into<std::borrow::Cow<'a, str>>) -> Self {
         self.label = label.into();
         self
     }
+    /// Returns the stable ID used to target this pane across title changes.
     pub fn id(&self) -> PaneId {
         self.id
     }
+    /// Borrows the title displayed in the pane frame.
     pub fn title(&self) -> &str {
         &self.title
     }
+    /// Returns the case-sensitive focus key, or `None` if no shortcut was supplied.
     pub fn shortcut(&self) -> Option<char> {
         self.shortcut
     }
+    /// Borrows the description shown in help for the focus binding.
     pub fn label(&self) -> &str {
         &self.label
     }

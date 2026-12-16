@@ -15,23 +15,35 @@ use std::{
 mod multiplexers;
 use multiplexers::{Pane, Probe};
 
+/// Where to open an external editor. If a floating pane cannot be set up,
+/// the runner suspends the TUI and runs the command in the current terminal.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum OpenMode {
+    /// Use the detected Zellij or Rex session. Suspend if the host is ambiguous.
     #[default]
     Auto,
+    /// Pause the TUI and give the editor the current terminal until it exits.
     Suspend,
+    /// Try a floating pane in the originating Zellij tab.
     Zellij,
+    /// Try a floating layer in the originating Rex window on the same host.
     Rex,
 }
 
 /// A terminal editor request. Generic terminal commands still always suspend.
 pub struct Request {
+    /// Command to run. Use a wait flag for editors that otherwise exit before editing ends.
     pub command: Command,
+    /// How the runner should hand the terminal to the editor.
     pub mode: OpenMode,
+    /// Executable name or path for the Zellij CLI.
     pub zellij: PathBuf,
+    /// Executable name or path for the Rex CLI.
     pub rex: PathBuf,
 }
 impl Request {
+    /// Takes ownership of `command` with `OpenMode::Auto` and the default
+    /// executable names `zellij` and `rex`.
     pub fn new(command: Command) -> Self {
         Self {
             command,
@@ -40,6 +52,9 @@ impl Request {
             rex: "rex".into(),
         }
     }
+    /// Uses `TUI_EDITOR_MODE` to choose `auto` (the default), `suspend`, `zellij`
+    /// or `rex` for the supplied command. Unknown values select `suspend`.
+    /// `TUI_ZELLIJ` and `TUI_REX` override the respective executable paths.
     pub fn from_environment(command: Command) -> Self {
         let mut request = Self::new(command);
         request.mode = match env::var("TUI_EDITOR_MODE").as_deref() {

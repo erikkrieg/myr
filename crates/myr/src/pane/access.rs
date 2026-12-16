@@ -17,12 +17,16 @@ pub(super) struct FloatingPane {
 }
 
 impl<W> PaneHost<W> {
+    /// Returns the focused ID in the floating scope, or `None` if no float is open.
     pub fn floating(&self) -> Option<PaneId> {
         self.floating.as_ref().map(|pane| pane.focus.context().pane)
     }
+    /// Borrows the floating pane's focus if open, or `screen` otherwise.
     pub fn focus<'a>(&'a self, screen: &'a Focus) -> &'a Focus {
         self.floating.as_ref().map_or(screen, |pane| &pane.focus)
     }
+    /// Returns mutable access to the floating pane's focus if open, or to `screen`
+    /// otherwise. Changes to a floating pane's focus leave `screen` intact.
     pub fn focus_mut<'a>(&'a mut self, screen: &'a mut Focus) -> &'a mut Focus {
         self.floating
             .as_mut()
@@ -74,6 +78,8 @@ impl<W> PaneHost<W> {
         }
         true
     }
+    /// Dismisses the floating pane and restores screen focus, falling back to the
+    /// first visible target if needed. Returns `false` if no float was open.
     pub fn close(&mut self, screen: &mut Focus) -> bool {
         if self.floating.take().is_none() {
             return false;
@@ -108,6 +114,7 @@ impl<W> PaneHost<W> {
     }
 }
 
+/// Defines the screen command `:panes` for opening the pane chooser.
 pub fn panes_action() -> ActionDefinition {
     ActionDefinition::new(
         Action::Custom("panes"),

@@ -18,6 +18,8 @@ use ratatui::{
 };
 use std::time::Instant;
 
+/// A single-choice prompt that emits the activated ID for the host to handle.
+/// `Escape` and `Parent` always return the cancellation ID, regardless of focus.
 pub struct Confirmation<Id: Ord> {
     table: SelectionTable<Id>,
     message: String,

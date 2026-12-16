@@ -15,24 +15,35 @@ use ratatui::{Frame, layout::Size};
 /// Optional lifecycle for ordinary help and command-only panes.
 /// Apps still supply the active actions, scope labels, IDs and pane settings.
 pub struct UtilityPanes {
+    /// Help for the originating pane, with its own filter and scroll position.
     pub help: HelpPane,
+    /// Command palette for the originating pane's available actions.
     pub commands: CommandDialog,
     help_id: PaneId,
     commands_id: PaneId,
     origin: PaneId,
     initialized: bool,
 }
+/// A message from a utility widget to pass to `UtilityPanes::complete`.
 pub enum UtilityMessage {
+    /// An action from help, including `Action::Escape` to cancel.
     Help(Action),
+    /// The command palette's result, with no screen routes.
     Command(CommandResult<()>),
 }
+/// An accepted action for the host to handle after restoring the originating pane.
 #[derive(Debug, PartialEq, Eq)]
 pub enum UtilityIntent {
+    /// Dispatch the action without arguments.
     Action(Action),
+    /// Validate the argument text and dispatch the action in the original context.
     Invocation(Action, String),
 }
+/// Where to resume after a utility closes and what to do once focus returns.
 pub struct UtilityReturn {
+    /// Pane that supplied the actions shown in the utility.
     pub origin: PaneId,
+    /// Action to run after restoring focus, or `None` on cancellation.
     pub intent: Option<UtilityIntent>,
 }
 impl UtilityReturn {
@@ -54,6 +65,8 @@ impl UtilityReturn {
     }
 }
 impl UtilityPanes {
+    /// Creates empty utility panes with `origin` as their initial return target.
+    /// Returns an error if help and commands share a pane ID.
     pub fn new(
         help: PaneId,
         commands: PaneId,
@@ -72,9 +85,11 @@ impl UtilityPanes {
             initialized: false,
         })
     }
+    /// Returns whether `id` identifies either of the two utility panes.
     pub fn owns(&self, id: PaneId) -> bool {
         id == self.help_id || id == self.commands_id
     }
+    /// Returns the pane to resume when the utility closes.
     pub fn origin(&self) -> PaneId {
         self.origin
     }
@@ -98,6 +113,8 @@ impl UtilityPanes {
         self.initialized = true;
         Ok(())
     }
+    /// Borrows the requested utility as a widget that emits `UtilityMessage`.
+    /// Returns `None` for any other pane ID.
     pub fn widget(&mut self, id: PaneId) -> Option<WidgetRef<'_, UtilityMessage>> {
         if id == self.help_id {
             Some(WidgetRef::new(&mut self.help, UtilityMessage::Help))

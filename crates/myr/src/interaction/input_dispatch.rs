@@ -12,11 +12,13 @@ use std::time::Instant;
 
 /// The binding snapshot used for both dispatch and contextual discovery.
 pub struct ActiveInput {
+    /// Pane, widget kind, and mode used to resolve this set of bindings.
     pub context: Context,
     map: Keymap,
     commands: Vec<crate::commands::Command>,
 }
 impl ActiveInput {
+    /// Borrows the effective bindings after widget and host shortcuts are combined.
     pub fn bindings(&self) -> impl Iterator<Item = &Binding> {
         self.map.active(self.context)
     }
@@ -76,6 +78,7 @@ pub enum InputResult<M> {
     Focus(PaneId, MouseEvent),
 }
 impl<M> InputResult<M> {
+    /// Transforms only `InputResult::Message`, passing every other result through unchanged.
     pub fn map_message<N>(self, map: impl FnOnce(M) -> N) -> InputResult<N> {
         match self {
             Self::Ignored => InputResult::Ignored,
@@ -185,6 +188,8 @@ impl InputDispatcher {
     pub fn editor_owner(&self) -> Option<PaneId> {
         self.editor_owner
     }
+    /// Takes the widget's external editor request and records `pane` as its owner.
+    /// Returns `None` if no request is pending or an editor is already active.
     pub fn take_editor_request<W: Widget>(
         &mut self,
         pane: PaneId,
@@ -197,6 +202,9 @@ impl InputDispatcher {
         self.editor_owner = Some(pane);
         Some(request)
     }
+    /// Clears editor ownership and calls `select` with the original pane ID even if
+    /// focus moved. Passes the exit status or I/O error to that widget and returns
+    /// its outcome. With no owner, returns `None` without calling `select`.
     pub fn editor_finished<W: Widget>(
         &mut self,
         result: std::io::Result<std::process::ExitStatus>,
@@ -205,10 +213,12 @@ impl InputDispatcher {
         let owner = self.editor_owner.take()?;
         Some(select(owner).editor_finished(result))
     }
+    /// Replaces the host keymap and clears any pending key sequence and repeat count.
     pub fn set_keymap(&mut self, keymap: Keymap) {
         self.keymap = keymap;
         self.reset();
     }
+    /// Clears the key prefix and repeat count. Pointer capture and editor ownership persist.
     pub fn reset(&mut self) {
         self.keys.reset();
     }
@@ -221,14 +231,24 @@ impl InputDispatcher {
     pub fn take_pointer_capture(&mut self) -> Option<(PaneId, MouseButton)> {
         self.pointer.take().map(|p| (p.context.pane, p.button))
     }
+    /// Returns `true` if there is no capture or if the host's focus context and
+    /// floating pane still match those at the start of the gesture.
     pub fn pointer_is_valid<W>(&self, host: &PaneHost<W>, screen: &Focus) -> bool {
         self.pointer.is_none_or(|p| {
             host.focus(screen).context() == p.context && host.floating() == p.floating
         })
     }
+    /// Returns the pending repeat count and key prefix as display text, or an empty
+    /// string when neither is pending.
     pub fn pending_label(&self) -> String {
         self.keys.pending_label()
     }
+    /// Combines shortcuts for `context`. Widget shortcuts take precedence over
+    /// overlapping host sequences. `Mode::Pane` ignores widget shortcuts.
+    ///
+    /// Returns an error for invalid or conflicting bindings. In `Mode::Normal` and
+    /// `Mode::Visual`, `y` is reserved for `Action::Yank` and cannot start a longer
+    /// sequence.
     pub fn active(
         &self,
         context: Context,
@@ -278,6 +298,9 @@ impl InputDispatcher {
             widget.context(host.pane).unwrap_or(host)
         }
     }
+    /// Returns the bindings used for dispatch to `widget` given the host's current
+    /// focus context. Includes widget commands outside `Mode::Pane`.
+    /// Returns an error if `active` cannot combine the bindings.
     pub fn active_for<V: Widget + ?Sized>(
         &self,
         host: Context,

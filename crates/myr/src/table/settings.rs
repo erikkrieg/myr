@@ -4,37 +4,52 @@ use crate::{
     layout::{Error, Options, Setting, WidgetSettings},
 };
 
+/// Column metadata used to validate table layout settings.
 #[derive(Clone, Debug)]
 pub struct ColumnInfo {
+    /// Title used in layout settings. Configurable tables require unique, nonempty titles.
     pub name: String,
+    /// Whether the column defines a sort key, even if sorting is currently disabled.
     pub sortable: bool,
 }
 
 /// An opt-in settings contract for hosts that expose table projection and sorting.
 #[derive(Clone, Debug)]
 pub struct TableSettings {
+    /// Whether the layout enables filtering. Defaults to `false`.
     pub filter_enabled: Setting<bool>,
+    /// Bounds for the filter input, either the pane or the screen.
     pub filter_location: Setting<InputScope>,
+    /// Presentation shared by the filter and sort inputs. Defaults to `BottomBorder`.
     pub input: Setting<InputPresentation>,
+    /// Column titles to display, in order. Each title must occur at most once.
     pub columns: Setting<Vec<String>>,
+    /// Bounds for the sort picker, either the pane or the screen.
     pub sort_location: Setting<InputScope>,
+    /// Whether the layout enables sorting. Defaults to `true` when a default sort is declared.
     pub sort_enabled: Setting<bool>,
+    /// Title of the default sort column. When sorting is enabled it must be shown and sortable.
     pub sort_column: Setting<String>,
+    /// Initial ordering of the configured sort column.
     pub sort_direction: Setting<Direction>,
 }
 impl TableSettings {
+    /// Combines the filter scope and shared input presentation, even if filtering is disabled.
     pub fn filter_placement(&self) -> InputPlacement {
         InputPlacement {
             scope: self.filter_location.value,
             presentation: self.input.value,
         }
     }
+    /// Combines the sort scope and shared input presentation, even if sorting is disabled.
     pub fn sort_placement(&self) -> InputPlacement {
         InputPlacement {
             scope: self.sort_location.value,
             presentation: self.input.value,
         }
     }
+    /// Resolves the sort title to its zero-based index in `columns`. Returns `None`
+    /// when sorting is disabled or the title is absent.
     pub fn table_sort(&self) -> Option<super::Sort> {
         if !self.sort_enabled.value {
             return None;
@@ -114,6 +129,7 @@ impl TableSettings {
     }
 }
 impl<Id: Ord + Clone> Table<Id> {
+    /// Returns titles and sort capabilities in layout order, including optional columns.
     pub fn layout_columns(&self) -> Vec<ColumnInfo> {
         self.columns
             .iter()
@@ -124,6 +140,8 @@ impl<Id: Ord + Clone> Table<Id> {
             })
             .collect()
     }
+    /// Returns defaults for all current columns in order, with filtering off and both
+    /// inputs on the pane's bottom border. A declared default sort enables sorting.
     pub fn layout_defaults(&self) -> Options {
         let sort = self.default_sort;
         Options::object([
@@ -164,6 +182,8 @@ impl<Id: Ord + Clone> Table<Id> {
             ),
         ])
     }
+    /// Builds a schema that resolves layout options into `TableSettings` for these columns.
+    /// Pass `true` to allow layouts to enable filtering. Filtering stays off by default.
     pub fn layout_settings(&self, filtering: bool) -> WidgetSettings {
         let columns = self.layout_columns();
         WidgetSettings::new(self.layout_defaults(), move |values| {

@@ -12,15 +12,30 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// The part of the user configuration to edit. Use pane and screen names from the layout.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EditScope {
+    /// All settings and layouts. This scope also allows repair of an invalid user file.
     File,
+    /// The `app` block, including application-defined settings.
     Application,
+    /// Defaults for the named pane across screens.
     Pane(String),
+    /// The named screen's settings, pane overrides, grid, and responsive variants.
     Screen(String),
-    ScreenPane { screen: String, pane: String },
+    /// Settings for `pane` on `screen` only. Both fields take configuration names.
+    /// Sibling panes and the screen layout stay outside this scope.
+    ScreenPane {
+        /// Name of the screen containing the override.
+        screen: String,
+        /// Pane whose settings to edit on that screen.
+        pane: String,
+    },
 }
 impl EditScope {
+    /// Map an edit command name without its leading `:` to a scope. Pass the screen
+    /// and pane names captured before a command menu took focus. Other commands,
+    /// including `discardConfig`, return `None`.
     pub fn from_command(command: &str, screen: &str, pane: &str) -> Option<Self> {
         Some(match command {
             "editConfig" => Self::File,
@@ -71,6 +86,8 @@ fn scoped_edit_commands() -> Vec<(crate::keys::CommandScope, crate::commands::Co
     .collect()
 }
 
+/// Build edit and discard actions grouped under `Configuration`, each with its
+/// application, screen, or pane scope.
 pub fn edit_actions() -> Vec<crate::actions::ActionDefinition> {
     scoped_edit_commands()
         .into_iter()
@@ -82,6 +99,7 @@ pub fn edit_actions() -> Vec<crate::actions::ActionDefinition> {
         .collect()
 }
 
+/// Return the five edit commands and `discardConfig` for the host's command menu.
 pub fn edit_commands() -> Vec<crate::commands::Command> {
     scoped_edit_commands()
         .into_iter()
@@ -113,18 +131,30 @@ pub fn edit_help(
     help
 }
 
+/// A user configuration file prepared for direct editing at a source location.
 #[derive(Debug)]
 pub struct EditFile {
+    /// Absolute path to open, with existing symbolic links resolved.
     pub path: PathBuf,
+    /// Suggested cursor position, with one-based line and column numbers.
     pub location: Source,
 }
 impl EditFile {
+    /// Build a command for `editor` without launching it. Arguments may include
+    /// `{file}`, `{line}`, and `{column}`. Otherwise Myr appends `+LINE` and the path.
+    /// Empty commands, invalid quoting, and non-UTF-8 paths in templates are errors.
     pub fn command(&self, editor: &str) -> std::io::Result<std::process::Command> {
         crate::editor::command_at(editor, &self.path, self.location.line, self.location.column)
     }
 }
 
 impl ApplicationDefinition {
+    /// Build a command to edit the user file directly. Preparing `scope` can create
+    /// `path` or insert a missing override block before the editor runs.
+    ///
+    /// For a parse or validation error, the command targets the diagnostic location
+    /// for repair. Malformed commands, file access failures, and invalid new overrides
+    /// return an error.
     pub fn editor_command(
         &self,
         path: impl AsRef<Path>,

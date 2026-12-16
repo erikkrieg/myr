@@ -26,6 +26,8 @@ pub struct Gradient {
     end: Color,
 }
 impl Gradient {
+    /// Set the colors at `0.0` and `1.0` directly. Use `Theme::gradient` to respect
+    /// the active theme's monochrome setting.
     pub const fn new(start: Color, end: Color) -> Self {
         Self { start, end }
     }

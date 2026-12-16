@@ -6,6 +6,11 @@ use myr_layout::{
 };
 use std::path::{Path, PathBuf};
 
+/// Resolves a palette path without opening the file. Absolute paths pass through,
+/// and relative paths start in the directory of the declaring configuration.
+///
+/// Expanding `~` or `~/` requires `HOME`. A relative path also fails if the
+/// declaring `file:` URI is invalid or refers to a remote host.
 pub fn path(file: &Setting<String>) -> Result<PathBuf, Error> {
     let value = &file.value;
     if value == "~" || value.starts_with("~/") {

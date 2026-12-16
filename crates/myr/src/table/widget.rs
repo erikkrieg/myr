@@ -10,10 +10,14 @@ use std::time::Instant;
 
 /// Borrowed interactive table content; row identity and selection survive pane reconstruction.
 pub struct TableView<'a, Id: Ord> {
+    /// Formatted cells to draw and copy by row ID.
     pub table: &'a Table<Id>,
+    /// Caller-owned display order, cursor, marks and viewport shared across frames.
     pub rows: &'a mut Rows<Id>,
 }
 impl<Id: Ord + Clone> Table<Id> {
+    /// Borrows the table and row state as a widget. `Action::Accept` sends the focused
+    /// ID when present, even if other rows are marked.
     pub fn view<'a>(&'a self, rows: &'a mut Rows<Id>) -> TableView<'a, Id> {
         TableView { table: self, rows }
     }

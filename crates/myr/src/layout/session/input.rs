@@ -127,6 +127,8 @@ impl ConfiguredInput<'_> {
         }
         self.dispatcher.take_editor_request(pane, &mut select(pane))
     }
+    /// Deliver the editor result once to the app pane that requested it, even if focus
+    /// has moved. Return its outcome, or `None` without calling `select` if no request is pending.
     pub fn editor_finished<W: Widget>(
         &mut self,
         result: std::io::Result<std::process::ExitStatus>,

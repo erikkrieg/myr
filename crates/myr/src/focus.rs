@@ -1,19 +1,28 @@
 pub use myr_layout::NavigationKeys;
 use ratatui::layout::{Position, Rect};
 
+/// Stable identifier for a pane. Use the same ID when its title or placement changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PaneId(pub &'static str);
 
+/// How Myr interprets keys in the current input context.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
+    /// Navigate and invoke actions in the focused pane.
     Normal,
+    /// Move focus between panes at the screen level.
     Pane,
+    /// Edit text in an input field.
     Insert,
+    /// Extend a row selection as the cursor moves.
     Visual,
+    /// Edit the query that filters a list or table.
     Filter,
+    /// Type a command.
     Command,
 }
 impl Mode {
+    /// Returns the uppercase status label, such as `VISUAL ROW` for `Mode::Visual`.
     pub fn label(self) -> &'static str {
         match self {
             Self::Normal => "NORMAL",
@@ -24,18 +33,27 @@ impl Mode {
             Self::Command => "COMMAND",
         }
     }
+    /// Returns `true` for the text entry modes `Insert`, `Filter`, and `Command`.
     pub fn is_text(self) -> bool {
         matches!(self, Self::Insert | Self::Filter | Self::Command)
     }
 }
 
+/// Classifies a focus target for key bindings and mode changes.
+/// Every kind supports `Mode::Normal` and `Mode::Pane`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
+    /// Rows that support `Mode::Visual` and `Mode::Filter`.
     Rows,
+    /// A list that supports `Mode::Filter`.
     List,
+    /// A text field that supports `Mode::Insert` and `Mode::Command`.
     Input,
+    /// A control that the user can activate.
     Button,
+    /// A preview that supports the standard `Action::Accept` binding.
     Preview,
+    /// Content such as a chart that can take focus without standard row actions.
     Display,
 }
 impl Kind {
@@ -50,22 +68,31 @@ impl Kind {
     }
 }
 
+/// Snapshot of the pane, kind, and mode used to match key bindings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Context {
+    /// ID used to match bindings specific to one pane.
     pub pane: PaneId,
+    /// Target category used to match bindings shared by similar widgets.
     pub kind: Kind,
+    /// Input mode in which to look up actions.
     pub mode: Mode,
 }
 
+/// A pane's identity, input capabilities, and bounds within a focus scope.
 #[derive(Clone, Copy, Debug)]
 pub struct Target {
+    /// Stable ID that must be unique within this scope.
     pub id: PaneId,
+    /// Determines which modes the target accepts.
     pub kind: Kind,
+    /// Outer bounds in terminal cells, including borders. An empty area marks a hidden pane.
     pub area: Rect,
     /// Pane focus policy, independent of the widget kind.
     pub focusable: bool,
 }
 impl Target {
+    /// Creates a focusable target with an empty area until the host supplies its bounds.
     pub fn new(id: PaneId, kind: Kind) -> Self {
         Self {
             id,
@@ -74,17 +101,23 @@ impl Target {
             focusable: true,
         }
     }
+    /// Sets whether the pane can receive focus. Pass `false` for a passive pane.
     pub fn with_focusable(mut self, focusable: bool) -> Self {
         self.focusable = focusable;
         self
     }
 }
 
+/// Screen direction for choosing the next pane with `Focus::move_to`.
 #[derive(Clone, Copy, Debug)]
 pub enum Direction {
+    /// Look beyond the current pane's left edge.
     Left,
+    /// Look beyond the current pane's right edge.
     Right,
+    /// Look above the current pane's top edge.
     Up,
+    /// Look below the current pane's bottom edge.
     Down,
 }
 
@@ -139,6 +172,10 @@ pub struct Focus {
     navigation_keys: Option<NavigationKeys>,
 }
 impl Focus {
+    /// Creates the root scope in `Mode::Normal`, using the target order for cycling.
+    /// If `active` names a passive pane, the first focusable pane takes focus.
+    ///
+    /// Returns an error for duplicate IDs, a missing `active` ID, or no focusable panes.
     pub fn new(targets: Vec<Target>, active: PaneId) -> Result<Self, &'static str> {
         Ok(Self {
             scopes: vec![Scope::new(targets, active, Mode::Normal)?],
@@ -167,6 +204,7 @@ impl Focus {
     fn scope_mut(&mut self) -> &mut Scope {
         self.scopes.last_mut().expect("Root focus scope")
     }
+    /// Returns the current input context of the topmost scope.
     pub fn context(&self) -> Context {
         let scope = self.scope();
         let target = scope.targets[scope.active];
@@ -176,9 +214,12 @@ impl Focus {
             mode: scope.mode,
         }
     }
+    /// Returns whether `id` has focus in the topmost scope, even if its area is empty.
     pub fn is_focused(&self, id: PaneId) -> bool {
         self.context().pane == id
     }
+    /// Sets `mode` and returns `true` if the focused target supports it.
+    /// Otherwise returns `false` and keeps the current mode.
     pub fn set_mode(&mut self, mode: Mode) -> bool {
         if !self.context().kind.supports(mode) {
             return false;
@@ -186,6 +227,9 @@ impl Focus {
         self.scope_mut().mode = mode;
         true
     }
+    /// Focuses `id` even if the pane is hidden. Returns `false` for absent or passive
+    /// targets and `true` for a pane that already has focus. Switching panes keeps
+    /// `Mode::Pane` and resets other modes to `Mode::Normal`.
     pub fn focus(&mut self, id: PaneId) -> bool {
         let scope = self.scope_mut();
         let Some(index) = scope.targets.iter().position(|p| p.id == id) else {
@@ -199,6 +243,8 @@ impl Focus {
         }
         true
     }
+    /// Focuses `id` only if it has a nonempty area in the current scope.
+    /// Returns `true` on success, including when the pane already has focus.
     pub fn focus_visible(&mut self, id: PaneId) -> bool {
         if !self
             .scope()
@@ -237,6 +283,8 @@ impl Focus {
         *self.scope_mut() = next;
         Ok(())
     }
+    /// Moves to the next visible pane in target order, wrapping at the ends.
+    /// Pass `true` to move backwards. Focus stays put if no other pane is visible.
     pub fn cycle(&mut self, backwards: bool) {
         let scope = self.scope();
         let len = scope.targets.len();
@@ -276,6 +324,8 @@ impl Focus {
             target.area = Rect::default();
         }
     }
+    /// Registers outer bounds in terminal cells for navigation and hit testing.
+    /// Use an empty `area` to mark a pane as hidden. Unknown IDs are ignored.
     pub fn set_area(&mut self, id: PaneId, area: Rect) {
         if let Some(target) = self.scope_mut().targets.iter_mut().find(|p| p.id == id) {
             target.area = area;
@@ -296,6 +346,8 @@ impl Focus {
             self.focus(id);
         }
     }
+    /// Moves focus in `direction`, preferring panes that overlap on the perpendicular axis.
+    /// Focus stays put if the current pane is hidden or there is no visible candidate.
     pub fn move_to(&mut self, direction: Direction) {
         let scope = self.scope();
         let rect = scope.targets[scope.active].area;
@@ -343,6 +395,9 @@ impl Focus {
             self.focus(id);
         }
     }
+    /// Pushes a scope using the target order and fallback rules of `Focus::new`.
+    /// Returns an error if the targets are invalid or the chosen pane cannot enter
+    /// `mode`. On failure the current scope stays active.
     pub fn push(
         &mut self,
         targets: Vec<Target>,
@@ -352,6 +407,8 @@ impl Focus {
         self.scopes.push(Scope::new(targets, active, mode)?);
         Ok(())
     }
+    /// Restores the previous scope, including its focused pane and mode.
+    /// Returns `false` if only the root scope remains.
     pub fn pop(&mut self) -> bool {
         if self.scopes.len() == 1 {
             return false;

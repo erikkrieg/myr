@@ -24,13 +24,28 @@ use ratatui::{
     widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph, Wrap},
 };
 
+/// Positions a pane or overlay within a parent rectangle in terminal cells.
 #[derive(Clone, Copy, Debug)]
 pub enum Placement {
+    /// Use the entire parent rectangle.
     Fill,
-    Center { width: u16, height: u16 },
-    Bottom { height: u16 },
+    /// Center a rectangle of `width` columns and `height` rows, shrinking it as needed
+    /// to leave at least one cell on each side.
+    Center {
+        /// Requested width in terminal columns.
+        width: u16,
+        /// Requested height in terminal rows.
+        height: u16,
+    },
+    /// Use the full width and up to `height` rows along the bottom edge.
+    Bottom {
+        /// Maximum number of rows to reserve along the bottom.
+        height: u16,
+    },
 }
 impl Placement {
+    /// Returns the bounds in `parent` coordinates, shrinking the requested size to fit.
+    /// A centered area is empty if either parent dimension is two cells or less.
     pub fn area(self, parent: Rect) -> Rect {
         match self {
             Self::Fill => parent,
@@ -57,13 +72,20 @@ impl Placement {
 /// Geometry and focus supplied by the screen hosting a configured pane.
 #[derive(Clone, Copy)]
 pub struct Presentation {
+    /// Outer pane bounds in terminal cells, including any border.
     pub area: Rect,
+    /// Full frame bounds, including any application headers and footers.
     pub screen: Rect,
+    /// Whether this pane is selected, including during screen navigation.
     pub focused: bool,
+    /// Whether the user has entered the focused pane to interact with its widget.
     pub active: bool,
+    /// Styles for the pane and its content in this frame.
     pub theme: Theme,
 }
 impl Presentation {
+    /// Builds a pane that borrows the configured title and uses the configured border.
+    /// Carries over the focus and activation state for this frame.
     pub fn pane(self, settings: &crate::layout::PaneSettings) -> Pane<'_> {
         let mut pane = Pane::new(&settings.title.value)
             .focused(self.focused)
@@ -79,11 +101,14 @@ pub struct Footer<'a> {
     content: Text<'a>,
 }
 impl<'a> Footer<'a> {
+    /// Creates a footer from plain or styled text. Wrapping depends on the width at draw time.
     pub fn new(content: impl Into<Text<'a>>) -> Self {
         Self {
             content: content.into(),
         }
     }
+    /// Draws the wrapped footer at the bottom of `area` and returns the space above it.
+    /// The returned height is zero when the footer needs all available rows.
     pub fn render(self, frame: &mut Frame, area: Rect) -> Rect {
         self.render_styled(frame, area, Default::default())
     }
@@ -106,18 +131,28 @@ impl<'a> Footer<'a> {
     }
 }
 
+/// A titled region with optional controls, footer, and widget.
+/// Use `render` to get an area for custom drawing or `with_widget` to attach content.
 pub struct Pane<'a, W = ()> {
+    /// The owned or borrowed widget, or `()` until one is attached.
     pub widget: W,
     title: &'a str,
     shortcut_index: Option<usize>,
     title_right: Option<Line<'a>>,
+    /// Optional single line above the widget body.
     pub controls: Option<Line<'a>>,
+    /// Optional wrapped text anchored below the widget body.
     pub footer: Option<Footer<'a>>,
+    /// Whether to draw a border and add horizontal padding. Defaults to `true`.
     pub bordered: bool,
+    /// Whether the pane is selected. Defaults to `false`.
     pub focused: bool,
+    /// Whether the widget receives focus and events when the pane is selected.
+    /// Defaults to `None`, which follows `focused`. Use `Some(false)` for pane navigation.
     pub active: Option<bool>,
 }
 impl<'a> Pane<'a> {
+    /// Creates a bordered, unfocused pane that borrows `title` and has no widget.
     pub fn new(title: &'a str) -> Self {
         Self {
             widget: (),
@@ -131,18 +166,22 @@ impl<'a> Pane<'a> {
             active: None,
         }
     }
+    /// Uses a static pane definition's title and highlights its optional shortcut.
     pub fn from_definition(definition: PaneDefinition) -> Self {
         Self {
             shortcut_index: definition.shortcut_index(),
             ..Self::new(definition.title())
         }
     }
+    /// Borrows the runtime title and highlights the shortcut validated by `metadata`.
     pub fn from_metadata(metadata: &'a crate::pane_hotkeys::PaneMetadata<'_>) -> Self {
         Self {
             shortcut_index: metadata.shortcut_index(),
             ..Self::new(metadata.title())
         }
     }
+    /// Replaces the borrowed title. The shortcut highlight moves to the first exact
+    /// match in the new title or disappears if the character is absent.
     pub fn with_title(mut self, title: &'a str) -> Self {
         let key = self
             .shortcut_index
@@ -151,6 +190,8 @@ impl<'a> Pane<'a> {
         self.title = title;
         self
     }
+    /// Sets whether the pane appears selected. A selected pane accepts widget input
+    /// unless `active` is `Some(false)`.
     pub fn focused(mut self, focused: bool) -> Self {
         self.focused = focused;
         self
@@ -160,18 +201,23 @@ impl<'a> Pane<'a> {
         self.active = Some(active);
         self
     }
+    /// Adds a right-aligned title clipped to fit. A nonempty left title limits it
+    /// to half the available title width.
     pub fn title_right(mut self, content: impl Into<Line<'a>>) -> Self {
         self.title_right = Some(content.into());
         self
     }
+    /// Reserves the first available interior row for `controls`.
     pub fn controls(mut self, controls: Line<'a>) -> Self {
         self.controls = Some(controls);
         self
     }
+    /// Reserves space below the body for the footer after wrapping it to fit.
     pub fn footer(mut self, footer: Footer<'a>) -> Self {
         self.footer = Some(footer);
         self
     }
+    /// Removes the border and horizontal padding while keeping the titles.
     pub fn borderless(mut self) -> Self {
         self.bordered = false;
         self
@@ -208,6 +254,8 @@ impl<'a> Pane<'a> {
             1,
         ))
     }
+    /// Draws the pane's frame, titles, controls, and footer within `area`.
+    /// Returns the remaining rectangle in terminal cells for the caller to draw into.
     pub fn render(self, frame: &mut Frame, area: Rect, theme: Theme) -> Rect {
         let screen_focus = self.screen_focused();
         let mut surface = theme.base_style();
@@ -296,6 +344,8 @@ impl<W> Pane<'_, W> {
 }
 
 impl<'a> Pane<'a> {
+    /// Attaches a widget while preserving the pane settings. Pass `&mut widget`
+    /// to keep its state in the application after the pane is dropped.
     pub fn with_widget<W: crate::Widget>(self, widget: W) -> Pane<'a, W> {
         Pane {
             widget,
@@ -311,6 +361,8 @@ impl<'a> Pane<'a> {
     }
 }
 impl<W: crate::Widget> Pane<'_, W> {
+    /// Draws the pane in `area` and renders the widget in the remaining body.
+    /// The widget sees focus only when the pane is focused and active.
     pub fn draw(&mut self, frame: &mut Frame, area: Rect, theme: Theme) {
         let inside = Pane {
             widget: (),
@@ -348,6 +400,8 @@ impl<W: crate::Widget> Pane<'_, W> {
         #[cfg(feature = "layout-config")]
         crate::clipboard::frame::capture(area, &self.widget);
     }
+    /// Forwards the event and its timestamp to the widget and returns its outcome.
+    /// Returns `Outcome::Ignored` without delivery if the pane is unfocused or inactive.
     pub fn event(
         &mut self,
         event: crate::widget::Event,
@@ -385,12 +439,16 @@ pub fn row_marker(frame: &mut Frame, pane: Rect, row: Option<Rect>, theme: Theme
     );
 }
 
+/// Clears the cells selected by `placement` within `parent` and returns the cleared area.
 pub fn clear_overlay(frame: &mut Frame, parent: Rect, placement: Placement) -> Rect {
     let area = placement.area(parent);
     frame.render_widget(Clear, area);
     area
 }
 
+/// Draws one line of input. A focused field scrolls to keep the terminal cursor
+/// visible. An unfocused field shows the beginning of the value with an ellipsis
+/// if it overflows.
 pub fn input(frame: &mut Frame, area: Rect, value: &TextInput, focused: bool, theme: Theme) {
     let (text, cursor) = value.viewport(area.width as usize);
     let line = if focused {
@@ -404,6 +462,7 @@ pub fn input(frame: &mut Frame, area: Rect, value: &TextInput, focused: bool, th
     }
 }
 
+/// Returns one owned, styled line per binding in input order, with the key before its label.
 pub fn help_lines(bindings: &[&Binding], theme: Theme) -> Vec<Line<'static>> {
     bindings
         .iter()
@@ -416,6 +475,8 @@ pub fn help_lines(bindings: &[&Binding], theme: Theme) -> Vec<Line<'static>> {
         .collect()
 }
 
+/// Draws a help overlay at the bottom of the frame, reserving one row per binding
+/// plus two rows for margins. An empty slice leaves the frame untouched.
 pub fn key_hints(frame: &mut Frame, bindings: &[&Binding], theme: Theme) {
     if bindings.is_empty() {
         return;

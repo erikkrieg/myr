@@ -18,7 +18,9 @@ use std::time::Instant;
 /// Filtering policy and input placement shared by single- and multi-select choices.
 #[derive(Clone, Copy, Debug)]
 pub struct ChoiceSettings {
+    /// Enables the filter control and the widget’s `Filter` action. Defaults to `true`.
     pub filter_enabled: bool,
+    /// Where to display the active filter editor. Defaults to the pane’s bottom border.
     pub input: InputPlacement,
 }
 impl Default for ChoiceSettings {
@@ -30,6 +32,7 @@ impl Default for ChoiceSettings {
     }
 }
 impl ChoiceSettings {
+    /// Returns the defaults and validator for `filter.enable`, `filter.location`, and `input`.
     pub fn registration() -> WidgetSettings {
         WidgetSettings::new(
             Options::object([

@@ -41,7 +41,9 @@ pub(super) fn install_hook() {
 /// A background result and bounded panic diagnostics, including panics caught by libraries.
 /// Hosts own private logging and must not print diagnostics into a running terminal.
 pub struct BackgroundOutcome<T> {
+    /// The job's return value or the panic payload that escaped the job.
     pub result: std::thread::Result<T>,
+    /// Up to four panic reports with backtraces, including panics caught within the job.
     pub panics: Vec<String>,
 }
 

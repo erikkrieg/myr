@@ -37,8 +37,11 @@ use std::{collections::BTreeSet, time::Instant};
 /// A presentation node. IDs must be unique across both trees, including hidden children.
 #[derive(Clone, Debug)]
 pub struct Node<Id> {
+    /// Stable key for focus, expansion and the message emitted on activation.
     pub id: Id,
+    /// Node name, copied in full even when the caption is clipped.
     pub label: String,
+    /// Formatted text shown below the name and copied after a tab.
     pub value: String,
     /// Finite nonnegative drawing weight; `None` means unavailable, not zero.
     pub weight: Option<f64>,
@@ -46,6 +49,7 @@ pub struct Node<Id> {
     pub value_role: Role,
     /// Bar color, also used to tint attached ribbons. Children inherit this color.
     pub color: Option<Color>,
+    /// Children in display order. An empty list hides the expansion control.
     pub children: Vec<Node<Id>>,
     /// An optional fork on the outgoing face of an incoming node.
     pub split: Option<Split<Id>>,
@@ -60,6 +64,9 @@ pub struct Split<Id> {
     pub destinations: Vec<Node<Id>>,
 }
 impl<Id> Node<Id> {
+    /// Create a leaf with a formatted `value` and a separate weight for ribbon thickness.
+    /// Use the same units across the diagram, or `None` for an unscaled node.
+    /// `Flow::new` and `Flow::replace` validate the ID and weight.
     pub fn new(
         id: Id,
         label: impl Into<String>,
@@ -77,6 +84,7 @@ impl<Id> Node<Id> {
             split: None,
         }
     }
+    /// Replace the children. They feed an incoming node or receive flow from an outgoing node.
     pub fn children(mut self, children: Vec<Self>) -> Self {
         self.children = children;
         self
@@ -96,10 +104,13 @@ impl<Id> Node<Id> {
             .as_ref()
             .map_or(&[], |s| s.destinations.as_slice())
     }
+    /// Style the value independently of the label and bar. Defaults to `Role::Text`.
     pub fn value_role(mut self, role: Role) -> Self {
         self.value_role = role;
         self
     }
+    /// Set the bar color and the adjoining ends of its ribbons. Descendants inherit
+    /// this color until they set their own. Monochrome themes ignore it.
     pub fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
         self
@@ -109,7 +120,9 @@ impl<Id> Node<Id> {
 /// Heading and formatted metrics above the diagram, with optional styling for its junction.
 #[derive(Clone, Debug)]
 pub struct Summary {
+    /// Heading shown in bold above the metrics.
     pub label: String,
+    /// Formatted metrics that share a row when they fit and wrap between entries.
     pub lines: Vec<String>,
     /// Optional label and formatted value shown beside the common junction.
     pub pool_caption: Option<(String, String)>,
@@ -117,6 +130,7 @@ pub struct Summary {
     pub color: Option<Color>,
 }
 impl Summary {
+    /// Create a heading and metrics with the default pool color and no pool caption.
     pub fn new(label: impl Into<String>, lines: Vec<String>) -> Self {
         Self {
             label: label.into(),
@@ -130,15 +144,21 @@ impl Summary {
         self.pool_caption = Some((label.into(), value.into()));
         self
     }
+    /// Override `Role::Accent2` for the pool bar and its ribbon endpoints in color mode.
     pub fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
         self
     }
 }
+/// Why `Flow::new` or `Flow::replace` rejected the supplied trees.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
+    /// An ID occurs more than once across the trees, hidden children or split destinations.
     DuplicateId,
+    /// A node or onward weight is negative, infinite or `NaN`.
     InvalidWeight,
+    /// A split lies outside the incoming tree, or its known onward and destination
+    /// weights together exceed the known source weight.
     InvalidSplit,
 }
 impl std::fmt::Display for Error {
@@ -337,6 +357,10 @@ pub struct Flow<Id> {
     ribbons: RibbonHits<Id>,
 }
 impl<Id: Clone + Ord> Flow<Id> {
+    /// Build a diagram with all groups collapsed. Focus starts on the first incoming
+    /// root, falling back to the first outgoing root. Both trees may be empty.
+    /// Return an error for duplicate IDs, invalid weights or invalid splits,
+    /// including those in hidden branches.
     pub fn new(
         summary: Summary,
         incoming: Vec<Node<Id>>,
@@ -387,6 +411,7 @@ impl<Id: Clone + Ord> Flow<Id> {
         self.reconcile();
         Ok(())
     }
+    /// Borrow the focused node's ID, or `None` when both trees are empty.
     pub fn selected(&self) -> Option<&Id> {
         self.selected.as_ref()
     }
@@ -404,6 +429,7 @@ impl<Id: Clone + Ord> Flow<Id> {
         self.reconcile();
         true
     }
+    /// Check the saved expansion state, even when a collapsed ancestor hides this node.
     pub fn is_expanded(&self, id: &Id) -> bool {
         self.expanded.contains(id)
     }

@@ -11,11 +11,17 @@ use ratatui::{
     widgets::{Paragraph, Wrap},
 };
 
+/// What the host should do after the dialog processes input.
 pub enum CommandResult<R> {
+    /// Keep the dialog open. No host action is needed.
     None,
+    /// Close the dialog after cancellation. The input has been cleared.
     Close,
+    /// Dispatch the accepted action without arguments.
     Action(Action),
+    /// An action and its nonblank argument text for the host to validate.
     Invocation(Action, String),
+    /// Navigate to the resolved route. The host still owns screen loading.
     Destination(R),
 }
 /// An optional single-pane command composition; catalogs still own destinations and validation.
@@ -84,6 +90,7 @@ impl<R: Clone + PartialEq> CommandDialog<R> {
             self.picker.rows.select(&index);
         }
     }
+    /// Sets the title used by `render`. The default is `Commands`.
     pub fn with_title(mut self, title: impl Into<String>) -> Self {
         self.title = title.into();
         self
@@ -97,6 +104,8 @@ impl<R: Clone + PartialEq> CommandDialog<R> {
     pub fn set_exact_name_actions(&mut self, actions: &[Action]) {
         self.exact_name_actions = actions.to_vec();
     }
+    /// Displays host feedback while keeping the current input and selection.
+    /// Refreshing the results clears the message.
     pub fn set_error(&mut self, error: impl Into<String>) {
         self.error = Some(error.into());
     }
@@ -106,14 +115,20 @@ impl<R: Clone + PartialEq> CommandDialog<R> {
         self.input = TextInput::default();
         self.refresh(None, self.theme);
     }
+    /// Returns the selected command or destination ID, or `None` for an empty list.
+    /// The ID indexes the current choices and can change when results refresh.
     pub fn selected(&self) -> Option<usize> {
         self.picker.rows.current().copied()
     }
+    /// Selects the result at a terminal cell in the last render and returns its ID.
+    /// Returns `None` outside the result rows, leaving the selection unchanged.
     pub fn focus_at(&mut self, position: Position) -> Option<usize> {
         let id = self.picker.rows.row_at(position).copied()?;
         self.picker.rows.select(&id);
         Some(id)
     }
+    /// Scrolls by rows, down for positive amounts and up for negative amounts.
+    /// Keeps the selection in view and returns whether the viewport moved.
     pub fn scroll(&mut self, amount: i32) -> bool {
         self.picker.rows.scroll(amount)
     }
@@ -213,6 +228,7 @@ impl<R: Clone + PartialEq> CommandDialog<R> {
         }
         CommandResult::None
     }
+    /// Draws a focused pane with its own title and border in `area`.
     pub fn render(&mut self, frame: &mut Frame, area: Rect, theme: Theme) {
         let content = Pane::new(&self.title)
             .focused(true)
@@ -229,6 +245,8 @@ impl<R: Clone + PartialEq> CommandDialog<R> {
             self.settings.input,
         );
     }
+    /// Draws results, feedback, and input inside a host-provided pane using its focus.
+    /// `BottomBorder` reserves a row when the pane has no border.
     pub fn render_content(
         &mut self,
         frame: &mut Frame,
@@ -282,8 +300,10 @@ impl<R: Clone + PartialEq> CommandDialog<R> {
     }
 }
 
+/// Layout settings for the command prompt within a pane.
 #[derive(Clone, Copy, Debug)]
 pub struct CommandSettings {
+    /// Prompt placement. The default `InputPresentation::Reserved` uses a separate row.
     pub input: InputPresentation,
 }
 impl Default for CommandSettings {
@@ -294,6 +314,8 @@ impl Default for CommandSettings {
     }
 }
 impl CommandSettings {
+    /// Defines the `input` setting for a pane catalog. It defaults to `reserved`
+    /// and also accepts `bottomBorder`, `bottomOverlay`, or `floating`.
     pub fn registration() -> crate::layout::WidgetSettings {
         crate::layout::WidgetSettings::new(
             crate::layout::Options::object([("input", "reserved".into())]),
@@ -307,6 +329,8 @@ impl CommandSettings {
     }
 }
 impl<R: Clone + PartialEq> CommandDialog<R> {
+    /// Returns a list pane specification for layout name `name` and runtime ID `id`.
+    /// The default title is `Commands`. The minimum size is 16 columns by 4 rows.
     pub fn spec(name: impl Into<String>, id: crate::focus::PaneId) -> crate::layout::PaneSpec {
         crate::layout::PaneSpec {
             name: name.into().into(),
@@ -320,6 +344,8 @@ impl<R: Clone + PartialEq> CommandDialog<R> {
             },
         }
     }
+    /// Draws the configured pane using the host's area, theme, and active state.
+    /// Returns a layout error if the widget settings have the wrong type.
     pub fn draw(
         &mut self,
         frame: &mut Frame,
@@ -343,6 +369,7 @@ impl<R: Clone + PartialEq> CommandDialog<R> {
             .draw(frame, presentation.area, presentation.theme);
         Ok(())
     }
+    /// Returns the `Kind::Input` context for routing keys to `pane` in `Mode::Command`.
     pub fn context(&self, pane: crate::focus::PaneId) -> crate::focus::Context {
         crate::focus::Context {
             pane,
@@ -352,6 +379,8 @@ impl<R: Clone + PartialEq> CommandDialog<R> {
     }
 }
 impl<R: Route> CommandDialog<R> {
+    /// Creates a dialog with an empty query and takes ownership of `commands`.
+    /// The screen catalog and current route are borrowed only for this call.
     pub fn new(
         commands: Commands,
         catalog: &impl ScreenCatalog<Route = R>,
@@ -360,6 +389,9 @@ impl<R: Route> CommandDialog<R> {
     ) -> Self {
         Self::create(commands, Some(&RouteDestinations(catalog, current)), theme)
     }
+    /// Updates the commands, keeping the query and reselecting the same action or
+    /// destination when possible. If `commands` is unchanged, changing `current`
+    /// alone leaves the results intact.
     pub fn update_commands(
         &mut self,
         commands: Commands,
@@ -369,6 +401,8 @@ impl<R: Route> CommandDialog<R> {
     ) {
         self.update_with(commands, Some(&RouteDestinations(catalog, current)), theme);
     }
+    /// Inserts text at the cursor, discards control characters, and refreshes
+    /// completions relative to `current`.
     pub fn paste(
         &mut self,
         text: &str,
@@ -378,6 +412,9 @@ impl<R: Route> CommandDialog<R> {
     ) {
         self.paste_with(text, Some(&RouteDestinations(catalog, current)), theme);
     }
+    /// Handles one key and returns the next step for the host. `Tab` completes,
+    /// `Enter` accepts or requests more input, and `Esc` resets input and returns
+    /// `CommandResult::Close`. A failed destination lookup displays an error.
     pub fn key(
         &mut self,
         key: KeyEvent,
@@ -387,6 +424,8 @@ impl<R: Route> CommandDialog<R> {
     ) -> CommandResult<R> {
         self.key_with(key, Some(&RouteDestinations(catalog, current)), theme)
     }
+    /// Borrows the dialog, catalog, and current route as a widget that emits
+    /// `CommandResult` messages. The dialog retains its state between views.
     pub fn view<'a, C: ScreenCatalog<Route = R>>(
         &'a mut self,
         catalog: &'a C,
@@ -443,6 +482,8 @@ impl CommandDialog<()> {
     pub fn from_commands(commands: Commands, theme: Theme) -> Self {
         Self::create(commands, None, theme)
     }
+    /// Updates the available actions, keeping the query and reselecting the same
+    /// action if it still matches. Unchanged commands leave the dialog intact.
     pub fn update_actions(&mut self, commands: Commands, theme: Theme) {
         self.update_with(commands, None, theme);
     }

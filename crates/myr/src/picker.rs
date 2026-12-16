@@ -4,14 +4,19 @@ use crate::{
 };
 use std::collections::BTreeMap;
 
+/// A searchable choice with a stable ID and optional preview text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item<Id> {
+    /// Unique key shared by the picker and its results table.
     pub id: Id,
+    /// Display text searched alongside any extra terms.
     pub label: String,
+    /// Details shown for the current item. The picker excludes this text from matching.
     pub preview: String,
     search_terms: String,
 }
 impl<Id> Item<Id> {
+    /// Creates an item with no extra search terms. Pass an empty string to omit preview text.
     pub fn new(id: Id, label: impl Into<String>, preview: impl Into<String>) -> Self {
         Self {
             id,
@@ -20,6 +25,7 @@ impl<Id> Item<Id> {
             search_terms: String::new(),
         }
     }
+    /// Replaces the extra text searched alongside the label, such as aliases or keywords.
     pub fn search_terms(mut self, terms: impl Into<String>) -> Self {
         self.search_terms = terms.into();
         self
@@ -68,10 +74,14 @@ pub struct Picker<Id: Ord> {
     items: Vec<Item<Id>>,
     search: Vec<SearchText>,
     indices: BTreeMap<Id, usize>,
+    /// Editable search text. Call `refresh` after changing it to update the results.
     pub query: TextInput,
+    /// Result IDs in display order, with the cursor and marks tracked by ID.
     pub rows: Rows<Id>,
 }
 impl<Id: Ord + Clone> Picker<Id> {
+    /// Takes ownership of the items and shows them in input order with an empty query.
+    /// Returns an error if two items share an ID.
     pub fn new(items: Vec<Item<Id>>) -> Result<Self, &'static str> {
         let mut picker = Self::indexed(items)?;
         picker
@@ -97,15 +107,21 @@ impl<Id: Ord + Clone> Picker<Id> {
             rows: Rows::default(),
         })
     }
+    /// Borrows all items in input order, including those hidden by the query.
     pub fn items(&self) -> &[Item<Id>] {
         &self.items
     }
+    /// Looks up `id` even when filtered out. Returns `None` for an unknown ID.
     pub fn item(&self, id: &Id) -> Option<&Item<Id>> {
         self.indices.get(id).map(|i| &self.items[*i])
     }
+    /// Borrows the item under the cursor, or returns `None` if there is no matching item.
     pub fn current(&self) -> Option<&Item<Id>> {
         self.item(self.rows.current()?)
     }
+    /// Ranks matches and moves the cursor to the first result. Exact label matches
+    /// rank first after lowercasing both strings and removing whitespace from the query.
+    /// Ties keep input order. Explicit marks survive and any visual range ends.
     pub fn refresh(&mut self) {
         let ids = self.matching_ids(self.query.value());
         self.rows
@@ -137,6 +153,8 @@ impl<Id: Ord + Clone> Picker<Id> {
     }
 }
 
+/// Returns whether the query characters occur in order, allowing gaps.
+/// Both strings are lowercased and query whitespace is ignored. An empty query always matches.
 pub fn fuzzy_matches(query: &str, candidate: &str) -> bool {
     let query: Vec<_> = query
         .to_lowercase()

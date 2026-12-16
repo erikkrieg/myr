@@ -25,15 +25,20 @@ pub struct EditBuffer {
     pub(super) pending: Option<(String, Instant)>,
 }
 impl EditBuffer {
+    /// Return the private draft's path. Keep the buffer alive while the editor uses it.
     pub fn path(&self) -> PathBuf {
         match &self.recovery {
             Some(recovery) => recovery.path(),
             None => self.temporary.path().join("ui.myr"),
         }
     }
+    /// Borrow the scope that limits which declarations the draft can change.
     pub fn scope(&self) -> &EditScope {
         &self.scope
     }
+    /// Build a command to edit the draft without launching it. Direct Neovim launches
+    /// use bundled highlighting unless `TUI_EDITOR_HIGHLIGHT=0`. Returns an error if
+    /// the command is malformed, recovery checks fail, or highlighting setup fails.
     pub fn command(&self, editor: &str) -> std::io::Result<std::process::Command> {
         self.verify_session().map_err(std::io::Error::other)?;
         let setting = std::env::var_os("TUI_EDITOR_HIGHLIGHT");
@@ -60,9 +65,15 @@ impl EditBuffer {
         write_config(&self.path(), Some(&text), &annotated)
             .map_err(|e| Error::new(&error.source, e.to_string()))
     }
+    /// Compare the draft text with the last synchronized text. Returns `false` for
+    /// both unchanged and unreadable drafts. Use `sync` to report read errors.
     pub fn has_unsynced_changes(&self) -> bool {
         self.read_draft().is_ok_and(|text| text != self.synced)
     }
+    /// Check for saves at most once every 250 ms. Two consecutive checks must see
+    /// the same new text before `poll` attempts a sync. Returns `None` while waiting,
+    /// `Some(Err(_))` on read or sync failure, or `Some(Ok(changed))` where `changed`
+    /// indicates whether the sync wrote the user file.
     pub fn poll(&mut self, application: &ApplicationDefinition) -> Option<Result<bool, Error>> {
         self.poll_at(application, Instant::now())
     }
@@ -100,6 +111,9 @@ impl EditBuffer {
         self.seen.clone_from(&text);
         Some(self.sync_text(application, &text))
     }
+    /// Sync now, validating changes against `application` before writing the user file.
+    /// Returns `true` if this call wrote the file. Invalid edits, changes outside the
+    /// scope, and write conflicts leave the draft available for correction.
     pub fn sync(&mut self, application: &ApplicationDefinition) -> Result<bool, Error> {
         let text = self.read_draft()?;
         self.seen.clone_from(&text);

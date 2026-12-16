@@ -9,12 +9,16 @@ use ratatui::{
     widgets::Paragraph,
 };
 
+/// One choice with a stored value and a display label.
 #[derive(Clone, Debug)]
 pub struct SelectOption {
+    /// Value submitted for this choice. Must be unique within the list.
     pub value: String,
+    /// Text shown in the list and when this choice is selected.
     pub label: String,
 }
 impl SelectOption {
+    /// Pairs a form value with the label users see.
     pub fn new(value: impl Into<String>, label: impl Into<String>) -> Self {
         Self {
             value: value.into(),
@@ -23,6 +27,8 @@ impl SelectOption {
     }
 }
 
+/// A single-choice field that previews options while keeping the committed value
+/// until the user accepts a choice.
 #[derive(Clone, Debug)]
 pub struct SelectInput {
     options: Vec<SelectOption>,
@@ -33,6 +39,8 @@ pub struct SelectInput {
     rows: Vec<(Rect, usize)>,
 }
 impl SelectInput {
+    /// Selects the option whose stored value exactly matches `value`.
+    /// Returns an error for a missing match or duplicate option values.
     pub fn new(options: Vec<SelectOption>, value: &str) -> Result<Self, &'static str> {
         let selected = options
             .iter()
@@ -42,6 +50,8 @@ impl SelectInput {
         input.selected = Some(selected);
         Ok(input)
     }
+    /// Starts with no selection and displays `placeholder` while closed.
+    /// Returns an error for an empty list or duplicate option values.
     pub fn unselected(
         options: Vec<SelectOption>,
         placeholder: impl Into<String>,
@@ -65,6 +75,8 @@ impl SelectInput {
             rows: vec![],
         })
     }
+    /// Borrows the committed value, or `""` if no option is selected.
+    /// Moving the highlight changes only `preview_value`.
     pub fn value(&self) -> &str {
         self.selected
             .map(|index| self.options[index].value.as_str())
@@ -85,6 +97,8 @@ impl SelectInput {
             .map(|i| self.options[i].value.as_str())
             .unwrap_or("")
     }
+    /// Commits the option at a screen position and closes the list. Returns
+    /// `false` if the list is closed or the position misses the rendered options.
     pub fn choose_at(&mut self, position: Position) -> bool {
         let Some(index) = self
             .rows
@@ -101,17 +115,23 @@ impl SelectInput {
         self.accept();
         true
     }
+    /// Opens the list with the committed option highlighted, or the first option
+    /// if no choice has been made. Calling again resets the highlight.
     pub fn begin(&mut self) {
         self.pending = Some(self.selected.unwrap_or(0));
     }
+    /// Commits the highlighted option and closes the list. Does nothing if closed.
     pub fn accept(&mut self) {
         if let Some(index) = self.pending.take() {
             self.selected = Some(index);
         }
     }
+    /// Closes the list and discards the preview, preserving the committed value.
     pub fn cancel(&mut self) {
         self.pending = None;
     }
+    /// Moves the highlight with `j`, `k`, Down, Up, Home, or End while open.
+    /// Returns `true` only when the highlight moves.
     pub fn edit(&mut self, key: KeyEvent) -> bool {
         let Some(index) = self.pending.as_mut() else {
             return false;
@@ -132,6 +152,8 @@ impl SelectInput {
         }
         *index != previous
     }
+    /// Moves the highlight by `amount` options when the open list overflows.
+    /// Positive values move down. Returns `true` only if the highlight changes.
     pub fn scroll(&mut self, amount: i32) -> bool {
         if self.visible == 0 || self.options.len() <= self.visible {
             return false;

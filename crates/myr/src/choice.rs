@@ -17,15 +17,23 @@ use ratatui::{
 };
 pub use widget::{ChoiceSettings, MultiChoice};
 
+/// The decision a choice dialog returns to its host after an action.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChoiceResult<Id> {
+    /// Keep the dialog open, including after accepting or canceling a filter.
     None,
+    /// The user accepted this selection.
     Accept(Id),
+    /// The user requested dismissal without choosing an item.
     Close,
 }
+/// A filterable list that returns the selected item’s ID to the host.
 pub struct ChoiceDialog<Id: Ord> {
+    /// The searchable choices, current query, cursor, and marks.
     pub picker: Picker<Id>,
+    /// Columns and display rows keyed by the picker’s item IDs.
     pub table: Table<Id>,
+    /// Heading used when `render` draws the dialog as a pane.
     pub title: String,
     focus: Focus,
     pane: PaneId,
@@ -36,6 +44,8 @@ pub struct ChoiceDialog<Id: Ord> {
     settings: ChoiceSettings,
 }
 impl<Id: Ord + Clone> ChoiceDialog<Id> {
+    /// Creates a dialog in Normal mode for `pane`, retaining the picker’s query
+    /// and selection. Supply a table with a display row for each picker ID.
     pub fn new(
         pane: PaneId,
         title: impl Into<String>,
@@ -81,9 +91,12 @@ impl<Id: Ord + Clone> ChoiceDialog<Id> {
         self.picker = picker;
         self.table = table;
     }
+    /// Returns the list’s pane ID and current input mode for key dispatch.
     pub fn context(&self) -> Context {
         self.focus.context()
     }
+    /// Moves the cursor to the row at a screen position and returns its ID.
+    /// Returns `None` while filtering or outside the last rendered body rows.
     pub fn focus_at(&mut self, position: Position) -> Option<Id> {
         if self.context().mode != Mode::Normal {
             return None;
@@ -92,6 +105,8 @@ impl<Id: Ord + Clone> ChoiceDialog<Id> {
         self.picker.rows.select(&id);
         Some(id)
     }
+    /// Saves the query and row state for cancellation and enters Filter mode.
+    /// Calling this again keeps the original snapshot.
     pub fn begin_filter(&mut self) {
         if self.filter.is_some() {
             return;
@@ -103,12 +118,16 @@ impl<Id: Ord + Clone> ChoiceDialog<Id> {
         ));
         self.focus.set_mode(Mode::Filter);
     }
+    /// Applies an editing key to the active filter and moves to the first match.
+    /// Does nothing outside Filter mode.
     pub fn text(&mut self, key: KeyEvent) {
         if let Some(f) = &mut self.filter {
             f.input.edit(key);
             self.update_query();
         }
     }
+    /// Inserts text at the filter cursor, discarding control characters, and
+    /// refreshes the matches. Does nothing outside Filter mode.
     pub fn paste(&mut self, text: &str) {
         if let Some(f) = &mut self.filter {
             f.input.insert(text);
@@ -121,6 +140,11 @@ impl<Id: Ord + Clone> ChoiceDialog<Id> {
             self.picker.refresh();
         }
     }
+    /// Applies a single-choice action. In Filter mode, `Accept` keeps the query
+    /// and `Escape` restores the previous query and rows. Both return to Normal mode.
+    ///
+    /// In Normal mode, `Accept` returns the current ID if any and `Escape` requests
+    /// closure. `Parent` requests closure in either mode.
     pub fn action(&mut self, action: Action) -> ChoiceResult<Id> {
         use ChoiceResult::*;
         match action {
@@ -176,9 +200,11 @@ impl<Id: Ord + Clone> ChoiceDialog<Id> {
             _ => ChoiceResult::None,
         }
     }
+    /// Borrows the filter editor while a query is being edited.
     pub fn filter_input(&self) -> Option<&TextInput> {
         self.filter.as_ref().map(|filter| &filter.input)
     }
+    /// Builds a themed `/` hint showing the current query or a dash if empty.
     pub fn controls(&self, theme: Theme) -> ratatui::text::Line<'static> {
         let query = self.picker.query.value();
         theme.hint_line(&[(
@@ -186,11 +212,13 @@ impl<Id: Ord + Clone> ChoiceDialog<Id> {
             &format!("Filter: {}", if query.is_empty() { "—" } else { query }),
         )])
     }
+    /// Draws just the choice table in `view` and records the visible rows for pointer input.
     pub fn render_content(&mut self, frame: &mut Frame, view: crate::widget::View) {
         self.area = view.outer;
         self.focus.set_area(self.pane, view.outer);
         crate::Widget::render(&mut self.table.view(&mut self.picker.rows), frame, view);
     }
+    /// Draws a focused pane with the dialog title, choices, and configured filter controls.
     pub fn render(&mut self, frame: &mut Frame, area: Rect, theme: Theme) {
         let title = self.title.clone();
         crate::pane::Pane::new(&title)

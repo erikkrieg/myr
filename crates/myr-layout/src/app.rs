@@ -1,13 +1,18 @@
 use crate::{Error, Layer, Options, Setting, Value};
 
+/// Keyboard profile for moving between panes and interacting with the focused widget.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NavigationKeys {
+    /// In Normal mode, `h` requests the parent and `l` activates the current item.
     #[default]
     Hl,
+    /// Use `Enter` to work inside the selected pane and `Esc` to return to pane selection.
     EscapeEnter,
+    /// Move directly between panes with `Shift` plus `h`, `j`, `k` or `l` in Normal mode.
     ShiftHjkl,
 }
 impl NavigationKeys {
+    /// Returns the spelling to use for `navigationKeys` in an `app` block.
     pub fn name(self) -> &'static str {
         match self {
             Self::Hl => "hl",
@@ -15,26 +20,32 @@ impl NavigationKeys {
             Self::ShiftHjkl => "shiftHjkl",
         }
     }
+    /// Looks up `hl`, `escapeEnter` or `shiftHjkl` by exact name. Unknown names return `None`.
     pub fn named(name: &str) -> Option<Self> {
         [Self::Hl, Self::EscapeEnter, Self::ShiftHjkl]
             .into_iter()
             .find(|profile| profile.name() == name)
     }
 
+    /// Reads the `navigationKeys` value and reports a non-string or unknown name at its source.
     pub fn from_options(node: &Options) -> Result<Self, Error> {
         Self::named(&node.string()?.value)
             .ok_or_else(|| node.error("Expected navigationKeys 'hl', 'escapeEnter' or 'shiftHjkl'"))
     }
 }
 
+/// Application defaults merged with user overrides, which take precedence.
 #[derive(Clone, Debug)]
 pub struct AppSettings {
     /// Validated screen name, consumed at startup; reload does not navigate.
     pub start_screen: Setting<Option<String>>,
     /// Dim content behind the active floating pane; disabled by default.
     pub floating_overlay: Setting<bool>,
+    /// Navigation profile for all screens. Defaults to `NavigationKeys::Hl`.
     pub navigation_keys: Setting<NavigationKeys>,
+    /// Merged object of application-defined settings with the framework keys removed.
     pub custom: Options,
+    /// Selected theme and custom definitions. The default theme is `terminal`.
     pub theme: crate::theme::ThemeSettings,
 }
 impl AppSettings {
@@ -89,6 +100,12 @@ impl AppSettings {
             theme,
         })
     }
+    /// Returns an owned `app` object with custom values and all resolved framework settings.
+    /// An unset `startScreen` appears as `null`.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless `custom` is an object.
     pub fn options(&self) -> Options {
         let mut fields = self
             .custom

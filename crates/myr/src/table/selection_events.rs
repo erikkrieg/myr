@@ -15,7 +15,9 @@ use std::{
 /// Cursor changes request previews; activation requests opening or committing a row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SelectionEvent<Id> {
+    /// The cursor moved to a different ID, or to `None` when no rows remain visible.
     Changed(Option<Id>),
+    /// The user accepted this row. Other marked rows keep their marks.
     Activated(Id),
 }
 
@@ -27,6 +29,8 @@ pub struct SelectionTable<Id: Ord> {
     click: bool,
 }
 impl<Id: Ord + Clone> TableWidget<Id> {
+    /// Wraps the widget to report cursor changes and row activations separately.
+    /// Hover selection and click activation both start disabled.
     pub fn with_selection_events(self) -> SelectionTable<Id> {
         SelectionTable {
             table: self,

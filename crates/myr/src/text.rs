@@ -11,10 +11,12 @@ use crate::{
 use ratatui::{Frame, text::Line};
 use std::{convert::Infallible, time::Instant};
 
+/// Controls how `TextView` fits source lines to the viewport.
 #[derive(Clone, Copy, Debug)]
 #[cfg_attr(feature = "layout-config", derive(serde::Deserialize))]
 #[cfg_attr(feature = "layout-config", serde(default, deny_unknown_fields))]
 pub struct TextSettings {
+    /// Wraps long lines by default. Set to `false` to clip them at the right edge.
     pub wrap: bool,
 }
 impl Default for TextSettings {
@@ -26,11 +28,15 @@ impl Default for TextSettings {
 /// Scrollable text with pane-scoped navigation bindings for keyboard and help.
 /// Content and scroll state remain borrowed from the application.
 pub struct TextView<'a, L = Line<'static>> {
+    /// Source lines in display order. Copying includes lines outside the viewport.
     pub lines: &'a [L],
+    /// Scroll position shared with the application and updated by rendering and navigation.
     pub scroll: &'a mut ScrollState,
+    /// Wrapping policy used on the next draw.
     pub settings: TextSettings,
 }
 impl<'a> TextView<'a> {
+    /// Borrows Ratatui lines and the application's scroll state with wrapping enabled.
     pub fn new(lines: &'a [Line<'static>], scroll: &'a mut ScrollState) -> Self {
         Self {
             lines,

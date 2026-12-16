@@ -16,6 +16,12 @@ use std::{
 
 const MAX_BYTES: u64 = 64 * 1024;
 
+/// Parses `value` into a `Command` using shell quoting rules without running
+/// a shell. The path replaces `{file}` or becomes the last argument.
+/// Both `{line}` and `{column}` expand to `1`.
+///
+/// Rejects malformed quoting and an empty program name. Templates also
+/// require a UTF-8 path.
 pub fn command(value: &str, path: &Path) -> io::Result<Command> {
     build_command(value, path, None)
 }
@@ -63,6 +69,8 @@ fn build_command(
     }
     Ok(command)
 }
+/// Reads `EDITOR`, falling back to `VISUAL` if `EDITOR` is unset or invalid
+/// Unicode. Returns an error if neither is readable. An empty value counts as set.
 pub fn environment() -> io::Result<String> {
     env::var("EDITOR")
         .or_else(|_| env::var("VISUAL"))
@@ -124,6 +132,8 @@ pub struct Editor {
     scroll: ScrollState,
 }
 impl Editor {
+    /// Starts a clean in-memory draft. Requires a single file name and at most
+    /// 64 KiB of UTF-8 text. Preparing the first command creates the temporary file.
     pub fn new(filename: &str, text: impl Into<String>) -> io::Result<Self> {
         let mut components = Path::new(filename).components();
         if !matches!(components.next(), Some(Component::Normal(_))) || components.next().is_some() {
@@ -144,19 +154,32 @@ impl Editor {
             scroll: ScrollState::default(),
         })
     }
+    /// Borrows the current text. External edits become visible when `complete`
+    /// successfully reads the draft, even if the editor exits with an error.
     pub fn text(&self) -> &str {
         &self.text
     }
+    /// Returns `true` if the text differs from the saved version or a prepared
+    /// draft still awaits a successful read.
     pub fn is_dirty(&self) -> bool {
         self.unread_edit || self.text != self.original
     }
+    /// Records the current text as the baseline after the host saves it.
+    /// This leaves any unread external edits pending.
     pub fn mark_saved(&mut self) {
         self.original.clone_from(&self.text);
     }
+    /// Looks up the editor with `environment` and calls `prepare_with`, propagating
+    /// errors from either step. Run the command and pass its result to `complete`.
     pub fn prepare(&mut self) -> io::Result<Command> {
         let value = environment()?;
         self.prepare_with(&value)
     }
+    /// Builds a command from `value`, reusing the temporary file on retry.
+    /// Returns an error if the command is invalid or the draft cannot be written.
+    ///
+    /// Keep the `Editor` alive to retain the file. Pass the process result to
+    /// `complete` even on failure. The draft stays dirty until it can be read.
     pub fn prepare_with(&mut self, value: &str) -> io::Result<Command> {
         command(value, Path::new(&self.filename))?;
         if self.draft.is_none() {
@@ -190,9 +213,12 @@ impl Editor {
         }
         Ok(())
     }
+    /// Scrolls by wrapped display rows, down for positive amounts and up for
+    /// negative amounts. Returns `true` if the offset changed.
     pub fn scroll(&mut self, amount: i32) -> bool {
         self.scroll.scroll(amount)
     }
+    /// Draws the draft wrapped to `area` and updates the scroll limits.
     pub fn render(&mut self, frame: &mut Frame, area: Rect, theme: Theme) {
         let lines = self
             .text

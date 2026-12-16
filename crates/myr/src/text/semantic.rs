@@ -21,6 +21,7 @@ impl From<Line<'static>> for SemanticLine {
     }
 }
 impl SemanticLine {
+    /// Takes a line and assigns `role` to each span for resolution at draw time.
     pub fn new(line: impl Into<Line<'static>>, role: Role) -> Self {
         Self::from(line.into()).role(role)
     }
@@ -41,6 +42,7 @@ impl SemanticLine {
         self.line.spans.push(span);
         self.roles.push(Some(role));
     }
+    /// Replaces the roles of all current spans, preserving their text and styles.
     pub fn role(mut self, role: Role) -> Self {
         self.roles.fill(Some(role));
         self
@@ -50,12 +52,16 @@ impl SemanticLine {
         self.override_style = self.override_style.patch(style);
         self
     }
+    /// Joins the span text into a new string without adding separators or styling.
     pub fn plain_text(&self) -> String {
         self.line.to_string()
     }
+    /// Returns the line's display width in terminal cells.
     pub fn width(&self) -> usize {
         self.line.width()
     }
+    /// Returns a copy with each span's theme role applied over its original style.
+    /// Explicit overrides from `style` apply last.
     pub fn resolve(&self, theme: Theme) -> Line<'static> {
         let mut line = self.line.clone();
         for (span, role) in line.spans.iter_mut().zip(&self.roles) {
@@ -76,6 +82,7 @@ impl std::fmt::Display for SemanticLine {
 
 /// Borrowed text that can be drawn with the current palette without reformatting data.
 pub trait TextLine: std::fmt::Display {
+    /// Returns a line ready to draw with `theme`. Fixed-style lines can return a clone.
     fn resolve(&self, theme: Theme) -> Line<'static>;
 }
 impl TextLine for SemanticLine {

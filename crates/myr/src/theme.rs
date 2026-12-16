@@ -63,16 +63,21 @@ pub enum Role {
     CodeLiteral,
 }
 
+/// A palette and display settings for styling widgets by semantic role.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Theme {
+    /// Enables palette colors. Monochrome output still uses text emphasis.
     pub color: bool,
+    /// Base style for the focused row in color mode. Focused panes also use its background.
     pub focus_highlight: Style,
     palette: Palette,
 }
 impl Theme {
+    /// Use `BuiltinTheme::Terminal`. Set `color` to `false` for monochrome output.
     pub fn new(color: bool) -> Self {
         Self::builtin(BuiltinTheme::Terminal, color)
     }
+    /// Load a built-in palette. Pass `false` for `color` to keep only text emphasis.
     pub fn builtin(theme: BuiltinTheme, color: bool) -> Self {
         Self::from_palette(theme.palette(), color)
     }
@@ -81,6 +86,8 @@ impl Theme {
     pub fn palette(self) -> Palette {
         self.palette
     }
+    /// Build a theme whose focus background comes from `palette.focus`.
+    /// Set `color` to `false` to render in monochrome while keeping the palette available.
     pub fn from_palette(palette: Palette, color: bool) -> Self {
         Self {
             color,
@@ -92,6 +99,7 @@ impl Theme {
     pub fn background(self, frame: &mut ratatui::Frame, area: ratatui::layout::Rect) {
         frame.buffer_mut().set_style(area, self.base_style());
     }
+    /// Return the surface text and background colors, or terminal defaults in monochrome.
     pub fn base_style(self) -> Style {
         if self.color {
             Style::default()
@@ -150,12 +158,16 @@ impl Theme {
             _ => style,
         }
     }
+    /// Create an owned span styled for `role` to combine with other spans in a line.
     pub fn span(self, value: impl Into<String>, role: Role) -> Span<'static> {
         Span::styled(value.into(), self.style(role))
     }
+    /// Create an owned line with one span styled for `role`.
     pub fn line(self, value: impl Into<String>, role: Role) -> Line<'static> {
         Line::from(self.span(value, role))
     }
+    /// Separate `(keys, description)` pairs with middle dots. Omit the description
+    /// by passing an empty string.
     pub fn hint_line(self, hints: &[(&str, &str)]) -> Line<'static> {
         let mut spans = Vec::new();
         for (keys, description) in hints {
@@ -169,6 +181,7 @@ impl Theme {
         }
         Line::from(spans)
     }
+    /// Return the accent style for a selection mark, or bold text in monochrome.
     pub fn marked(self) -> Style {
         if self.color {
             self.style(Role::Accent)
@@ -176,6 +189,8 @@ impl Theme {
             Style::default().bold()
         }
     }
+    /// Return the focused row style, using bold text on the focus background in color
+    /// and reverse video in monochrome.
     pub fn cursor(self) -> Style {
         if self.color {
             return self
@@ -205,6 +220,8 @@ impl Theme {
             span.style = span.style.patch(style);
         }
     }
+    /// Highlight the line and its spans in place. Dim text stays dim, and color mode
+    /// preserves each span's foreground over the focus background.
     pub fn on_cursor(self, line: &mut Line<'_>) {
         for span in &mut line.spans {
             if self.color {

@@ -3,6 +3,7 @@ use crate::scroll::{ScrollMetrics, ScrollState};
 use ratatui::layout::Rect;
 use std::ops::Range;
 
+/// A multiline editor that wraps at grapheme boundaries and scrolls by display row.
 #[derive(Clone, Debug)]
 pub struct TextArea {
     input: TextInput,
@@ -12,14 +13,21 @@ pub struct TextArea {
     preferred_column: Option<usize>,
 }
 
+/// A snapshot of the visible rows and cursor for a `TextArea`.
 pub struct TextAreaViewport {
+    /// Visible rows in display order, with line breaks omitted.
     pub lines: Vec<String>,
+    /// Zero-based `(column, row)` in terminal cells relative to the viewport.
+    /// Use these coordinates only when `cursor_visible` is `true`.
     pub cursor: (u16, u16),
+    /// Whether the cursor row is in view and at least one cell is available for text.
     pub cursor_visible: bool,
+    /// Vertical scroll position and dimensions in wrapped rows.
     pub scroll: ScrollMetrics,
 }
 
 impl TextArea {
+    /// Normalizes `value` as `insert` does and places the cursor at the start.
     pub fn new(value: impl Into<String>) -> Self {
         let mut area = Self {
             input: TextInput::default(),
@@ -32,9 +40,12 @@ impl TextArea {
         area.input.cursor = 0;
         area
     }
+    /// Borrows the full text with `\n` line endings. Soft wraps leave the text unchanged.
     pub fn value(&self) -> &str {
         self.input.value()
     }
+    /// Scrolls by display rows, positive down and negative up, keeping the cursor in place.
+    /// Returns `true` if the view moved, which suspends automatic cursor tracking.
     pub fn scroll(&mut self, amount: i32) -> bool {
         let changed = self.scroll.scroll(amount);
         if changed {
@@ -42,9 +53,13 @@ impl TextArea {
         }
         changed
     }
+    /// Resumes cursor tracking so the next `viewport` call brings the cursor into view.
     pub fn focus_cursor(&mut self) {
         self.follow_cursor = true;
     }
+    /// Inserts text at the cursor, advances past it and resumes cursor tracking.
+    /// Converts `CRLF` and `CR` to `\n`, preserves `\n` and drops other control
+    /// characters, including tabs.
     pub fn insert(&mut self, value: &str) {
         self.follow_cursor = true;
         let clean: String = value
@@ -116,6 +131,10 @@ impl TextArea {
         }
         self.input.cursor = cursor;
     }
+    /// Resumes cursor tracking and returns `true` if the key changed the text or cursor.
+    /// `Up` and `Down` follow wrapped rows and remember the preferred cell column.
+    /// `Home` and `End` move within the logical line. Add `Ctrl` to reach either end
+    /// of the document.
     pub fn edit(&mut self, key: KeyEvent) -> bool {
         self.follow_cursor = true;
         let before = (self.value().to_owned(), self.input.cursor);
@@ -163,6 +182,9 @@ impl TextArea {
         }
         before != (self.value().to_owned(), self.input.cursor)
     }
+    /// Lays out the text in `width` columns by `height` rows and updates scrolling.
+    /// Wrapping leaves one cell for the cursor and two more for an overflow scrollbar
+    /// when space permits. This layout determines how subsequent vertical keys move.
     pub fn viewport(&mut self, width: u16, height: u16) -> TextAreaViewport {
         // Leave a cell for the caret when a line fills its available text width.
         self.width = usize::from(width.saturating_sub(1).max(1));

@@ -4,13 +4,18 @@ use chrono::Datelike;
 pub use chrono::{NaiveDate as Date, Weekday};
 pub use parse::resolve;
 
+/// Calendar settings for resolving relative dates and omitted years.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Context {
+    /// Date used for relative expressions such as `yesterday` and `this month`.
     pub today: Date,
+    /// Year for calendar terms when neither end of the range specifies one.
     pub reference_year: i32,
+    /// First day of the week for `this week` and `last week`.
     pub week_start: Weekday,
 }
 impl Context {
+    /// Uses the year of `today` as the reference year and starts weeks on Monday.
     pub fn new(today: Date) -> Self {
         Self {
             today,
@@ -20,12 +25,17 @@ impl Context {
     }
 }
 
+/// An inclusive range of calendar dates. The default covers all history.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Range {
+    /// First included date, or `None` for no lower bound.
     pub from: Option<Date>,
+    /// Last included date, or `None` for no upper bound.
     pub to: Option<Date>,
 }
 impl Range {
+    /// Builds an inclusive range. Use `None` for either open end.
+    /// Rejects reversed bounds and dates outside years `0001`–`9999`.
     pub fn new(from: Option<Date>, to: Option<Date>) -> Result<Self, String> {
         if from
             .into_iter()
@@ -39,6 +49,8 @@ impl Range {
         }
         Ok(Self { from, to })
     }
+    /// Parses two `YYYY-MM-DD` bounds, treating a start of `0001-01-01` and
+    /// an end of `9999-12-31` as open. Rejects invalid dates and reversed bounds.
     pub fn from_report_bounds(from: &str, to: &str) -> Result<Self, String> {
         let from = date(from)?;
         let to = date(to)?;
@@ -47,6 +59,7 @@ impl Range {
             (to != date("9999-12-31")?).then_some(to),
         )
     }
+    /// Formats the range for display, using `All history` when both ends are open.
     pub fn label(self) -> String {
         match (self.from, self.to) {
             (None, None) => "All history".into(),
@@ -56,6 +69,8 @@ impl Range {
             (None, Some(b)) => format!("Through {b}"),
         }
     }
+    /// Formats the range for `resolve` using explicit dates so the bounds stay
+    /// fixed when the reference date changes.
     pub fn expression(self) -> String {
         match (self.from, self.to) {
             (None, None) => "all".into(),
@@ -77,6 +92,8 @@ impl Range {
     }
 }
 
+/// Parses a calendar date in exactly `YYYY-MM-DD` format. Rejects invalid dates,
+/// year zero and surrounding whitespace.
 pub fn date(input: &str) -> Result<Date, String> {
     if input.len() != 10
         || input.as_bytes()[4] != b'-'

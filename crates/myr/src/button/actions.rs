@@ -14,13 +14,17 @@ use ratatui::{
 use std::time::Instant;
 use unicode_width::UnicodeWidthStr;
 
+/// A labeled action in an `ActionPanel`, optionally bound to a shortcut.
 pub struct ActionButton {
+    /// Text shown inside the button’s brackets.
     pub label: String,
+    /// Action the panel reports when the button is activated.
     pub action: Action,
     shortcut: Option<Key>,
     editable: bool,
 }
 impl ActionButton {
+    /// Creates a button with no shortcut or `edit` command.
     pub fn new(label: impl Into<String>, action: Action) -> Self {
         Self {
             label: label.into(),
@@ -34,20 +38,26 @@ impl ActionButton {
         self.editable = true;
         self
     }
+    /// Binds `key` in Normal mode unless a content overlay is active. The last
+    /// button assigned this key overrides earlier single-key bindings for it.
     pub fn shortcut(mut self, key: Key) -> Self {
         self.shortcut = Some(key);
         self
     }
 }
+/// A message from the panel’s content or one of its buttons.
 #[derive(Debug, PartialEq, Eq)]
 pub enum ActionPanelMessage<M> {
+    /// The content widget emitted this message.
     Content(M),
+    /// The panel received a button action for the application to handle.
     Action(Action),
 }
 
 /// A content widget followed by wrapping action buttons, within the same pane.
 /// Tab switches between content and buttons; arrow keys choose a button.
 pub struct ActionPanel<W> {
+    /// The widget displayed above the buttons.
     pub content: W,
     buttons: Vec<ActionButton>,
     areas: Vec<Rect>,
@@ -56,6 +66,8 @@ pub struct ActionPanel<W> {
     content_area: Rect,
 }
 impl<W> ActionPanel<W> {
+    /// Starts with focus on `content`. Buttons wrap onto new rows in the supplied
+    /// order. Keyboard navigation follows that order and stops at either end.
     pub fn new(content: W, buttons: Vec<ActionButton>) -> Self {
         Self {
             content,
@@ -66,6 +78,8 @@ impl<W> ActionPanel<W> {
             content_area: Rect::default(),
         }
     }
+    /// Returns the screen rectangle of the first button with this action.
+    /// Returns `None` if that button has no visible area, including before the first render.
     pub fn button_area(&self, action: Action) -> Option<Rect> {
         self.buttons
             .iter()

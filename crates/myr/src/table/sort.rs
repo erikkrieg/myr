@@ -4,18 +4,23 @@ use crate::{
 };
 use std::collections::BTreeMap;
 
+/// Order in which to display a column's sort keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
+    /// Show the smallest key first.
     Ascending,
+    /// Show the largest key first.
     Descending,
 }
 impl Direction {
+    /// Returns `↑` for ascending order or `↓` for descending order.
     pub fn symbol(self) -> &'static str {
         match self {
             Self::Ascending => "↑",
             Self::Descending => "↓",
         }
     }
+    /// Returns the lowercase direction name used in sort choices.
     pub fn label(self) -> &'static str {
         match self {
             Self::Ascending => "ascending",
@@ -23,12 +28,16 @@ impl Direction {
         }
     }
 }
+/// A sort request for one column in the table's current layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sort {
+    /// Zero-based column index after applying the configured column order.
     pub column: usize,
+    /// Order to apply to the column's keys.
     pub direction: Direction,
 }
 impl Sort {
+    /// Requests ascending order for the zero-based `column` index.
     pub const fn ascending(column: usize) -> Self {
         Self {
             column,
@@ -36,12 +45,17 @@ impl Sort {
         }
     }
 }
+/// One column and direction offered by the sort picker.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SortChoice {
+    /// Request to apply when the user accepts this choice.
     pub sort: Sort,
+    /// Column title without a direction indicator.
     pub column_name: String,
+    /// Picker text combining the title, arrow and direction name.
     pub label: String,
 }
+/// Binds `s` to `Action::Sort` in normal mode for the given pane.
 pub fn sort_binding(pane: PaneId) -> Binding {
     Binding::new(vec![Key::char(SORT_KEY)], Action::Sort, "Sort by column")
         .pane(pane)

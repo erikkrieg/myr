@@ -18,9 +18,12 @@ use ratatui::{
 };
 use std::time::Instant;
 
+/// Filter controls and input placement for a `HelpPane`.
 #[derive(Clone, Copy, Debug)]
 pub struct HelpSettings {
+    /// Enable the filter action and hint by default. Disabling them keeps active edits.
     pub filter_enabled: bool,
+    /// Where to show the filter editor. Defaults to the pane's bottom border.
     pub input: InputPlacement,
 }
 impl Default for HelpSettings {
@@ -32,6 +35,7 @@ impl Default for HelpSettings {
     }
 }
 impl HelpSettings {
+    /// Provide defaults and validation for `filter.enable`, `filter.location` and `input`.
     pub fn registration() -> WidgetSettings {
         WidgetSettings::new(
             Options::object([
@@ -67,6 +71,7 @@ pub struct HelpPane {
     settings: HelpSettings,
 }
 impl HelpPane {
+    /// Take ownership of the help snapshot, retaining its query and scroll position.
     pub fn new(help: Help) -> Self {
         Self {
             help,
@@ -74,6 +79,8 @@ impl HelpPane {
             settings: HelpSettings::default(),
         }
     }
+    /// Create a list pane specification with layout name `name`, focus ID `id`
+    /// and a minimum size of 16 columns by 4 rows.
     pub fn spec(name: impl Into<String>, id: PaneId) -> PaneSpec {
         PaneSpec {
             name: name.into().into(),
@@ -87,20 +94,26 @@ impl HelpPane {
             },
         }
     }
+    /// Replace the bindings while keeping the query, scroll offset and any active edit.
+    /// Cancelling the edit still restores the original query and offset.
     pub fn update(&mut self, mut help: Help) {
         help.set_query(self.help.query().into());
         help.restore_offset(self.help.offset());
         self.help = help;
     }
+    /// Borrow the filter text applied to the bindings, including edits in progress.
     pub fn query(&self) -> &str {
         self.help.query()
     }
+    /// Return the number of wrapped help rows above the viewport.
     pub fn offset(&self) -> usize {
         self.help.offset()
     }
+    /// Format the full filtered help for `width` terminal columns, including offscreen rows.
     pub fn lines(&self, theme: Theme, width: u16) -> Vec<Line<'static>> {
         self.help.lines(theme, width)
     }
+    /// Return `Mode::Filter` only during editing. An accepted filter uses `Mode::Normal`.
     pub fn mode(&self) -> Mode {
         if self.filter.is_some() {
             Mode::Filter
@@ -108,15 +121,20 @@ impl HelpPane {
             Mode::Normal
         }
     }
+    /// Borrow the active editor, returning `None` outside filter mode.
     pub fn filter_input(&self) -> Option<&TextInput> {
         self.filter.as_ref().map(|f| &f.input)
     }
+    /// Return the configured scope and presentation of the filter editor.
     pub fn input_placement(&self) -> InputPlacement {
         self.settings.input
     }
+    /// Scroll by wrapped rows. Positive values move down, negative values move up.
+    /// Return `true` only if the offset changed.
     pub fn scroll(&mut self, amount: i32) -> bool {
         self.help.scroll(amount)
     }
+    /// Build the shortcut and query hint, or return `None` when filtering is disabled.
     pub fn controls(&self, theme: Theme) -> Option<Line<'static>> {
         self.settings.filter_enabled.then(|| {
             theme.hint_line(&[(
@@ -132,6 +150,9 @@ impl HelpPane {
             )])
         })
     }
+    /// Apply the settings and draw the pane. Only an active pane shows the filter
+    /// editor. Return an error before drawing if the widget settings type differs
+    /// from `HelpSettings`.
     pub fn draw(
         &mut self,
         frame: &mut Frame,

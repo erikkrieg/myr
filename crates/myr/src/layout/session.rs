@@ -21,11 +21,17 @@ use ratatui::{Frame, layout::Size};
 
 /// Borrows the ordinary screen host so framework panes share its layout and focus.
 pub struct ConfigView<'a> {
+    /// The session that manages the theme preview, pane chooser, and pending settings.
     pub session: &'a mut ConfigSession,
+    /// The active screen's layout, pane settings, and parent navigation policy.
     pub screen: &'a super::ResolvedScreen,
+    /// The screen's pane host, which opens the pickers and restores the previous pane.
     pub host: &'a mut PaneHost<()>,
+    /// The screen's underlying focus to restore when a floating pane closes.
     pub focus: &'a mut Focus,
+    /// Full terminal size in columns and rows, including any headers and footers.
     pub terminal: Size,
+    /// The same dispatcher the host uses for widget input, navigation, and clipboard requests.
     pub input: &'a mut InputDispatcher,
 }
 impl ConfigView<'_> {
@@ -376,6 +382,7 @@ impl ConfigSession {
             close_requested: false,
         }
     }
+    /// Return the theme to draw now, including any live preview.
     pub fn theme(&self) -> Theme {
         self.selection.theme
     }
@@ -403,6 +410,8 @@ impl ConfigSession {
             .draw(frame, settings, presentation);
         true
     }
+    /// Return the focused picker's input context when available, preserving pane
+    /// navigation mode. For application panes, return `host` unchanged.
     pub fn context(&self, host: crate::focus::Context) -> crate::focus::Context {
         if host.pane == PANE_CHOOSER {
             return InputDispatcher::context_for(host, &self.chooser);
@@ -488,9 +497,11 @@ impl ConfigSession {
                 .map(|result| framework_result(result, |result| self.result(result))),
         )
     }
+    /// Borrow the published configuration. Use `theme` to draw a live preview.
     pub fn configuration(&self) -> &Configuration {
         &self.configuration
     }
+    /// Whether a theme preview is in progress. Defer configuration updates while it is active.
     pub fn active(&self) -> bool {
         self.previewing
     }
@@ -527,6 +538,7 @@ impl ConfigSession {
     pub fn take_update(&mut self) -> Option<Configuration> {
         self.update.take()
     }
+    /// Return `true` for the theme picker and pane chooser, whether fixed or floating.
     pub fn owns_pane(id: PaneId) -> bool {
         matches!(id, THEMES | PANE_CHOOSER)
     }
@@ -565,6 +577,9 @@ impl ConfigSession {
     pub fn take_error(&mut self) -> Option<super::Error> {
         self.error.take()
     }
+    /// Handle a picker action or a `navigationKeys` command without arguments.
+    /// `true` means the session consumed the action, even on failure. Use `take_error`
+    /// to retrieve a command error.
     pub fn action(&mut self, action: Action) -> bool {
         match self.invoke(action, "") {
             Ok(true) => return true,

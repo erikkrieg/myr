@@ -28,11 +28,16 @@ const PRESET_NAMES: &[&str] = &[
     "Last year",
     "All history",
 ];
+/// A named period expression resolved in the picker's calendar context.
 #[derive(Clone, Debug)]
 pub struct Preset {
+    /// Label shown in the preset list.
     pub name: String,
+    /// Expression to preview and copy into the input when the user chooses this preset.
     pub expression: String,
 }
+/// Returns presets for this month, last month, the last 7 and 30 days,
+/// year to date, last year and all history.
 pub fn calendar_presets() -> Vec<Preset> {
     PRESET_NAMES
         .iter()
@@ -42,13 +47,24 @@ pub fn calendar_presets() -> Vec<Preset> {
         })
         .collect()
 }
+/// The action the host should take after a picker event.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
+    /// Keep the picker open and leave the applied range unchanged.
     Pending,
-    Apply { range: Range, close: bool },
+    /// Apply the validated `range`. Close the picker if `close` is `true`.
+    /// For example, `:w` keeps it open and `:wq` closes it.
+    Apply {
+        /// Validated date range for the host to apply.
+        range: Range,
+        /// Whether to dismiss the picker after applying the range.
+        close: bool,
+    },
+    /// Dismiss the picker and discard any unapplied edits.
     Cancel,
 }
 
+/// A date range editor with a live preview, optional presets and searchable help.
 pub struct PeriodPicker {
     context: Context,
     form: FormSession,
@@ -58,6 +74,8 @@ pub struct PeriodPicker {
     help_filter: Option<FilterSession<usize>>,
 }
 impl PeriodPicker {
+    /// Opens `current` in insert mode and selects the first preset with matching
+    /// bounds in `context`. Pass an empty `choices` list to omit the preset field.
     pub fn new(current: Range, context: Context, choices: Vec<Preset>) -> Self {
         let mut fields = vec![Field::new(EXPRESSION, "expression", current.expression())];
         if !choices.is_empty() {
@@ -99,6 +117,7 @@ impl PeriodPicker {
         }
         .unwrap()
     }
+    /// Returns the active input mode, including `Mode::Filter` while searching help.
     pub fn mode(&self) -> Mode {
         if self.help_filter.is_some() {
             Mode::Filter
@@ -108,6 +127,8 @@ impl PeriodPicker {
             self.form.mode()
         }
     }
+    /// Returns the draft range or a borrowed validation message. Browsing presets
+    /// previews the highlighted choice before the user accepts it.
     pub fn preview(&self) -> Result<Range, &str> {
         self.resolved.as_ref().copied().map_err(String::as_str)
     }
@@ -155,6 +176,7 @@ impl PeriodPicker {
             self.form.form.value(PRESET).unwrap_or("").into(),
         )
     }
+    /// Pastes into the active expression, command line or help filter.
     pub fn paste(&mut self, text: &str) {
         if let Some(filter) = &mut self.help_filter {
             filter.input.insert(text);
@@ -168,6 +190,8 @@ impl PeriodPicker {
             self.update(&expression, &preset);
         }
     }
+    /// Handles a key and returns the requested host action. Submitting an invalid
+    /// expression leaves the picker open with `Outcome::Pending`.
     pub fn key(&mut self, key: KeyEvent) -> Outcome {
         if self.help.is_some() {
             return self.help_key(key);
@@ -220,6 +244,8 @@ impl PeriodPicker {
             );
         }
     }
+    /// Handles a mouse event using the last rendered layout. While help is open,
+    /// the wheel scrolls help and the picker stays open.
     pub fn mouse(&mut self, event: MouseEvent) -> Outcome {
         if let Some(help) = &mut self.help {
             match event.kind {
@@ -242,6 +268,7 @@ impl PeriodPicker {
             _ => Outcome::Pending,
         }
     }
+    /// Shows the preview or validation error above the reference year and `Context::today`.
     pub fn footer(&self, theme: Theme) -> Footer<'static> {
         let preview = match self.preview() {
             Ok(range) => theme.line(range.label(), Role::Strong),
@@ -258,6 +285,7 @@ impl PeriodPicker {
             ),
         ])
     }
+    /// Draws a focused period pane with its preview footer in `area`.
     pub fn render(&mut self, frame: &mut Frame, area: Rect, theme: Theme) {
         let body = Pane::new("period")
             .focused(true)
@@ -274,6 +302,7 @@ impl PeriodPicker {
             },
         );
     }
+    /// Draws the form inside a host-provided pane. Open help covers `view.outer`.
     pub fn render_content(&mut self, frame: &mut Frame, view: crate::widget::View) {
         let theme = view.theme;
         let area = view.outer;

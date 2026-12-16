@@ -2,9 +2,12 @@ use crate::{
     input_area::{InputPlacement, InputScope},
     layout::{Options, WidgetSettings},
 };
+/// Controls filtering and input placement in a history pane.
 #[derive(Clone, Copy, Debug)]
 pub struct HistorySettings {
+    /// Enables new filter edits by default. Turning it off preserves an edit in progress.
     pub filter_enabled: bool,
+    /// Where the filter editor appears. Defaults to the pane's bottom border.
     pub input: InputPlacement,
 }
 impl Default for HistorySettings {
@@ -16,6 +19,8 @@ impl Default for HistorySettings {
     }
 }
 impl HistorySettings {
+    /// Supplies defaults and validation for `filter.enable`, `filter.location`, and `input`.
+    /// The filter can appear in the `pane` or across the `screen`.
     pub fn registration() -> WidgetSettings {
         WidgetSettings::new(
             Options::object([

@@ -24,12 +24,20 @@ impl ConfigEditor {
         }
         super::recovery::retained_path(root)
     }
+    /// Return `true` from a successful `open` until `finish`. Taking the command
+    /// keeps the request active.
     pub fn active(&self) -> bool {
         self.active
     }
+    /// Borrow the loaded draft, including one retained for retry after an error.
     pub fn buffer(&self) -> Option<&EditBuffer> {
         self.buffer.as_ref()
     }
+    /// Prepare a draft for the user file at `path` and queue `editor` for `take_command`.
+    /// For pane defaults, `context` names the screen shown in the draft's guidance.
+    ///
+    /// Reopening a retained draft requires the same destination and scope. Returns an
+    /// error for an active request, a malformed command, or a draft preparation failure.
     pub fn open(
         &mut self,
         application: &ApplicationDefinition,
@@ -71,9 +79,13 @@ impl ConfigEditor {
         self.active = true;
         Ok(())
     }
+    /// Take the queued command once. Pass its exit status or launch error to `finish`.
     pub fn take_command(&mut self) -> Option<std::process::Command> {
         self.command.take()
     }
+    /// Check an active editor for stable saves. `None` means there is no update.
+    /// A successful result reports whether the user file changed. A failed save
+    /// leaves the editor active for corrections.
     pub fn poll(&mut self, application: &ApplicationDefinition) -> Option<Result<bool, Error>> {
         if self.active {
             self.buffer.as_mut()?.poll(application)
@@ -81,6 +93,11 @@ impl ConfigEditor {
             None
         }
     }
+    /// End the request and report whether the final sync wrote the user file.
+    /// An inactive session returns `Ok(false)`. Earlier live saves stay in effect.
+    ///
+    /// A launch error retains the draft without syncing. A nonzero exit still syncs
+    /// valid changes before returning an error. A failed sync retains the draft for retry.
     pub fn finish(
         &mut self,
         application: &ApplicationDefinition,
@@ -124,6 +141,8 @@ impl ConfigEditor {
         }
         Ok(changed)
     }
+    /// Discard the retained draft and its recovery data. Earlier saves stay in effect.
+    /// Returns an error if the editor is active or recovery cleanup fails.
     pub fn discard(&mut self) -> Result<(), Error> {
         if self.active {
             return Err(Error::new(

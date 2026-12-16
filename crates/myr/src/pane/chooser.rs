@@ -10,6 +10,7 @@ use crate::{
 use ratatui::{Frame, layout::Size};
 use std::time::Instant;
 
+/// Pane ID for the built-in chooser opened by `:panes`.
 pub const PANE_CHOOSER: PaneId = PaneId("panes");
 
 /// Retained chooser content; `ConfigSession` supplies the current screen and handles focus.
@@ -28,6 +29,8 @@ impl Default for PaneChooser {
     }
 }
 impl PaneChooser {
+    /// Returns the chooser's layout specification, with a minimum of 20 columns by 6 rows
+    /// and a default floating size of 70 columns by 20 rows.
     pub fn spec() -> PaneSpec {
         PaneSpec {
             name: "panes".to_owned().into(),
@@ -46,6 +49,9 @@ impl PaneChooser {
             },
         }
     }
+    /// Lists focusable panes on `screen` except the chooser itself, including panes
+    /// omitted at this terminal size. Preserves the query and keeps the selected ID
+    /// if it still appears in the results.
     pub fn update(&mut self, screen: &ResolvedScreen, terminal: Size) {
         let entries = super::access::pane_entries(screen, terminal);
         if entries != self.entries {
@@ -58,6 +64,7 @@ impl PaneChooser {
     pub(crate) fn set_error(&mut self, error: String) {
         self.error = Some(error);
     }
+    /// Draws the chooser in the supplied pane, showing any error in the footer.
     pub fn draw(&mut self, frame: &mut Frame, settings: &PaneSettings, presentation: Presentation) {
         let mut pane = presentation.pane(settings);
         if let Some(error) = &self.error {

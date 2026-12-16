@@ -15,17 +15,24 @@ use std::{collections::BTreeSet, time::Instant};
 /// Choose whether input filters the local picker or requests a host projection.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Filtering {
+    /// Match local items and reapply the enabled sort. This is the default.
     #[default]
     Picker,
+    /// Update the query and let the application supply matches via `TableSession::replace`.
     Application,
 }
 
 /// Retained table interaction, independent of pane placement and domain data.
 pub struct TableSession<Id: Ord> {
+    /// Formatted cells and sort ranks for the rows the session can display.
     pub table: Table<Id>,
+    /// Searchable items, query and selection. Every visible ID needs a formatted table row.
     pub picker: Picker<Id>,
+    /// Filter draft and saved state for cancellation, present only while editing.
     pub filter: Option<FilterSession<Rows<Id>>>,
+    /// Sort choice retained while sorting is disabled. Use `set_sort` to reorder visible rows.
     pub sort: Option<Sort>,
+    /// Determines who supplies matching rows when the query changes.
     pub filtering: Filtering,
 }
 impl<Id: Ord + Clone> TableSession<Id> {
@@ -94,6 +101,7 @@ impl<Id: Ord + Clone> TableSession<Id> {
         }
         Ok(())
     }
+    /// Returns `Filter` while editing, `Visual` during range selection and `Normal` otherwise.
     pub fn mode(&self) -> Mode {
         if self.filter.is_some() {
             Mode::Filter
@@ -103,12 +111,18 @@ impl<Id: Ord + Clone> TableSession<Id> {
             Mode::Normal
         }
     }
+    /// Sorts visible rows and saves the choice. The cursor follows its ID, explicit marks
+    /// survive and any visual range ends. Returns an error if sorting is disabled,
+    /// the column is unknown or unsortable, or a visible ID is missing from the table.
     pub fn set_sort(&mut self, sort: Sort) -> Result<(), &'static str> {
         self.table.sort(&mut self.picker.rows, sort)?;
         self.sort = Some(sort);
         self.picker.rows.cancel_visual();
         Ok(())
     }
+    /// Disabling sorting preserves the row order and sort choice. Enabling it reapplies
+    /// the saved choice or default. If a sortable table lacks a default or the sort
+    /// fails, the method returns an error and keeps the previous setting.
     pub fn set_sorting_enabled(&mut self, enabled: bool) -> Result<(), &'static str> {
         let previous = self.table.sorting_enabled;
         self.table.set_sorting_enabled(enabled)?;
@@ -288,6 +302,8 @@ impl<Id: Ord + Clone> TableSession<Id> {
             filter.update_snapshot(|_, rows| rows.clear_marks());
         }
     }
+    /// Starts editing the query, cancelling any visual range and saving the query and
+    /// row state. Calling this again during editing keeps the original snapshot.
     pub fn begin_filter(&mut self) {
         if self.filter.is_none() {
             self.picker.rows.cancel_visual();
@@ -297,9 +313,12 @@ impl<Id: Ord + Clone> TableSession<Id> {
             ));
         }
     }
+    /// Ends editing and keeps the current query and results without activating a row.
     pub fn accept_filter(&mut self) {
         self.filter = None;
     }
+    /// Restores the saved query, visible IDs, cursor, marks and scroll position, then
+    /// ends editing. With `replace_items`, cancellation uses the latest records.
     pub fn cancel_filter(&mut self) {
         if let Some(filter) = self.filter.take() {
             let (query, rows) = filter.cancel();

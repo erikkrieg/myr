@@ -2,43 +2,83 @@ use crate::focus::{Context, Kind, Mode, PaneId};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use std::time::{Duration, Instant};
 
+/// An operation requested by a shortcut or command.
+///
+/// `Keys::feed` returns the requested action for a widget or host to handle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
+    /// Ask the host to reload a pane or the loadable panes on a screen.
     Refresh(crate::request::RefreshTarget),
+    /// Save the current edits and keep the editor open.
     Save,
+    /// Save the current edits and close the editor on success.
     SaveClose,
+    /// Copy the focused pane's selection or content to the clipboard.
     Yank,
+    /// Move up within the widget, usually to the previous row.
     Up,
+    /// Move down within the widget, usually to the next row.
     Down,
+    /// Move left within the focused widget.
     Left,
+    /// Move right within the focused widget.
     Right,
+    /// Jump to the first item or the start of the content.
     First,
+    /// Jump to the last item or the end of the content.
     Last,
+    /// Move up by half a page in the current view.
     HalfUp,
+    /// Move down by half a page in the current view.
     HalfDown,
+    /// Toggle the current mark or commit the active visual range.
     Toggle,
+    /// Start a range selection at the current row.
     Visual,
+    /// Begin editing the filter for the current view.
     Filter,
+    /// Request a sort order for the current view.
     Sort,
+    /// Enter text editing mode in the focused input.
     Insert,
+    /// Accept the current input or activate the focused item.
     Accept,
+    /// Cancel the current interaction, clear a selection, or dismiss a dialog.
     Escape,
+    /// Show help for the current context.
     Help,
+    /// Open the command picker for the current context.
     Commands,
+    /// Follow the current screen's declared parent or close a floating pane.
     Parent,
+    /// Return to the previous visit in navigation history.
     Back,
+    /// Advance to the next visit in navigation history.
     Forward,
+    /// Enter pane navigation mode to move focus between panes.
     PaneMode,
+    /// Return control to the focused widget in normal mode.
     NormalMode,
+    /// Move to the next field in the form.
     NextField,
+    /// Move to the previous field in the form.
     PreviousField,
+    /// Ask the host to open or focus the pane with this ID.
     FocusPane(PaneId),
+    /// Cycle forward through visible panes in the active focus scope.
     FocusNext,
+    /// Cycle backward through visible panes in the active focus scope.
     FocusPrevious,
+    /// Move focus to a visible pane on the left.
     FocusLeft,
+    /// Move focus to a visible pane on the right.
     FocusRight,
+    /// Move focus to a visible pane above the current pane.
     FocusUp,
+    /// Move focus to a visible pane below the current pane.
     FocusDown,
+    /// Request an application action by its static identifier. Use [`Binding::command`]
+    /// to give it a name in the command picker.
     Custom(&'static str),
 }
 
@@ -84,24 +124,34 @@ impl Action {
     }
 }
 
+/// One keystroke in a shortcut sequence, matched by code and modifiers.
+///
+/// For character events, [`Keys::feed`] preserves case and drops the `Shift`
+/// flag. All remaining modifiers must match exactly.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Key {
+    /// The character or special key reported by the terminal.
     pub code: KeyCode,
+    /// Required modifier flags. Use `KeyModifiers::NONE` for a bare key.
     pub modifiers: KeyModifiers,
 }
 impl Key {
+    /// Creates an unmodified character key. For uppercase `G`, use `Key::char('G')`.
     pub fn char(c: char) -> Self {
         Self {
             code: KeyCode::Char(c),
             modifiers: KeyModifiers::NONE,
         }
     }
+    /// Creates an unmodified key from a terminal key code. The standard `BackTab`
+    /// binding also requires `KeyModifiers::SHIFT`.
     pub fn code(code: KeyCode) -> Self {
         Self {
             code,
             modifiers: KeyModifiers::NONE,
         }
     }
+    /// Combines `Control` with the given character, preserving its case.
     pub fn ctrl(c: char) -> Self {
         Self {
             code: KeyCode::Char(c),
@@ -119,6 +169,8 @@ impl Key {
             modifiers,
         }
     }
+    /// Returns a display label such as `Space`, `Shift-Tab`, or `Ctrl-u`.
+    /// Only the `Control` flag adds a prefix, so distinct keys can share a label.
     pub fn label(self) -> String {
         let label = match self.code {
             KeyCode::Char(' ') => "Space".into(),
@@ -135,27 +187,44 @@ impl Key {
     }
 }
 
+/// Where a binding appears in contextual help and command listings.
+/// The scope has no effect on which keystrokes match.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommandScope {
+    /// Application-wide commands. This is the default for `Binding::new`.
     Application,
+    /// Commands for the current screen, such as shortcuts to its panes.
     Screen,
+    /// Commands for the focused pane, such as filtering its rows.
     Pane,
 }
 
+/// A task heading used to organize shortcuts within a help section.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BindingGroup {
+    /// Cursor movement and scrolling within a widget.
     Movement,
+    /// Marking items, selecting ranges, and copying content.
     Selection,
+    /// Filtering content and opening the command picker.
     Search,
+    /// Sorting and refreshing the current view.
     Display,
+    /// Editing inputs, moving between fields, and saving changes.
     Editing,
+    /// Switching focus and entering or leaving pane navigation mode.
     PaneNavigation,
+    /// Opening items and navigating the screen hierarchy or history.
     ScreenNavigation,
+    /// Application controls such as help and cancellation.
     Application,
+    /// The default group for `Action::Custom` bindings.
     Other,
+    /// An application-defined heading displayed verbatim.
     Custom(&'static str),
 }
 impl BindingGroup {
+    /// Returns the built-in heading or the static label supplied to `Custom`.
     pub fn label(self) -> &'static str {
         match self {
             Self::Movement => "Movement",
@@ -206,19 +275,38 @@ impl BindingGroup {
     }
 }
 
+/// A shortcut and the contexts in which it requests an action.
+///
+/// Give each alternative key sequence its own binding. Within a help section,
+/// `Help::new` combines shortcuts with the same action, label, and group.
 #[derive(Clone, Debug)]
 pub struct Binding {
+    /// One or more keystrokes in the order the user enters them.
     pub keys: Vec<Key>,
+    /// The operation requested when the sequence is complete.
     pub action: Action,
+    /// A static or owned description for help and command listings.
     pub label: std::borrow::Cow<'static, str>,
+    /// The command name. `None` omits this binding from [`Keymap::command_catalog`].
     pub command_name: Option<&'static str>,
+    /// One or more input modes in which the shortcut is active.
     pub modes: Vec<Mode>,
+    /// The required focused pane, or `None` to match any pane.
     pub pane: Option<PaneId>,
+    /// The required widget kind, or `None` to match any kind.
     pub kind: Option<Kind>,
+    /// The scope for command discovery and contextual help.
     pub command_scope: CommandScope,
+    /// The task heading under which help lists this shortcut.
     pub group: BindingGroup,
 }
 impl Binding {
+    /// Binds `keys` to `action`, taking the sequence and a static or owned `label`.
+    /// The shortcut applies in `Mode::Normal` across all panes and widget kinds.
+    /// It uses `CommandScope::Application` and the help group for `action`.
+    ///
+    /// All actions except `Action::FocusPane` and `Action::Custom` supply a default
+    /// command name. Validation happens when you build the keymap.
     pub fn new(
         keys: Vec<Key>,
         action: Action,
@@ -236,35 +324,46 @@ impl Binding {
             group: BindingGroup::for_action(action),
         }
     }
+    /// Sets the command name independently of the help label. Start with a
+    /// lowercase ASCII letter and use only ASCII letters and digits.
+    /// See [`Keymap::command_catalog`] for the special handling of `Action::Refresh`.
     pub fn command(mut self, name: &'static str) -> Self {
         self.command_name = Some(name);
         self
     }
+    /// Chooses the command and help scope without changing where the keys match.
     pub fn command_scope(mut self, scope: CommandScope) -> Self {
         self.command_scope = scope;
         self
     }
+    /// Overrides the help heading chosen for this action.
     pub fn group(mut self, group: BindingGroup) -> Self {
         self.group = group;
         self
     }
+    /// Replaces the active modes with a copy of `modes`. A keymap rejects an empty list.
     pub fn modes(mut self, modes: &[Mode]) -> Self {
         self.modes = modes.to_vec();
         self
     }
+    /// Restricts the shortcut to contexts where `pane` has focus.
     pub fn pane(mut self, pane: PaneId) -> Self {
         self.pane = Some(pane);
         self
     }
+    /// Restricts the shortcut to focused widgets of this `kind`.
     pub fn kind(mut self, kind: Kind) -> Self {
         self.kind = Some(kind);
         self
     }
+    /// Returns `true` when the mode is listed and both optional restrictions match.
+    /// This checks eligibility before the keymap resolves overrides.
     pub fn matches(&self, context: Context) -> bool {
         self.modes.contains(&context.mode)
             && self.pane.is_none_or(|p| p == context.pane)
             && self.kind.is_none_or(|k| k == context.kind)
     }
+    /// Returns the sequence as space-separated key labels, such as `g g`.
     pub fn key_label(&self) -> String {
         self.keys
             .iter()
@@ -440,11 +539,23 @@ impl DefaultBindings {
     }
 }
 
+/// Options that affect both keymap validation and key sequence matching.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct KeymapOptions {
+    /// Allow a decimal count before an action. Disabled by default.
+    ///
+    /// In `Mode::Normal` and `Mode::Visual`, enabling counts reserves bare
+    /// ASCII digits at the start of every shortcut. `Keys::feed` reads counts
+    /// only for `Kind::Rows`, `Kind::List`, and `Kind::Display`. The first digit
+    /// must be `1` through `9`. Counts are capped at `999_999`.
     pub counted_motions: bool,
 }
 
+/// Validated shortcuts shared by key dispatch, help, and command discovery.
+///
+/// Explicit shortcuts override conflicting defaults added by [`Self::with_defaults`].
+/// Outside `Mode::Pane`, `InputDispatcher` gives active widget shortcuts
+/// priority over conflicting host shortcuts.
 #[derive(Debug)]
 pub struct Keymap {
     bindings: Vec<Binding>,
@@ -452,9 +563,28 @@ pub struct Keymap {
     options: KeymapOptions,
 }
 impl Keymap {
+    /// Builds a map from just the supplied bindings, with counted motions disabled.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for invalid or conflicting bindings under the rules
+    /// of [`Self::with_options`].
     pub fn new(bindings: Vec<Binding>) -> Result<Self, String> {
         Self::with_options(bindings, KeymapOptions::default())
     }
+    /// Takes ownership of the explicit bindings and validates them with `options`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for empty key sequences or mode lists, invalid command
+    /// names, or leading digits reserved by [`KeymapOptions::counted_motions`].
+    ///
+    /// Bindings that can match the same context must use distinct sequences.
+    /// Neither sequence may be a prefix of the other, even across command scopes.
+    /// For example, `g g` and `g t` can coexist. Adding `g` conflicts with both.
+    ///
+    /// Within one context and command scope, names that match ignoring ASCII
+    /// case must have identical spelling and refer to the same action.
     pub fn with_options(bindings: Vec<Binding>, options: KeymapOptions) -> Result<Self, String> {
         Self::validate(&bindings, options, 0)?;
         Ok(Self {
@@ -556,6 +686,11 @@ impl Keymap {
         }
         Ok(())
     }
+    /// Yields references to matching defaults that remain active in `context`,
+    /// then matching explicit bindings in their original order.
+    ///
+    /// An active explicit binding hides a default when their sequences are equal
+    /// or either sequence is a prefix of the other.
     pub fn active(&self, context: Context) -> impl Iterator<Item = &Binding> {
         self.defaults
             .iter()
@@ -740,6 +875,8 @@ impl Keymap {
         }
         Self::with_options(bindings, self.options)
     }
+    /// Yields active bindings in `scope` for the given `context`, including
+    /// unnamed shortcuts and each alternate sequence for the same action.
     pub fn commands(
         &self,
         context: Context,
@@ -748,6 +885,17 @@ impl Keymap {
         self.active(context)
             .filter(move |binding| binding.command_scope == scope)
     }
+    /// Builds an owned catalog of named commands active in `context` and `scope`.
+    /// Shortcuts with the same name and action share one entry. The first binding
+    /// supplies the description.
+    ///
+    /// Named `Action::Refresh` bindings always use `refresh`, its alias `r`,
+    /// and the standard description for their target, even after `Binding::command`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if either refresh name collides with another command or if the
+    /// catalog contains named refresh bindings with different targets.
     pub fn command_catalog(
         &self,
         context: Context,
@@ -944,14 +1092,22 @@ impl Keymap {
     }
 }
 
+/// The result of matching one terminal key event with `Keys::feed`.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Dispatch {
+    /// The matched action and its count. `None` means the user omitted the count.
     Action(Action, Option<usize>),
+    /// The original unbound key event for editing in `Insert`, `Filter`, or `Command` mode.
     Text(KeyEvent),
+    /// The key started, extended, or cleared a count or sequence. Redraw the
+    /// pending label even when cancellation or a mismatch leaves it empty.
     Pending,
+    /// A key release or an unbound single key outside text entry.
     Ignored,
 }
 
+/// Retains a count and partial key sequence across calls to `Keys::feed`.
+/// Start with `Keys::default()` and reuse it across redraws.
 #[derive(Default, Debug)]
 pub struct Keys {
     context: Option<Context>,
@@ -960,11 +1116,15 @@ pub struct Keys {
     started: Option<Instant>,
 }
 impl Keys {
+    /// Clears the count, key prefix, and hint timer. Call this when replacing
+    /// the keymap.
     pub fn reset(&mut self) {
         self.pending.clear();
         self.count = None;
         self.started = None;
     }
+    /// Returns the count followed immediately by the pending key labels, such
+    /// as `3g`. The string is empty when no input is pending.
     pub fn pending_label(&self) -> String {
         format!(
             "{}{}",
@@ -976,6 +1136,10 @@ impl Keys {
                 .join(" ")
         )
     }
+    /// Borrows active bindings that begin with the pending key sequence.
+    ///
+    /// Returns an empty list until `now` is at least 400 ms after the first
+    /// key of the sequence. A count alone or a different `context` yields no hints.
     pub fn hints<'a>(&self, map: &'a Keymap, context: Context, now: Instant) -> Vec<&'a Binding> {
         if self.context != Some(context)
             || self.pending.is_empty()
@@ -989,6 +1153,15 @@ impl Keys {
             .filter(|b| b.keys.starts_with(&self.pending))
             .collect()
     }
+    /// Matches a press or repeat against the active bindings in `map` at `now`.
+    /// Releases return `Dispatch::Ignored` without changing the pending input.
+    ///
+    /// A change of pane, widget kind, or mode clears pending input before matching.
+    /// A complete sequence returns its action and optional count. `now` starts
+    /// the delay for [`Self::hints`] on a new prefix. The prefix has no timeout.
+    ///
+    /// While a count or prefix is pending, `Esc` or an invalid continuation
+    /// clears it and returns `Dispatch::Pending`. The cancelling key is consumed.
     pub fn feed(
         &mut self,
         map: &Keymap,

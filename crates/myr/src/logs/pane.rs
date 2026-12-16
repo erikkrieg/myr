@@ -18,9 +18,12 @@ use ratatui::{
 };
 use std::time::Instant;
 
+/// Filter controls and input placement for a `LogPane`.
 #[derive(Clone, Copy, Debug)]
 pub struct LogSettings {
+    /// Enable the filter action and hint by default. Disabling them keeps active edits.
     pub filter_enabled: bool,
+    /// Where to show the filter editor. Defaults to the pane's bottom border.
     pub input: InputPlacement,
 }
 impl Default for LogSettings {
@@ -32,6 +35,7 @@ impl Default for LogSettings {
     }
 }
 impl LogSettings {
+    /// Provide defaults and validation for `filter.enable`, `filter.location` and `input`.
     pub fn registration() -> WidgetSettings {
         WidgetSettings::new(
             Options::object([
@@ -66,12 +70,15 @@ pub struct LogPane {
     settings: LogSettings,
 }
 impl LogPane {
+    /// Take ownership of the initial entries in display order, with filtering enabled.
     pub fn new(entries: Vec<LogEntry>) -> Self {
         Self {
             view: LogView::new(entries),
             settings: LogSettings::default(),
         }
     }
+    /// Create a preview pane specification with layout name `name`, focus ID `id`
+    /// and a minimum size of 16 columns by 4 rows.
     pub fn spec(name: impl Into<String>, id: PaneId) -> PaneSpec {
         PaneSpec {
             name: name.into().into(),
@@ -85,10 +92,12 @@ impl LogPane {
             },
         }
     }
+    /// Show a source label above the entries. A path is displayed as text without opening it.
     pub fn with_source(mut self, source: impl Into<String>) -> Self {
         self.view = self.view.with_source(source);
         self
     }
+    /// Show a collection or storage error above the entries, independent of the filter.
     pub fn with_error(mut self, error: impl Into<String>) -> Self {
         self.view = self.view.with_error(error);
         self
@@ -97,32 +106,44 @@ impl LogPane {
     pub fn update(&mut self, entries: Vec<LogEntry>, error: Option<String>) -> bool {
         self.view.update(entries, error)
     }
+    /// Borrow the text currently filtering operations and messages, including active edits.
     pub fn query(&self) -> &str {
         self.view.query()
     }
+    /// Count wrapped rows above the viewport, including rows for the source and error.
     pub fn offset(&self) -> usize {
         self.view.offset()
     }
+    /// Return the full filtered log as styled lines before wrapping or scrolling.
     pub fn lines(&self, theme: Theme) -> Vec<Line<'static>> {
         self.view.lines(theme)
     }
+    /// Return `Mode::Filter` only during editing. An accepted filter uses `Mode::Normal`.
     pub fn mode(&self) -> Mode {
         self.view.mode()
     }
+    /// Borrow the active editor, returning `None` outside filter mode.
     pub fn filter_input(&self) -> Option<&TextInput> {
         self.view.filter_input()
     }
+    /// Return the configured scope and presentation of the filter editor.
     pub fn input_placement(&self) -> InputPlacement {
         self.settings.input
     }
+    /// Scroll by wrapped rows. Positive values move down, negative values move up.
+    /// Return `true` only if the offset changed.
     pub fn scroll(&mut self, amount: i32) -> bool {
         self.view.scroll(amount)
     }
+    /// Build the shortcut and query hint, or return `None` when filtering is disabled.
     pub fn controls(&self, theme: Theme) -> Option<Line<'static>> {
         self.settings
             .filter_enabled
             .then(|| self.view.controls(theme))
     }
+    /// Apply the settings and draw the pane. Only an active pane shows the filter
+    /// editor. Return an error before drawing if the widget settings type differs
+    /// from `LogSettings`.
     pub fn draw(
         &mut self,
         frame: &mut Frame,

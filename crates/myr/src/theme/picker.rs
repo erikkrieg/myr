@@ -20,6 +20,7 @@ use ratatui::{
 use std::{path::Path, time::Instant};
 use unicode_width::UnicodeWidthStr;
 
+/// Define the application command `:theme` for opening the picker, with no default shortcut.
 pub fn theme_action() -> ActionDefinition {
     ActionDefinition::new(Action::Custom("theme"), "Preview and choose a theme")
         .group(BindingGroup::Display)
@@ -29,11 +30,15 @@ pub fn theme_action() -> ActionDefinition {
 /// File-backed choices are loaded by the host before opening the widget.
 #[derive(Clone, Debug)]
 pub struct ThemeChoice {
+    /// Unique name used to match the current theme and identify the choice on acceptance.
     pub name: String,
+    /// Text shown beside the name when the theme is available.
     pub description: String,
+    /// The loaded theme or the error to show when the user focuses this unavailable choice.
     pub theme: Result<Theme, Error>,
 }
 impl ThemeChoice {
+    /// List all built-in palettes in picker order, using `color` for every theme.
     pub fn builtins(color: bool) -> Vec<Self> {
         BuiltinTheme::ALL
             .into_iter()
@@ -55,24 +60,33 @@ impl ThemeChoice {
     }
 }
 
+/// A theme paired with the name the application can save and restore.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ThemeSelection {
+    /// Choice name used to restore the selection when the picker reopens.
     pub name: String,
+    /// Resolved palette and display settings to apply to the interface.
     pub theme: Theme,
 }
 
+/// A request for the host to update the active theme during or after a picker session.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ThemePickerResult {
+    /// Apply the focused choice temporarily while the picker stays open.
     Preview(ThemeSelection),
+    /// Keep the chosen theme and save its name if the application persists preferences.
     Accept(ThemeSelection),
+    /// Restore the exact selection supplied when the picker opened.
     Cancel(ThemeSelection),
 }
 impl ThemePickerResult {
+    /// Borrow the selection to apply, including the original selection on cancellation.
     pub fn selection(&self) -> &ThemeSelection {
         match self {
             Self::Preview(s) | Self::Accept(s) | Self::Cancel(s) => s,
         }
     }
+    /// Return `true` for acceptance or cancellation. A preview keeps the session open.
     pub fn finished(&self) -> bool {
         !matches!(self, Self::Preview(_))
     }
@@ -101,9 +115,12 @@ pub struct ThemePicker {
     error: Option<PickerError>,
     palette: PalettePreview,
 }
+/// Pane ID used by the theme picker for layout and focus.
 pub const THEMES: PaneId = PaneId("themes");
 
 impl ThemePicker {
+    /// Describe the `themes` list pane with a minimum size of 20 columns by 6 rows
+    /// and a default floating size of 104 columns by 24 rows.
     pub fn spec() -> crate::layout::PaneSpec {
         use crate::layout::*;
         PaneSpec {
@@ -123,6 +140,7 @@ impl ThemePicker {
             },
         }
     }
+    /// Draw the configured pane using the area, focus state and theme in `presentation`.
     pub fn draw(
         &mut self,
         frame: &mut Frame,
@@ -140,6 +158,8 @@ impl ThemePicker {
         self.original.clone()
     }
 
+    /// Focus `current.name` and keep `current` for cancellation. Return an error
+    /// if choice names repeat or the current name is absent.
     pub fn new(choices: Vec<ThemeChoice>, current: ThemeSelection) -> Result<Self, &'static str> {
         let mut picker = Picker::new(
             choices
@@ -159,9 +179,11 @@ impl ThemePicker {
             palette: PalettePreview::default(),
         })
     }
+    /// Borrow the focused name, even for an unavailable theme, or `None` if no rows match.
     pub fn selected(&self) -> Option<&str> {
         self.dialog.picker.rows.current().map(String::as_str)
     }
+    /// Borrow the full load or save error, if any, even when the pane shows a shorter message.
     pub fn error(&self) -> Option<&str> {
         self.error.as_ref().map(|error| error.details.as_str())
     }
@@ -192,6 +214,7 @@ impl ThemePicker {
             summary: None,
         });
     }
+    /// Clear and draw a focused, centered picker up to 104 columns wide and 24 rows high.
     pub fn render_floating(&mut self, frame: &mut Frame, theme: Theme) {
         let area = pane::clear_overlay(
             frame,

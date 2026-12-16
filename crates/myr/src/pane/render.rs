@@ -28,7 +28,9 @@ pub struct PaneFrame {
 /// One pane's identity and presentation, supplied in fixed-then-floating order.
 #[derive(Clone, Copy)]
 pub struct PaneRender {
+    /// Stable ID for looking up the pane's settings and retained widget.
     pub id: PaneId,
+    /// Bounds, focus state, and theme for this pane in the current frame.
     pub presentation: Presentation,
 }
 #[cfg(feature = "layout-config")]

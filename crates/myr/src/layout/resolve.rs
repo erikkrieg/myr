@@ -3,14 +3,20 @@ use crate::focus::{Kind, PaneId};
 use ratatui::layout::Size;
 use std::collections::BTreeMap;
 
+/// A pane registration linking a layout name to a runtime ID and widget settings.
 #[derive(Clone, Debug)]
 pub struct PaneSpec {
+    /// Case-sensitive name used in declarations, with its source for diagnostics.
     pub name: Located<String>,
+    /// Unique identity used to track this pane across layout changes.
     pub id: PaneId,
+    /// The pane's interaction kind, which determines the focus modes it supports.
     pub kind: Kind,
     /// Outer pane dimensions, including its border and padding.
     pub minimum: Size,
+    /// Default widget options and the decoder for their merged values.
     pub widget: WidgetSettings,
+    /// Pane-wide application defaults applied before screen settings and user overrides.
     pub defaults: PanePatch,
 }
 
@@ -46,6 +52,7 @@ impl PaneSpec {
     }
 }
 
+/// The panes available to layout declarations, each with a unique name and ID.
 #[derive(Clone, Debug)]
 pub struct PaneCatalog {
     panes: BTreeMap<String, PaneSpec>,
@@ -85,12 +92,15 @@ impl PaneCatalog {
         }
         Ok(result)
     }
+    /// Look up a registered pane by its exact configuration name.
     pub fn get(&self, name: &str) -> Option<&PaneSpec> {
         self.panes.get(name)
     }
+    /// Visit all registered panes in ascending name order.
     pub fn iter(&self) -> impl Iterator<Item = &PaneSpec> {
         self.panes.values()
     }
+    /// Look up a registered pane by its runtime identity.
     pub fn by_id(&self, id: PaneId) -> Option<&PaneSpec> {
         self.panes.values().find(|pane| pane.id == id)
     }
@@ -100,11 +110,16 @@ pub use myr_layout::{Overrides, ScreenOverride, ScreenPatch, ScreenSpec};
 /// Screens here are complete definitions; settings-only inheritance belongs to user overrides.
 #[derive(Clone, Debug)]
 pub struct ApplicationDefinition {
+    /// Defaults for the `app` block and a decoder for application-defined keys.
     pub settings: SettingsContract,
+    /// Pane registrations shared by all screens, including the built-in pickers.
     pub panes: PaneCatalog,
+    /// Base layouts, settings, and customization policy for each application screen.
     pub screens: Vec<ScreenSpec>,
 }
 impl ApplicationDefinition {
+    /// Take ownership of the panes and screens, adding any missing built-in pickers.
+    /// Custom app settings accept arbitrary keys by default. `resolve` validates the screens.
     pub fn new(mut panes: PaneCatalog, screens: Vec<ScreenSpec>) -> Self {
         panes.include_framework();
         Self {
@@ -122,6 +137,9 @@ impl ApplicationDefinition {
         self
     }
 
+    /// Build application defaults from declarations and a copy of the pane catalog.
+    /// Unknown top-level pane overrides and screens without layouts are errors.
+    /// Call `resolve` to validate pane references and decode settings.
     pub fn from_declarations(
         catalog: &PaneCatalog,
         declarations: &Overrides,
@@ -155,11 +173,14 @@ impl ApplicationDefinition {
             },
         ))
     }
+    /// Merge user overrides, load the selected theme, and decode app and widget settings.
+    /// An error on any screen, even for a hidden pane, rejects the whole configuration.
     pub fn resolve(&self, user: &Overrides) -> Result<Configuration, Error> {
         resolve_with_settings(&self.panes, &self.screens, &self.settings, user)
     }
 }
 
+/// A validated screen layout and the settings for every registered pane on that screen.
 #[derive(Clone, Debug)]
 pub struct ResolvedScreen {
     name: String,
@@ -170,18 +191,24 @@ pub struct ResolvedScreen {
     panes: BTreeMap<PaneId, PaneSettings>,
 }
 impl ResolvedScreen {
+    /// The case-sensitive name used to match a route to this screen.
     pub fn name(&self) -> &str {
         &self.name
     }
+    /// The display title and its source. The title defaults to the screen name.
     pub fn title(&self) -> &Setting<String> {
         &self.title
     }
+    /// Whether `Escape` can request the logical parent in `escapeEnter` and `shiftHjkl`.
+    /// Defaults to `true` and leaves the `hl` profile's `h` binding unchanged.
     pub fn back_to_parent(&self) -> &Setting<bool> {
         &self.back_to_parent
     }
+    /// Borrow the grids and floating pane targets for this screen.
     pub fn layout(&self) -> &Layout {
         &self.layout
     }
+    /// Location of the effective default grid, useful for reporting layout errors.
     pub fn layout_source(&self) -> &Source {
         &self.layout_source
     }
@@ -189,20 +216,29 @@ impl ResolvedScreen {
     pub fn panes(&self) -> impl Iterator<Item = (PaneId, &PaneSettings)> {
         self.panes.iter().map(|(id, settings)| (*id, settings))
     }
+    /// Borrow settings by pane ID, including for panes absent from the layout.
+    /// Returns `None` for an unregistered ID.
     pub fn pane(&self, id: PaneId) -> Option<&PaneSettings> {
         self.panes.get(&id)
     }
 }
+/// Application-wide settings after merging defaults and user overrides.
 #[derive(Clone, Debug)]
 pub struct AppSettings {
+    /// Resolved colors for the selected theme, including any palette loaded from a file.
     pub theme: Setting<crate::theme::Palette>,
+    /// Name of the selected built-in or custom theme. Defaults to `terminal`.
     pub theme_name: Setting<String>,
+    /// Validated screen name for the first visit. `None` leaves the choice to the host.
     pub start_screen: Setting<Option<String>>,
     /// Dim content behind the active floating pane, disabled by default.
     pub floating_overlay: Setting<bool>,
+    /// Keyboard navigation profile, defaulting to `hl`.
     pub navigation_keys: Setting<myr_layout::NavigationKeys>,
+    /// Application-defined options and their decoded value, with Myr's reserved keys removed.
     pub custom: ResolvedSettings,
 }
+/// A complete set of resolved application settings and screens ready for the host to apply.
 #[derive(Clone, Debug)]
 pub struct Configuration {
     theme_definitions: Options,
@@ -219,9 +255,11 @@ impl Configuration {
     pub(crate) fn set_navigation_keys(&mut self, keys: myr_layout::NavigationKeys) {
         self.app.navigation_keys = Setting::default(keys);
     }
+    /// Borrow settings shared by all screens in this configuration.
     pub fn app(&self) -> &AppSettings {
         &self.app
     }
+    /// Build a theme from the selected palette. Pass `false` for monochrome rendering.
     pub fn theme(&self, color: bool) -> crate::theme::Theme {
         crate::theme::Theme::from_palette(self.app.theme.value, color)
     }
@@ -259,9 +297,11 @@ impl Configuration {
             .and_then(|name| self.screen(name))
     }
 
+    /// Look up a screen by its exact name, returning `None` if it was never declared.
     pub fn screen(&self, name: &str) -> Option<&ResolvedScreen> {
         self.screens.get(name)
     }
+    /// Visit all resolved screens in ascending name order.
     pub fn screens(&self) -> impl Iterator<Item = &ResolvedScreen> {
         self.screens.values()
     }
@@ -273,6 +313,8 @@ impl PaneCatalog {
             self.panes.entry(pane.name.value.clone()).or_insert(pane);
         }
     }
+    /// Copy pane names, minimum sizes, and defaults into a catalog for layout tools.
+    /// Returns an error if the shared model rejects a name or minimum size.
     pub fn model(&self) -> Result<myr_layout::PaneCatalog, Error> {
         myr_layout::PaneCatalog::new(
             self.iter()
@@ -287,6 +329,10 @@ impl PaneCatalog {
     }
 }
 
+/// Apply `user` overrides to the supplied screens using exactly the panes in `catalog`.
+/// Custom app settings accept arbitrary keys. Invalid layouts, theme loading failures,
+/// and widget decode errors reject the configuration. Use `ApplicationDefinition::resolve`
+/// to include app defaults and a custom decoder.
 pub fn resolve(
     catalog: &PaneCatalog,
     applications: &[ScreenSpec],

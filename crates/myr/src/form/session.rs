@@ -15,8 +15,10 @@ use std::time::Instant;
 
 /// Optional form controller. Validation, saving and navigation belong to the host.
 pub struct FormSession {
+    /// The current draft. Call `form.mark_saved()` after the host saves these values.
     pub form: Form,
     editor: super::editor::FormEditor,
+    /// Focus and input mode for the form’s fields and submit button.
     pub focus: Focus,
     keymap: Keymap,
     keys: Keys,
@@ -66,6 +68,9 @@ impl FormSession {
     pub fn new(form: Form, submit: PaneId, hotkey: char) -> Result<Self, String> {
         Self::with_options(form, submit, hotkey, KeymapOptions::default())
     }
+    /// Creates a session like `FormSession::new` with explicit keymap options.
+    /// Pass the submit button’s ID and the key to bind for submission. Returns an
+    /// error if the ID is absent, focus setup fails, or the bindings conflict.
     pub fn with_options(
         form: Form,
         submit: PaneId,
@@ -194,6 +199,8 @@ impl FormSession {
             Ok(())
         }
     }
+    /// Borrows the current diagnostic from preparing, running, or applying an
+    /// external edit. Check `has_editor_draft` for work retained after an error.
     pub fn editor_error(&self) -> Option<&str> {
         self.editor.error.as_deref()
     }
@@ -204,6 +211,11 @@ impl FormSession {
             Err(error) => self.editor.error = Some(error.to_string()),
         }
     }
+    /// Requests an external JSON edit with `command`, reusing any retained draft.
+    /// The draft path replaces `{file}` in the arguments or is appended to them.
+    ///
+    /// This cancels any pending choice in the focused field before requesting the
+    /// editor. `editor_error` reports disabled editing, an active editor, or setup failure.
     pub fn edit_with(&mut self, command: &str) {
         self.form.cancel_edit(self.focus.context().pane);
         self.focus.set_mode(Mode::Normal);
@@ -211,6 +223,8 @@ impl FormSession {
             self.editor.error = Some(error.to_string());
         }
     }
+    /// Returns `Mode::Command` while the local command prompt is open and the
+    /// focused control’s mode otherwise.
     pub fn mode(&self) -> Mode {
         if self.commands.is_some() {
             Mode::Command
@@ -218,9 +232,13 @@ impl FormSession {
             self.focus.context().mode
         }
     }
+    /// Borrows the session’s key bindings for the focused control and its mode.
+    /// Use `Widget::bindings` for pane bindings including the optional editor shortcut.
     pub fn bindings(&self) -> Vec<&Binding> {
         self.keymap.active(self.focus.context()).collect()
     }
+    /// Processes a key using `now` as the event time for key sequences. Returns
+    /// an action for the host, or `None` for local edits, pending keys, or ignored input.
     pub fn key(&mut self, key: KeyEvent, now: Instant) -> Option<Action> {
         if self.editor.active || key.kind == crossterm::event::KeyEventKind::Release {
             return None;
@@ -395,6 +413,8 @@ impl FormSession {
         }
         Outcome::Handled
     }
+    /// Pastes into the local command prompt. In Insert mode, pastes into the
+    /// focused text field or text area. Ignores pastes during an external edit.
     pub fn paste(&mut self, text: &str) {
         if self.editor.active {
             return;
@@ -405,6 +425,8 @@ impl FormSession {
             self.form.insert(self.focus.context().pane, text);
         }
     }
+    /// Handles clicks and scrolling using screen coordinates from the last render.
+    /// Returns an action when a click requests host work, such as submission.
     pub fn mouse(&mut self, event: MouseEvent) -> Option<Action> {
         if self.editor.active {
             return None;

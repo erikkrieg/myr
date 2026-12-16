@@ -12,26 +12,37 @@ use ratatui::{
 use std::collections::BTreeMap;
 use unicode_width::UnicodeWidthStr;
 
+/// The area that anchors a command or filter prompt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InputScope {
+    /// Use the screen bounds shared by all panes.
     Screen,
+    /// Use the bounds of the pane that opened the prompt.
     Pane,
 }
 
+/// Position of an input overlay within its bounds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OverlayStyle {
+    /// Cover the bottom row of the chosen area.
     Bottom,
+    /// Center the prompt in a bordered pane within the chosen area.
     Floating,
 }
 
+/// How a prompt shares its area with the underlying content.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InputPresentation {
+    /// Set aside the bottom row for input when laying out content.
     Reserved,
     /// Uses the pane border; without one, reserves the bottom row instead.
     BottomBorder,
+    /// Draw over the content without reducing the space available for layout.
     Overlay(OverlayStyle),
 }
 impl InputPresentation {
+    /// Returns the remaining content bounds. `Reserved` and `BottomBorder` take
+    /// one bottom row if available. Overlays leave `area` intact.
     pub fn content(self, area: Rect) -> Rect {
         Rect {
             height: area.height.saturating_sub(u16::from(matches!(
@@ -43,18 +54,24 @@ impl InputPresentation {
     }
 }
 
+/// Placement policy for a command or filter prompt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InputPlacement {
+    /// The screen or pane that supplies the prompt bounds.
     pub scope: InputScope,
+    /// Whether to reserve a row, use a border or overlay the content.
     pub presentation: InputPresentation,
 }
 impl InputPlacement {
+    /// Places input on the originating pane's bottom border, reserving its last
+    /// content row when the pane has no border.
     pub const fn bottom_border() -> Self {
         Self {
             scope: InputScope::Pane,
             presentation: InputPresentation::BottomBorder,
         }
     }
+    /// Reserves a bottom row for input within `scope`.
     pub const fn reserved(scope: InputScope) -> Self {
         Self {
             scope,
@@ -71,6 +88,7 @@ pub struct InputConfig<Screen: Ord> {
     panes: BTreeMap<Screen, BTreeMap<PaneId, InputPlacement>>,
 }
 impl<Screen: Ord> InputConfig<Screen> {
+    /// Builds a placement policy from an application default and per-screen overrides.
     pub fn new(
         app: InputPlacement,
         screens: impl IntoIterator<Item = (Screen, InputPlacement)>,
@@ -81,6 +99,7 @@ impl<Screen: Ord> InputConfig<Screen> {
             panes: BTreeMap::new(),
         }
     }
+    /// Adds overrides keyed by screen and pane. The last placement for each pair wins.
     pub fn with_panes(
         mut self,
         panes: impl IntoIterator<Item = (Screen, PaneId, InputPlacement)>,
@@ -93,9 +112,12 @@ impl<Screen: Ord> InputConfig<Screen> {
         }
         self
     }
+    /// Returns the screen's placement or the application default.
     pub fn placement_for(&self, screen: &Screen) -> InputPlacement {
         self.screens.get(screen).copied().unwrap_or(self.app)
     }
+    /// Returns the pane override on `screen`, falling back to the screen placement
+    /// and then the application default.
     pub fn placement_for_pane(&self, screen: &Screen, pane: PaneId) -> InputPlacement {
         self.panes
             .get(screen)
@@ -103,6 +125,8 @@ impl<Screen: Ord> InputConfig<Screen> {
             .copied()
             .unwrap_or_else(|| self.placement_for(screen))
     }
+    /// Creates input regions for this frame using `area` and the overrides for
+    /// `screen`. Register panes as you lay them out.
     pub fn regions_for(&self, screen: &Screen, area: Rect) -> InputRegions {
         InputRegions {
             overrides: self.panes.get(screen).cloned().unwrap_or_default(),
@@ -125,6 +149,7 @@ pub struct InputRegions {
     panes: BTreeMap<PaneId, PaneRegion>,
 }
 impl InputRegions {
+    /// Uses `screen` as the full bounds for this frame, with no panes registered yet.
     pub fn new(placement: InputPlacement, screen: Rect) -> Self {
         Self {
             placement,
@@ -139,6 +164,8 @@ impl InputRegions {
             .copied()
             .unwrap_or(self.placement)
     }
+    /// Returns the area for laying out panes. Reserves one bottom row if any
+    /// screen-scoped placement needs it, including a pane override.
     pub fn screen_content(&self) -> Rect {
         self.overrides
             .values()
@@ -158,6 +185,9 @@ impl InputRegions {
             },
         )
     }
+    /// Registers one bordered pane for all `ids`. Returns `content` clipped to `outer`
+    /// with room for any reserved input row. A `BottomBorder` prompt uses the border
+    /// without taking a row from the interior.
     pub fn bordered_pane_content(&mut self, ids: &[PaneId], outer: Rect, content: Rect) -> Rect {
         let content = content.intersection(outer);
         let bottom_border =
@@ -186,6 +216,9 @@ impl InputRegions {
         }
         available
     }
+    /// Returns the full screen for `InputScope::Screen`. For `InputScope::Pane`,
+    /// returns the registered content bounds for `origin`, extended to include the
+    /// bottom border when used for input. An unregistered pane yields an empty rectangle.
     pub fn bounds(&self, scope: InputScope, origin: PaneId) -> Rect {
         match scope {
             InputScope::Screen => self.screen,
@@ -211,10 +244,14 @@ impl InputRegions {
 /// Completion results overlay the content above the input; reserved content does not jump.
 #[derive(Clone, Copy, Debug)]
 pub struct CompletionLayout {
+    /// Full overlay rectangle, including the prompt and completion results.
     pub surface: Rect,
+    /// Bottom row of `surface` for the prompt, empty when the area has zero height.
     pub input: Rect,
 }
 impl CompletionLayout {
+    /// Fits `results_height` rows plus a title, footer and prompt against the bottom
+    /// of `area`, capping the total height at the available space.
     pub fn new(area: Rect, results_height: u16) -> Self {
         let height = results_height.saturating_add(3).min(area.height);
         Self {
@@ -232,11 +269,16 @@ fn bottom_line(area: Rect) -> Rect {
     )
 }
 
+/// Presentation and focus settings for drawing a single line of input.
 #[derive(Clone, Copy)]
 pub struct InputLine<'a> {
+    /// Pane title shown only for a floating prompt.
     pub title: &'a str,
+    /// Prompt text drawn before the value. Its cell width reduces the space for editing.
     pub prefix: &'a str,
+    /// Position and style of the prompt within the supplied bounds.
     pub presentation: InputPresentation,
+    /// Whether to keep the cursor in view and display it when space permits.
     pub active: bool,
 }
 impl InputLine<'_> {
@@ -309,11 +351,15 @@ impl InputLine<'_> {
 
 /// Places a widget's input without consuming the pane's border corners.
 pub struct InputArea {
+    /// Rectangle available to the widget after reserving any pane input row.
     pub body: Rect,
     bounds: Rect,
     presentation: InputPresentation,
 }
 impl InputArea {
+    /// Computes prompt bounds and the usable `body` inside the pane's `outer` rectangle.
+    /// Set `bordered` if the pane has a border. For input placed on `screen`, reserve
+    /// any required row when laying out the screen.
     pub fn new(
         placement: InputPlacement,
         outer: Rect,
@@ -342,6 +388,8 @@ impl InputArea {
             presentation: placement.presentation,
         }
     }
+    /// Draws the prompt and value, showing the cursor when `active` and space permits.
+    /// Floating prompts use the title `filter`.
     pub fn render(
         &self,
         frame: &mut Frame,

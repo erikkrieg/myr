@@ -72,6 +72,8 @@ impl ConfigRuntime {
             error,
         })
     }
+    /// Replace the runtime's editor. To retain drafts across restarts, supply
+    /// `ConfigEditor::with_recovery` before the first edit.
     pub fn with_editor(mut self, editor: ConfigEditor) -> Self {
         self.editor = editor;
         self
@@ -86,9 +88,11 @@ impl ConfigRuntime {
     pub fn editor_recovery_path(&self) -> Option<PathBuf> {
         self.editor.recovery_path()
     }
+    /// Borrow the user configuration path supplied at load time, even if the file is absent.
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
     }
+    /// Borrow the session for the current theme preview and framework pane state.
     pub fn session(&self) -> &ConfigSession {
         &self.session
     }
@@ -96,12 +100,17 @@ impl ConfigRuntime {
     pub fn session_mut(&mut self) -> &mut ConfigSession {
         &mut self.session
     }
+    /// Borrow the published settings and screens. A candidate from `poll` takes effect
+    /// only after `publish`.
     pub fn configuration(&self) -> &Configuration {
         self.session.configuration()
     }
+    /// Take the pending runtime error once. `poll` also consumes this error.
     pub fn take_error(&mut self) -> Option<Error> {
         self.error.take()
     }
+    /// Request a reload without waiting for the file to change. Returns `true` if
+    /// the request is queued or already pending, and `false` if no worker is available.
     pub fn request_reload(&self) -> bool {
         self.watcher
             .as_ref()
@@ -153,6 +162,10 @@ impl ConfigRuntime {
     pub fn publish(&mut self, candidate: Configuration) {
         self.session.publish(candidate);
     }
+    /// Queue `editor` for a scoped draft. For pane defaults, pass the current screen
+    /// name as `context` for guidance. Retrieve the command with `take_editor_request`.
+    /// Returns an error for a missing user path, a busy editor, or a draft or command
+    /// that could not be prepared.
     pub fn open_editor(
         &mut self,
         scope: EditScope,
@@ -185,11 +198,17 @@ impl ConfigRuntime {
             .invoke(crate::keys::Action::Custom("navigationKeys"), argument)
             .map(|_| ())
     }
+    /// Take the queued request once, using the environment to select how to run it.
+    /// The editor stays active until `editor_finished` receives the result.
     pub fn take_editor_request(&mut self) -> Option<crate::editor::Request> {
         self.editor
             .take_command()
             .map(crate::editor::Request::from_environment)
     }
+    /// Finish the edit and ask the watcher to reload, even on error. Returns `true`
+    /// if the final sync wrote the user file and `false` if unchanged or inactive.
+    /// Launch failures retain the draft. A nonzero exit can still save valid changes
+    /// before returning an error.
     pub fn editor_finished(&mut self, result: std::io::Result<ExitStatus>) -> Result<bool, Error> {
         let result = self.editor.finish(&self.definition, result);
         self.request_reload();

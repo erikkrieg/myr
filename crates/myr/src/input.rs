@@ -5,20 +5,25 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
+/// A single-line editor, empty by default. `Left`, `Right`, `Backspace` and
+/// `Delete` operate on Unicode grapheme clusters.
 #[derive(Clone, Debug, Default)]
 pub struct TextInput {
     text: String,
     cursor: usize,
 }
 impl TextInput {
+    /// Takes the initial text verbatim and places the cursor at the end.
     pub fn new(value: impl Into<String>) -> Self {
         let text = value.into();
         let cursor = text.len();
         Self { text, cursor }
     }
+    /// Borrows the full value, including text outside the viewport.
     pub fn value(&self) -> &str {
         &self.text
     }
+    /// Replaces the entire value verbatim and moves the cursor to the end.
     pub fn set(&mut self, value: impl Into<String>) {
         *self = Self::new(value);
     }
@@ -34,6 +39,8 @@ impl TextInput {
             .next()
             .map_or(self.cursor, |g| self.cursor + g.len())
     }
+    /// Inserts `value` at the cursor, discarding control characters including tabs and
+    /// line breaks. The cursor advances to a grapheme boundary after the insertion.
     pub fn insert(&mut self, value: &str) {
         let clean: String = value.chars().filter(|c| !c.is_control()).collect();
         self.insert_clean(&clean);
@@ -61,6 +68,9 @@ impl TextInput {
         }
         self.text.drain(self.cursor..end);
     }
+    /// Applies an editing key and returns `true` if the text or cursor changed.
+    /// `Ctrl+W`, `Ctrl+Backspace` and `Alt+Backspace` delete whitespace before the
+    /// cursor and the preceding word, leaving the suffix intact.
     pub fn edit(&mut self, key: KeyEvent) -> bool {
         let before = (self.text.clone(), self.cursor);
         let word_backspace = match key.code {

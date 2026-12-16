@@ -1,39 +1,59 @@
 use super::{Error, Located, PaneCatalog};
 use std::collections::BTreeMap;
 
+/// Dimensions of a terminal or pane in terminal cells.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Size {
+    /// Number of terminal columns.
     pub width: u16,
+    /// Number of terminal rows.
     pub height: u16,
 }
 impl Size {
+    /// Creates a size from a column count followed by a row count.
     pub const fn new(width: u16, height: u16) -> Self {
         Self { width, height }
     }
 }
+/// Terminal axis to measure in a layout condition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Dimension {
+    /// Full terminal width in columns (`cols`).
     Cols,
+    /// Full terminal height in rows (`rows`).
     Rows,
 }
+/// Comparison between a terminal dimension and a threshold in cells.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Comparison {
+    /// Strictly below the threshold (`<`).
     Less,
+    /// At or below the threshold (`<=`).
     LessEqual,
+    /// Strictly above the threshold (`>`).
     Greater,
+    /// At or above the threshold (`>=`).
     GreaterEqual,
 }
+/// A terminal size test for selecting a grid.
+///
+/// In `.myr`, `&&` binds more tightly than `||`. Parentheses override that order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Condition {
+    /// Tests a dimension against a cell count, as in `cols < 80`.
     Compare(Dimension, Comparison, u16),
+    /// Matches when both conditions hold (`&&`).
     And(Box<Self>, Box<Self>),
+    /// Matches when either or both conditions hold (`||`).
     Or(Box<Self>, Box<Self>),
 }
 impl Condition {
+    /// Tests the condition against `size`. Pass the full terminal size before reserving
+    /// space for headers or other controls.
     pub fn matches(&self, size: Size) -> bool {
         match self {
             Self::Compare(dimension, comparison, bound) => {
@@ -53,13 +73,17 @@ impl Condition {
         }
     }
 }
+/// A proposed grid of equal cells. Repeat a pane name to span one solid rectangle.
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct GridSpec {
+    /// Pane names in rows from top to bottom and columns from left to right.
+    /// Use `empty` to reserve a blank cell.
     pub cells: Vec<Vec<Located<String>>>,
 }
 impl GridSpec {
+    /// Copies the names into an owned grid. `Layout::validate` checks the shape and pane names.
     pub fn rows(rows: &[&[&str]]) -> Self {
         Self {
             cells: rows
@@ -69,13 +93,18 @@ impl GridSpec {
         }
     }
 }
+/// A screen's default grid and its alternatives for different terminal sizes.
+/// A user layout replaces the entire specification, including all variants.
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct LayoutSpec {
+    /// Grid to use when no condition matches.
     pub default: Located<GridSpec>,
+    /// Complete grids in priority order. The first matching condition wins.
     pub variants: Vec<(Located<Condition>, Located<GridSpec>)>,
 }
 impl LayoutSpec {
+    /// Takes `grid` as the default and starts with no conditional variants.
     pub fn new(grid: GridSpec) -> Self {
         Self {
             default: grid.into(),
@@ -83,21 +112,30 @@ impl LayoutSpec {
         }
     }
 }
+/// One pane's rectangular span in grid coordinates, measured from the top left.
 #[derive(Clone, Debug)]
 pub struct Region {
+    /// Registered name of the pane occupying this rectangle.
     pub pane: String,
+    /// Zero-based index of the leftmost grid column.
     pub x: usize,
+    /// Zero-based index of the top grid row.
     pub y: usize,
+    /// Number of grid columns spanned.
     pub width: usize,
+    /// Number of grid rows spanned.
     pub height: usize,
+    /// Minimum outer size in terminal cells, including the pane's border and padding.
     pub minimum: Size,
 }
+/// A validated grid with one rectangular region per pane it contains.
 #[derive(Clone, Debug)]
 pub struct Grid {
     columns: usize,
     rows: usize,
     regions: Vec<Region>,
 }
+/// A screen layout whose default grid and all variants have passed catalog validation.
 #[derive(Clone, Debug)]
 pub struct Layout {
     default: Grid,
@@ -180,17 +218,26 @@ impl Grid {
             regions,
         })
     }
+    /// Returns the grid's column count, including columns filled with `empty`.
     pub fn columns(&self) -> usize {
         self.columns
     }
+    /// Returns the grid's row count, including rows filled with `empty`.
     pub fn rows(&self) -> usize {
         self.rows
     }
+    /// Borrows pane regions in order of first appearance, scanning each row from left to right.
+    /// Cells marked `empty` have no region.
     pub fn regions(&self) -> &[Region] {
         &self.regions
     }
 }
 impl Layout {
+    /// Builds an owned layout by checking the default grid and every variant against `catalog`.
+    ///
+    /// Each grid needs at least one pane, equal row lengths and dimensions that fit in `u16`.
+    /// Each pane must be registered and fill one rectangle. The first violation returns an
+    /// error at its source. The runtime checks pane minimum sizes when arranging the grid.
     pub fn validate(spec: &LayoutSpec, catalog: &PaneCatalog) -> Result<Self, Error> {
         Ok(Self {
             default: Grid::validate(&spec.default, Some(catalog))?,
@@ -206,9 +253,11 @@ impl Layout {
                 .collect::<Result<_, Error>>()?,
         })
     }
+    /// Borrows the fallback grid used when no variant matches the terminal size.
     pub fn default_grid(&self) -> &Grid {
         &self.default
     }
+    /// Borrows the alternatives in declaration order. The runtime uses the first matching grid.
     pub fn variants(&self) -> &[(Condition, Grid)] {
         &self.variants
     }

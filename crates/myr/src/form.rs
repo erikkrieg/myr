@@ -34,9 +34,19 @@ use ratatui::{
     widgets::Paragraph,
 };
 
+/// The editor and draft state for one form field.
 pub enum FieldInput {
+    /// A single line of editable text.
     Text(TextInput),
-    TextArea { input: TextArea, rows: u16 },
+    /// A multiline editor. `input` holds the draft and cursor, and `rows` sets
+    /// the requested height in terminal rows, excluding borders.
+    TextArea {
+        /// Draft and cursor state retained by the editor.
+        input: TextArea,
+        /// Requested content height in terminal rows, excluding borders.
+        rows: u16,
+    },
+    /// A list of options with one committed value or no selection.
     Select(SelectInput),
 }
 impl FieldInput {
@@ -68,9 +78,13 @@ impl FieldInput {
         }
     }
 }
+/// A labeled form control that tracks changes against its opening or last saved value.
 pub struct Field {
+    /// Unique control ID used for focus, value lookup, and submission.
     pub id: PaneId,
+    /// Field heading. The form appends `*` when the value changes.
     pub label: String,
+    /// The field’s editor, including its current draft.
     pub input: FieldInput,
     original: String,
     mixed: bool,
@@ -79,9 +93,12 @@ pub struct Field {
     activation: Option<(Action, String)>,
 }
 impl Field {
+    /// Creates a single-line field with the cursor at the end of `value`.
     pub fn new(id: PaneId, label: impl Into<String>, value: impl Into<String>) -> Self {
         Self::with_input(id, label, FieldInput::Text(TextInput::new(value)))
     }
+    /// Creates a multiline field with the cursor at the start of `value`.
+    /// `rows` sets the height inside the borders. Zero requests one row.
     pub fn textarea(
         id: PaneId,
         label: impl Into<String>,
@@ -97,6 +114,7 @@ impl Field {
             },
         )
     }
+    /// Takes ownership of the select and records its committed value as the field’s baseline.
     pub fn select(id: PaneId, label: impl Into<String>, input: SelectInput) -> Self {
         Self::with_input(id, label, FieldInput::Select(input))
     }
@@ -105,6 +123,8 @@ impl Field {
         self.activation = Some((Action::Custom(intent), label.into()));
         self
     }
+    /// Displays a hint when an empty text field or text area is idle. The hint
+    /// leaves the value unchanged. For a select, use `SelectInput::unselected`.
     pub fn placeholder(mut self, text: impl Into<String>) -> Self {
         self.placeholder = Some(text.into());
         self
@@ -149,6 +169,8 @@ pub struct Form {
     follow_focus: bool,
 }
 impl Form {
+    /// Creates a form in field order with no submit button. Returns an error
+    /// if `fields` is empty or two fields share an ID.
     pub fn new(fields: Vec<Field>) -> Result<Self, &'static str> {
         if fields.is_empty() {
             return Err("A form needs at least one field");
@@ -170,6 +192,8 @@ impl Form {
             follow_focus: true,
         })
     }
+    /// Adds or replaces the submit button at the end of the focus order.
+    /// Returns an error if its ID belongs to a field.
     pub fn with_submit(mut self, button: Button) -> Result<Self, &'static str> {
         if self
             .fields
@@ -181,6 +205,8 @@ impl Form {
         self.submit = Some(button);
         Ok(self)
     }
+    /// Call after saving the current draft to make changed values the new baseline.
+    /// Untouched mixed fields stay mixed.
     pub fn mark_saved(&mut self) {
         for field in &mut self.fields {
             if field.changed() {
@@ -190,12 +216,15 @@ impl Form {
             }
         }
     }
+    /// Returns the height in terminal rows for all fields and their borders.
+    /// A submit button adds two rows. An open select shows up to five options.
     pub fn height(&self) -> u16 {
         self.fields.iter().fold(
             if self.submit.is_some() { 2u16 } else { 0 },
             |height, field| height.saturating_add(field.input.height()),
         )
     }
+    /// Returns focus targets in field order, followed by the submit button if present.
     pub fn targets(&self) -> Vec<Target> {
         self.fields
             .iter()
@@ -203,6 +232,8 @@ impl Form {
             .chain(self.submit.iter().map(Button::target))
             .collect()
     }
+    /// Returns the next control ID, or the previous one if `backwards` is set.
+    /// Returns `current` at the boundary and `None` for an unknown ID.
     pub fn adjacent_field(&self, current: PaneId, backwards: bool) -> Option<PaneId> {
         let targets = self.targets();
         let index = targets.iter().position(|target| target.id == current)?;
@@ -213,12 +244,16 @@ impl Form {
         };
         Some(targets[next].id)
     }
+    /// Returns the next control ID in focus order, wrapping at the end. Set
+    /// `backwards` to step in reverse. Returns `None` for an unknown ID.
     pub fn cycle_field(&self, current: PaneId, backwards: bool) -> Option<PaneId> {
         let targets = self.targets();
         let index = targets.iter().position(|target| target.id == current)?;
         let step = if backwards { targets.len() - 1 } else { 1 };
         Some(targets[(index + step) % targets.len()].id)
     }
+    /// Returns the action and label set by `Field::on_activate`, or `None`
+    /// if the field is unknown or has no custom activation.
     pub fn activation(&self, id: PaneId) -> Option<(Action, &str)> {
         self.fields
             .iter()
@@ -279,6 +314,8 @@ impl Form {
             .find(|field| field.id == id)
             .is_some_and(|field| field.input.accepts(""))
     }
+    /// Borrows the single-line editor for `id`, returning `None` for other field types
+    /// or an unknown ID.
     pub fn input_mut(&mut self, id: PaneId) -> Option<&mut TextInput> {
         self.fields
             .iter_mut()
@@ -288,12 +325,17 @@ impl Form {
                 _ => None,
             })
     }
+    /// Borrows the field’s editor by ID, or returns `None` for an unknown field.
+    /// Use `set_value` to record an explicit clear on a mixed field.
     pub fn field_mut(&mut self, id: PaneId) -> Option<&mut FieldInput> {
         self.fields
             .iter_mut()
             .find(|field| field.id == id)
             .map(|field| &mut field.input)
     }
+    /// Makes the form follow focus again. Selects open at the committed option
+    /// or the first choice. Text areas scroll to the cursor on the next render.
+    /// The caller controls the focus mode.
     pub fn begin_edit(&mut self, id: PaneId) {
         self.follow_focus = true;
         match self.field_mut(id) {
@@ -302,6 +344,7 @@ impl Form {
             _ => {}
         }
     }
+    /// Discards a pending select choice. Text edits remain in the draft.
     pub fn cancel_edit(&mut self, id: PaneId) {
         if let Some(FieldInput::Select(input)) = self.field_mut(id) {
             input.cancel();
@@ -326,6 +369,9 @@ impl Form {
             _ => false,
         }
     }
+    /// Applies a key and returns `true` if the text, cursor position, or select
+    /// highlight changes. On an empty mixed text field, Backspace or Delete can
+    /// record an explicit clear even when this returns `false`.
     pub fn edit(&mut self, id: PaneId, key: KeyEvent) -> bool {
         self.follow_focus = true;
         let Some(field) = self.fields.iter_mut().find(|field| field.id == id) else {
@@ -341,6 +387,8 @@ impl Form {
         }
         changed
     }
+    /// Inserts text at the cursor, stripping control characters. Text areas keep
+    /// line breaks as `\n`. Selects and unknown IDs ignore the insertion.
     pub fn insert(&mut self, id: PaneId, value: &str) {
         self.follow_focus = true;
         if let Some(field) = self.fields.iter_mut().find(|field| field.id == id) {
@@ -364,6 +412,8 @@ impl Form {
         }
         false
     }
+    /// Borrows the opening or last saved value. Unknown IDs return `None`.
+    /// A mixed field returns `None` until its assigned value is marked saved.
     pub fn original_value(&self, id: PaneId) -> Option<&str> {
         self.fields
             .iter()
@@ -371,12 +421,16 @@ impl Form {
             .filter(|field| !field.mixed)
             .map(|field| field.original.as_str())
     }
+    /// Returns `true` if `id` appears in `changes`, including an explicit clear
+    /// of a mixed field. Unknown IDs return `false`.
     pub fn field_changed(&self, id: PaneId) -> bool {
         self.fields
             .iter()
             .find(|field| field.id == id)
             .is_some_and(Field::changed)
     }
+    /// Returns `true` if any field has unsaved changes. A select preview has no
+    /// effect until accepted.
     pub fn is_dirty(&self) -> bool {
         self.fields.iter().any(Field::changed)
     }
@@ -399,6 +453,9 @@ impl Form {
         }
         count
     }
+    /// Scrolls the text area or open select at a screen position by `amount` rows.
+    /// Positive values scroll down. If the control cannot move, the form tries one
+    /// field in that direction. Returns `true` if either moved.
     pub fn scroll_at(&mut self, position: Position, amount: i32) -> bool {
         if !self.area.contains(position) {
             return false;
@@ -422,6 +479,9 @@ impl Form {
         }
         changed
     }
+    /// Draws visible fields and keeps the submit button on the bottom row.
+    /// When `active`, registers visible controls with `focus` and highlights the
+    /// focused control. Call `Focus::clear_areas` before each layout pass.
     pub fn render(
         &mut self,
         frame: &mut Frame,

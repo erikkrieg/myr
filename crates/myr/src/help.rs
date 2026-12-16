@@ -34,6 +34,9 @@ pub struct Help {
     scroll: ScrollState,
 }
 impl Help {
+    /// Snapshot the supplied bindings in section order. Within each section, combine
+    /// shortcuts with the same action, group and label, then sort by group and label.
+    /// The caller can drop the original bindings.
     pub fn new(groups: &[(&str, Vec<&Binding>)]) -> Self {
         let sections = groups
             .iter()
@@ -123,28 +126,39 @@ impl Help {
         }
         self
     }
+    /// Borrow the current filter text. An empty query shows every section.
     pub fn query(&self) -> &str {
         &self.query
     }
+    /// Filter by section title, group, key or description and scroll to the top.
+    /// Matching ignores case and whitespace in the query.
     pub fn set_query(&mut self, query: String) {
         self.query = query;
         self.scroll.restore_offset(0);
     }
+    /// Return the number of wrapped rows above the viewport.
     pub fn offset(&self) -> usize {
         self.scroll.offset()
     }
+    /// Restore a zero-based row offset. The next render clamps it to the wrapped content.
     pub fn restore_offset(&mut self, offset: usize) {
         self.scroll.restore_offset(offset);
     }
+    /// Return the last measured viewport height in terminal rows, initially zero.
     pub fn page_height(&self) -> usize {
         self.scroll.visible()
     }
+    /// Scroll by wrapped rows. Positive values move down, negative values move up.
+    /// Return `true` only if the offset changed.
     pub fn scroll(&mut self, amount: i32) -> bool {
         self.scroll.scroll(amount)
     }
+    /// Move within the last measured range of wrapped rows. `Motion::Line` counts from one.
     pub fn move_view(&mut self, motion: Motion) {
         self.scroll.move_view(motion);
     }
+    /// Format the full filtered help for `width` terminal columns, ignoring the scroll offset.
+    /// Below 12 columns, keys and descriptions appear on separate lines.
     pub fn lines(&self, theme: Theme, width: u16) -> Vec<Line<'static>> {
         let available = usize::from(width).saturating_sub(4);
         let entries = || self.sections.iter().flat_map(|section| &section.entries);
@@ -220,6 +234,8 @@ impl Help {
         }
         lines
     }
+    /// Draw the filtered help in `area`, updating the scroll range and reserving space
+    /// for a scrollbar when the wrapped text overflows.
     pub fn render(&mut self, frame: &mut Frame, area: Rect, theme: Theme) {
         let mut lines = self.lines(theme, area.width);
         if Paragraph::new(lines.clone())

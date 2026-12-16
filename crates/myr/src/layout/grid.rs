@@ -13,6 +13,7 @@ struct Region {
     height: usize,
     minimum: Size,
 }
+/// One validated arrangement of panes in equal cells. Each pane spans a single rectangle.
 #[derive(Clone, Debug)]
 pub struct Grid {
     columns: usize,
@@ -22,9 +23,12 @@ pub struct Grid {
 /// Membership in the selected grid, independent of whether geometry fits the terminal.
 #[derive(Clone, Copy, Debug)]
 pub struct PaneAvailability {
+    /// The pane's identity, kind, and focus policy. Its area is empty in this list.
     pub target: Target,
+    /// Whether the selected grid includes this pane, even if its minimum size cannot fit.
     pub in_grid: bool,
 }
+/// A screen's default grid, ordered alternatives for other terminal sizes, and floating panes.
 #[derive(Clone, Debug)]
 pub struct Layout {
     default: Grid,
@@ -32,10 +36,14 @@ pub struct Layout {
     floating: Vec<Target>,
     focusable: BTreeMap<PaneId, bool>,
 }
+/// The first pane whose allocated rectangle falls short of its declared minimum.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TooSmall {
+    /// ID of the pane that needs more space.
     pub pane: PaneId,
+    /// Required outer width and height in terminal cells.
     pub minimum: Size,
+    /// Width and height in cells allotted to the pane's entire span.
     pub available: Size,
 }
 impl std::fmt::Display for TooSmall {
@@ -79,9 +87,13 @@ impl Grid {
                 .collect(),
         }
     }
+    /// Yield each pane once in order of first appearance, reading left to right and
+    /// top to bottom. Use `targets` to assign rectangles.
     pub fn panes(&self) -> impl Iterator<Item = Target> + '_ {
         self.regions.iter().map(|region| region.target)
     }
+    /// Assign each target a rectangle in terminal cells within `area`.
+    /// Returns `ArrangeError::Pane` for the first pane whose span is too small.
     pub fn targets(&self, area: Rect) -> Result<Vec<Target>, ArrangeError> {
         let columns = allocate(self.columns, area.width);
         let rows = allocate(self.rows, area.height);
@@ -164,6 +176,8 @@ impl Layout {
     pub fn floating(&self) -> impl Iterator<Item = Target> + '_ {
         self.floating.iter().copied()
     }
+    /// Collect each pane once across the default grid and its variants, followed by
+    /// floating panes, including those currently closed.
     pub fn panes(&self) -> Vec<Target> {
         let mut targets = vec![];
         for grid in std::iter::once(&self.default).chain(self.variants.iter().map(|(_, g)| g)) {
@@ -207,6 +221,7 @@ impl Layout {
 /// Geometry must satisfy each pane's declared minimum.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ArrangeError {
+    /// A pane needs more columns or rows than its grid span provides.
     Pane(TooSmall),
 }
 impl std::fmt::Display for ArrangeError {

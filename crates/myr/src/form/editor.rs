@@ -5,16 +5,23 @@ use crate::{
 };
 use std::{io, process::ExitStatus};
 
+/// What happens when the host calls `FormSession::open`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FormOpen {
+    /// Start in the form. This is the default.
     #[default]
     Form,
+    /// Request the external JSON editor on entry if editor integration is enabled.
     Editor,
 }
+/// Settings for editing a form’s draft as JSON in an external editor.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FormSettings {
+    /// Enables `e` and `:edit` for the form. Defaults to `false`.
     pub editor_enabled: bool,
+    /// Entry behavior applied by `FormSession::open`. Defaults to `FormOpen::Form`.
     pub open: FormOpen,
+    /// How to launch the external editor. Defaults to `OpenMode::Auto`.
     pub mode: OpenMode,
 }
 impl FormSettings {

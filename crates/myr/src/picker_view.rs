@@ -16,17 +16,29 @@ use ratatui::{
 
 /// Presentation is independent of matching, action dispatch and the originating pane.
 pub struct PickerView<'a> {
+    /// Heading above the results or on the floating picker border.
     pub title: &'a str,
+    /// Footer line for shortcuts or other guidance.
     pub hint: Line<'a>,
+    /// Heading for the query pane in the floating layout.
     pub prompt_title: &'a str,
+    /// Pane ID used to register the query area and check input focus.
     pub prompt: PaneId,
+    /// Pane ID for the table of matching items.
     pub results: PaneId,
+    /// Pane ID for the preview when the floating layout has room for it.
     pub preview: PaneId,
+    /// Caller-owned scroll position for the wrapped preview text.
     pub preview_scroll: &'a mut ScrollState,
+    /// Chooses the prompt layout. Floating pickers need 70 interior columns for a preview.
     pub presentation: InputPresentation,
+    /// Enables focus area registration, cursor highlighting and the query caret.
     pub active: bool,
 }
 impl PickerView<'_> {
+    /// Draws the prompt and current results using a table keyed by picker item ID.
+    /// The floating layout shows a preview when space permits. Other layouts put the
+    /// prompt at the bottom. Call `Picker::refresh` separately to apply local matching.
     pub fn render<Id: Ord + Clone>(
         &mut self,
         frame: &mut Frame,
@@ -168,12 +180,18 @@ impl PickerView<'_> {
 
 /// A single focused option list; the host uses the usual filter mode and input policy.
 pub struct ChoiceListView<'a, Id: Ord> {
+    /// Formatted rows keyed by the picker's item IDs.
     pub table: &'a Table<Id>,
+    /// Heading on the list's border.
     pub title: &'a str,
+    /// Pane ID shared by the list and its filter input.
     pub pane: PaneId,
+    /// Registers the list for focus and enables highlighting when its pane has focus.
     pub active: bool,
 }
 impl<Id: Ord + Clone> ChoiceListView<'_, Id> {
+    /// Draws the current query and results, registers the pane with `inputs`, and
+    /// updates the row viewport to fit the space left by the input.
     pub fn render(
         &self,
         frame: &mut Frame,

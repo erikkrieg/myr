@@ -7,14 +7,20 @@ use crate::{
 };
 use std::borrow::Cow;
 
+/// One key sequence and the focus conditions under which it triggers an action.
 #[derive(Clone, Debug)]
 pub struct Shortcut {
+    /// Keys to press in order. A valid binding needs at least one key.
     pub keys: Vec<Key>,
+    /// Modes in which the sequence is active. At least one is required.
     pub modes: Vec<Mode>,
+    /// Restricts the shortcut to this pane ID when set.
     pub pane: Option<PaneId>,
+    /// Restricts the shortcut to this widget kind when set.
     pub kind: Option<Kind>,
 }
 impl Shortcut {
+    /// Creates a shortcut for `Mode::Normal` in any pane and widget kind.
     pub fn new(keys: Vec<Key>) -> Self {
         Self {
             keys,
@@ -25,23 +31,36 @@ impl Shortcut {
     }
 }
 
+/// Names and argument policy for exposing an action in the command palette.
 #[derive(Clone, Debug)]
 pub struct CommandName {
+    /// Primary command name. Supply it without the `:` prompt.
     pub name: &'static str,
+    /// Alternate spellings that resolve to the same command row.
     pub aliases: &'static [&'static str],
+    /// Whether the host can receive argument text after the name or an alias.
     pub accepts_arguments: bool,
 }
 
+/// Shared description of an action for shortcuts, command search, and help.
 #[derive(Clone, Debug)]
 pub struct ActionDefinition {
+    /// Action to dispatch when the user invokes a shortcut or command.
     pub action: Action,
+    /// Description shown in help and searched in the command palette.
     pub label: Cow<'static, str>,
+    /// Pane, screen, or application scope for commands and help.
     pub scope: CommandScope,
+    /// Help category within the scope.
     pub group: BindingGroup,
+    /// Alternative key sequences, each with its own focus conditions.
     pub shortcuts: Vec<Shortcut>,
+    /// Optional command for invoking the action by name.
     pub command: Option<CommandName>,
 }
 impl ActionDefinition {
+    /// Starts with `CommandScope::Application`, the action's default help group,
+    /// and no shortcuts or command name.
     pub fn new(action: Action, label: impl Into<Cow<'static, str>>) -> Self {
         Self {
             action,
@@ -52,18 +71,22 @@ impl ActionDefinition {
             command: None,
         }
     }
+    /// Sets the command and help scope. Each shortcut keeps its own focus conditions.
     pub fn scope(mut self, scope: CommandScope) -> Self {
         self.scope = scope;
         self
     }
+    /// Overrides the help category inferred from the action.
     pub fn group(mut self, group: BindingGroup) -> Self {
         self.group = group;
         self
     }
+    /// Adds a keyboard shortcut while retaining all existing shortcuts.
     pub fn shortcut(mut self, shortcut: Shortcut) -> Self {
         self.shortcuts.push(shortcut);
         self
     }
+    /// Replaces the command with `name`, clearing aliases and disabling arguments.
     pub fn command(mut self, name: &'static str) -> Self {
         self.command = Some(CommandName {
             name,
@@ -72,6 +95,7 @@ impl ActionDefinition {
         });
         self
     }
+    /// Returns one owned binding per shortcut, in declaration order.
     pub fn bindings(&self) -> Vec<Binding> {
         self.shortcuts
             .iter()
@@ -88,6 +112,7 @@ impl ActionDefinition {
             })
             .collect()
     }
+    /// Returns an owned command with the action's label, or `None` for an unnamed action.
     pub fn as_command(&self) -> Option<Command> {
         self.command.as_ref().map(|command| Command {
             name: command.name,
@@ -139,9 +164,11 @@ impl From<Command> for ActionDefinition {
 /// A snapshot of available actions. The app filters by context and domain state before building it.
 #[derive(Clone, Debug, Default)]
 pub struct ActionCatalog {
+    /// Available definitions in the order used to build bindings and commands.
     pub entries: Vec<ActionDefinition>,
 }
 impl ActionCatalog {
+    /// Takes ownership of the definitions in order. `commands()` validates names later.
     pub fn new(entries: Vec<ActionDefinition>) -> Self {
         Self { entries }
     }
@@ -159,12 +186,15 @@ impl ActionCatalog {
         });
         self.entries.push(definition);
     }
+    /// Collects all shortcuts as bindings in definition order, ready for `Keymap::new`.
     pub fn bindings(&self) -> Vec<Binding> {
         self.entries
             .iter()
             .flat_map(ActionDefinition::bindings)
             .collect()
     }
+    /// Builds a `Commands` catalog from named actions. Returns an error for invalid
+    /// or conflicting names or aliases.
     pub fn commands(&self) -> Result<Commands, String> {
         Commands::new(
             self.entries
@@ -173,6 +203,8 @@ impl ActionCatalog {
                 .collect(),
         )
     }
+    /// Builds help for shortcuts and named commands using the supplied pane,
+    /// screen, and application section titles.
     pub fn help(&self, pane: &str, screen: &str, application: &str) -> Help {
         let bindings = self.bindings();
         let scopes = [

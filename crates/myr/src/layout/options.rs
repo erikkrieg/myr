@@ -2,6 +2,8 @@ use super::Error;
 pub use myr_layout::{Options, Value};
 use std::{any::Any, fmt, sync::Arc};
 
+/// A decoder's result shared across configuration clones. Use `ResolvedSettings::get`
+/// to borrow the original Rust value.
 pub type DecodedSettings = Arc<dyn Any + Send + Sync>;
 type Decode =
     dyn Fn(&Options) -> Result<DecodedSettings, Error> + Send + Sync + std::panic::RefUnwindSafe;
@@ -9,6 +11,7 @@ type Decode =
 /// Explicit defaults and typed validation for application or widget settings.
 #[derive(Clone, Default)]
 pub struct SettingsContract {
+    /// Base options merged with declarations and user overrides before decoding.
     pub defaults: Options,
     decode: Option<Arc<Decode>>,
 }
@@ -19,7 +22,9 @@ impl fmt::Debug for SettingsContract {
             .finish_non_exhaustive()
     }
 }
+/// The settings contract a pane registers for its widget.
 pub type WidgetSettings = SettingsContract;
+/// The settings a screen supplies to a registered widget after decoding.
 pub type ResolvedWidgetSettings = ResolvedSettings;
 impl SettingsContract {
     pub(super) fn is_empty_contract(&self) -> bool {
@@ -127,8 +132,10 @@ impl SettingsContract {
         Ok(ResolvedSettings { values, decoded })
     }
 }
+/// The merged options and their decoded value for an application or widget.
 #[derive(Clone)]
 pub struct ResolvedSettings {
+    /// Options passed to the decoder, including each value's source and layer.
     pub values: Options,
     decoded: DecodedSettings,
 }
@@ -141,6 +148,8 @@ impl fmt::Debug for ResolvedSettings {
     }
 }
 impl ResolvedSettings {
+    /// Borrow the decoded value if its concrete type is `T`, or return `None`.
+    /// Use `Options` for an open contract.
     pub fn get<T: Any>(&self) -> Option<&T> {
         self.decoded.downcast_ref()
     }

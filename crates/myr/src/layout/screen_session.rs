@@ -12,11 +12,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// App-supplied actions, bindings and preferred initial pane for a configured screen.
 pub struct ScreenSetup {
+    /// Actions the host exposes for this route and screen.
     pub actions: ActionCatalog,
+    /// Bindings to install in the input dispatcher when this screen becomes active.
     pub keymap: Keymap,
+    /// Preferred pane for a fresh visit. `None` selects the first focusable target.
     pub initial_focus: Option<PaneId>,
 }
 impl ScreenSetup {
+    /// Use the supplied actions and bindings with the layout's default focus order.
     pub fn new(actions: ActionCatalog, keymap: Keymap) -> Self {
         Self {
             actions,
@@ -24,16 +28,25 @@ impl ScreenSetup {
             initial_focus: None,
         }
     }
+    /// Prefer `pane` on a new visit. If it is missing or cannot receive focus,
+    /// the first focusable target takes its place.
     pub fn focus(mut self, pane: PaneId) -> Self {
         self.initial_focus = Some(pane);
         self
     }
 }
 
+/// A route or history destination for `ScreenSession::navigate`. Selecting the
+/// current destination or a missing history entry returns `Ok(false)`.
 pub enum ScreenNavigation<R> {
+    /// Open a new visit unless this route is already current. Use `ScreenSession::visit`
+    /// to open the same route again.
     Goto(R),
+    /// Restore the previous visit in history, including its saved focus.
     Back,
+    /// Restore the next retained visit after navigating back.
     Forward,
+    /// Restore a specific visit by its history entry ID, even if several visits share a route.
     Jump(HistoryEntryId),
 }
 
@@ -41,9 +54,13 @@ pub enum ScreenNavigation<R> {
 /// the router's application state. Focus is saved per visit, never per screen name.
 /// Use `navigate` for history changes and `refresh` before publishing a configuration.
 pub struct ScreenSession {
+    /// The current visit's resolved layout and pane settings.
     pub screen: ResolvedScreen,
+    /// Pane focus and input mode saved when leaving this visit.
     pub focus: Focus,
+    /// The session's input dispatcher, with bindings for the current screen.
     pub input: InputDispatcher,
+    /// Actions supplied by the host for the current visit.
     pub actions: ActionCatalog,
     visit: HistoryEntryId,
     saved_focus: BTreeMap<HistoryEntryId, Focus>,
@@ -85,6 +102,9 @@ impl Prepared {
     }
 }
 impl ScreenSession {
+    /// Prepare the router's current visit without changing history. `setup` receives
+    /// the current route and its resolved screen to supply actions, bindings, and focus.
+    /// Returns an error if the screen is missing, setup fails, or focus cannot be initialized.
     pub fn new<R: Route, S>(
         router: &Router<R, S>,
         config: &Configuration,

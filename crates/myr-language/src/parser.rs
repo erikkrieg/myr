@@ -7,16 +7,26 @@ const MAX_DEPTH: usize = 64;
 /// Original text and declaration ranges are retained for future scoped editor operations.
 #[derive(Clone, Debug)]
 pub struct Document {
+    /// Source name used in diagnostics and to resolve relative theme files.
     pub source: String,
+    /// Original UTF-8 text, including comments, line endings, and any byte order mark.
     pub text: String,
+    /// Accepted declarations in source order. Byte offsets into `text` start at zero.
+    /// Lines and columns start at one. Columns count Unicode scalar values.
     pub declarations: Vec<Source>,
+    /// Settings and layouts before the caller chooses the application or user layer.
     pub overrides: Overrides,
+    /// Parser warnings for accepted declarations. Use `diagnostics::warnings` for further checks.
     pub warnings: Vec<Warning>,
 }
+/// An advisory diagnostic. Check parse and validation errors separately.
 #[derive(Clone, Debug)]
 pub struct Warning {
+    /// Primary location to highlight, which may be in a referenced file.
     pub source: Source,
+    /// Explanation to display alongside the primary location.
     pub message: String,
+    /// Other relevant locations, such as an earlier declaration or a palette reference.
     pub related: Vec<Source>,
 }
 /// Read declarations without choosing their application or user layer.
@@ -24,6 +34,8 @@ pub fn read(path: impl AsRef<Path>) -> Result<Document, Error> {
     let path = path.as_ref();
     parse(&path.display().to_string(), &read_text(path)?)
 }
+/// Reads the file as UTF-8 without parsing it. Returns an error on I/O failure,
+/// invalid UTF-8, or input larger than 1 MiB.
 pub fn read_text(path: &Path) -> Result<String, Error> {
     let source = Source::rust(path.display().to_string());
     let mut bytes = Vec::new();
@@ -76,9 +88,14 @@ pub fn parse(name: &str, text: &str) -> Result<Document, Error> {
 /// Valid declarations and diagnostics from an editing buffer. Never publish this as runtime config.
 #[derive(Clone, Debug)]
 pub struct Recovered {
+    /// The complete input text and the declarations that parsed successfully.
     pub document: Document,
+    /// Parse errors in encounter order, up to 128. Warnings stay in `document.warnings`.
     pub errors: Vec<Error>,
 }
+/// Parses an editor buffer, using `name` to identify the source in diagnostics.
+/// After an error, parsing resumes at the next likely declaration when possible.
+/// Inputs over 1 MiB retain their text with one error and no declarations.
 pub fn parse_recovering(name: &str, text: &str) -> Recovered {
     parse_document(name, text, true)
 }
@@ -247,6 +264,10 @@ fn parser_at(document: &Document, pos: usize) -> Parser<'_> {
             .collect(),
     }
 }
+/// Parses the settings object after the `app` keyword or a pane or screen name.
+/// Scanning starts at `name.bytes.end` and skips whitespace and comments.
+/// Returns `Ok(None)` if no opening brace follows, or an error for an
+/// unterminated comment or malformed object.
 pub fn options_after(document: &Document, name: &Source) -> Result<Option<Options>, Error> {
     let mut parser = parser_at(document, name.bytes.end);
     if parser.next_is('{')? {
@@ -255,6 +276,9 @@ pub fn options_after(document: &Document, name: &Source) -> Result<Option<Option
         Ok(None)
     }
 }
+/// Locates the comma insertion point in UTF-8 bytes, just after the last value
+/// and before trailing comments. Returns `Ok(None)` for an empty object or an
+/// existing trailing comma. A non-object value or unterminated comment yields an error.
 pub fn missing_comma(document: &Document, object: &Options) -> Result<Option<usize>, Error> {
     if let Some(last) = object.fields()?.values().max_by_key(|v| v.source.bytes.end) {
         let mut parser = parser_at(document, last.source.bytes.end);
@@ -264,6 +288,10 @@ pub fn missing_comma(document: &Document, object: &Options) -> Result<Option<usi
         Ok(None)
     }
 }
+/// Returns the byte ranges to delete for a decoded `key`, or an empty list if absent.
+/// The first covers the key through its value. A following comma has its own range
+/// so intervening comments survive. Apply deletions from right to left.
+/// Returns an error if parsing fails while searching for the member.
 pub fn remove_option(
     document: &Document,
     object: &Options,
@@ -301,6 +329,10 @@ pub fn remove_option(
     }
 }
 
+/// Returns a copy of the document text with a new member appended to `object`,
+/// adding a separator if needed. Supply `key` and `value` as JSON5 source, including
+/// any required quotes. Both are inserted verbatim without checking for duplicate keys.
+/// Returns an error for a non-object value or an unterminated trailing block comment.
 pub fn insert_option(
     document: &Document,
     object: &Options,

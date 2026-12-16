@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 /// The same widget can be resumed at a fixed or floating placement without reconstruction.
 /// No screen routing, model loading or navigation history is involved.
 pub struct PaneHost<W = ()> {
+    /// Inactive values keyed by pane ID. `stash` inserts a value and `resume` takes it out.
     pub retained: BTreeMap<PaneId, W>,
     return_focus: Option<PaneId>,
     pub(super) floating: Option<super::access::FloatingPane>,

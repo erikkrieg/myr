@@ -31,8 +31,10 @@ static ACTIVE: AtomicBool = AtomicBool::new(false);
 /// Terminal mouse reporting, from button presses to opt-in hover events.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MouseTracking {
+    /// Leave mouse input to the terminal, preserving native text selection by default.
     #[default]
     Disabled,
+    /// Report button presses, releases and wheel events. Pointer motion stays off.
     Buttons,
     /// Motion while a button is held.
     Drag,
@@ -47,29 +49,44 @@ pub trait Application {
     fn configuration(&mut self) -> Option<crate::layout::ConfigView<'_>> {
         None
     }
+    /// Draw the application into the current frame after the runner paints the background.
     fn draw(&mut self, frame: &mut Frame);
+    /// Handle an event that reaches the application. Return `true` to request a redraw.
     fn event(&mut self, event: Event) -> bool;
     /// An unconsumed host action resolved while a framework pane owns focus.
     /// Route intent directly; do not replay its raw key into an underlying widget.
     fn action(&mut self, _action: crate::keys::Action, _count: usize) -> bool {
         false
     }
+    /// Advance timers or collect background results after input or an idle poll.
+    /// `now` is a monotonic timestamp. Return `true` to request a redraw.
     fn tick(&mut self, _now: Instant) -> bool {
         false
     }
+    /// Return `true` to stop the event loop and restore the terminal.
     fn finished(&self) -> bool;
     /// The runner paints the screen background before `draw`; return the active theme.
     fn theme(&self) -> crate::theme::Theme {
         crate::theme::Theme::new(std::env::var_os("NO_COLOR").is_none())
     }
+    /// Remove and return the next command, or `None` if the queue is empty.
+    /// The runner suspends the TUI and gives the child the terminal's standard streams.
     fn take_terminal_command(&mut self) -> Option<Command> {
         None
     }
+    /// Receive the command's result after the TUI resumes. A nonzero exit is
+    /// `Ok` with the exit status. Launch and wait failures yield `Err`.
     fn terminal_command_finished(&mut self, _result: io::Result<ExitStatus>) {}
+    /// Hand off one pending editor request, or return `None`. The runner polls
+    /// again for requests once the current edit finishes.
     fn take_editor_request(&mut self) -> Option<crate::editor::Request> {
         None
     }
+    /// Forward the exit status or I/O error to the widget that requested the edit,
+    /// even if focus has moved. A nonzero exit can still leave a modified draft.
     fn editor_finished(&mut self, _result: io::Result<ExitStatus>) {}
+    /// Show a notice when a floating editor fails to open and the runner falls
+    /// back to suspending the TUI.
     fn editor_notice(&mut self, _message: &str) {}
     /// Enable click/wheel reports. Native terminal selection then needs its override modifier.
     fn capture_mouse(&self) -> bool {
@@ -119,6 +136,12 @@ impl Drop for Session {
     }
 }
 
+/// Runs the application in raw mode on the alternate screen until `finished`
+/// returns `true` or the session is interrupted. The runner attempts to restore
+/// the terminal on exit.
+///
+/// Requires interactive standard input and output. Returns an error if either
+/// is redirected or if signal setup or terminal I/O fails.
 pub fn run(app: &mut impl Application) -> io::Result<()> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err(io::Error::other("An interactive terminal is required"));

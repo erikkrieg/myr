@@ -6,6 +6,7 @@ use crate::{
 pub use actions::{ActionButton, ActionPanel, ActionPanelMessage};
 use ratatui::{Frame, layout::Rect, text::Line, widgets::Paragraph};
 
+/// A focusable button that highlights a hotkey in its label.
 pub struct Button {
     id: PaneId,
     label: String,
@@ -13,6 +14,8 @@ pub struct Button {
     hotkey_index: usize,
 }
 impl Button {
+    /// Creates a button for `id` and highlights the first occurrence of `hotkey`.
+    /// Returns an error if the label lacks that exact character, including case.
     pub fn new(id: PaneId, label: impl Into<String>, hotkey: char) -> Result<Self, &'static str> {
         let label = label.into();
         let hotkey_index = label
@@ -25,9 +28,12 @@ impl Button {
             hotkey_index,
         })
     }
+    /// Returns the button’s target for inclusion in a `Focus` scope.
     pub fn target(&self) -> Target {
         Target::new(self.id, Kind::Button)
     }
+    /// Draws the bracketed label on the first row of `area`. When `active`,
+    /// registers the visible button cells with `focus` and highlights the focused button.
     pub fn render(
         &self,
         frame: &mut Frame,

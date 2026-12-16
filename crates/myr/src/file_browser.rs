@@ -16,26 +16,39 @@ use ratatui::{
     layout::{Position, Rect},
 };
 use std::{collections::BTreeSet, path::PathBuf};
+/// One entry in a directory listing supplied by the application.
 #[derive(Clone)]
 pub struct Entry {
+    /// Native path used as the entry's unique identity, including non-UTF-8 names.
     pub path: PathBuf,
+    /// Text shown and searched for this entry. Labels may repeat.
     pub label: String,
+    /// Whether activating this entry requests a directory listing.
     pub directory: bool,
 }
+/// What the application should do after a file browser action.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
+    /// The browser needs no action from the application.
     None,
     /// Text submitted from the path prompt, for the host to interpret.
     Browse(String),
     /// A directory entry or parent, already resolved in the host's native path space.
     Directory(PathBuf),
+    /// Confirmed native paths in sorted order, including marks hidden by the filter
+    /// or in other directories. `confirmFiles` can return an empty list.
     Accept(Vec<PathBuf>),
+    /// Dismiss the browser without accepting any paths.
     Close,
 }
+/// A file picker that keeps marks across directory changes. The application
+/// supplies listings through `replace` and handles navigation requests.
 pub struct FileBrowser {
     title: String,
     help_title: String,
+    /// The current listing's table, filter and row selection.
     pub dialog: ChoiceDialog<PathBuf>,
+    /// Native path used in the title and as the starting point for parent navigation.
     pub directory: PathBuf,
     directories: BTreeSet<PathBuf>,
     marked: BTreeSet<PathBuf>,
@@ -45,6 +58,8 @@ pub struct FileBrowser {
     keys: crate::keys::Keys,
 }
 impl FileBrowser {
+    /// Creates an empty browser for `pane` with `selected` paths already marked.
+    /// Call `replace` to supply the first listing.
     pub fn new(pane: PaneId, selected: Vec<PathBuf>, theme: Theme) -> Self {
         Self {
             title: "Files".into(),
@@ -70,6 +85,7 @@ impl FileBrowser {
         }
         .with_entries(vec![], theme)
     }
+    /// Sets the browser and help titles, which default to `Files` and `Files · Help`.
     pub fn with_titles(mut self, title: impl Into<String>, help_title: impl Into<String>) -> Self {
         self.title = title.into();
         self.help_title = help_title.into();
@@ -79,6 +95,11 @@ impl FileBrowser {
         self.replace(self.directory.clone(), entries, theme);
         self
     }
+    /// Installs the entries for `directory`, clears the picker query and restores
+    /// marks by native path. Filtering searches labels and a lossy text rendering
+    /// of each path.
+    ///
+    /// Panics if two entries have the same path.
     pub fn replace(&mut self, directory: PathBuf, entries: Vec<Entry>, theme: Theme) {
         self.directory = directory;
         self.dialog.table = Table::new(
@@ -112,19 +133,25 @@ impl FileBrowser {
             }
         }
     }
+    /// Focuses the row at `position` in screen cells and returns its native path.
+    /// Returns `None` for a miss, an open prompt, an active filter editor or help.
     pub fn focus_at(&mut self, position: Position) -> Option<PathBuf> {
         if self.path.is_some() || self.help {
             return None;
         }
         self.dialog.focus_at(position)
     }
+    /// Checks the current listing for a directory at `path`. Unlisted paths return `false`.
     pub fn is_directory(&self, path: &std::path::Path) -> bool {
         self.directories.contains(path)
     }
+    /// Adds `path` to the selection even if absent from the listing and returns all
+    /// unique marked paths in sorted order. Visible row marks refresh on `replace`.
     pub fn include(&mut self, path: PathBuf) -> Vec<PathBuf> {
         self.marked.insert(path);
         self.marked.iter().cloned().collect()
     }
+    /// Returns the dialog's key binding context, using `Mode::Insert` for path entry.
     pub fn context(&self) -> Context {
         let mut c = self.dialog.context();
         if self.path.is_some() {
@@ -132,6 +159,7 @@ impl FileBrowser {
         }
         c
     }
+    /// Routes an editing key to the path prompt or filter if either is open.
     pub fn text(&mut self, key: KeyEvent) {
         if let Some(input) = &mut self.path {
             input.edit(key);
@@ -139,6 +167,8 @@ impl FileBrowser {
             self.dialog.text(key)
         }
     }
+    /// Inserts pasted text at the cursor of the open path prompt or filter, dropping
+    /// control characters. Does nothing when both are closed.
     pub fn paste(&mut self, text: &str) {
         if let Some(input) = &mut self.path {
             input.insert(text);
@@ -146,6 +176,12 @@ impl FileBrowser {
             self.dialog.paste(text)
         }
     }
+    /// Applies an action and returns any request for the application. `Accept` commits
+    /// an active filter or submits a typed path. In normal mode it requests the focused
+    /// directory or accepts the marked paths, falling back to the focused file.
+    ///
+    /// `filePath` opens a prompt containing the current directory, or an empty prompt
+    /// for a non-UTF-8 path. `confirmFiles` accepts only the marked paths.
     pub fn action(&mut self, action: Action) -> Outcome {
         if self.help {
             if matches!(action, Action::Escape | Action::Parent | Action::Help) {
@@ -220,6 +256,8 @@ impl FileBrowser {
             _ => Outcome::None,
         }
     }
+    /// Draws the listing or help in `view`. The host draws the surrounding pane
+    /// and any prompt returned by `input`.
     pub fn render_content(&mut self, frame: &mut Frame, view: crate::widget::View) {
         if self.help {
             let lines = [
@@ -241,12 +279,16 @@ impl FileBrowser {
             self.dialog.render_content(frame, view);
         }
     }
+    /// Borrows the active path or filter editor with its `> ` or `/ ` prefix.
+    /// Returns `None` when neither editor is open.
     pub fn input(&self) -> Option<(&'static str, &crate::input::TextInput)> {
         self.path
             .as_ref()
             .map(|input| ("> ", input))
             .or_else(|| self.dialog.filter_input().map(|input| ("/ ", input)))
     }
+    /// Draws the complete browser or help pane in `area`. An active path prompt
+    /// appears on the bottom border.
     pub fn render(&mut self, frame: &mut Frame, area: Rect, theme: Theme) {
         self.dialog.title = format!(
             "{} · {} · {} selected",

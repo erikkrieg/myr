@@ -1,11 +1,16 @@
 use std::num::NonZeroUsize;
 
+/// Identifies a visit within one history. Each new visit gets a fresh ID.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct HistoryEntryId(usize);
 
+/// A borrowed view of one retained visit in `History::entries`.
 pub struct HistoryEntry<'a, Screen> {
+    /// Stable ID for restoring this visit, even if its position changes.
     pub id: HistoryEntryId,
+    /// Screen state retained for this visit.
     pub screen: &'a Screen,
+    /// Whether this visit is current.
     pub is_current: bool,
 }
 
@@ -27,6 +32,7 @@ pub struct History<Screen> {
     current: usize,
 }
 impl<Screen> History<Screen> {
+    /// Starts a history with `root` as its only visit.
     pub fn new(root: Screen) -> Self {
         Self {
             entries: vec![Entry {
@@ -37,21 +43,26 @@ impl<Screen> History<Screen> {
             current: 0,
         }
     }
+    /// Returns the ID to keep when a later result belongs to this visit.
     pub fn current_id(&self) -> HistoryEntryId {
         self.entries[self.current].id
     }
+    /// Borrows the screen without navigating, or returns `None` if the visit is gone.
     pub fn get_mut(&mut self, id: HistoryEntryId) -> Option<&mut Screen> {
         self.entries
             .iter_mut()
             .find(|e| e.id == id)
             .map(|e| &mut e.screen)
     }
+    /// Yields the screens a new visit would discard, starting with the next one.
     pub fn forward_entries(&self) -> impl Iterator<Item = &Screen> {
         self.entries[self.current + 1..].iter().map(|e| &e.screen)
     }
+    /// Borrows the screen at the current history position.
     pub fn current(&self) -> &Screen {
         &self.entries[self.current].screen
     }
+    /// Borrows the current screen for changes that persist across Back and Forward.
     pub fn current_mut(&mut self) -> &mut Screen {
         &mut self.entries[self.current].screen
     }
@@ -59,6 +70,7 @@ impl<Screen> History<Screen> {
     pub fn screens_mut(&mut self) -> impl Iterator<Item = &mut Screen> {
         self.entries.iter_mut().map(|entry| &mut entry.screen)
     }
+    /// Yields all retained visits from oldest to newest, including the forward branch.
     pub fn entries(&self) -> impl DoubleEndedIterator<Item = HistoryEntry<'_, Screen>> {
         self.entries
             .iter()
@@ -80,12 +92,16 @@ impl<Screen> History<Screen> {
         self.current = index;
         true
     }
+    /// Returns `true` if an earlier visit can be restored.
     pub fn can_go_back(&self) -> bool {
         self.current > 0
     }
+    /// Returns `true` if a later visit can be restored.
     pub fn can_go_forward(&self) -> bool {
         self.current + 1 < self.entries.len()
     }
+    /// Makes `screen` current under a fresh ID and discards all forward visits.
+    /// Panics if the history runs out of visit IDs.
     pub fn visit(&mut self, screen: Screen) {
         let id = HistoryEntryId(self.next_id);
         self.next_id = self
@@ -111,6 +127,7 @@ impl<Screen> History<Screen> {
             .retain(|entry| entry.id >= first_recent || protected(&entry.screen));
         self.current -= before - self.entries.len();
     }
+    /// Restores the preceding visit. Returns `false` at the oldest retained visit.
     pub fn back(&mut self) -> bool {
         if !self.can_go_back() {
             return false;
@@ -118,6 +135,7 @@ impl<Screen> History<Screen> {
         self.current -= 1;
         true
     }
+    /// Restores the following visit. Returns `false` at the newest visit.
     pub fn forward(&mut self) -> bool {
         if !self.can_go_forward() {
             return false;

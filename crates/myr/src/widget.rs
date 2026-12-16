@@ -9,17 +9,24 @@ use crossterm::event::{KeyEvent, MouseButton, MouseEvent};
 use ratatui::{Frame, layout::Rect};
 use std::time::Instant;
 
+/// One input delivered to a widget, either directly or through the keymap.
 #[derive(Clone, Debug)]
 pub enum Event {
+    /// An action paired with its repeat count.
     Action(Action, usize),
+    /// A raw key event, including keystrokes for text entry.
     Key(KeyEvent),
+    /// A mouse event with zero-based terminal column and row coordinates.
     Mouse(MouseEvent),
     /// The matching release will no longer be delivered. End local gesture state.
     PointerCancelled(MouseButton),
+    /// The pasted text delivered as a single owned string.
     Paste(String),
 }
 
 impl Event {
+    /// Converts an action or text key into a widget event, defaulting an absent count
+    /// to `1`. Returns `None` for `Dispatch::Pending` and `Dispatch::Ignored`.
     pub fn from_dispatch(dispatch: Dispatch) -> Option<Self> {
         match dispatch {
             Dispatch::Action(action, count) => Some(Self::Action(action, count.unwrap_or(1))),
@@ -40,12 +47,18 @@ pub enum Outcome<M> {
     Message(M),
 }
 
+/// Drawing bounds and presentation state passed to `Widget::render` for one frame.
 #[derive(Clone, Copy)]
 pub struct View {
+    /// Body available for drawing and hit testing, in terminal cells.
     pub area: Rect,
+    /// Full pane bounds, including any border, controls, and footer.
     pub outer: Rect,
+    /// Whether the widget has input focus and should show its active cursor.
     pub focused: bool,
+    /// Whether the surrounding pane draws a border.
     pub bordered: bool,
+    /// Styles to use for the widget's content in this frame.
     pub theme: Theme,
 }
 
@@ -194,6 +207,9 @@ pub struct WidgetRef<'a, M> {
     inner: Box<dyn Widget<Settings = (), Message = M> + 'a>,
 }
 impl<'a, M: 'a> WidgetRef<'a, M> {
+    /// Maps widget messages to `M`, including messages from `editor_finished`.
+    /// Pass the widget by value to transfer ownership or use `&mut widget` to borrow it.
+    /// `Handled` and `Ignored` pass through without calling `map`.
     pub fn new<W, F>(widget: W, map: F) -> Self
     where
         W: Widget + 'a,
@@ -326,6 +342,9 @@ impl<F: FnMut(&mut Frame, View)> Widget for Draw<F> {
     fn configure(&mut self, _: &()) {}
 }
 
+/// Converts `Up`, `Down`, `First`, `Last`, `HalfUp`, or `HalfDown` to row motion.
+/// Only `Up` and `Down` use `count`. Half-page motions use half the `visible` row
+/// count rounded down, with a minimum of one row. Other actions return `None`.
 pub fn motion(action: Action, count: usize, visible: usize) -> Option<crate::selection::Motion> {
     use crate::selection::Motion;
     Some(match action {
@@ -339,6 +358,7 @@ pub fn motion(action: Action, count: usize, visible: usize) -> Option<crate::sel
     })
 }
 impl<M> Outcome<M> {
+    /// Consumes the outcome and returns its message, or `None` for both `Handled` and `Ignored`.
     pub fn message(self) -> Option<M> {
         if let Self::Message(message) = self {
             Some(message)
