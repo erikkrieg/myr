@@ -52,6 +52,8 @@ screen workspace { floating: ['notes'] } [documents]
 The Rust equivalent is:
 
 ```rust
+use myr::layout::{GridSpec, LayoutSpec, ScreenSpec};
+
 let screen = ScreenSpec::new(
     "workspace",
     LayoutSpec::new(GridSpec::rows(&[&["documents"]])),
@@ -69,7 +71,21 @@ widgets live in application fields. `ConfigSession` calls `open` for chooser
 results. Your own focus actions can use the same method:
 
 ```rust
-access.open(id, screen.layout(), terminal_size, &mut screen_focus);
+use myr::{
+    focus::{Focus, PaneId},
+    layout::ResolvedScreen,
+    pane::PaneHost,
+    ratatui::layout::Size,
+};
+
+fn open_notes(
+    access: &mut PaneHost<()>,
+    screen: &ResolvedScreen,
+    terminal_size: Size,
+    screen_focus: &mut Focus,
+) -> bool {
+    access.open(PaneId("notes"), screen.layout(), terminal_size, screen_focus)
+}
 ```
 
 Then integrate it with the existing frame and input loops:

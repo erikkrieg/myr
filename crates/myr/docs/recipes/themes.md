@@ -182,12 +182,16 @@ Custom widgets receive the theme in `widget::View`. Use its semantic roles inste
 of assigning colors directly:
 
 ```rust
-frame.render_widget(
-    myr::ratatui::widgets::Paragraph::new(
-        view.theme.line("Connected", myr::theme::Role::Positive),
-    ),
-    view.area,
-);
+use myr::{
+    ratatui::{Frame, widgets::Paragraph},
+    theme::Role,
+    widget::View,
+};
+
+fn connection_status(frame: &mut Frame<'_>, view: View) {
+    let status = view.theme.line("Connected", Role::Positive);
+    frame.render_widget(Paragraph::new(status), view.area);
+}
 ```
 
 An app without configuration can use
@@ -226,9 +230,13 @@ label an accent without assigning it a status meaning.
 Choose two colors from the current theme when rendering:
 
 ```rust
-let palette = view.theme.palette();
-let gradient = view.theme.gradient(palette.accent2, palette.accent4);
-let color = gradient.step(column, column_count);
+use myr::{ratatui::style::Color, theme::Theme};
+
+fn column_color(theme: Theme, column: usize, column_count: usize) -> Color {
+    let palette = theme.palette();
+    let gradient = theme.gradient(palette.accent2, palette.accent4);
+    gradient.step(column, column_count)
+}
 ```
 
 `step(index, length)` includes both endpoints. The same method works for row
@@ -238,11 +246,13 @@ clamped to 0–1. A zero- or one-cell range uses the start color.
 For an already rendered region, recolor its foregrounds across columns or rows:
 
 ```rust
-gradient.foreground(
-    frame.buffer_mut(),
-    view.area,
-    myr::ratatui::layout::Direction::Vertical,
-);
+use myr::{ratatui::{Frame, layout::Direction}, widget::View};
+
+fn tint_plot(frame: &mut Frame<'_>, view: View) {
+    let palette = view.theme.palette();
+    let gradient = view.theme.gradient(palette.accent2, palette.accent4);
+    gradient.foreground(frame.buffer_mut(), view.area, Direction::Vertical);
+}
 ```
 
 `background` does the same for cell backgrounds. Both helpers clip to the buffer
@@ -301,7 +311,6 @@ let table = Table::new(
     vec![(1, ())],
     None,
 )?.with_footer_cells(vec![vec![amount()]])?;
-# Ok::<(), &'static str>(())
 ```
 
 `with_footer_cells` replaces totals and requires one cell per column. Totals share

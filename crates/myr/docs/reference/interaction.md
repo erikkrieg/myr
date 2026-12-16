@@ -129,7 +129,6 @@ let actions = ActionCatalog::new(vec![
         .command("archive"),
 ]);
 let commands = actions.commands()?;
-# Ok::<(), String>(())
 ```
 
 | Integration | API |
@@ -165,7 +164,6 @@ let map = Keymap::new(vec![
     DefaultBindings::PaneNavigation,
     DefaultBindings::ScreenNavigation,
 ])?;
-# Ok::<(), String>(())
 ```
 
 Here `h` turns a page in the `page` pane's screen-navigation mode. Elsewhere, its
