@@ -175,6 +175,18 @@ class TerminalAssertions(unittest.TestCase):
         self.ui = Session.__new__(Session)
         self.ui.binary = Path("synthetic")
 
+    def test_first_frame_in_a_combined_read_preserves_the_prior_display(self):
+        self.ui.width, self.ui.height, self.ui.plain = 20, 3, False
+        self.ui.raw = bytearray(b"\x1b[?2026hTable\x1b[?2026l")
+        start = len(self.ui.raw)
+        self.ui.raw.extend(b"\x1b[?2026h\x1b[2;1H\x1b[48;2;43;39;63mBirch\x1b[?2026l")
+        self.ui.raw.extend(b"\x1b[?2026h\x1b[1;1HDetail\x1b[?2026l")
+        frame = self.ui.first_frame_after(start)
+        self.assertEqual(frame.display[0].strip(), "Table")
+        self.ui.table_cell("Birch", focused=True, screen=frame)
+        with self.assertRaisesRegex(AssertionError, "Missing synchronized frame"):
+            self.ui.first_frame_after(len(self.ui.raw))
+
     def test_monochrome_focus_requires_cursor_not_just_reversed_mark(self):
         self.ui.plain = True
         cell = SimpleNamespace(reverse=True, dim=True, bg="default", fg="default")

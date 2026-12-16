@@ -1435,13 +1435,12 @@ def word_delete_workflow(binary, artifacts, width=120):
 
 def row_click_workflow(binary, artifacts, width=120):
     ui = Session(binary, width)
-    def click_text(text, button=0, wait=True):
+    def click_text(text, button=0, *, interrupt=""):
         for y, line in enumerate(ui.screen.display):
             if text in line:
                 x = line.index(text)
-                ui.send(f"\x1b[<{button};{x+1};{y+1}M\x1b[<{button};{x+1};{y+1}m")
-                if wait:
-                    ui.settle(0.2)
+                ui.send(f"\x1b[<{button};{x+1};{y+1}M\x1b[<{button};{x+1};{y+1}m" + interrupt)
+                ui.settle(0.2)
                 return
         raise AssertionError(f"Missing click target {text!r}:\n{ui.text()}")
     def page(name=None):
@@ -1455,10 +1454,12 @@ def row_click_workflow(binary, artifacts, width=120):
         for button in (2, 4, 32):
             click_text("Birch field guide", button)
             page()
-        click_text("Birch field guide", wait=False)
-        page()
-        ui.table_cell("Birch field guide", focused=True)
+        before_click = len(ui.raw)
+        click_text("Birch field guide")
         ui.wait("UI playground / Screen Mode / Birch field guide")
+        focused = ui.first_frame_after(before_click)
+        assert focused.display[0].strip() == "UI playground / Screen Mode", focused.display
+        ui.table_cell("Birch field guide", focused=True, screen=focused)
         ui.settle()
         page("Birch field guide")
         click_text("Elm reference")
@@ -1466,14 +1467,10 @@ def row_click_workflow(binary, artifacts, width=120):
         ui.send("hh")
         page()
         ui.table_cell("Birch field guide", focused=True)
-        click_text("Cedar patterns", wait=False)
-        ui.send("\x1b")
-        ui.settle(0.3)
+        click_text("Cedar patterns", interrupt="\x1b")
         page()
         ui.table_cell("Cedar patterns", focused=True)
-        click_text("Birch field guide", wait=False)
-        ui.send("j")
-        ui.settle(0.3)
+        click_text("Birch field guide", interrupt="j")
         page()
         ui.table_cell("Cedar patterns", focused=True)
         ui.send(" ")

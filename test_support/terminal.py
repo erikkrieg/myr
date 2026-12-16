@@ -172,13 +172,22 @@ class Session:
     def text(self):
         return "\n".join(self.screen.display)
 
+    def first_frame_after(self, offset):
+        # One PTY read can contain both a transient frame and its replacement.
+        end = self.raw.find(b"\x1b[?2026l", offset)
+        if end < 0:
+            raise AssertionError("Missing synchronized frame")
+        screen = Screen(self.width, self.height)
+        pyte.Stream(screen).feed(self.raw[:end].decode("utf-8", "replace"))
+        return screen
 
-    def table_cell(self, text, *, focused=False, marked=False, bordered=True):
-        for y, line in enumerate(self.screen.display):
+    def table_cell(self, text, *, focused=False, marked=False, bordered=True, screen=None):
+        screen = self.screen if screen is None else screen
+        for y, line in enumerate(screen.display):
             if text not in line:
                 continue
             x = line.index(text)
-            cell = self.screen.buffer[y][x]
+            cell = screen.buffer[y][x]
             if self.plain:
                 # Marks also use reverse video. Only the cursor has a border marker.
                 if (focused or marked) and not cell.reverse:
@@ -191,7 +200,7 @@ class Session:
                 if marked and cell.fg != "magenta":
                     continue
             return cell
-        raise AssertionError(f"Missing styled table row {text!r}:\n{self.text()}")
+        raise AssertionError(f"Missing styled table row {text!r}:\n" + "\n".join(screen.display))
 
     def wait(self, text, seconds=5):
         until = time.monotonic() + seconds
