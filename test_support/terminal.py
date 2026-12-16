@@ -16,7 +16,7 @@ import termios
 import time
 
 import pyte
-from test_support.gate import executable
+from test_support.gate import Termination, executable
 from test_support.timing import current_measurement
 
 MAX_OUTPUT = 16 * 1024 * 1024
@@ -116,11 +116,13 @@ class Session:
         self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
         self.raw = bytearray()
         self._home = tempfile.TemporaryDirectory(prefix="myr-pty-")
+        self._termination = Termination()
         try:
             self.master, self.slave = pty.openpty()
             os.set_blocking(self.master, False)
             fcntl.ioctl(self.slave, termios.TIOCSWINSZ, struct.pack("HHHH", height, width, 0, 0))
             self._start(args, env_overrides)
+            self._termination.activate()
         except BaseException:
             self.close()
             raise
@@ -219,6 +221,7 @@ class Session:
         if self._closed:
             return
         self._closed = True
+        self._termination.defer()
         failure = sys.exc_info()[1]
         try:
             # A full PTY output buffer can block process exit even after SIGKILL.
@@ -240,7 +243,10 @@ class Session:
                 raise failure from error
             raise
         finally:
-            self._home.cleanup()
+            try:
+                self._home.cleanup()
+            finally:
+                self._termination.close()
             if self._measurement is not None:
                 self._measurement.sessions.append((self._started, time.monotonic()))
             if self.process is not None and sys.exc_info()[0] is not None:

@@ -8,6 +8,9 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from test_support.gate import run_driver
+
 DRIVERS = ROOT / "crates/myr/tests"
 EXAMPLES = ("playground", "background", "shared-data", "flow", "layout", "directory")
 
@@ -40,7 +43,7 @@ def main():
             command = ["--binary-dir", args.examples.resolve()]
         else:
             command = [args.examples.resolve() / case]
-        subprocess.run([sys.executable, "-B", driver, *command], cwd=ROOT, check=True)
+        run_driver([driver, *command])
 
 
 if __name__ == "__main__":

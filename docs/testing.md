@@ -25,7 +25,10 @@ Only synthetic fixtures belong here. Never import application state into tests.
 Start from a clean checkout. Use Python with assertions enabled and `-B`
 to leave no bytecode. Check the session tests as well as the journeys.
 The tests simulate startup and restoration failures and exercise cleanup of
-blocked children and children that outlive their supervisor.
+blocked children and children that outlive their supervisor. On Ctrl+C or
+SIGTERM, the runner asks the active driver to stop and waits up to eight
+seconds before forcing it to exit. Each session reaps its own process
+group and removes its temporary home.
 
 ```sh
 test -z "$(git status --porcelain --untracked-files=all)" || exit 1
@@ -51,7 +54,7 @@ print(binary)
 PY
 )
 python3 -B crates/myr/tests/pointer_pty.py "$pointer" || exit 1
-for example in playground background shared-data flow layout; do
+for example in playground background shared-data flow layout directory; do
   driver=$(printf '%s' "$example" | tr '-' '_')
   python3 -B "crates/myr/tests/${driver}_pty.py" "$examples/$example" || exit 1
 done
@@ -66,7 +69,7 @@ stderr. Ordinary runs need no system fonts or screenshot destination.
 
 ## Repeat a focused check
 
-The five example drivers in the loop support `--list`, `--workflow`, `--width`
+The six example drivers in the loop support `--list`, `--workflow`, `--width`
 and `--color`. Listing needs no binary. Omit the selectors to run every
 registered case. Use `--timings` with a new external file for a JSON record
 of the selected cases, executable, digest and timings, including a failed case.

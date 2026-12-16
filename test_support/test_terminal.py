@@ -1,3 +1,4 @@
+import json
 import os
 from contextlib import suppress
 from pathlib import Path
@@ -10,7 +11,74 @@ import time
 import unittest
 from unittest.mock import Mock, call, patch
 
+from test_support.gate import ROOT, run_driver
 from test_support.terminal import Session, SUPERVISOR, signal_group
+
+
+class TerminalCancellation(unittest.TestCase):
+    def test_termination_releases_the_child_and_disposable_home(self):
+        driver = """
+import json, signal, sys
+from contextlib import closing
+from test_support.terminal import Session
+signal.signal(signal.SIGTERM, signal.SIG_DFL)
+with closing(Session(binary=sys.executable, args=("-I", "-B", "-c",
+        "import time; print('NORMAL', flush=True); time.sleep(5)"))) as ui:
+    ui.wait("NORMAL")
+    print(json.dumps([ui.process.pid, ui._home.name]), flush=True)
+    signal.raise_signal(signal.SIGTERM)
+"""
+        run = subprocess.run(
+            [sys.executable, "-B", "-c", driver], cwd=ROOT,
+            capture_output=True, text=True, timeout=12,
+        )
+        self.assertEqual(run.returncode, 128 + signal.SIGTERM, run.stderr[-1024:])
+        pid, home = json.loads(run.stdout)
+        self.assertFalse(Path(home).exists())
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            try:
+                os.killpg(pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.01)
+        else:
+            self.fail("The terminal process group survived cancellation")
+
+    def test_termination_during_startup_waits_until_the_driver_can_be_reaped(self):
+        with patch("test_support.gate.subprocess.Popen") as spawn:
+            original = signal.getsignal(signal.SIGTERM)
+            self.addCleanup(signal.signal, signal.SIGTERM, original)
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
+            worker = Mock()
+
+            def start():
+                request = signal.getsignal(signal.SIGTERM)
+                self.assertTrue(callable(request))
+                request(signal.SIGTERM, None)
+                return worker
+
+            spawn.return_value.__enter__.side_effect = start
+            with self.assertRaises(SystemExit) as caught:
+                run_driver(["fixture.py"])
+            self.assertEqual(caught.exception.code, 128 + signal.SIGTERM)
+            worker.terminate.assert_called_once()
+            worker.wait.assert_called_once_with(timeout=8)
+            self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_DFL)
+
+    def test_driver_cancels_the_worker_and_preserves_the_callers_policy(self):
+        original = signal.getsignal(signal.SIGTERM)
+        self.addCleanup(signal.signal, signal.SIGTERM, original)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        with patch("test_support.gate.subprocess.Popen") as spawn:
+            worker = spawn.return_value.__enter__.return_value
+            worker.wait.side_effect = [KeyboardInterrupt, 0]
+            with self.assertRaises(KeyboardInterrupt):
+                run_driver(["fixture.py"])
+            self.assertTrue(spawn.call_args.kwargs["start_new_session"])
+            worker.terminate.assert_called_once()
+            self.assertEqual(worker.wait.call_count, 2)
+        self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_IGN)
 
 
 class TerminalReaping(unittest.TestCase):
@@ -31,6 +99,7 @@ class TerminalReaping(unittest.TestCase):
         ui._closed = False
         ui._measurement = None
         ui.raw = b""
+        ui._termination = Mock()
         ui._home = Mock()
         failure = AssertionError("missing row")
         with patch("sys.stderr"), self.assertRaises(AssertionError) as raised:
