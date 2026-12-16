@@ -95,12 +95,15 @@ impl FileBrowser {
         self.replace(self.directory.clone(), entries, theme);
         self
     }
-    /// Installs the entries for `directory`, clears the picker query and restores
-    /// marks by native path. Filtering searches labels and a lossy text rendering
-    /// of each path.
+    /// Ends any active filter session and installs the entries for `directory`
+    /// with an empty query and marks restored by native path. Filtering searches
+    /// labels and a lossy text rendering of each path.
     ///
     /// Panics if two entries have the same path.
     pub fn replace(&mut self, directory: PathBuf, entries: Vec<Entry>, theme: Theme) {
+        if self.dialog.filter_input().is_some() {
+            self.dialog.action(Action::Escape);
+        }
         self.directory = directory;
         self.dialog.table = Table::new(
             vec![
@@ -177,11 +180,15 @@ impl FileBrowser {
         }
     }
     /// Applies an action and returns any request for the application. `Accept` commits
-    /// an active filter or submits a typed path. In normal mode it requests the focused
-    /// directory or accepts the marked paths, falling back to the focused file.
+    /// an active filter or submits a typed path.
+    ///
+    /// In Normal mode, `Accept` returns `Outcome::None` if no entry is focused.
+    /// It requests the focused directory or, for a focused file, accepts all
+    /// marked paths, falling back to that file if none are marked.
+    /// `confirmFiles` accepts only the marked paths, even when no entry is focused.
     ///
     /// `filePath` opens a prompt containing the current directory, or an empty prompt
-    /// for a non-UTF-8 path. `confirmFiles` accepts only the marked paths.
+    /// for a non-UTF-8 path.
     pub fn action(&mut self, action: Action) -> Outcome {
         if self.help {
             if matches!(action, Action::Escape | Action::Parent | Action::Help) {
@@ -336,6 +343,49 @@ mod tests {
         }
     }
     #[test]
+    fn replacing_directory_during_filter_editing_discards_old_rows() {
+        let theme = Theme::new(false);
+        let mut browser = FileBrowser::new(PaneId("files"), vec![], theme);
+        browser.replace("/old".into(), vec![entry("/old/a.csv", false)], theme);
+        browser.action(Action::Filter);
+        browser.paste("missing");
+
+        browser.replace("/new".into(), vec![entry("/new/b.csv", false)], theme);
+        let outcome = browser.action(Action::Escape);
+        assert_eq!(
+            browser.dialog.picker.rows.ids(),
+            &[PathBuf::from("/new/b.csv")]
+        );
+        assert_eq!(outcome, Outcome::Close);
+    }
+    #[test]
+    fn replacing_the_same_paths_resets_the_filter_snapshot() {
+        let theme = Theme::new(false);
+        let mut browser = FileBrowser::new(PaneId("files"), vec![], theme);
+        let entries = vec![entry("/docs/a.csv", false), entry("/docs/b.csv", false)];
+        browser.replace("/docs".into(), entries.clone(), theme);
+        browser.action(Action::Filter);
+        browser.paste("b.csv");
+        browser.action(Action::Accept);
+        browser.action(Action::Toggle);
+        browser.action(Action::Filter);
+        browser.paste("x");
+
+        browser.replace("/docs".into(), entries, theme);
+        assert_eq!(browser.context().mode, Mode::Normal);
+        assert!(browser.input().is_none());
+        browser.action(Action::Filter);
+        browser.paste("missing");
+        assert_eq!(browser.action(Action::Escape), Outcome::None);
+        assert_eq!(browser.dialog.picker.query.value(), "");
+        let rows = &browser.dialog.picker.rows;
+        assert_eq!(
+            rows.ids(),
+            &[PathBuf::from("/docs/a.csv"), PathBuf::from("/docs/b.csv")]
+        );
+        assert!(rows.marked().contains(&PathBuf::from("/docs/b.csv")));
+    }
+    #[test]
     fn marks_survive_directory_changes_and_filter_enter_does_not_confirm() {
         let theme = Theme::new(false);
         let mut browser = FileBrowser::new(PaneId("files"), vec![], theme);
@@ -350,6 +400,9 @@ mod tests {
         browser.action(Action::Filter);
         browser.paste("missing");
         assert!(matches!(browser.action(Action::Accept), Outcome::None));
+        assert_eq!(browser.context().mode, Mode::Normal);
+        assert!(browser.dialog.picker.rows.current().is_none());
+        assert_eq!(browser.action(Action::Accept), Outcome::None);
         let Outcome::Accept(paths) = browser.action(Action::Custom("confirmFiles")) else {
             panic!()
         };
