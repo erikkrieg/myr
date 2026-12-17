@@ -36,8 +36,8 @@ pub(super) fn queue(image: &Image, buffer: &Buffer, area: Rect) {
 pub(crate) struct FrameImages(Option<Vec<Request>>);
 
 impl FrameImages {
-    pub(crate) fn begin() -> Self {
-        Self(PENDING.with(|slot| slot.replace(Some(Vec::new()))))
+    pub(crate) fn begin(enabled: bool) -> Self {
+        Self(PENDING.with(|slot| slot.replace(enabled.then(Vec::new))))
     }
 
     fn visible(self, final_buffer: &Buffer) -> HashMap<Image, HashSet<Rect>> {

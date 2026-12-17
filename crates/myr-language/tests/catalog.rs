@@ -249,6 +249,19 @@ fn app_catalog_metadata_validates_and_explains_effective_values() {
             "{source}"
         );
     }
+    let graphics = catalog.explain_app(&input, &["graphics".into()]).unwrap();
+    assert_eq!(graphics.layer, Layer::Framework);
+    assert_eq!(graphics.value, r#""text""#);
+    assert!(graphics.description.unwrap().contains("kitty"));
+    let mut reserved = catalog.clone();
+    reserved.app_settings[0].path = vec!["graphics".into()];
+    assert!(
+        reserved
+            .validate()
+            .unwrap_err()
+            .message
+            .contains("framework setting")
+    );
     let mut bad = catalog.clone();
     bad.app_settings.push(bad.app_settings[0].clone());
     assert!(bad.validate().unwrap_err().message.contains("duplicate"));

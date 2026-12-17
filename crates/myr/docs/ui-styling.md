@@ -209,32 +209,54 @@ For **editor** highlighting of whole `.myr` files, use [Neovim support](../../..
 
 ## Optional Kitty graphics
 
-Enable the `kitty` feature on `myr` for an optional RGB layer. Try the
-[swatches example](../examples/kitty.rs) inside Rex or Kitty.
+Enable the `kitty` Cargo feature on `myr` to add images to a text interface.
+For apps using `layout-config`, choose the startup preference in the
+[app block](layout.md#application-settings).
 
-```sh
-cargo run --locked -p myr --features kitty --example kitty
+```text
+app { graphics: 'kitty' }
 ```
 
-Press `v` to switch views and `q` to quit. In your own widget, keep
-`kitty::Mode::detect()` in the view state. Offer a toggle only when the mode
-is available. It starts in text mode. Bind `Mode::toggle` through your normal
-input path so text entry and existing shortcuts keep their meaning.
+| Preference | When Kitty is available | Otherwise |
+| --- | --- | --- |
+| Omitted | Text | Text |
+| `'text'` | Text with a session switch | Text |
+| `'kitty'` | Images with a session switch | Text |
 
-Render text and hit targets as usual. In graphics mode, render `&Image`
-over the same rectangle. `Image::rgb` takes width and height in pixels and
-one row-major RGB byte triplet per pixel. Placements use terminal cells.
-The runner uploads matching images once, removes covered or unused placements
-and releases its images before handing off the terminal. Plain Ratatui
-backends and copy still see the text. Use separate images for regions that
-should remain visible independently beneath a dialog.
+A user's `app { graphics: 'text' }` overrides an app that prefers images.
+The configuration remains valid in builds without the `kitty` feature.
+Myr recognizes Rex and Kitty through terminal environment hints without
+reading keyboard input. Set `MYR_KITTY=1` to declare another terminal compatible
+with the [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/).
+`MYR_KITTY=0`, `NO_COLOR`, dumb terminals, tmux and GNU Screen keep the text view.
 
-Detection reads terminal environment hints so it never consumes keyboard
-input. Set `MYR_KITTY=1` for another terminal that implements the
-[Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/),
-or `MYR_KITTY=0` to keep text. `NO_COLOR`, dumb terminals, tmux and GNU
-Screen keep the text view. Applications with their own capability negotiation
-can select a mode directly.
+### Switch a running app
+
+On a compatible terminal, an explicit preference adds `:graphics` to
+`ConfigSession::actions`. Use it to switch all panes together, or run
+`:graphics text` or `:graphics kitty` to choose a view. These commands leave
+the settings file alone. An unrelated reload preserves the current view.
+Changing the configured preference applies it at the next publication.
+
+[Configured input](recipes/input-routing.md) handles the command through
+`complete_utility`. Myr assigns no key. Apps can bind `Action::Custom("graphics")`
+in the contexts they choose and route it to `ConfigSession::action`.
+
+### Draw a widget in either mode
+
+Render text and hit targets as usual, then render `&kitty::Image` over the
+same rectangle. The configured runner suppresses images in text mode. To skip
+expensive image generation, check `session.graphics() == kitty::Mode::Graphics`
+first. A [standalone program](../examples/kitty.rs) can select its mode with
+`kitty::Mode::detect().with_preference(layout::GraphicsPreference::Kitty)`
+and draw images only in graphics mode.
+
+`Image::rgb` takes a width and height in pixels and one row-major RGB byte
+triplet per pixel. Placements use terminal cells. Matching images share an
+upload. The runner removes unused placements on the next frame and releases
+images before handing off the terminal. Plain Ratatui backends and copy still
+see the text. Use separate images for regions that should remain visible
+independently beneath a dialog.
 
 ## Review a visual change
 

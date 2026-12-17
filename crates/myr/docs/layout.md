@@ -100,6 +100,7 @@ app {
 | `theme` | Built-in or custom theme name (default `terminal`) |
 | `themes` | [Named palettes](recipes/themes.md) defined inline or by reference to reusable JSON5 files |
 | `floatingOverlay` | Boolean (default `false`) that dims content behind the active floating pane when `true` |
+| `graphics` | Prefer `text` (default) or [Kitty images](ui-styling.md#optional-kitty-graphics) with automatic text fallback |
 | `navigationKeys` | [Navigation controls](reference/interaction.md#choose-navigation-keys) set to `shiftHjkl` (default), `hl` or `escapeEnter` |
 
 The app owns all other keys, including `banner` in this example. Their values
@@ -117,6 +118,7 @@ user-defined screens. Unknown names reject the configuration.
 | `startScreen` | Used when the host creates its first visit; reload never navigates |
 | `theme` or selected theme file | The host applies the new palette and refreshes cached styling |
 | `floatingOverlay` | Applies at the host's safe reload boundary |
+| `graphics` | A new preference applies across panes at publication. `:graphics` switches views for this session only. |
 | `navigationKeys` | Switches at an idle interaction boundary, retaining widget state |
 | Custom app setting | The host decides whether to apply it live or on the next launch |
 | Invalid app or widget setting | Reject the whole candidate; retain the last good configuration |

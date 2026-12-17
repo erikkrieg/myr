@@ -13,7 +13,7 @@ Enable `layout-config` to read `.myr` documents through `myr`.
 | `layout-config` | `layout::parse`, Serde decoders, `ConfigSession`, `Application::configuration`, `ConfigRuntime`, scoped editing and catalog export |
 | `derive` | `#[derive(myr::Widget)]` delegates to one field marked `#[widget]` |
 | `json5` | `json5::highlight` and `json5::semantic` display even incomplete text |
-| `kitty` | `kitty::Image` places RGB images over a text rendering. `kitty::Mode` offers a [per-view toggle](../ui-styling.md#optional-kitty-graphics). |
+| `kitty` | `kitty::Image` places RGB images over a text rendering. `layout::GraphicsPreference` selects a [startup mode with text fallback](../ui-styling.md#optional-kitty-graphics). |
 | `period-picker` | `period::PeriodPicker` uses host-supplied `Context` and `Range` |
 
 The five flags are independent. Layout parsing needs no highlighting feature.

@@ -201,6 +201,9 @@ impl OpenDocument {
             }
             items.extend(names.into_iter().map(|name| string_item(name)));
             items.push(json!({"label":"null","kind":12,"documentation":"Use the host's default initial screen"}));
+        } else if value && path == ["graphics"] {
+            use myr_layout::GraphicsPreference::{Kitty, Text};
+            items.extend([Text, Kitty].map(|value| string_item(value.name())));
         } else if value && path == ["navigationKeys"] {
             use myr_layout::NavigationKeys::{EscapeEnter, Hl, ShiftHjkl};
             items.extend([Hl, EscapeEnter, ShiftHjkl].map(|profile| string_item(profile.name())));
@@ -229,6 +232,7 @@ impl OpenDocument {
             items.extend(names.into_iter().map(|name| string_item(&name)));
         } else if !value {
             if path.is_empty() {
+                items.push(json!({"label":"graphics","kind":10,"documentation":layout::catalog::GRAPHICS_HELP}));
                 items.push(json!({"label":"navigationKeys","kind":10,"documentation":layout::catalog::NAVIGATION_KEYS_HELP}));
                 items.push(json!({"label":"floatingOverlay","kind":10,"documentation":layout::catalog::FLOATING_OVERLAY_HELP}));
                 items.push(json!({"label":"startScreen","kind":10,"documentation":layout::catalog::START_SCREEN_HELP}));
@@ -912,6 +916,11 @@ mod tests {
         let catalog = completion_catalog();
         for (draft, label, expected) in [
             (
+                "app {graphics:'ki|tty', keep:true}",
+                "kitty",
+                r#"app {graphics:"kitty", keep:true}"#,
+            ),
+            (
                 "app {navigationKeys:'esc|}",
                 "escapeEnter",
                 r#"app {navigationKeys:"escapeEnter"}"#,
@@ -1281,6 +1290,9 @@ mod tests {
             ("app { ban", "banner"),
             ("app {", "startScreen"),
             ("app {", "floatingOverlay"),
+            ("app {", "graphics"),
+            ("app {graphics: ", "text"),
+            ("app {graphics: ", "kitty"),
             ("app {", "navigationKeys"),
             ("app {navigationKeys: ", "escapeEnter"),
             ("screen home {", "backToParent"),

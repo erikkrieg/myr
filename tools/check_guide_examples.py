@@ -147,10 +147,13 @@ class GuideExamples(unittest.TestCase):
             cell = row.split("|", 2)[1].strip()
             self.assertRegex(cell, r"^`\w+`$")
             reserved.append(cell[1:-1])
-        self.assertCountEqual(reserved, ["startScreen", "theme", "themes", "floatingOverlay", "navigationKeys"])
+        self.assertCountEqual(reserved, ["startScreen", "theme", "themes", "floatingOverlay", "graphics", "navigationKeys"])
         for key in reserved:
             setting = json.loads(self.output(CLI, *banner[:-1], f"/{key}"))
             self.assertTrue(setting["description"])
+            if key == "graphics":
+                self.assertEqual(setting["value"], '"text"')
+                self.assertIn("kitty", setting["description"])
             if key == "navigationKeys":
                 self.assertEqual(setting["value"], '"shiftHjkl"')
                 self.assertIn("shiftHjkl (default)", setting["description"])

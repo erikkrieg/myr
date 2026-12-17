@@ -160,6 +160,9 @@ fn parse_document(name: &str, text: &str, recover: bool) -> Recovered {
                 {
                     start.string()?;
                 }
+                if let Some(graphics) = options.optional("graphics") {
+                    GraphicsPreference::from_options(graphics)?;
+                }
                 if let Some(keys) = options.optional("navigationKeys") {
                     NavigationKeys::from_options(keys)?;
                 }

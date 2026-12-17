@@ -48,7 +48,7 @@ pub use reload::{ConfigWatcher, Reload, WatchOptions};
 pub use resolve::*;
 pub use settings::*;
 
-pub use myr_layout::{Error, Located, Source, valid_name};
+pub use myr_layout::{Error, GraphicsPreference, Located, Source, valid_name};
 
 #[cfg(feature = "layout-config")]
 pub use myr_language::catalog;

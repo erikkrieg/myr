@@ -1,7 +1,6 @@
 use myr::{
-    crossterm::event::KeyCode,
-    keys::Action,
     kitty::{Image, Mode},
+    layout::GraphicsPreference,
     ratatui::{
         Frame,
         layout::{Constraint, Layout},
@@ -9,9 +8,8 @@ use myr::{
     },
     terminal::Program,
     theme::Role,
-    widget::Event,
 };
-use std::{io, time::Instant};
+use std::io;
 
 struct Swatches {
     mode: Mode,
@@ -26,10 +24,12 @@ impl Program for Swatches {
             Constraint::Length(1),
         ])
         .areas(frame.area());
-        frame.render_widget(
-            Paragraph::new(theme.line("Signal colors", Role::Strong)),
-            title,
-        );
+        let heading = if self.mode == Mode::Graphics {
+            "Signal colors · Kitty"
+        } else {
+            "Signal colors · Text"
+        };
+        frame.render_widget(Paragraph::new(theme.line(heading, Role::Strong)), title);
 
         let areas = Layout::horizontal([Constraint::Ratio(1, 3); 3]).split(colors);
         for (area, (name, rgb)) in areas.iter().zip([
@@ -44,28 +44,13 @@ impl Program for Swatches {
             }
         }
 
-        let hint = match self.mode {
-            Mode::Text => theme.hint_line(&[("v", "graphics"), ("q", "quit")]),
-            Mode::Graphics => theme.hint_line(&[("v", "text"), ("q", "quit")]),
-            Mode::Unavailable => theme.hint_line(&[("q", "quit")]),
-        };
-        frame.render_widget(Paragraph::new(hint), footer);
-    }
-
-    fn update(&mut self, event: Event, _: Instant) -> Option<Action> {
-        if let Event::Key(key) = event
-            && key.code == KeyCode::Char('v')
-            && key.modifiers.is_empty()
-        {
-            self.mode.toggle();
-        }
-        None
+        frame.render_widget(Paragraph::new(theme.hint_line(&[("q", "quit")])), footer);
     }
 }
 
 fn main() -> io::Result<()> {
     Swatches {
-        mode: Mode::detect(),
+        mode: Mode::detect().with_preference(GraphicsPreference::Kitty),
     }
     .run()
 }

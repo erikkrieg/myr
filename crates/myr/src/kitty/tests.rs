@@ -20,6 +20,14 @@ fn detect_offers_text_first_in_rex_and_kitty_without_consuming_input() {
     ] {
         let mut mode = detect(vars);
         assert_eq!(mode, Mode::Text);
+        assert_eq!(
+            mode.with_preference(GraphicsPreference::Kitty),
+            Mode::Graphics
+        );
+        assert_eq!(
+            Mode::Graphics.with_preference(GraphicsPreference::Text),
+            Mode::Text
+        );
         assert!(mode.toggle());
         assert_eq!(mode, Mode::Graphics);
         assert!(mode.toggle());
@@ -38,6 +46,10 @@ fn unsupported_or_disabled_terminals_never_toggle() {
         &[("MYR_KITTY", "1"), ("TERM", "dumb")],
     ] {
         let mut mode = detect(vars);
+        assert_eq!(
+            mode.with_preference(GraphicsPreference::Kitty),
+            Mode::Unavailable
+        );
         assert!(!mode.toggle());
         assert_eq!(mode, Mode::Unavailable);
     }
@@ -55,7 +67,7 @@ fn rgb_requires_exact_nonempty_rows() {
 
 fn present(renderer: &mut Renderer, draw: impl FnOnce(&mut Buffer)) -> String {
     let mut buffer = Buffer::empty(Rect::new(0, 0, 12, 6));
-    let frame = FrameImages::begin();
+    let frame = FrameImages::begin(true);
     draw(&mut buffer);
     let mut out = Vec::new();
     renderer.present(&mut out, frame, &buffer).unwrap();
@@ -64,6 +76,25 @@ fn present(renderer: &mut Renderer, draw: impl FnOnce(&mut Buffer)) -> String {
 
 fn tile() -> Image {
     Image::rgb(1, 1, vec![10, 20, 30]).unwrap()
+}
+
+#[test]
+fn text_frames_ignore_unconditional_images_and_retire_old_placements() {
+    let mut renderer = Renderer::default();
+    let area = Rect::new(1, 2, 3, 1);
+    let first = present(&mut renderer, |buffer| tile().render(area, buffer));
+    assert!(first.contains("a=p,"));
+
+    let mut buffer = Buffer::empty(Rect::new(0, 0, 12, 6));
+    let frame = FrameImages::begin(false);
+    Paragraph::new("RGB").render(area, &mut buffer);
+    tile().render(area, &mut buffer);
+    let mut out = Vec::new();
+    renderer.present(&mut out, frame, &buffer).unwrap();
+    let commands = String::from_utf8(out).unwrap();
+    assert!(commands.contains("a=d,d=I,"));
+    assert!(!commands.contains("a=p,") && !commands.contains("a=t,"));
+    assert_eq!(buffer[(1, 2)].symbol(), "R");
 }
 
 #[test]
@@ -190,7 +221,7 @@ fn top_image_wins_and_resize_reinstalls_even_an_unmoved_placement() {
     assert!(before.contains("c=4,r=2,"));
     assert!(present(&mut renderer, draw).is_empty());
     let mut buffer = Buffer::empty(Rect::new(0, 0, 20, 10));
-    let frame = FrameImages::begin();
+    let frame = FrameImages::begin(true);
     draw(&mut buffer);
     let mut out = Vec::new();
     renderer.present(&mut out, frame, &buffer).unwrap();

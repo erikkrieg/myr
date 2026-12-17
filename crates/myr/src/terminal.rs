@@ -127,7 +127,15 @@ impl Session {
     ) -> io::Result<()> {
         io::stdout().sync_update(|_out| {
             #[cfg(feature = "kitty")]
-            let images = crate::kitty::FrameImages::begin();
+            let images = {
+                #[cfg(feature = "layout-config")]
+                let enabled = app
+                    .configuration()
+                    .is_none_or(|view| view.session.graphics() == crate::kitty::Mode::Graphics);
+                #[cfg(not(feature = "layout-config"))]
+                let enabled = true;
+                crate::kitty::FrameImages::begin(enabled)
+            };
             let _frame = terminal.draw(|frame| draw(app, frame))?;
             #[cfg(feature = "kitty")]
             self.graphics.present(_out, images, _frame.buffer)?;

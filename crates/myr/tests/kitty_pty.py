@@ -22,26 +22,19 @@ def workflow(binary, artifacts, width, plain):
     ui = Session(binary, width, env_overrides=env, mouse=False)
     try:
         ui.wait("Jade")
-        assert b"\x1b_G" not in ui.raw
+        heading = "Signal colors · Text" if plain or width != 80 else "Signal colors · Kitty"
+        ui.wait(heading)
+        ui.send("v")
+        assert heading in ui.text()
+        ui.quit("q")
+        before_exit = ui.raw.split(b"\x1b[?1049l")[0]
         if plain or width != 80:
-            assert "graphics" not in ui.text()
-            ui.send("v")
-            ui.quit("q")
             assert b"\x1b_G" not in ui.raw
             return
 
-        ui.wait("graphics")
-        ui.send("v")
-        uploaded = image_ids(ui.raw, b"a=t,")
-        assert len(set(uploaded)) == 3
-        assert sorted(uploaded) == sorted(image_ids(ui.raw, b"a=p,"))
-        ui.send("v")
-        assert sorted(uploaded) == sorted(image_ids(ui.raw, b"a=d,d=I,"))
-        ui.send("v")
-        ui.quit("q")
-        before_exit = ui.raw.split(b"\x1b[?1049l")[0]
         uploaded = image_ids(before_exit, b"a=t,")
-        assert len(uploaded) == 6
+        assert len(set(uploaded)) == len(uploaded) == 3
+        assert sorted(uploaded) == sorted(image_ids(before_exit, b"a=p,"))
         assert sorted(uploaded) == sorted(image_ids(before_exit, b"a=d,d=I,"))
     finally:
         ui.close()

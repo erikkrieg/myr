@@ -2,9 +2,10 @@
 //!
 //! Keep a text rendering for unsupported terminals, copy, and overlays.
 //! In the Myr runner, draw an [&Image](Image) over it in the same cells.
-//! Equal images share one upload. Track the [mode](Mode) in the application
-//! and bind its toggle like any other action.
+//! Equal images share one upload. Configured apps can declare `app { graphics: 'kitty' }`.
+//! Other apps can use [Mode::with_preference] directly.
 
+use crate::layout::GraphicsPreference;
 use ratatui::{buffer::Buffer, layout::Rect, widgets::Widget};
 use std::{env, sync::Arc};
 
@@ -62,6 +63,21 @@ impl Mode {
             Self::Text
         } else {
             Self::Unavailable
+        }
+    }
+
+    /// Apply the app or user preference without enabling an unavailable backend.
+    ///
+    /// ```
+    /// use myr::{kitty::Mode, layout::GraphicsPreference};
+    /// let mode = Mode::detect().with_preference(GraphicsPreference::Kitty);
+    /// ```
+    #[must_use]
+    pub fn with_preference(self, preference: GraphicsPreference) -> Self {
+        match (self, preference) {
+            (Self::Unavailable, _) => Self::Unavailable,
+            (_, GraphicsPreference::Text) => Self::Text,
+            (_, GraphicsPreference::Kitty) => Self::Graphics,
         }
     }
 

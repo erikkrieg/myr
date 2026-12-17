@@ -247,6 +247,8 @@ pub struct ConfigSession {
     definition: ApplicationDefinition,
     path: Option<PathBuf>,
     configuration: Configuration,
+    #[cfg(feature = "kitty")]
+    graphics: crate::kitty::Mode,
     selection: ThemeSelection,
     picker: Option<ThemePicker>,
     chooser: PaneChooser,
@@ -358,6 +360,12 @@ impl ConfigSession {
         color: bool,
     ) -> Self {
         Self {
+            #[cfg(feature = "kitty")]
+            graphics: if color {
+                crate::kitty::Mode::detect().with_preference(configuration.app().graphics.value)
+            } else {
+                crate::kitty::Mode::Unavailable
+            },
             selection: ThemeSelection {
                 name: configuration.app().theme_name.value.clone(),
                 theme: configuration.theme(color),
@@ -386,6 +394,18 @@ impl ConfigSession {
     pub fn theme(&self) -> Theme {
         self.selection.theme
     }
+    /// Current display mode across all panes, including temporary `:graphics` changes.
+    /// Declaring `app.graphics` opts a configured app in. When absent, monochrome,
+    /// or unsupported, the runner keeps text and omits the command.
+    #[cfg(feature = "kitty")]
+    pub fn graphics(&self) -> crate::kitty::Mode {
+        if self.configuration.app().graphics.layer == super::Layer::Framework {
+            crate::kitty::Mode::Unavailable
+        } else {
+            self.graphics
+        }
+    }
+
     /// Draw framework-owned content in the host's ordinary pane order.
     pub fn draw_pane(
         &mut self,
@@ -518,12 +538,33 @@ impl ConfigSession {
             )
             .group(crate::keys::BindingGroup::PaneNavigation),
         );
+        #[cfg(feature = "kitty")]
+        if self.graphics() != crate::kitty::Mode::Unavailable {
+            actions.define(
+                crate::commands::Command::new(
+                    "graphics",
+                    "Switch graphics for this session (text / kitty)",
+                    Action::Custom("graphics"),
+                )
+                .with_arguments()
+                .into(),
+            );
+        }
         actions.define(theme_action());
         actions.define(crate::pane::panes_action());
         actions
     }
     /// Publish an already validated configuration at the host's safe reload boundary.
     pub fn publish(&mut self, configuration: Configuration) {
+        #[cfg(feature = "kitty")]
+        {
+            let previous = &self.configuration.app().graphics;
+            let next = &configuration.app().graphics;
+            // Keep a session toggle across unrelated reloads, even if the source span moved.
+            if previous.value != next.value || previous.layer != next.layer {
+                self.graphics = self.graphics.with_preference(next.value);
+            }
+        }
         self.selection = ThemeSelection {
             name: configuration.app().theme_name.value.clone(),
             theme: configuration.theme(self.selection.theme.color),
@@ -545,6 +586,24 @@ impl ConfigSession {
     /// Invoke argument-bearing framework commands before forwarding app commands.
     /// A returned candidate still needs host validation and publication.
     pub fn invoke(&mut self, action: Action, argument: &str) -> Result<bool, super::Error> {
+        #[cfg(feature = "kitty")]
+        if action == Action::Custom("graphics")
+            && self.graphics() != crate::kitty::Mode::Unavailable
+        {
+            let name = argument.trim();
+            if name.is_empty() {
+                self.graphics.toggle();
+            } else {
+                let preference = super::GraphicsPreference::named(name).ok_or_else(|| {
+                    super::Error::new(
+                        &super::Source::rust("graphics"),
+                        "Use :graphics, :graphics text or :graphics kitty",
+                    )
+                })?;
+                self.graphics = self.graphics.with_preference(preference);
+            }
+            return Ok(true);
+        }
         if action != Action::Custom("navigationKeys") {
             return Ok(false);
         }
@@ -577,7 +636,7 @@ impl ConfigSession {
     pub fn take_error(&mut self) -> Option<super::Error> {
         self.error.take()
     }
-    /// Handle a picker action or a `navigationKeys` command without arguments.
+    /// Handle a picker action or a framework command without arguments.
     /// `true` means the session consumed the action, even on failure. Use `take_error`
     /// to retrieve a command error.
     pub fn action(&mut self, action: Action) -> bool {
@@ -711,6 +770,65 @@ mod tests {
         let config = app.resolve(&Overrides::default()).unwrap();
         ConfigSession::new(app, config, path, true)
     }
+    #[cfg(feature = "kitty")]
+    #[test]
+    fn graphics_is_app_wide_temporary_and_never_installs_a_key_binding() {
+        use crate::kitty::Mode;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ui.myr");
+        let settings = "app { graphics: 'kitty' }";
+        std::fs::write(&path, settings).unwrap();
+        let mut session = session(Some(path.clone()));
+        // Supply a known capability independently of the test runner's terminal.
+        session.graphics = Mode::Text;
+        let command = Action::Custom("graphics");
+        let offered = |session: &ConfigSession| {
+            session
+                .actions(ActionCatalog::default())
+                .entries
+                .into_iter()
+                .any(|entry| entry.action == command)
+        };
+        assert!(!offered(&session));
+        assert!(!session.invoke(command, "").unwrap());
+        let resolve = |s: &ConfigSession, source: &str| {
+            s.definition
+                .resolve(&parse("user", source).unwrap().overrides)
+                .unwrap()
+        };
+        session.publish(resolve(&session, settings));
+        assert_eq!(session.graphics(), Mode::Graphics);
+        assert!(offered(&session));
+        let actions = session.actions(ActionCatalog::default());
+        assert!(actions.commands().is_ok());
+        assert!(!actions.bindings().iter().any(|b| b.action == command));
+        assert!(session.action(command));
+        assert_eq!(session.graphics(), Mode::Text);
+        session.publish(resolve(&session, "app {theme:'paper', graphics:'kitty'}"));
+        assert_eq!(session.graphics(), Mode::Text);
+        assert!(session.invoke(command, " kitty ").unwrap());
+        assert_eq!(session.graphics(), Mode::Graphics);
+        assert!(session.invoke(command, "unknown").is_err());
+        assert_eq!(session.graphics(), Mode::Graphics);
+        assert!(session.invoke(command, "text").unwrap());
+        assert_eq!(session.graphics(), Mode::Text);
+        assert!(session.take_update().is_none());
+        assert_eq!(
+            session.configuration().app().graphics.value,
+            GraphicsPreference::Kitty
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), settings);
+
+        assert!(session.action(command));
+        session.publish(resolve(&session, "app {graphics:'text'}"));
+        assert_eq!(session.graphics(), Mode::Text);
+        session.graphics = Mode::Unavailable;
+        session.publish(resolve(&session, settings));
+        assert_eq!(session.graphics(), Mode::Unavailable);
+        assert!(!offered(&session));
+        assert!(!session.invoke(command, "kitty").unwrap());
+    }
+
     fn key(code: KeyCode) -> Event {
         Event::Key(KeyEvent::new(code, KeyModifiers::NONE))
     }
