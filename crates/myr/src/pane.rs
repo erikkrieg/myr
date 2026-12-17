@@ -442,7 +442,7 @@ pub fn row_marker(frame: &mut Frame, pane: Rect, row: Option<Rect>, theme: Theme
 /// Clears the cells selected by `placement` within `parent` and returns the cleared area.
 pub fn clear_overlay(frame: &mut Frame, parent: Rect, placement: Placement) -> Rect {
     let area = placement.area(parent);
-    frame.render_widget(Clear, area);
+    overlays::clear(frame, area);
     area
 }
 

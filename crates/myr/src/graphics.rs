@@ -29,8 +29,8 @@ mod tests;
 /// A text widget with a lazy image for the same area.
 ///
 /// The fallback renders on every frame so copied text and hit targets stay
-/// available. The Myr runner skips a whole image if a later widget changes
-/// any of its cells or another image covers part of it.
+/// available. Myr clips graphics around its floating panes. A later direct
+/// write to any cell in a remaining region suppresses that region's image.
 ///
 /// ```
 /// use myr::{graphics::{Graphic, Image}, ratatui::{Frame, layout::Rect, widgets::Paragraph}};

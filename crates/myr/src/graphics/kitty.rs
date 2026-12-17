@@ -18,6 +18,60 @@ struct Request {
     fallback: Buffer,
 }
 
+impl Request {
+    fn outside(self, cover: Rect, kept: &mut Vec<Self>) {
+        let area = self.fallback.area;
+        let cut = area.intersection(cover);
+        if cut.is_empty() {
+            kept.push(self);
+            return;
+        }
+        for part in [
+            Rect::new(area.x, area.y, area.width, cut.y - area.y),
+            Rect::new(area.x, cut.y, cut.x - area.x, cut.height),
+            Rect::new(cut.right(), cut.y, area.right() - cut.right(), cut.height),
+            Rect::new(
+                area.x,
+                cut.bottom(),
+                area.width,
+                area.bottom() - cut.bottom(),
+            ),
+        ] {
+            if !part.is_empty()
+                && let Some(image) = self.crop(part)
+            {
+                kept.push(Self {
+                    image,
+                    fallback: snapshot(&self.fallback, part),
+                });
+            }
+        }
+    }
+
+    fn crop(&self, part: Rect) -> Option<Image> {
+        // Use a common pixel boundary for both sides of a cut. A single
+        // stretched pixel can belong to several disjoint visible regions.
+        fn span(offset: u16, length: u16, cells: u16, pixels: u32) -> (usize, usize) {
+            let edge = |cell: u16| {
+                ((u64::from(cell) * u64::from(pixels) + u64::from(cells) / 2) / u64::from(cells))
+                    as usize
+            };
+            let start = edge(offset).min(pixels as usize - 1);
+            (start, edge(offset + length).max(start + 1))
+        }
+        let r = self.fallback.area;
+        let image = &self.image;
+        let (x0, x1) = span(part.x - r.x, part.width, r.width, image.width);
+        let (y0, y1) = span(part.y - r.y, part.height, r.height, image.height);
+        let mut pixels = Vec::new();
+        pixels.try_reserve_exact((x1 - x0) * (y1 - y0) * 3).ok()?;
+        for row in (y0..y1).map(|y| y * image.width as usize) {
+            pixels.extend_from_slice(&image.pixels[(row + x0) * 3..(row + x1) * 3]);
+        }
+        Image::rgb((x1 - x0) as u32, (y1 - y0) as u32, pixels)
+    }
+}
+
 thread_local! {
     static PENDING: RefCell<Option<Vec<Request>>> = const { RefCell::new(None) };
 }
@@ -45,6 +99,18 @@ pub(crate) struct FrameImages(Option<Vec<Request>>);
 impl FrameImages {
     pub(crate) fn begin(enabled: bool) -> Self {
         Self(PENDING.with(|slot| slot.replace(enabled.then(Vec::new))))
+    }
+
+    pub(crate) fn cover(area: Rect) {
+        PENDING.with_borrow_mut(|pending| {
+            if let Some(requests) = pending
+                && requests.iter().any(|r| r.fallback.area.intersects(area))
+            {
+                for request in std::mem::take(requests) {
+                    request.outside(area, requests);
+                }
+            }
+        });
     }
 
     fn visible(self, final_buffer: &Buffer) -> HashMap<Image, HashSet<Rect>> {
@@ -193,4 +259,69 @@ fn upload(out: &mut impl Write, id: u32, image: &Image) -> io::Result<()> {
         write!(out, "q=2,m={more};{}\x1b\\", STANDARD.encode(chunk))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pane::{Placement, clear_overlay};
+    use ratatui::{Terminal, backend::TestBackend};
+
+    #[test]
+    fn popup_preserves_pixels_outside_its_bounds_even_if_the_popup_is_blank() {
+        let mut terminal = Terminal::new(TestBackend::new(10, 8)).unwrap();
+        let picture = Image::from_fn(17, 13, |x, y| [x as u8, y as u8, 42]).unwrap();
+        let images = FrameImages::begin(true);
+        terminal
+            .draw(|frame| {
+                let area = frame.area();
+                frame.render_widget(&picture, Rect::new(1, 1, 8, 6));
+                clear_overlay(
+                    frame,
+                    area,
+                    Placement::Center {
+                        width: 4,
+                        height: 2,
+                    },
+                );
+            })
+            .unwrap();
+        let pieces = images.visible(terminal.backend().buffer());
+        assert_eq!(pieces.values().map(HashSet::len).sum::<usize>(), 4);
+        for (area, x, y, w, h) in [
+            (Rect::new(1, 1, 8, 2), 0, 0, 17, 4),
+            (Rect::new(1, 3, 2, 2), 0, 4, 4, 5),
+            (Rect::new(7, 3, 2, 2), 13, 4, 4, 5),
+            (Rect::new(1, 5, 8, 2), 0, 9, 17, 4),
+        ] {
+            let expected = Image::from_fn(w, h, |i, j| [x + i as u8, y + j as u8, 42]).unwrap();
+            assert!(
+                pieces
+                    .get(&expected)
+                    .is_some_and(|places| places.contains(&area))
+            );
+        }
+    }
+
+    #[test]
+    fn nested_cuts_respect_foreground_images_and_stretched_single_pixels() {
+        let mut buf = Buffer::empty(Rect::new(0, 0, 8, 4));
+        let images = FrameImages::begin(true);
+        let base = Image::rgb(1, 1, vec![1, 2, 3]).unwrap();
+        let top = Image::rgb(1, 1, vec![4, 5, 6]).unwrap();
+        queue(buf.area, &buf, || Some(base.clone()));
+        let dialog = Rect::new(2, 0, 6, 4);
+        FrameImages::cover(dialog);
+        queue(dialog, &buf, || Some(top.clone()));
+        FrameImages::cover(Rect::new(0, 0, 8, 1));
+        FrameImages::cover(Rect::new(20, 20, 5, 5));
+        let visible = images.visible(&buf);
+        assert_eq!(visible[&base], HashSet::from([Rect::new(0, 1, 2, 3)]));
+        assert_eq!(visible[&top], HashSet::from([Rect::new(2, 1, 6, 3)]));
+        let images = FrameImages::begin(true);
+        queue(buf.area, &buf, || Some(base.clone()));
+        FrameImages::cover(buf.area);
+        buf[(0, 0)].set_symbol("!");
+        assert!(images.visible(&buf).is_empty());
+    }
 }

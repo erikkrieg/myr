@@ -286,9 +286,11 @@ pass a cached preview to `.image(|| preview.clone())`. Image clones share
 pixels. When the preview is absent, the fallback can show the filename.
 
 The fallback also supplies the text for copying and ordinary Ratatui backends.
-Myr scales each image to the specified cell rectangle. If a later draw changes
-any covered cell or places another image over it, Myr skips that whole image.
-Use separate tiles for regions that should remain visible independently.
+Myr scales each image to its cell rectangle. Opening a floating pane or
+calling `pane::clear_overlay` clips underlying images to the visible regions
+around the overlay. Each region keeps the corresponding part of the picture.
+If a later widget directly changes a cell or draws an image over it, the
+affected region falls back to text. Use separate tiles for independent updates.
 Equal images share an upload. The runner removes unused placements and releases
 its images before handing off the terminal.
 

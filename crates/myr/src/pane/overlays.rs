@@ -33,6 +33,12 @@ impl Drop for FrameOverlays {
     }
 }
 
+pub(super) fn clear(frame: &mut Frame, area: Rect) {
+    #[cfg(feature = "kitty")]
+    crate::graphics::FrameImages::cover(area);
+    frame.render_widget(Clear, area);
+}
+
 pub(crate) fn draw(frame: &mut Frame, area: Rect, render: impl FnOnce(&mut Frame, Rect)) {
     let area = area.intersection(frame.area());
     if area.is_empty() {
@@ -40,7 +46,7 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, render: impl FnOnce(&mut Frame
     }
     let deferred = PENDING.with(|pending| pending.borrow().is_some());
     let beneath = deferred.then(|| snapshot(frame.buffer_mut(), area));
-    frame.render_widget(Clear, area);
+    clear(frame, area);
     render(frame, area);
     if let Some(beneath) = beneath {
         let layer = snapshot(frame.buffer_mut(), area);

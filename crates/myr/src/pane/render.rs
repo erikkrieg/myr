@@ -12,7 +12,6 @@ use crate::{
 use ratatui::{
     Frame,
     layout::{Rect, Size},
-    widgets::Clear,
 };
 
 /// Geometry prepared for one draw. Owns no widgets or configuration borrows, so the
@@ -79,7 +78,7 @@ impl PaneFrame {
             );
         }
         if let Some((id, area)) = self.floating {
-            frame.render_widget(Clear, area);
+            super::overlays::clear(frame, area);
             draw(frame, self.pane(id, area, frame.area(), theme, entered));
         }
     }
