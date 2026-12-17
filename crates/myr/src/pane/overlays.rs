@@ -49,7 +49,7 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, render: impl FnOnce(&mut Frame
     }
 }
 
-fn snapshot(buffer: &Buffer, area: Rect) -> Buffer {
+pub(crate) fn snapshot(buffer: &Buffer, area: Rect) -> Buffer {
     let mut copy = Buffer::empty(area);
     for y in area.y..area.bottom() {
         for x in area.x..area.right() {

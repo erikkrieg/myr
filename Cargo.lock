@@ -448,6 +448,7 @@ dependencies = [
 name = "myr"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "crossterm",
  "json5",
  "myr-language",

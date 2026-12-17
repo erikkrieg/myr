@@ -11,7 +11,7 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-FEATURES = ("derive", "json5", "layout-config", "period-picker")
+FEATURES = ("derive", "json5", "kitty", "layout-config", "period-picker")
 
 
 def matrix_commands():

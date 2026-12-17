@@ -115,7 +115,35 @@ pub trait Application {
 
 struct Session {
     signals: Vec<signal_hook::SigId>,
+    #[cfg(feature = "kitty")]
+    graphics: crate::kitty::Renderer,
 }
+
+impl Session {
+    fn repaint(
+        &mut self,
+        terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+        app: &mut impl Application,
+    ) -> io::Result<()> {
+        io::stdout().sync_update(|_out| {
+            #[cfg(feature = "kitty")]
+            let images = crate::kitty::FrameImages::begin();
+            let _frame = terminal.draw(|frame| draw(app, frame))?;
+            #[cfg(feature = "kitty")]
+            self.graphics.present(_out, images, _frame.buffer)?;
+            Ok(())
+        })?
+    }
+
+    fn leave(&mut self) {
+        #[cfg(feature = "kitty")]
+        if ACTIVE.load(Ordering::Relaxed) {
+            let _ = self.graphics.clear(&mut io::stdout());
+        }
+        restore();
+    }
+}
+
 fn restore() {
     if !ACTIVE.swap(false, Ordering::Relaxed) {
         return;
@@ -134,7 +162,7 @@ fn restore() {
 }
 impl Drop for Session {
     fn drop(&mut self) {
-        restore();
+        self.leave();
         for id in &self.signals {
             signal_hook::low_level::unregister(*id);
         }
@@ -153,7 +181,11 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
     }
     panic::install_hook();
     let terminate = Arc::new(AtomicBool::new(false));
-    let mut session = Session { signals: vec![] };
+    let mut session = Session {
+        signals: vec![],
+        #[cfg(feature = "kitty")]
+        graphics: crate::kitty::Renderer::default(),
+    };
     let interrupted = Arc::new(AtomicBool::new(false));
     for (signal, flag) in [
         (signal_hook::consts::SIGINT, interrupted.clone()),
@@ -201,7 +233,7 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
             .or_else(|| app.take_terminal_command().map(|c| (c, false)))
         {
             cancel_pointer(app, false);
-            restore();
+            session.leave();
             let result = run_command(&mut command, &terminate);
             interrupted.store(false, Ordering::Relaxed);
             if terminate.load(Ordering::Relaxed) {
@@ -217,7 +249,7 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
             dirty = true;
         }
         if dirty {
-            io::stdout().sync_update(|_| terminal.draw(|f| draw(app, f)))??;
+            session.repaint(&mut terminal, app)?;
             flush_clipboard(app)?;
         }
         dirty = false;
@@ -260,7 +292,7 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
             }
         }
         if copy_requested(app) {
-            io::stdout().sync_update(|_| terminal.draw(|f| draw(app, f)))??;
+            session.repaint(&mut terminal, app)?;
             dirty = false;
         }
         flush_clipboard(app)?;

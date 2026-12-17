@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT))
 from test_support.gate import run_driver
 
 DRIVERS = ROOT / "crates/myr/tests"
-EXAMPLES = ("playground", "background", "shared-data", "flow", "layout", "directory")
+EXAMPLES = ("playground", "background", "shared-data", "flow", "kitty", "layout", "directory")
 
 
 def pointer_executable():
