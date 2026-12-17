@@ -117,10 +117,11 @@ impl App {
         let config = ConfigSession::new(definition, settings, None, color);
         let jobs = Jobs::default();
         let (table, items) = jobs.snapshot(config.theme());
-        let bindings = Keymap::new(vec![
-            Binding::new(vec![Key::char('t')], Action::Custom("theme"), "Theme"),
-            Binding::new(vec![Key::char('q')], Action::Custom("quit"), "Quit"),
-        ])?
+        let bindings = Keymap::application(vec![Binding::new(
+            vec![Key::char('t')],
+            Action::Custom("theme"),
+            "Theme",
+        )])?
         .with_defaults([DefaultBindings::PaneNavigation])?;
         Ok(Self {
             jobs,
@@ -263,7 +264,7 @@ impl Application for App {
     }
 
     fn action(&mut self, action: Action, _: usize) -> bool {
-        if action == Action::Custom("quit") {
+        if action == Action::QUIT {
             self.quit = true;
             true
         } else {

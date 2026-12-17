@@ -16,7 +16,9 @@
 </details>
 
 A Myr app has **screens** to visit, **panes** to arrange, and **widgets** to use.
-The application supplies the data and decides what user actions mean.
+Myr provides shared controls, interaction modes and theme roles so moving
+between apps feels familiar. An app supplies data, overrides conventions
+where needed and decides when an action can proceed.
 
 ![Screen anatomy: a screen contains panes, each pane frames a widget, and application data stays outside the layout.](../../../docs/assets/screen-anatomy.svg)
 
@@ -59,9 +61,9 @@ flowchart TB
     accDescr: Home opens Documents. Document 18 can open Document 19. Both documents return to Documents through the parent action.
     H[Home] -->|open| L[Documents]
     L -->|open| D[Document 18]
-    D -.->|h: parent| L
+    D -.->|Esc: parent| L
     D -->|open related| R[Document 19]
-    R -.->|h: parent| L
+    R -.->|Esc: parent| L
     classDef collection fill:#203647,color:#d8f5ff,stroke:#81d4fa
     classDef record fill:#302744,color:#f3e7ff,stroke:#c4a7e7
     class H,L collection
@@ -72,7 +74,7 @@ After visiting Document 18, then Document 19:
 
 | Action | Result |
 | --- | --- |
-| <kbd>h</kbd> in Normal mode | Visit **Documents**, the logical parent |
+| <kbd>Esc</kbd> after local cancellation | Visit **Documents**, the logical parent |
 | Back, or select Document 18 in `:history` | Restore the **Document 18 visit**, including its view state |
 | Close a floating editor | Return focus to its pane; no screen visit |
 

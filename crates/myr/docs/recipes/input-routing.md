@@ -3,29 +3,35 @@
 [Documentation](../guide.md) / [Widgets and panes](../concepts/widgets-and-panes.md) / Input routing
 
 Use `InputDispatcher` when widgets and application shortcuts share one event loop.
-It reuses `Keys`, `Keymap` and `PaneHost`; it does not own the app's widgets or data.
+For a small keyboard app, [`terminal::Program`](../reference/interaction.md#application-controls)
+can handle quitting for you.
 
 ## Set up once
 
 ```rust
 use myr::{interaction::InputDispatcher, keys::{DefaultBindings, Keymap}};
 
-let bindings = Keymap::defaults([
-    DefaultBindings::Common,
-    DefaultBindings::PaneNavigation,
-]);
-let mut input = InputDispatcher::new(Keymap::new(bindings).unwrap());
+pub fn build_input() -> Result<InputDispatcher, String> {
+    let keys = Keymap::default().with_defaults([
+        DefaultBindings::Common,
+        DefaultBindings::PaneNavigation,
+    ])?;
+    Ok(InputDispatcher::new(keys))
+}
 ```
 
-Select the host interactions your app handles, then append application bindings
-before calling `Keymap::new`. Conflicting keys still fail validation.
-Use `set_keymap` when those bindings change; it cancels pending key sequences.
+`InputDispatcher::default()` provides Shift+H/J/K/L, `q` and Ctrl-C.
+The example adds commands, help and pane cycling. Handle `Action::QUIT`
+once in the app so a shortcut and a command share the same exit policy.
+Use `Keymap::application(bindings)?` for application shortcuts that take
+precedence over quit keys. Start with `Keymap::new(bindings)?` to supply
+all application shortcuts yourself. `set_keymap` cancels pending sequences.
 
 | Default set | Included interaction |
 | --- | --- |
 | `Common` | `:` commands, `?` help in Normal and Pane modes, Escape |
-| `PaneNavigation` | `p` enters Pane mode; directional keys and `w` navigate; Enter/Escape/`p` finish; Tab/Shift-Tab cycle panes |
-| `ScreenNavigation` | `h` opens the parent screen or closes a floating pane |
+| `PaneNavigation` | `p` enters Pane mode, directional keys and `w` navigate, Enter returns to the widget and Tab/Shift-Tab cycle panes |
+| `ScreenNavigation` | In the `hl` profile, `h` opens the parent screen or closes a floating pane |
 | `Rows`, `List`, `Input`, `Preview`, `Button` | Existing defaults scoped to that widget kind |
 
 Retained widgets supply their own bindings to the dispatcher. Leave widget-kind
@@ -150,9 +156,9 @@ on every other route to the same action.
 
 ## Configure navigation
 
-The library defaults to `hl`. Hosts choose the initial route, focused pane
-and quit binding. The [starter form](../getting-started.md) handles keys
-directly, so changing its `app` block alone cannot switch navigation controls.
+The library defaults to `shiftHjkl`. Hosts choose the initial route and focused
+pane. The [starter form](../getting-started.md) uses a single pane and
+`Program`. Add a dispatcher to move focus between multiple panes.
 
 1. Give each embedded screen a grid. Use a [settings-only override](../layout.md#embedded-screens-and-overrides)
    to change `backToParent` on an existing screen. Set `navigationKeys` in `app`.
@@ -174,7 +180,7 @@ With `escapeEnter`, `Mode::Pane` represents **SCREEN · NORMAL**.
 
 | Profile | Focus and keys | Escape in a fixed pane |
 | --- | --- | --- |
-| `hl` | Start in the widget. By default, use `h` for parent and `l` or Enter to activate. | Let the widget cancel first, then follow host policy. |
+| `hl` | Start in the widget. Use `h` for parent and `l` or Enter to activate. | Let the widget cancel first, then follow host policy. |
 | `escapeEnter` | Select with `hjkl` or arrows. Enter or Space enters the pane. Use Enter inside to activate. | Cancel the active interaction first. Pane Normal returns to the screen. Screen Normal requests the parent. |
 | `shiftHjkl` | Start in the widget. In Normal mode, Shift+H moves left, Shift+J down, Shift+K up and Shift+L right. | Request the parent if the widget ignores Escape in Normal mode. |
 
@@ -196,9 +202,9 @@ This exercise prints requests without opening a TUI or navigating to another rou
 use myr::{
     Widget,
     crossterm::event::KeyCode::{Char, Enter, Esc},
-    focus::{Focus, Kind, Mode, PaneId},
+    focus::{Focus, Kind, PaneId},
     interaction::{InputDispatcher, InputResult},
-    keys::{Action, Binding, DefaultBindings, Key, Keymap},
+    keys::{Action, DefaultBindings, Keymap},
     layout::{self, PaneCatalog, PaneSpec},
     pane::PaneHost,
     picker::{Item, Picker},
@@ -241,15 +247,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut host = PaneHost::<()>::default();
     let area = Rect::new(0, 0, 80, 24);
     host.arrange(screen.layout(), area.as_size(), area, &mut focus)?;
-    let mut keys = Keymap::defaults([
+    let keys = Keymap::default().with_defaults([
         DefaultBindings::Common,
         DefaultBindings::ScreenNavigation,
-    ]);
-    keys.push(
-        Binding::new(vec![Key::char('q')], Action::Custom("quit"), "Quit")
-            .modes(&[Mode::Normal, Mode::Pane]),
-    );
-    let mut input = InputDispatcher::new(Keymap::new(keys)?);
+    ])?;
+    let mut input = InputDispatcher::new(keys);
     let profile = config.app().navigation_keys.value;
     input.configure_navigation(profile, screen.back_to_parent().value, &mut focus);
 
@@ -266,7 +268,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let pane = focus.context().pane;
         let context = InputDispatcher::context_for(focus.context(), &tables[&pane]);
         println!("{key} {} {} {result:?}", pane.0, input.mode_label(context));
-        if matches!(result, InputResult::Action(Action::Custom("quit"), _)) {
+        if matches!(result, InputResult::Action(Action::QUIT, _)) {
             break;
         }
     }
@@ -275,18 +277,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 ```sh
-cargo run --example navigation -- "" h l q
+cargo run --example navigation -- "" L J H K Esc q
 cargo run --example navigation -- "app { navigationKeys: 'escapeEnter' }" l Enter Enter / q Esc Esc h Space Esc Esc q
-cargo run --example navigation -- "app { navigationKeys: 'shiftHjkl' }" L J H K Esc q
+cargo run --example navigation -- "app { navigationKeys: 'hl' }" h l q
 ```
 
-- **Default** — `h` returns `Parent`. `l` activates the row, producing `Message(1)`.
+- **Default** — focus visits `b`, `d`, `c`, `a` in **PANE · NORMAL**.
+  Escape requests the parent directly.
 - **Screen first** — `l` selects `b`. The first Enter enters it and the second
   activates its row. After `/`, `q` is filter text. Escape cancels the filter,
   then leaves the pane. `h` selects `a` and Space enters it. Two more Escapes
   return to the screen and request its parent. The final `q` quits the host.
-- **Shifted movement** — focus visits `b`, `d`, `c`, `a` in **PANE · NORMAL**.
-  Escape requests the parent directly.
+- **Parent and open** — `h` returns `Parent`. `l` activates the row, producing `Message(1)`.
 
 </details>
 

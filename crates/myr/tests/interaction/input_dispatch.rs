@@ -123,6 +123,7 @@ fn pane_mode_bypasses_widget_filter_and_mouse_respects_focus_scope() {
             ]))
             .unwrap(),
         );
+        input.configure_navigation(myr::focus::NavigationKeys::Hl, true, &mut focus);
         for event in [
             key(KeyCode::Char('/')),
             Event::Paste("al".into()),

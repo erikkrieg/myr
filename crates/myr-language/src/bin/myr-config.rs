@@ -1,3 +1,5 @@
+//! Check and format `.myr` files or explain settings against an application catalog.
+
 use myr_language::{catalog::Catalog, diagnostics, read};
 use std::error::Error;
 fn main() {

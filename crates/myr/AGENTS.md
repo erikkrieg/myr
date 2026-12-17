@@ -5,7 +5,9 @@
 - Screen links, record activation and goto must share the framework router.
   Use typed routes with stable model IDs; never infer identity from titles or
   select ancestor tabs for nested screens. Keep domain logic in host catalogs.
-- Normal-mode `h` follows the catalog's explicit parent; `l` activates like Enter.
+- Shift+H/J/K/L moves pane focus by default. Escape cancels locally before
+  requesting the catalog's parent. In the `hl` profile, `h` requests the parent
+  and `l` activates like Enter.
   Breadcrumbs use that same ancestry. History visits are separate and accessed
   through `history`/`h` commands, never inferred as a screen's parent.
 - Panes are composable within screens; floating panes and focus changes do not

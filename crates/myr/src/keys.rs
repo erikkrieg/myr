@@ -83,6 +83,9 @@ pub enum Action {
 }
 
 impl Action {
+    /// Request a normal quit. Existing hosts can keep matching `Custom("quit")`.
+    pub const QUIT: Self = Self::Custom("quit");
+
     fn command_name(self) -> Option<&'static str> {
         Some(match self {
             Self::Refresh(_) => "refresh",
@@ -565,7 +568,45 @@ pub struct Keymap {
     defaults: Vec<Binding>,
     options: KeymapOptions,
 }
+impl Default for Keymap {
+    /// Application controls with no app-specific shortcuts. See [`Self::application`].
+    fn default() -> Self {
+        Self::application(Vec::new()).expect("valid application controls")
+    }
+}
 impl Keymap {
+    /// Start with Myr's application controls. Explicit shortcuts take precedence
+    /// in their own contexts, including when they start a longer sequence.
+    ///
+    /// Bare `q` requests [`Action::QUIT`] in Normal and Pane modes. Ctrl-C requests
+    /// the same action in every mode. In command pickers, `:quit` also accepts
+    /// `:q` unless the application assigns that spelling. Use [`Self::new`]
+    /// for a fully custom map.
+    pub fn application(bindings: Vec<Binding>) -> Result<Self, String> {
+        let modes = [Mode::Normal, Mode::Pane];
+        let all = [
+            Mode::Normal,
+            Mode::Pane,
+            Mode::Visual,
+            Mode::Insert,
+            Mode::Filter,
+            Mode::Command,
+        ];
+        let defaults = [
+            (Key::char('q'), modes.as_slice()),
+            (Key::ctrl('c'), all.as_slice()),
+        ]
+        .into_iter()
+        .map(|(key, modes)| {
+            Binding::new(vec![key], Action::QUIT, "Quit")
+                .modes(modes)
+                .group(BindingGroup::Application)
+                .command("quit")
+        })
+        .collect();
+        Self::new(bindings)?.with_fallbacks(defaults)
+    }
+
     /// Builds a map from just the supplied bindings, with counted motions disabled.
     ///
     /// # Errors
@@ -600,7 +641,8 @@ impl Keymap {
     /// A matching explicit binding hides a default with the same keys or a shared
     /// prefix only in its pane, kind and mode scope. Widget bindings still take
     /// precedence. Conflicts between explicit bindings remain errors.
-    /// Calling this again replaces the selected default sets.
+    /// Calling this again replaces the selected default sets and retains any
+    /// [application controls](Self::application).
     ///
     /// ```
     /// use myr::{focus::{Mode, PaneId}, keys::{Action, Binding, DefaultBindings, Key, Keymap}};
@@ -615,6 +657,15 @@ impl Keymap {
         sets: impl IntoIterator<Item = DefaultBindings>,
     ) -> Result<Self, String> {
         let mut defaults = Self::defaults(sets);
+        defaults.extend(
+            self.defaults
+                .iter()
+                .filter(|b| b.action == Action::QUIT)
+                .cloned(),
+        );
+        self.with_fallbacks(defaults)
+    }
+    fn with_fallbacks(self, mut defaults: Vec<Binding>) -> Result<Self, String> {
         let default_count = defaults.len();
         defaults.extend(self.bindings);
         Self::validate(&defaults, self.options, default_count)?;
@@ -841,7 +892,9 @@ impl Keymap {
                 ('L', Action::FocusRight, "Focus pane to the right"),
             ] {
                 let key = Key::char(ch);
-                bindings.retain(|b| b.keys.first() != Some(&key));
+                if bindings.iter().any(|b| b.keys.first() == Some(&key)) {
+                    continue;
+                }
                 bindings.push(
                     Binding::new(vec![key], action, label)
                         .modes(&[context.mode])
@@ -904,7 +957,7 @@ impl Keymap {
         context: Context,
         scope: CommandScope,
     ) -> crate::commands::Commands {
-        crate::commands::Commands::new(
+        crate::commands::Commands::from_shortcuts(
             self.commands(context, scope)
                 .filter_map(|binding| {
                     binding.command_name.map(|name| {
@@ -930,13 +983,11 @@ impl Keymap {
     /// Widgets still contribute their bindings through `InputDispatcher`.
     ///
     /// ```
-    /// use myr::keys::{Action, Binding, DefaultBindings, Key, Keymap};
-    /// let mut bindings = Keymap::defaults([
+    /// use myr::keys::{DefaultBindings, Keymap};
+    /// let map = Keymap::default().with_defaults([
     ///     DefaultBindings::Common,
     ///     DefaultBindings::PaneNavigation,
-    /// ]);
-    /// bindings.push(Binding::new(vec![Key::char('q')], Action::Custom("quit"), "Quit"));
-    /// let map = Keymap::new(bindings)?;
+    /// ])?;
     /// # Ok::<(), String>(())
     /// ```
     pub fn defaults(sets: impl IntoIterator<Item = DefaultBindings>) -> Vec<Binding> {
@@ -947,8 +998,9 @@ impl Keymap {
             .collect()
     }
 
-    /// All host and widget-kind defaults. For retained widgets, prefer selecting
-    /// host sets with [`Self::defaults`] and letting widgets supply their actions.
+    /// All [`DefaultBindings`] sets, including widget-kind shortcuts. These
+    /// lower-level sets omit application controls. For retained widgets, use
+    /// [`Self::application`] with [`Self::with_defaults`] to select host sets.
     pub fn standard() -> Vec<Binding> {
         use Action::*;
         use KeyCode::{BackTab, Enter, Esc, Tab};

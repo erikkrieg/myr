@@ -1,5 +1,5 @@
 use crate::{
-    commands::Commands,
+    commands::{Command, Commands},
     input::TextInput,
     input_area::{InputLine, InputPresentation},
     keys::Action,
@@ -21,22 +21,23 @@ pub(super) struct FormCommands {
     catalog: Commands,
     input: TextInput,
     picker: Picker<usize>,
-    error: bool,
+    error: Option<&'static str>,
 }
 impl FormCommands {
-    pub fn new(entries: Vec<crate::commands::Command>) -> Self {
+    pub fn new(mut entries: Vec<Command>) -> Self {
+        entries.push(Command::quit());
         let catalog = Commands::new(entries).unwrap();
         let picker = catalog.picker();
         Self {
             catalog,
             input: TextInput::default(),
             picker,
-            error: false,
+            error: None,
         }
     }
     fn refresh(&mut self) {
         self.picker = self.catalog.complete(&self.input);
-        self.error = false;
+        self.error = None;
     }
     pub fn paste(&mut self, text: &str) {
         self.input.insert(text);
@@ -56,18 +57,8 @@ impl FormCommands {
             }
             KeyCode::Down => self.picker.rows.move_cursor(Motion::Down(1)),
             KeyCode::Up => self.picker.rows.move_cursor(Motion::Up(1)),
-            KeyCode::Enter | KeyCode::Tab => {
-                if let Some(index) = self.picker.rows.current() {
-                    let command = &self.catalog.entries()[*index];
-                    if key.code == KeyCode::Enter {
-                        return Some(command.action);
-                    }
-                    self.input.set(command.name);
-                    self.refresh();
-                } else {
-                    self.error = true;
-                }
-            }
+            KeyCode::Enter => return self.action(Action::Accept).message(),
+            KeyCode::Tab => return self.action(Action::FocusNext).message(),
             _ => {
                 let before = self.input.value().to_owned();
                 self.input.edit(key);
@@ -85,13 +76,18 @@ impl FormCommands {
             Action::Accept | Action::FocusNext => {
                 if let Some(index) = self.picker.rows.current() {
                     let command = &self.catalog.entries()[*index];
-                    if action == Action::Accept {
+                    if action == Action::FocusNext {
+                        self.input.set(command.name);
+                        self.refresh();
+                    } else if command.action == Action::QUIT
+                        && self.catalog.exact_index(self.input.value()) != Some(*index)
+                    {
+                        self.error = Some("Press Tab to complete");
+                    } else {
                         return Outcome::Message(command.action);
                     }
-                    self.input.set(command.name);
-                    self.refresh();
                 } else {
-                    self.error = true;
+                    self.error = Some("No matching command");
                 }
                 Outcome::Handled
             }
@@ -123,7 +119,8 @@ impl FormCommands {
         } else {
             view.area.bottom().saturating_sub(1)
         };
-        let height = (1 + self.picker.rows.ids().len().min(3) as u16 + u16::from(self.error))
+        let error_height = u16::from(self.error.is_some());
+        let height = (1 + self.picker.rows.ids().len().min(3) as u16 + error_height)
             .min(bottom.saturating_sub(view.area.y));
         let surface = Rect::new(
             view.area.x,
@@ -137,7 +134,7 @@ impl FormCommands {
         let areas = Layout::vertical([
             Constraint::Length(1),
             Constraint::Min(0),
-            Constraint::Length(u16::from(self.error)),
+            Constraint::Length(error_height),
         ])
         .split(surface);
         frame.render_widget(
@@ -151,11 +148,8 @@ impl FormCommands {
             view.focused,
             theme,
         );
-        if self.error {
-            frame.render_widget(
-                Paragraph::new(theme.line("No matching command", Role::Negative)),
-                areas[2],
-            );
+        if let Some(error) = self.error {
+            frame.render_widget(Paragraph::new(theme.line(error, Role::Negative)), areas[2]);
         }
         let input = InputLine {
             title: "Command",

@@ -107,6 +107,7 @@ fn shared_input_discovers_tree_commands_and_preserves_host_navigation() {
         )])
         .unwrap(),
     );
+    input.configure_navigation(crate::focus::NavigationKeys::Hl, true, &mut focus);
     let active = input.active_for(focus.context(), &f).unwrap();
     assert!(
         active

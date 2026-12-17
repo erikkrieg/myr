@@ -25,6 +25,8 @@ use std::{
 
 mod panic;
 pub use panic::{BackgroundOutcome, capture_background_unwind};
+mod program;
+pub use program::Program;
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 
@@ -42,7 +44,10 @@ pub enum MouseTracking {
     Motion,
 }
 
-/// State updates return whether the frame changed; idle polling never redraws.
+/// A host that manages its own events and exit policy. For a small program
+/// with built-in keyboard controls, use [`Program`].
+///
+/// State updates return whether the frame changed. Idle polling never redraws.
 pub trait Application {
     /// Shared configuration and framework interactions, when the app uses layouts.
     #[cfg(feature = "layout-config")]

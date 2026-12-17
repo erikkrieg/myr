@@ -2,6 +2,115 @@ use super::*;
 use myr::keys::DefaultBindings;
 
 #[test]
+fn application_quit_is_discoverable_and_yields_to_widget_bindings() {
+    use myr::{actions::ActionCatalog, focus::NavigationKeys, interaction::InputDispatcher};
+    assert_eq!(Action::QUIT, Action::Custom("quit"));
+    for profile in [
+        NavigationKeys::Hl,
+        NavigationKeys::EscapeEnter,
+        NavigationKeys::ShiftHjkl,
+    ] {
+        let mut input = InputDispatcher::default();
+        let mut focus = Focus::new(vec![Target::new(TABLE, Kind::Rows)], TABLE).unwrap();
+        input.configure_navigation(profile, true, &mut focus);
+        for mode in [
+            Mode::Normal,
+            Mode::Pane,
+            Mode::Insert,
+            Mode::Command,
+            Mode::Filter,
+            Mode::Visual,
+        ] {
+            let active = input.active(context(mode, Kind::Rows), vec![]).unwrap();
+            let catalog = active.actions(&ActionCatalog::default());
+            let quit = catalog
+                .entries
+                .iter()
+                .find(|e| e.action == Action::QUIT)
+                .unwrap();
+            assert_eq!(quit.group, myr::keys::BindingGroup::Application);
+            assert_eq!(
+                quit.shortcuts.iter().any(|s| s.keys == [Key::char('q')]),
+                matches!(mode, Mode::Normal | Mode::Pane)
+            );
+            assert!(quit.shortcuts.iter().any(|s| s.keys == [Key::ctrl('c')]));
+            assert!(
+                catalog
+                    .commands()
+                    .unwrap()
+                    .entries()
+                    .iter()
+                    .any(|command| command.action == Action::QUIT && command.aliases == ["q"])
+            );
+            assert_eq!(
+                catalog
+                    .commands()
+                    .unwrap()
+                    .entries()
+                    .iter()
+                    .filter(|c| c.name == "quit")
+                    .count(),
+                1
+            );
+        }
+        let active = input
+            .active(
+                context(Mode::Normal, Kind::Rows),
+                vec![Binding::new(
+                    vec![Key::char('q')],
+                    Action::Custom("queue"),
+                    "Queue",
+                )],
+            )
+            .unwrap();
+        let catalog = active.actions(&ActionCatalog::default());
+        let quit = catalog
+            .entries
+            .iter()
+            .find(|e| e.action == Action::QUIT)
+            .unwrap();
+        assert_eq!(quit.shortcuts.len(), 1);
+        assert_eq!(quit.shortcuts[0].keys, [Key::ctrl('c')]);
+        assert!(
+            active
+                .bindings()
+                .any(|b| b.action == Action::Custom("queue"))
+        );
+    }
+}
+
+#[test]
+fn application_controls_keep_explicit_command_names_and_survive_changing_sets() {
+    let keys = Keymap::application(vec![
+        Binding::new(vec![Key::char('x')], Action::Custom("queue"), "Queue").command("q"),
+    ])
+    .unwrap()
+    .with_defaults([DefaultBindings::Common])
+    .unwrap()
+    .with_defaults([DefaultBindings::PaneNavigation])
+    .unwrap();
+    let context = context(Mode::Normal, Kind::Rows);
+    let commands = keys.command_catalog(context, myr::keys::CommandScope::Application);
+    assert!(
+        commands
+            .entries()
+            .iter()
+            .any(|c| c.action == Action::QUIT && c.aliases.is_empty())
+    );
+    assert!(
+        commands
+            .entries()
+            .iter()
+            .any(|c| c.name == "q" && c.action == Action::Custom("queue"))
+    );
+    assert!(
+        keys.active(context)
+            .any(|b| b.keys == [Key::char('q')] && b.action == Action::QUIT)
+    );
+    assert!(!keys.active(context).any(|b| b.action == Action::Help));
+}
+
+#[test]
 fn default_sets_cover_standard_metadata_without_duplicates_or_order_dependence() {
     use DefaultBindings::*;
     let sets = [

@@ -9,7 +9,7 @@ Enable `layout-config` to read `.myr` documents through `myr`.
 
 | Feature on `myr` | Public entry points |
 | --- | --- |
-| Default (empty) | `Widget`, `PaneHost`, `InputDispatcher`, forms, tables, `terminal::run`, `ScreenSession`, `SettingsContract::new` |
+| Default (empty) | `Widget`, `PaneHost`, `InputDispatcher`, forms, tables, `terminal::Program`, `terminal::run`, `ScreenSession`, `SettingsContract::new` |
 | `layout-config` | `layout::parse`, Serde decoders, `ConfigSession`, `Application::configuration`, `ConfigRuntime`, scoped editing and catalog export |
 | `derive` | `#[derive(myr::Widget)]` delegates to one field marked `#[widget]` |
 | `json5` | `json5::highlight` and `json5::semantic` display even incomplete text |
@@ -56,6 +56,15 @@ filtering clears the query. Disabling multi-selection clears marks.
 
 ## Input ownership
 
+For a small keyboard app, implement `terminal::Program` and call `run()`.
+Only `draw` is required. Report the current `mode` when accepting text.
+See [application controls](interaction.md#application-controls) for overrides.
+
+Use `terminal::Application` for a host that needs raw events, configured panes,
+background work or its own shutdown protocol. `InputDispatcher::default()`
+supplies Shift+H/J/K/L and returns `Action::QUIT` to that host. An app that
+already handles `Action::Custom("quit")` can keep that handler.
+
 Consider **j** in Normal mode on a focused `TableWidget` with default controls.
 
 1. `terminal::dispatch` checks the optional `ConfigView`. Framework panes
@@ -90,7 +99,7 @@ public API diff for the default build and the features you enable.
 
 | Surface | What counts as a compatibility change |
 | --- | --- |
-| Traits | Required methods and tighter bounds affect implementors of `Widget`, `terminal::Application`, `screen::Route`, `screen::ScreenCatalog` and `text::TextLine`. |
+| Traits | Required methods and tighter bounds affect implementors of `Widget`, `terminal::Program`, `terminal::Application`, `screen::Route`, `screen::ScreenCatalog` and `text::TextLine`. |
 | Enums and structs | New variants break exhaustive matches on `Action`, `Mode`, `widget::Event`, `Outcome`, `InputResult` or `layout::Value`. Required fields break struct literals. |
 | Identifiers | Preserve documented command names, aliases, settings and emitted `Action::Custom` tokens such as `"submit"`. Labels and error prose can change. |
 | Cargo and derive | Existing feature combinations, default exports, derive paths and helper attributes must keep compiling. |

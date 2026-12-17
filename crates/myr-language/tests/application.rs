@@ -164,15 +164,24 @@ fn floating_overlay_default_off_merge_and_round_trip_as_a_framework_setting() {
 fn navigation_settings_defaults_overrides_validation_and_formatting() {
     let mut app = application();
     let defaults = app.resolve(&Default::default()).unwrap();
-    assert_eq!(defaults.app().navigation_keys.value, NavigationKeys::Hl);
+    assert_eq!(
+        defaults.app().navigation_keys.value,
+        NavigationKeys::ShiftHjkl
+    );
     assert!(defaults.screen("home").unwrap().back_to_parent().value);
     app.settings = Options::object([("navigationKeys", "escapeEnter".into())]);
+    let configured = app.resolve(&Default::default()).unwrap();
+    assert_eq!(
+        configured.app().navigation_keys.value,
+        NavigationKeys::EscapeEnter
+    );
     app.screens[0].settings.back_to_parent = Some(false.into());
     let source = "app {navigationKeys:'hl'} screen home {backToParent:true}";
     let config = app
         .resolve(&parse("user", source).unwrap().overrides)
         .unwrap();
     assert_eq!(config.app().navigation_keys.layer, Layer::User);
+    assert_eq!(config.app().navigation_keys.value, NavigationKeys::Hl);
     assert!(config.app().custom.optional("navigationKeys").is_none());
     let parent = config.screen("home").unwrap().back_to_parent();
     assert!(parent.value);

@@ -41,7 +41,7 @@ def workflow(binary, artifacts, width, plain):
         ui.send("j\r")
         ui.wait("Opened api")
         check_copy(ui, "API\t650 jobs")
-        ui.send("h")
+        ui.send("\x1b")
         ui.wait("Back remains an application action")
         ui.screenshot(artifacts, f"flow-{width}-{plain}", scale=2)
         ui.send("\x1b[D")

@@ -17,6 +17,13 @@ struct App {
 }
 impl App {
     fn new(keys: NavigationKeys, parent: bool) -> Self {
+        let mut app = Self::with_input(InputDispatcher::new(
+            Keymap::new(Keymap::standard()).unwrap(),
+        ));
+        app.input.configure_navigation(keys, parent, &mut app.focus);
+        app
+    }
+    fn with_input(input: InputDispatcher) -> Self {
         let mut focus = Focus::new(
             vec![
                 Target::new(TABLE, Kind::Rows),
@@ -27,8 +34,6 @@ impl App {
         .unwrap();
         focus.set_area(TABLE, Rect::new(0, 0, 40, 12));
         focus.set_area(OTHER, Rect::new(40, 0, 40, 12));
-        let mut input = InputDispatcher::new(Keymap::new(Keymap::standard()).unwrap());
-        input.configure_navigation(keys, parent, &mut focus);
         let mut table = super::table_composition::widget();
         table.configure(&TableOptions {
             activate: true,
@@ -63,6 +68,60 @@ impl App {
         ))
     }
 }
+#[test]
+fn a_default_dispatcher_enters_the_primary_pane_and_supplies_quit_and_navigation() {
+    let mut app = App::with_input(InputDispatcher::default());
+    assert_eq!(app.label(), "PANE · NORMAL");
+    assert_eq!(app.focus.context().pane, TABLE);
+    assert_eq!(app.key(KeyCode::Char('L')), InputResult::Handled);
+    assert_eq!(app.focus.context().pane, OTHER);
+    assert_eq!(app.key(KeyCode::Char('H')), InputResult::Handled);
+    assert_eq!(app.focus.context().pane, TABLE);
+    assert_eq!(app.key(KeyCode::Enter), InputResult::Message(1));
+    assert_eq!(
+        app.key(KeyCode::Esc),
+        InputResult::Action(Action::Parent, 1)
+    );
+    assert_eq!(
+        app.key(KeyCode::Char('q')),
+        InputResult::Action(Action::QUIT, 1)
+    );
+    app.key(KeyCode::Char('/'));
+    for c in "qHJKL".chars() {
+        app.key(KeyCode::Char(c));
+    }
+    assert_eq!(app.table.session.picker.query.value(), "qHJKL");
+    assert_eq!(app.focus.context().pane, TABLE);
+    assert_eq!(app.key(KeyCode::Esc), InputResult::Handled);
+    assert_eq!(app.label(), "PANE · NORMAL");
+}
+
+#[test]
+fn shifted_pane_movement_yields_to_an_explicit_sequence() {
+    let map = Keymap::application(vec![Binding::new(
+        vec![Key::char('L'), Key::char('s')],
+        Action::Custom("listSessions"),
+        "List sessions",
+    )])
+    .unwrap();
+    let mut app = App::with_input(InputDispatcher::new(map));
+    let bindings = app
+        .input
+        .active_for(app.focus.context(), &app.table)
+        .unwrap();
+    assert!(!bindings.bindings().any(|b| b.keys == [Key::char('L')]));
+    assert_eq!(app.key(KeyCode::Char('L')), InputResult::Handled);
+    assert_eq!(
+        app.key(KeyCode::Char('s')),
+        InputResult::Action(Action::Custom("listSessions"), 1)
+    );
+    assert_eq!(app.focus.context().pane, TABLE);
+    assert_eq!(
+        app.key(KeyCode::Char('q')),
+        InputResult::Action(Action::QUIT, 1)
+    );
+}
+
 #[test]
 fn shift_hjkl_moves_between_entered_panes_and_keeps_widget_state() {
     let mut app = App::new(NavigationKeys::ShiftHjkl, true);

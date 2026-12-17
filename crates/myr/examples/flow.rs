@@ -1,9 +1,9 @@
 use myr::{
     crossterm::event::{Event, KeyEventKind},
     flow::{Flow, Node, Summary},
-    focus::{Focus, Kind, Mode, PaneId},
+    focus::{Focus, Kind, PaneId},
     interaction::{InputDispatcher, InputResult},
-    keys::{Action, Binding, Key, Keymap},
+    keys::Action,
     layout::{self, ConfigSession, ConfigView, Overrides, PaneCatalog, PaneSpec, ResolvedScreen},
     pane::PaneHost,
     ratatui::{
@@ -110,15 +110,6 @@ impl<Id> App<Id> {
             None,
             std::env::var_os("NO_COLOR").is_none(),
         );
-        let keymap = Keymap::new(vec![
-            Binding::new(vec![Key::ctrl('c')], Action::Custom("quit"), "Quit").modes(&[
-                Mode::Normal,
-                Mode::Filter,
-                Mode::Pane,
-            ]),
-            Binding::new(vec![Key::char('q')], Action::Custom("quit"), "Quit"),
-            Binding::new(vec![Key::char('h')], Action::Parent, "Back"),
-        ])?;
         Ok(Self {
             title,
             flow,
@@ -127,7 +118,7 @@ impl<Id> App<Id> {
             screen,
             host: PaneHost::default(),
             focus,
-            input: InputDispatcher::new(keymap),
+            input: InputDispatcher::default(),
             terminal: Size::default(),
             notice: "Enter opens the focused node".into(),
             quit: false,
@@ -212,7 +203,7 @@ impl<Id: Clone + Ord> Application for App<Id> {
     }
     fn action(&mut self, action: Action, _: usize) -> bool {
         match action {
-            Action::Custom("quit") => self.quit = true,
+            Action::QUIT => self.quit = true,
             Action::Parent => self.notice = "Back remains an application action".into(),
             _ => return self.config.action(action),
         }

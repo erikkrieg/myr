@@ -40,6 +40,11 @@ impl Command {
     pub fn go(description: impl Into<std::borrow::Cow<'static, str>>) -> Self {
         Self::new("go", description, Action::Custom("goto")).aliases(&["goto"])
     }
+    /// Request an ordinary quit with `:quit` or `:q`. The host decides whether
+    /// to close. No alias forces a discard.
+    pub fn quit() -> Self {
+        Self::new("quit", "Quit", Action::QUIT).aliases(&["q"])
+    }
     pub(crate) fn arguments<'a>(&self, input: &'a str) -> Option<&'a str> {
         std::iter::once(self.name)
             .chain(self.aliases.iter().copied())
@@ -88,6 +93,26 @@ pub struct Commands {
     entries: Vec<Command>,
 }
 impl Commands {
+    pub(crate) fn from_shortcuts(mut entries: Vec<Command>) -> Result<Self, String> {
+        // An explicit command or alias takes precedence over the short quit spelling.
+        let q_taken = entries.iter().any(|command| {
+            command.name.eq_ignore_ascii_case("q")
+                || command
+                    .aliases
+                    .iter()
+                    .any(|alias| alias.eq_ignore_ascii_case("q"))
+        });
+        if !q_taken {
+            for entry in &mut entries {
+                if entry.action == Action::QUIT && entry.name == "quit" && entry.aliases.is_empty()
+                {
+                    entry.aliases = Command::quit().aliases;
+                }
+            }
+        }
+        Self::new(entries)
+    }
+
     /// Registers commands in order. Invalid names or aliases and case-insensitive
     /// name or alias conflicts return an error. Aliases may end in a single `!`.
     ///

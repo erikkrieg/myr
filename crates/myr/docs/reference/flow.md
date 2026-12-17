@@ -155,8 +155,9 @@ Keep the current widget on acceptance. The app owns when filtering begins and en
 
 Use the widget with [`ConfiguredInput`](../recipes/input-routing.md) and draw it
 through the pane's `with_widget` method. Its bindings also expose `expand`,
-`collapse`, and `toggleChildren` to shared command discovery. `h`, `l`, Back,
-Parent, and Escape remain available to the host.
+`collapse`, and `toggleChildren` to shared command discovery. Flow leaves
+navigation between panes and screens to the host. With the default controls,
+Escape requests the parent and Shift+H/J/K/L moves pane focus.
 
 The diagram reads left to right across terminal sizes. When expanded stages
 exceed the available width the view follows the focused stage. Labels can be

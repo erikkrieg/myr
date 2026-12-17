@@ -85,16 +85,17 @@ the two `Field::new` lines. They set the name and team you'll see at startup.
 
 ```rust
 use myr::{
+    Widget,
     button::Button,
-    crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers},
     focus::{Kind, Mode, PaneId},
     form::{Field, Form, FormSession},
     keys::Action,
     layout::{self, Overrides, PaneCatalog, PaneSpec, ResolvedScreen},
     pane::{Footer, Presentation},
     ratatui::{Frame, layout::Size, widgets::Paragraph},
-    terminal::{self, Application},
+    terminal::Program,
     theme::{Role, Theme},
+    widget::Event,
 };
 use std::{error::Error, time::Instant};
 
@@ -108,7 +109,6 @@ struct App {
     screen: ResolvedScreen,
     form: FormSession,
     saved: String,
-    quit: bool,
 }
 
 impl App {
@@ -136,12 +136,11 @@ impl App {
             screen: config.screen("home").ok_or("Missing home screen")?.clone(),
             form: FormSession::new(form, APPLY, 'a')?,
             saved: "Saved: Ada · platform".into(),
-            quit: false,
         })
     }
 }
 
-impl Application for App {
+impl Program for App {
     fn theme(&self) -> Theme {
         self.theme
     }
@@ -169,42 +168,29 @@ impl Application for App {
         }
     }
 
-    fn event(&mut self, event: Event) -> bool {
-        match event {
-            Event::Key(key) if key.kind != KeyEventKind::Release => {
-                if (key.code == KeyCode::Char('q') && self.form.mode() == Mode::Normal)
-                    || (key.code == KeyCode::Char('c')
-                        && key.modifiers.contains(KeyModifiers::CONTROL))
-                {
-                    self.quit = true;
-                } else if let Some(action) = self.form.key(key, Instant::now())
-                    && matches!(
-                        action,
-                        Action::Custom("submit") | Action::Save | Action::SaveClose
-                    )
-                {
-                    self.saved = format!(
-                        "Saved: {} · {}",
-                        self.form.form.value(NAME).unwrap(),
-                        self.form.form.value(TEAM).unwrap()
-                    );
-                    self.form.form.mark_saved();
-                    self.quit = action == Action::SaveClose;
-                }
-            }
-            Event::Paste(text) => self.form.paste(&text),
-            _ => return false,
-        }
-        true
+    fn mode(&self) -> Mode {
+        self.form.mode()
     }
 
-    fn finished(&self) -> bool {
-        self.quit
+    fn update(&mut self, event: Event, now: Instant) -> Option<Action> {
+        let action = self.form.event(event, now).message()?;
+        if matches!(
+            action,
+            Action::Custom("submit") | Action::Save | Action::SaveClose
+        ) {
+            self.saved = format!(
+                "Saved: {} · {}",
+                self.form.form.value(NAME).unwrap(),
+                self.form.form.value(TEAM).unwrap()
+            );
+            self.form.form.mark_saved();
+        }
+        Some(action)
     }
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    terminal::run(&mut App::new()?)?;
+    App::new()?.run()?;
     Ok(())
 }
 ```
@@ -240,6 +226,11 @@ If you see a resize message, enlarge the terminal to at least 28 columns and
 the app updates `self.saved` and calls `mark_saved()`. That saves the values
 in memory for this run.
 
+`Program` supplies the quit shortcuts. It checks `App::mode` before each key
+so a `q` typed into a field stays in the draft. The form's `:q` and `:quit`
+commands also request an exit without saving. Apps that need confirmation
+can [guard every quit request](reference/interaction.md#application-controls).
+
 > [!TIP]
 > If `q` appears in a field, you're in Insert mode. Press <kbd>Esc</kbd> before
 > quitting. In Normal mode you can also apply with <kbd>a</kbd> or focus the
@@ -264,7 +255,7 @@ The border text changes even in monochrome. Keep the pane name `profile`.
    when you edit the file and run it again.
 2. `PaneCatalog` connects `profile` to its Rust ID and minimum size. The app
    parses the file and resolves the screen and theme at startup.
-3. `Application::theme` gives the terminal runner the background color.
+3. `Program::theme` gives the terminal runner the background color.
    `draw` uses that same theme for the pane and its form.
 
 </details>

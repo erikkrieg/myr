@@ -2,6 +2,8 @@
 //!
 //! Applications own data, routes, validation and persistence. This crate owns
 //! pane focus, input modes, selection, key discovery and terminal rendering.
+//! Start with [`terminal::Program`] for built-in quit controls. Use
+//! [`terminal::Application`] when you need to drive the event loop yourself.
 //!
 //! # Default features
 //!
@@ -14,9 +16,9 @@
 //! The in-memory backend exercises one draw without taking over a terminal.
 //!
 //! ```
-//! use myr::{Widget, crossterm::event::{Event, KeyCode}, pane::Pane,
+//! use myr::{Widget, pane::Pane,
 //!     ratatui::{Frame, Terminal, backend::TestBackend, widgets::Paragraph},
-//!     terminal::{self, Application}, theme::Theme, widget::View};
+//!     terminal::Program, widget::View};
 //! struct Greeting(String);
 //! impl Widget for Greeting {
 //!     type Settings = ();
@@ -26,29 +28,22 @@
 //!     }
 //!     fn configure(&mut self, _: &()) {}
 //! }
-//! struct Host { greeting: Greeting, done: bool }
-//! impl Application for Host {
+//! struct Host { greeting: Greeting }
+//! impl Program for Host {
 //!     fn draw(&mut self, frame: &mut Frame) {
 //!         let theme = self.theme();
 //!         Pane::new("Greeting").with_widget(&mut self.greeting)
 //!             .draw(frame, frame.area(), theme);
 //!     }
-//!     fn event(&mut self, event: Event) -> bool {
-//!         self.done |= matches!(event, Event::Key(key) if key.code == KeyCode::Esc);
-//!         self.done
-//!     }
-//!     fn finished(&self) -> bool { self.done }
-//!     fn theme(&self) -> Theme { Theme::new(false) }
 //! }
 //! fn main() -> Result<(), Box<dyn std::error::Error>> {
-//!     let mut host = Host { greeting: Greeting("Hello".into()), done: false };
+//!     let mut host = Host { greeting: Greeting("Hello".into()) };
 //!     let mut terminal = Terminal::new(TestBackend::new(32, 5))?;
-//!     terminal.draw(|frame| terminal::draw(&mut host, frame))?;
+//!     terminal.draw(|frame| host.draw(frame))?;
 //!     let content = terminal.backend().buffer().content();
 //!     let text: String = content.iter().map(|cell| cell.symbol()).collect();
 //!     assert!(text.contains("Hello"));
-//!     assert!(terminal::dispatch(&mut host, Event::Key(KeyCode::Esc.into())));
-//!     assert!(host.finished());
+//!     // Use host.run()? for an interactive terminal.
 //!     Ok(())
 //! }
 //! ```

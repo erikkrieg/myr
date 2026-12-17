@@ -282,7 +282,7 @@ mod tests {
         runtime.navigation_command("escapeEnter").unwrap();
         assert_eq!(
             runtime.configuration().app().navigation_keys.value,
-            crate::focus::NavigationKeys::Hl
+            crate::focus::NavigationKeys::ShiftHjkl
         );
         assert!(runtime.poll(false).is_none());
         let candidate = runtime.poll(true).unwrap().unwrap();
@@ -431,7 +431,7 @@ mod tests {
             assert_eq!(runtime.session().theme(), paper);
             assert_eq!(
                 runtime.configuration().app().navigation_keys.value,
-                NavigationKeys::Hl
+                NavigationKeys::ShiftHjkl
             );
             let candidate = runtime.poll(true).unwrap().unwrap();
             assert_eq!(candidate.app().theme_name.value, "paper");
@@ -453,7 +453,7 @@ mod tests {
         let original = runtime.session().theme();
         fs::write(
             &path,
-            "app {navigationKeys:'shiftHjkl'} pane main {title:'Concurrent'}",
+            "app {navigationKeys:'hl'} pane main {title:'Concurrent'}",
         )
         .unwrap();
         choose_theme(&mut runtime, BuiltinTheme::Paper, true);
@@ -461,7 +461,10 @@ mod tests {
         assert_eq!(runtime.session().theme(), original);
         let published = runtime.session().configuration();
         assert_eq!(published.app().theme_name.value, "terminal");
-        assert_eq!(published.app().navigation_keys.value, NavigationKeys::Hl);
+        assert_eq!(
+            published.app().navigation_keys.value,
+            NavigationKeys::ShiftHjkl
+        );
         fn title(config: &Configuration) -> &str {
             let home = config.screen("home").unwrap();
             &home.pane(PaneId("main")).unwrap().title.value
@@ -487,7 +490,7 @@ mod tests {
         );
         assert_eq!(
             runtime.configuration().app().navigation_keys.value,
-            NavigationKeys::ShiftHjkl
+            NavigationKeys::Hl
         );
     }
     #[cfg(unix)]

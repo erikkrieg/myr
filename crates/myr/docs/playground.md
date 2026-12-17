@@ -34,8 +34,10 @@ Press Ctrl-c to quit a demo. These examples are optional exploration;
 
 ![Running playground with a table, text preview, and bar chart.](../../../docs/assets/playground.png)
 
-**Prefer a compact dashboard?** Run `nix run "$MYR_FLAKE#demo-showcase"` for the API workbench: a request
-table, highlighted response, latency chart, settings form, and filterable diagnostics.
+**Prefer a compact dashboard?** Run `nix run "$MYR_FLAKE#demo-showcase"` for the API workbench.
+Use Shift+H/J/K/L to move between its request table, highlighted response,
+latency chart, settings form and filterable diagnostics. The playground
+below uses its own bindings for parent and open.
 [Browse its Rust and `.myr` source](../examples/showcase).
 
 ## Start with three actions

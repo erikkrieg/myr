@@ -119,7 +119,10 @@ fn active_actions_keep_effective_shortcuts_and_command_metadata() {
             .command("edit")
             .into(),
     );
-    let input = InputDispatcher::new(Keymap::new(application.bindings()).unwrap());
+    let mut input = InputDispatcher::new(Keymap::new(application.bindings()).unwrap());
+    let mut focus =
+        myr::focus::Focus::new(vec![myr::focus::Target::new(pane, Kind::Rows)], pane).unwrap();
+    input.configure_navigation(myr::focus::NavigationKeys::Hl, true, &mut focus);
     let active = input
         .active(
             context,
@@ -183,6 +186,43 @@ fn active_actions_keep_effective_shortcuts_and_command_metadata() {
         .unwrap();
     assert!(!text.entries().iter().any(|c| c.name == "export"));
     assert!(text.entries().iter().any(|c| c.name == "reload"));
+}
+
+#[test]
+fn explicit_commands_keep_their_own_quit_policy() {
+    let app = ActionCatalog::new(vec![
+        Command::new("quit", "Close workspace", Action::QUIT).into(),
+    ]);
+    assert!(app.commands().unwrap().entries()[0].aliases.is_empty());
+    let mut app = app;
+    app.define(
+        Command::new("queue", "Inspect queue", Action::Custom("queue"))
+            .aliases(&["q"])
+            .into(),
+    );
+    let active = myr::interaction::InputDispatcher::default()
+        .active(
+            Context {
+                pane: PaneId("jobs"),
+                kind: Kind::Rows,
+                mode: Mode::Normal,
+            },
+            vec![],
+        )
+        .unwrap();
+    let commands = active.actions(&app).commands().unwrap();
+    assert!(
+        commands
+            .entries()
+            .iter()
+            .any(|c| c.name == "queue" && c.aliases == ["q"])
+    );
+    assert!(
+        commands
+            .entries()
+            .iter()
+            .any(|c| c.action == Action::QUIT && c.aliases.is_empty())
+    );
 }
 
 #[test]

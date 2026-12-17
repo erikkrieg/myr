@@ -193,15 +193,24 @@ impl ActionCatalog {
             .flat_map(ActionDefinition::bindings)
             .collect()
     }
-    /// Builds a `Commands` catalog from named actions. Returns an error for invalid
-    /// or conflicting names or aliases.
+    /// Builds a `Commands` catalog from named actions. Application quit shortcuts
+    /// also supply `:q` when available. Returns an error for invalid or conflicting
+    /// names or aliases.
     pub fn commands(&self) -> Result<Commands, String> {
-        Commands::new(
-            self.entries
-                .iter()
-                .filter_map(ActionDefinition::as_command)
-                .collect(),
-        )
+        let commands = self
+            .entries
+            .iter()
+            .filter_map(ActionDefinition::as_command)
+            .collect();
+        if self
+            .entries
+            .iter()
+            .any(|e| e.action == Action::QUIT && !e.shortcuts.is_empty())
+        {
+            Commands::from_shortcuts(commands)
+        } else {
+            Commands::new(commands)
+        }
     }
     /// Builds help for shortcuts and named commands using the supplied pane,
     /// screen, and application section titles.
