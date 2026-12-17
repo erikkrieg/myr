@@ -80,6 +80,31 @@ fn application_quit_is_discoverable_and_yields_to_widget_bindings() {
 }
 
 #[test]
+fn application_controls_support_counted_motions_and_validate_digit_conflicts() {
+    let options = myr::keys::KeymapOptions {
+        counted_motions: true,
+    };
+    let digit = Binding::new(vec![Key::char('3')], Action::Help, "Help");
+    assert!(Keymap::application_with_options(vec![digit], options).is_err());
+    let map = Keymap::application_with_options(vec![], options)
+        .unwrap()
+        .with_defaults([DefaultBindings::Rows])
+        .unwrap();
+    let mut keys = Keys::default();
+    let normal = context(Mode::Normal, Kind::Rows);
+    let now = Instant::now();
+    assert_eq!(keys.feed(&map, normal, key('3'), now), Dispatch::Pending);
+    assert_eq!(
+        keys.feed(&map, normal, key('j'), now),
+        Dispatch::Action(Action::Down, Some(3))
+    );
+    assert_eq!(
+        keys.feed(&map, normal, key('q'), now),
+        Dispatch::Action(Action::QUIT, None)
+    );
+}
+
+#[test]
 fn application_controls_keep_explicit_command_names_and_survive_changing_sets() {
     let keys = Keymap::application(vec![
         Binding::new(vec![Key::char('x')], Action::Custom("queue"), "Queue").command("q"),

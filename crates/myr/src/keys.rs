@@ -583,6 +583,15 @@ impl Keymap {
     /// `:q` unless the application assigns that spelling. Use [`Self::new`]
     /// for a fully custom map.
     pub fn application(bindings: Vec<Binding>) -> Result<Self, String> {
+        Self::application_with_options(bindings, KeymapOptions::default())
+    }
+
+    /// Use the same controls as [`Self::application`] with explicit keymap options.
+    /// Counted motions reserve leading digits as in [`Self::with_options`].
+    pub fn application_with_options(
+        bindings: Vec<Binding>,
+        options: KeymapOptions,
+    ) -> Result<Self, String> {
         let modes = [Mode::Normal, Mode::Pane];
         let all = [
             Mode::Normal,
@@ -604,7 +613,7 @@ impl Keymap {
                 .command("quit")
         })
         .collect();
-        Self::new(bindings)?.with_fallbacks(defaults)
+        Self::with_options(bindings, options)?.with_fallbacks(defaults)
     }
 
     /// Builds a map from just the supplied bindings, with counted motions disabled.

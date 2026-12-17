@@ -82,7 +82,9 @@ correspond to an available action.
 <summary><strong>Counts, kinds, and command scope</strong></summary>
 
 - `KeymapOptions::counted_motions` is off by default. Enabling it reserves bare
-  numeric Normal/Visual keys, including numeric pane shortcuts.
+  numeric Normal/Visual keys, including numeric pane shortcuts. Use
+  `Keymap::application_with_options(bindings, options)` to keep the shared
+  application controls when enabling counts.
 - `Kind::Rows` supports marks/ranges; `Kind::List` is single-select;
   `Kind::Display` can focus without row/open actions.
 - Set `focusable: false` on a pane for summaries that should not take focus.
