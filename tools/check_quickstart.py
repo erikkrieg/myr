@@ -36,7 +36,7 @@ def programs():
     catalog = main.index("    fn catalog()")
     main = main[:catalog] + main[main.index("    fn new()", catalog):]
     body = main.index("\n", main.index("fn main()")) + 1
-    short = main[:body] + main[main.index("    terminal::run(", body):]
+    short = main[:body] + main[main.index("    App::new()?.run()", body):]
     examples = {"starter": (DEPENDENCY, starter, layout)}
     for name, path in GUIDES.items():
         text = path.read_text(encoding="utf-8")
@@ -107,6 +107,23 @@ def terminal_checks(examples):
                     ui.quit()
                 finally:
                     ui.close()
+                if name == "starter":
+                    command = ":q" if theme == "terminal" else ":wq"
+                    ui = Session(binary, width=28 if command == ":q" else 60, height=14, mouse=False)
+                    try:
+                        ui.wait("Saved: Ada")
+                        if command == ":q":
+                            ui.send(":qui\r")
+                            ui.wait("Press Tab to complete")
+                            ui.send("\x1b")
+                            ui.wait("NORMAL")
+                        ui.send(command)
+                        ui.wait("Quit" if command == ":q" else "Save and close")
+                        if command == ":q":
+                            assert "Save and" not in ui.text(), ui.text()
+                        ui.quit("\r")
+                    finally:
+                        ui.close()
                 capture_starter(None, binary)
                 print(f"Passed {case}", flush=True)
 

@@ -962,6 +962,9 @@ mod tests {
             keys::{Binding, DefaultBindings, Key, Keymap},
         };
         let mut host = Host::new();
+        host.session
+            .configuration
+            .set_navigation_keys(crate::focus::NavigationKeys::Hl);
         let mut bindings =
             Keymap::defaults([DefaultBindings::Common, DefaultBindings::PaneNavigation]);
         bindings.push(

@@ -110,9 +110,17 @@ pub struct InputDispatcher {
     requested_navigation: NavigationKeys,
     back_to_parent: bool,
 }
+impl Default for InputDispatcher {
+    /// Start with Myr's [application controls](Keymap::application) and
+    /// [Shift+H/J/K/L pane navigation](NavigationKeys::ShiftHjkl).
+    fn default() -> Self {
+        Self::new(Keymap::default())
+    }
+}
 impl InputDispatcher {
     /// Retain one dispatcher across events so key prefixes, capture and editor
     /// ownership survive redraws. [`Self::set_keymap`] clears pending keys.
+    /// Use [`Self::configure_navigation`] to override [`NavigationKeys::default`].
     pub fn new(keymap: Keymap) -> Self {
         Self {
             keymap,
@@ -121,8 +129,8 @@ impl InputDispatcher {
             pointer: None,
             editor_owner: None,
             clipboard: Default::default(),
-            navigation_keys: NavigationKeys::Hl,
-            requested_navigation: NavigationKeys::Hl,
+            navigation_keys: NavigationKeys::default(),
+            requested_navigation: NavigationKeys::default(),
             back_to_parent: true,
         }
     }

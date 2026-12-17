@@ -73,22 +73,21 @@ flowchart TB
 
 | From Document 19… | Destination | What happens to view state? |
 | --- | --- | --- |
-| Normal-mode <kbd>h</kbd> | Documents | Make a parent visit through `goto` |
+| <kbd>Esc</kbd> in an idle pane | Documents | Make a parent visit through `goto` |
 | Back | Document 18 | Restore the previous visit |
 | Pick a visit in `:history` / `:h` | That visit | Restore its retained state |
-| <kbd>l</kbd> or <kbd>Enter</kbd> | Current item's destination | Activate through the app's normal open action |
+| <kbd>Enter</kbd> | Current item's destination | Activate through the app's normal open action |
 
 `ScreenCatalog::parent` declares the tree. `Router::ancestry` builds breadcrumbs
 and rejects cycles or unregistered parents. Parent navigation works even if that
 parent has never been visited; at a root it does nothing.
 
 > [!NOTE]
-> These are the library's default `hl` controls with parent and activation
-> bindings enabled. An app can choose a different profile. With `escapeEnter`,
-> Enter first enters the selected pane. With `shiftHjkl`, Shift+H/J/K/L moves
-> directly between panes. Both profiles use Escape for a parent request after
-> local interactions finish. A screen's `backToParent: false` disables that
-> request. See [navigation controls](../reference/interaction.md#choose-navigation-keys).
+> By default, Shift+H/J/K/L moves directly between panes. Escape cancels a
+> local interaction first. A screen can disable the parent request with
+> `backToParent: false`. Choose `hl` for <kbd>h</kbd> to go up and <kbd>l</kbd>
+> to open, or `escapeEnter` for a separate screen mode.
+> See [navigation controls](../reference/interaction.md#choose-navigation-keys).
 
 ## Use one path for new visits
 

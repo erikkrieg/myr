@@ -44,6 +44,7 @@ fn unresolved_json_blocks_every_submit_route_until_one_corrected_accept() {
     let mut host = PaneHost::<()>::default();
     let save = Binding::new(vec![Key::ctrl('s')], Action::Save, "Save");
     let mut input = InputDispatcher::new(Keymap::new(vec![save]).unwrap());
+    input.configure_navigation(myr::focus::NavigationKeys::Hl, true, &mut focus);
     let mut send = |input: &mut InputDispatcher, form: &mut FormSession, event| {
         input
             .event(&mut host, &mut focus, form, event, Instant::now())
@@ -184,6 +185,7 @@ fn composed_forms_keep_field_input_and_discover_own_commands() {
     let mut focus = Focus::new(vec![Target::new(HOST, Kind::Input)], HOST).unwrap();
     let mut host = PaneHost::<()>::default();
     let mut input = InputDispatcher::new(Keymap::new(vec![]).unwrap());
+    input.configure_navigation(myr::focus::NavigationKeys::Hl, true, &mut focus);
     let send = |input: &mut InputDispatcher,
                 host: &mut PaneHost<()>,
                 focus: &mut Focus,

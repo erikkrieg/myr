@@ -92,8 +92,8 @@ class GuideExamples(unittest.TestCase):
             args = shlex.split(command)
             self.assertEqual(args[:5], ["cargo", "run", "--example", "navigation", "--"])
             runs.append(self.output(trace, *args[5:]).splitlines())
-        default, screen, shifted = runs
-        self.assertEqual(default[:2], ["h a NORMAL Action(Parent, 1)", "l a NORMAL Message(1)"])
+        default, screen, hl = runs
+        self.assertEqual(hl[:2], ["h a NORMAL Action(Parent, 1)", "l a NORMAL Message(1)"])
         self.assertEqual(screen[:-1], [
             "l b SCREEN · NORMAL Handled", "Enter b PANE · NORMAL Handled",
             "Enter b PANE · NORMAL Message(1)", "/ b PANE · FILTER Handled",
@@ -102,7 +102,7 @@ class GuideExamples(unittest.TestCase):
             "Space a PANE · NORMAL Handled", "Esc a SCREEN · NORMAL Handled",
             "Esc a SCREEN · NORMAL Action(Parent, 1)",
         ])
-        self.assertEqual(shifted[:-1], [
+        self.assertEqual(default[:-1], [
             "L b PANE · NORMAL Handled", "J d PANE · NORMAL Handled",
             "H c PANE · NORMAL Handled", "K a PANE · NORMAL Handled",
             "Esc a PANE · NORMAL Action(Parent, 1)",
@@ -149,7 +149,11 @@ class GuideExamples(unittest.TestCase):
             reserved.append(cell[1:-1])
         self.assertCountEqual(reserved, ["startScreen", "theme", "themes", "floatingOverlay", "navigationKeys"])
         for key in reserved:
-            self.assertTrue(json.loads(self.output(CLI, *banner[:-1], f"/{key}"))["description"])
+            setting = json.loads(self.output(CLI, *banner[:-1], f"/{key}"))
+            self.assertTrue(setting["description"])
+            if key == "navigationKeys":
+                self.assertEqual(setting["value"], '"shiftHjkl"')
+                self.assertIn("shiftHjkl (default)", setting["description"])
 
         self.ui.write_text("", encoding="utf-8")
         self.embedded.write_text(fence(export, "text").replace("Activity", "Events"), encoding="utf-8")

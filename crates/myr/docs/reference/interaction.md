@@ -5,6 +5,7 @@
 <details>
 <summary>Table of contents</summary>
 
+- [Application controls](#application-controls)
 - [Know which mode receives the key](#know-which-mode-receives-the-key)
 - [Choose navigation keys](#choose-navigation-keys)
 - [Describe actions once](#describe-actions-once)
@@ -26,19 +27,52 @@
 **Use one action path for keys, commands, and clicks.** The host interprets actions;
 Myr supplies mode-aware dispatch, focus, input widgets, and selection.
 
+## Application controls
+
+`terminal::Program` can run a display with just a draw method.
+
+```rust
+use myr::{ratatui::{Frame, widgets::Paragraph}, terminal::Program};
+
+struct Hello;
+
+impl Program for Hello {
+    fn draw(&mut self, frame: &mut Frame) {
+        frame.render_widget(Paragraph::new("Hello, Myr!"), frame.area());
+    }
+}
+
+fn main() -> std::io::Result<()> {
+    Hello.run()
+}
+```
+
+- `q` requests an exit in Normal and Pane modes. Ctrl-C requests one in any mode.
+- Implement `mode()` for a text input or selection. `update` receives unbound keys,
+  paste and mapped actions. If a form submits `SaveClose`, return that action
+  only after the save succeeds.
+- Override `quit_requested()` to guard every exit. Return `false` to stay open
+  while a write finishes or to show a confirmation.
+- Use `run_with(Keymap::application(bindings)?)` to override individual keys.
+  `run_with(Keymap::new(bindings)?)` uses only your explicit bindings.
+
+For a multi-pane host, `InputDispatcher::default()` returns `Action::QUIT`
+to the application. The [starter form](../getting-started.md) also recognizes
+`:q` and `:quit`. A host that provides its own command prompt can register
+`Command::quit()`. See [input routing](../recipes/input-routing.md).
+
 ## Know which mode receives the key
 
-With `navigationKeys: 'hl'` (the default), the host decides whether Escape
-closes or cancels in Normal mode.
+The default `shiftHjkl` profile starts in the focused widget.
 
-| Mode | `j` / `k` | `h` / `l` | Escape |
+| Mode | `h` / `j` / `k` / `l` | Shift+H/J/K/L | Escape |
 | --- | --- | --- | --- |
-| Normal | Move in the focused widget | Parent / activate | Host policy |
-| Pane | Move focus | Move focus | Leave Pane mode |
-| Text input | Type text | Type text | Finish or cancel input |
+| Normal | Move inside the widget where supported | Move focus between panes | Cancel locally first, then request the parent |
+| Pane (screen navigation) | Move focus | Move focus | Request the parent when enabled |
+| Text input | Type lowercase letters | Type uppercase letters | Finish or cancel input |
 
-Normal-mode actions cannot fire while typing. `Ctrl-w` deletes a word in text
-input; leave Insert before entering Pane mode with `p`.
+Enter activates the current item in Normal mode. A widget keeps its draft
+when focus moves. `Ctrl-w` deletes a word while typing.
 
 The keymap is also the source for contextual help and delayed sequence hints.
 `Binding::group` assigns custom actions to task groups. A displayed hint must
@@ -48,7 +82,9 @@ correspond to an available action.
 <summary><strong>Counts, kinds, and command scope</strong></summary>
 
 - `KeymapOptions::counted_motions` is off by default. Enabling it reserves bare
-  numeric Normal/Visual keys, including numeric pane shortcuts.
+  numeric Normal/Visual keys, including numeric pane shortcuts. Use
+  `Keymap::application_with_options(bindings, options)` to keep the shared
+  application controls when enabling counts.
 - `Kind::Rows` supports marks/ranges; `Kind::List` is single-select;
   `Kind::Display` can focus without row/open actions.
 - Set `focusable: false` on a pane for summaries that should not take focus.
@@ -64,7 +100,8 @@ correspond to an available action.
 
 ## Choose navigation keys
 
-Choose a profile with the `navigationKeys` app setting. The default is `hl`.
+By default, Shift+H moves left, Shift+J down, Shift+K up and Shift+L right.
+The `navigationKeys` app setting selects a different profile.
 This **user override** enables two-step navigation on an existing `home` screen.
 
 ```text
@@ -103,13 +140,10 @@ screen or workspace where Escape should stop at screen navigation. Myr emits
 `Action::Parent`; the app resolves the destination and protects unsaved work.
 Changing pane scope does not add a history entry.
 
-Choose `:navigationKeys shiftHjkl` to move directly between entered panes.
-In normal mode Shift+H moves left, Shift+J down, Shift+K up and Shift+L right.
-Lowercase movement stays with the widget. Text fields accept uppercase letters.
-Escape cancels the active interaction first, then requests the logical parent
-when the screen allows it.
-
-Choose `:navigationKeys hl` or `:navigationKeys escapeEnter` to switch back.
+Use `:navigationKeys hl` for `h` to request the parent with the
+`ScreenNavigation` bindings and `l` to activate in Normal mode.
+This profile leaves Escape policy to the host after local
+cancellation. Use `:navigationKeys shiftHjkl` to restore the default.
 With no argument, `:navigationKeys` switches from `hl` to `escapeEnter` and
 from either other profile to `hl`. Only this setting is saved in the configured
 user file. Without a user path, it lasts for this session. Live changes wait until text
@@ -523,7 +557,7 @@ let owners = Field::textarea(PaneId("owners"), "Owners", "Alex", 2)
     .on_activate("chooseOwners", "Choose account owners");
 ```
 
-In Normal mode, Enter/`l`, a content click, or `Event::Action(Action::Accept, 1)`
+In Normal mode, Enter, a content click, or `Event::Action(Action::Accept, 1)`
 emits `Action::Custom("chooseOwners")`. Focus stays on the field and its value stays
 unchanged. The label appears in the form's bindings for contextual help. Clicking
 the border only focuses the field.

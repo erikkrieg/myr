@@ -22,7 +22,7 @@ def capture_showcase(output, binary):
     try:
         showcase.wait('response body')
         showcase.wait('Retry after 30 seconds')
-        frame(showcase, output, 'showcase', 'NORMAL · Tab switch pane',
+        frame(showcase, output, 'showcase', 'PANE · NORMAL · Shift-H/J/K/L switch pane',
               'request settings', '[ save ]', 'diagnostics', 'latency')
         showcase.send('j')
         showcase.wait('201 · 87 ms')

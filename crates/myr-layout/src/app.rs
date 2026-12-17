@@ -4,11 +4,11 @@ use crate::{Error, Layer, Options, Setting, Value};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NavigationKeys {
     /// In Normal mode, `h` requests the parent and `l` activates the current item.
-    #[default]
     Hl,
     /// Use `Enter` to work inside the selected pane and `Esc` to return to pane selection.
     EscapeEnter,
     /// Move directly between panes with `Shift` plus `h`, `j`, `k` or `l` in Normal mode.
+    #[default]
     ShiftHjkl,
 }
 impl NavigationKeys {
@@ -41,7 +41,7 @@ pub struct AppSettings {
     pub start_screen: Setting<Option<String>>,
     /// Dim content behind the active floating pane; disabled by default.
     pub floating_overlay: Setting<bool>,
-    /// Navigation profile for all screens. Defaults to `NavigationKeys::Hl`.
+    /// Navigation profile for all screens. Defaults to [`NavigationKeys::ShiftHjkl`].
     pub navigation_keys: Setting<NavigationKeys>,
     /// Merged object of application-defined settings with the framework keys removed.
     pub custom: Options,
@@ -91,7 +91,7 @@ impl AppSettings {
                 })
             })
             .transpose()?
-            .unwrap_or_else(|| Setting::default(NavigationKeys::Hl));
+            .unwrap_or_else(|| Setting::default(NavigationKeys::default()));
         Ok(Self {
             navigation_keys,
             start_screen,

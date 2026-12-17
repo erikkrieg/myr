@@ -8,7 +8,7 @@ use myr::{
     interaction::{
         CommandDialog, InputDispatcher, InputResult, UtilityIntent, UtilityMessage, UtilityPanes,
     },
-    keys::{Action, Binding, DefaultBindings, Key, Keymap},
+    keys::{Action, DefaultBindings, Keymap},
     layout::{
         self, ConfigRuntime, ConfigView, Configuration, PaneCatalog, PaneSpec, ResolvedScreen,
         WatchOptions,
@@ -106,13 +106,8 @@ impl App {
         let targets = screen.layout().panes();
         let first = targets.first().ok_or("Empty screen")?.id;
         let focus = Focus::new(targets, first)?;
-        let mut bindings =
-            Keymap::defaults([DefaultBindings::Common, DefaultBindings::PaneNavigation]);
-        bindings.push(Binding::new(
-            vec![Key::char('q')],
-            Action::Custom("quit"),
-            "Quit",
-        ));
+        let keymap = Keymap::default()
+            .with_defaults([DefaultBindings::Common, DefaultBindings::PaneNavigation])?;
         Ok(Self {
             views: Views {
                 directory: Directory::new()?,
@@ -122,7 +117,7 @@ impl App {
             screen,
             host: PaneHost::default(),
             focus,
-            input: InputDispatcher::new(Keymap::new(bindings)?),
+            input: InputDispatcher::new(keymap),
             size: Size::default(),
             error: None,
             quit: false,
@@ -279,7 +274,7 @@ impl Application for App {
                     self.error = Some(error);
                 }
             }
-            Action::Custom("quit") => self.quit = true,
+            Action::QUIT => self.quit = true,
             _ => return self.config.session_mut().action(action),
         }
         true

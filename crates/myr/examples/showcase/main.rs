@@ -168,20 +168,6 @@ impl App {
             )
         });
         bindings.extend(PANES.bindings());
-        bindings.push(
-            myr::keys::Binding::new(
-                vec![myr::keys::Key::ctrl('c')],
-                Action::Custom("quit"),
-                "Quit",
-            )
-            .modes(&[
-                Mode::Normal,
-                Mode::Filter,
-                Mode::Insert,
-                Mode::Command,
-                Mode::Pane,
-            ]),
-        );
         bindings.extend(
             myr::logs::bindings(DIAGNOSTICS)
                 .into_iter()
@@ -228,7 +214,7 @@ impl App {
             overlay: None,
             screen,
             focus,
-            input: InputDispatcher::new(Keymap::new(bindings)?),
+            input: InputDispatcher::new(Keymap::application(bindings)?),
             table,
             rows: Rows::new((0..REQUEST_DATA.len()).collect())?,
             response: vec![],
@@ -295,7 +281,7 @@ impl App {
                     self.overlay = None;
                     self.save();
                 }
-                Outcome::Message(CommandResult::Action(Action::Custom("quit"))) => self.quit = true,
+                Outcome::Message(CommandResult::Action(Action::QUIT)) => self.quit = true,
                 Outcome::Message(CommandResult::Action(action)) => {
                     self.overlay = None;
                     self.config.action(action);
@@ -335,8 +321,7 @@ impl App {
 
     fn commands(&mut self) {
         let current = self.focus.context().pane;
-        let mut commands =
-            vec![Command::new("quit", "Quit example", Action::Custom("quit")).aliases(&["q"])];
+        let mut commands = vec![Command::quit()];
         if current == SETTINGS {
             commands.extend([
                 Command::new("write", "Save profile", Action::Save).aliases(&["w"]),
@@ -449,7 +434,7 @@ impl Application for App {
         match action {
             Action::Commands => self.commands(),
             Action::Save | Action::SaveClose | Action::Custom("submit") => self.save(),
-            Action::Custom("quit") => self.quit = true,
+            Action::QUIT => self.quit = true,
             Action::FocusPane(id) => {
                 self.access.open(
                     id,
@@ -643,18 +628,8 @@ impl Application for App {
             || self.focus.is_focused(DIAGNOSTICS) && self.logs.mode().is_text();
         let input = match event {
             Event::Key(key) if key.kind == KeyEventKind::Release => return false,
-            Event::Key(key)
-                if key.code == KeyCode::Char('c') && key.modifiers == KeyModifiers::CONTROL =>
-            {
-                self.quit = true;
-                return true;
-            }
             Event::Key(key) if !typing && key.code == KeyCode::Char(':') => {
                 self.commands();
-                return true;
-            }
-            Event::Key(key) if !typing && key.code == KeyCode::Char('q') => {
-                self.quit = true;
                 return true;
             }
             Event::Key(key) => WidgetEvent::Key(key),

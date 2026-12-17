@@ -117,7 +117,7 @@ pub const THEMES_HELP: &str = "Named custom themes: {base, colors} or {file}. Re
 pub const FLOATING_OVERLAY_HELP: &str = "Dim content behind the active floating pane. Boolean, default false. Applies live to application and framework panes; closing the float restores the background.";
 
 /// Help for `navigationKeys`, including how each profile moves focus between panes.
-pub const NAVIGATION_KEYS_HELP: &str = "Navigation keys: hl preserves parent/open controls; escapeEnter uses Escape to leave a widget and Enter to enter it, with hjkl moving between panes at screen level. shiftHjkl moves between panes with Shift+H/J/K/L and uses Escape to cancel or go back. Default hl.";
+pub const NAVIGATION_KEYS_HELP: &str = "Navigation keys: shiftHjkl (default) moves between panes with Shift+H/J/K/L and uses Escape to cancel or go back. hl uses h for parent and l to open. escapeEnter uses Escape to leave a widget and Enter to enter it, with hjkl moving between panes at screen level.";
 /// Help for the screen setting `backToParent` and when Escape can request the parent.
 pub const BACK_TO_PARENT_HELP: &str = "Allow Escape to request the logical parent in escapeEnter and shiftHjkl. Boolean, default true. Does not dismiss inputs or save/discard drafts.";
 /// Help for `startScreen`, including how `null` selects the application's startup default.

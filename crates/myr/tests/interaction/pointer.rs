@@ -333,6 +333,24 @@ fn pointer_capture_requires_opt_in_and_an_accepted_press() {
     let mut app = App::new();
     app.focus.set_mode(Mode::Pane);
     app.mouse(MouseEventKind::Down(MouseButton::Left), 2, 2);
+    assert_eq!(app.focus.context().mode, Mode::Normal);
+    assert!(app.input.captured_pointer().is_some());
+    assert_eq!(app.messages.len(), 1);
+
+    let mut app = App::new();
+    #[cfg(feature = "layout-config")]
+    {
+        app.session
+            .invoke(Action::Custom("navigationKeys"), "hl")
+            .unwrap();
+        let profile = app.session.take_update().unwrap();
+        app.session.publish(profile);
+    }
+    #[cfg(not(feature = "layout-config"))]
+    app.input
+        .configure_navigation(myr::focus::NavigationKeys::Hl, true, &mut app.focus);
+    app.focus.set_mode(Mode::Pane);
+    app.mouse(MouseEventKind::Down(MouseButton::Left), 2, 2);
     assert!(app.input.captured_pointer().is_none());
     assert!(app.messages.is_empty());
 }

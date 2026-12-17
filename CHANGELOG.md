@@ -7,6 +7,12 @@ and roll back. The changes below apply to the development line.
 
 ### Migration notes
 
+- **Pane navigation.** The default profile for `.myr` layouts and
+  `InputDispatcher` is now `shiftHjkl`. This also affects existing apps that
+  omitted the setting. To retain the previous controls, set
+  `app { navigationKeys: 'hl' }` or call
+  `input.configure_navigation(NavigationKeys::Hl, back_to_parent, &mut focus)`.
+  Explicit profiles and user overrides still apply.
 - **Layouts.** Replace nested groups and track sizing with flat, equal cells.
   Repeat pane names for rectangular spans and use terminal-size conditions
   for alternate grids. In Rust, use `GridSpec::rows` and `LayoutSpec::variants`.
@@ -36,10 +42,16 @@ and roll back. The changes below apply to the development line.
 
 ### Interaction changes
 
-- **[Navigation](crates/myr/docs/concepts/navigation.md).** In the default
-  `hl` profile, `h` requests the logical parent and `l` activates. Back
-  restores a visit. Use `visit` to revisit a matching route with new state.
-  Choose `escapeEnter` or `shiftHjkl` with
+- **[Application controls](crates/myr/docs/reference/interaction.md#application-controls).**
+  A display can implement `terminal::Program` with only `draw`. Myr handles
+  `q` and Ctrl-C. Override `quit_requested` to protect drafts. Multi-pane
+  apps can handle `Action::QUIT` from `InputDispatcher::default()`.
+  `Keymap::application` accepts overrides and `Keymap::new` stays explicit.
+- **[Navigation](crates/myr/docs/concepts/navigation.md).** Shift+H/J/K/L
+  moves between panes by default. Enter activates. Escape cancels the local
+  interaction first, then requests the parent where enabled. Back restores
+  a visit. Use `visit` to revisit a matching route with new state.
+  Choose `hl` or `escapeEnter` with
   [navigationKeys](crates/myr/docs/reference/interaction.md#choose-navigation-keys).
 - **Commands.** Use `Command::go` in a route-aware dialog for both `:go`
   and `:goto`. Keep `:history` and its `:h` alias distinct from the `h` key.
@@ -56,6 +68,8 @@ and roll back. The changes below apply to the development line.
 
 ### Fixes
 
+- The form prompt recognizes `:q` and `:quit` exactly, preventing a fuzzy
+  match on `:wq` from saving changes when the user asked to quit.
 - Text editing keeps the cursor on a grapheme boundary after a deletion.
   A paste containing only ignored characters leaves mixed fields unassigned.
 - The command picker keeps a visible match across refreshes. A click on the

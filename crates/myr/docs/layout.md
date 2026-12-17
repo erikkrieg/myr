@@ -89,7 +89,7 @@ app {
   startScreen: 'home',
   theme: 'lavender',
   floatingOverlay: false,
-  navigationKeys: 'hl',
+  navigationKeys: 'shiftHjkl',
   banner: 'My workspace',
 }
 ```
@@ -100,7 +100,7 @@ app {
 | `theme` | Built-in or custom theme name (default `terminal`) |
 | `themes` | [Named palettes](recipes/themes.md) defined inline or by reference to reusable JSON5 files |
 | `floatingOverlay` | Boolean (default `false`) that dims content behind the active floating pane when `true` |
-| `navigationKeys` | [Navigation controls](reference/interaction.md#choose-navigation-keys) set to `hl` (default), `escapeEnter` or `shiftHjkl` |
+| `navigationKeys` | [Navigation controls](reference/interaction.md#choose-navigation-keys) set to `shiftHjkl` (default), `hl` or `escapeEnter` |
 
 The app owns all other keys, including `banner` in this example. Their values
 can be any JSON5 that the app's settings contract accepts. Application settings
@@ -266,7 +266,7 @@ Invalid candidates leave the last good layout active.
 
 `backToParent` is a boolean, default `true`. Setting it to `false` suppresses
 the Escape request for the logical parent in `escapeEnter` and `shiftHjkl`.
-It leaves widget cancellation and the default `hl` profile's `h` binding intact.
+It leaves widget cancellation and the `hl` profile's `h` binding intact.
 See [embedded screens and overrides](#embedded-screens-and-overrides).
 
 `focusable` defaults to `true`. For a status summary, use

@@ -58,7 +58,7 @@ Look for **People**, **Details** and **Note for Ada**. Press `j` to move to Bo.
 The note changes to **Check the icons**. Type `/zzz` to empty the list.
 **No matching person** replaces the note. Press Esc to get Bo back.
 
-[Draw both panes](../../examples/directory/directory.rs#L219-L256) ·
+[Draw both panes](../../examples/directory/directory.rs#L214-L251) ·
 [Check how the details follow the cursor](../../examples/directory/tests.rs#L31-L46)
 
 ## 2. Copy the design team
@@ -82,16 +82,16 @@ Cy	design
 Return to **People** and press Esc to clear the marks. If your terminal blocked
 the clipboard write, you can still finish the exercise.
 
-[Command discovery](../../examples/directory/directory.rs#L137-L155) ·
-[Return to the originating pane](../../examples/directory/directory.rs#L157-L191) ·
+[Command discovery](../../examples/directory/directory.rs#L132-L150) ·
+[Return to the originating pane](../../examples/directory/directory.rs#L152-L186) ·
 [Check both copies](../../examples/directory/tests.rs#L48-L98)
 
 ## 3. Give Cy a draft
 
-1. Press Tab to focus **Details**, then `i`. Check for **INSERT**.
+1. Press Shift+L to focus **Details** on the right, then `i`. Check for **INSERT**.
 2. Press Ctrl-u, type `queue prints` and press Esc. The field now reads
    `Note for Cy *`. The star marks an unapplied change.
-3. Press `p`, `h`, Enter to move focus left. Press `k` to see Bo's original
+3. Press Shift+H to move focus left. Press `k` to see Bo's original
    note, then `j` and Enter to return to Cy's form. **queue prints** is still
    there. Leave the star in place.
 
@@ -134,8 +134,8 @@ Type `:w` and press Enter. The star disappears. Press `q` to quit. Notes live
 in memory for this run. Empty `directory.myr` before repeating the lesson.
 
 [Watch the override](../../examples/directory/directory.rs#L94-L100) ·
-[Poll for changes](../../examples/directory/directory.rs#L288-L299) ·
-[Publish the screen and theme together](../../examples/directory/directory.rs#L193-L200) ·
+[Poll for changes](../../examples/directory/directory.rs#L283-L294) ·
+[Publish the screen and theme together](../../examples/directory/directory.rs#L188-L195) ·
 [Check rejection and recovery](../../examples/directory/tests.rs#L153-L201)
 
 ## Follow the same ideas into other apps

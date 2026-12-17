@@ -136,7 +136,8 @@ impl FormSession {
             commands: None,
         })
     }
-    /// Delegate command presentation to the host. Composed input discovers form commands automatically.
+    /// Delegate command presentation to the host. Composed input discovers form
+    /// commands automatically. The host supplies its own application commands.
     pub fn with_host_commands(mut self) -> Self {
         self.host_commands = true;
         self
@@ -237,20 +238,25 @@ impl FormSession {
     pub fn bindings(&self) -> Vec<&Binding> {
         self.keymap.active(self.focus.context()).collect()
     }
+    fn finish_command(&mut self, action: Action) -> crate::widget::Outcome<Action> {
+        use crate::widget::Outcome;
+        self.commands = None;
+        match action {
+            Action::Escape => Outcome::Handled,
+            Action::QUIT => Outcome::Message(action),
+            _ => self.action(action, 1),
+        }
+    }
     /// Processes a key using `now` as the event time for key sequences. Returns
     /// an action for the host, or `None` for local edits, pending keys, or ignored input.
+    /// The local prompt returns [`Action::QUIT`] for `:q` and `:quit` without saving.
     pub fn key(&mut self, key: KeyEvent, now: Instant) -> Option<Action> {
         if self.editor.active || key.kind == crossterm::event::KeyEventKind::Release {
             return None;
         }
         if let Some(commands) = &mut self.commands {
-            let action = commands.key(key);
-            if action.is_some() {
-                self.commands = None;
-            }
-            return action
-                .filter(|a| *a != Action::Escape)
-                .and_then(|a| self.action(a, 1).message());
+            let action = commands.key(key)?;
+            return self.finish_command(action).message();
         }
         let context = self.focus.context();
         if context.mode == Mode::Insert {
@@ -326,12 +332,7 @@ impl FormSession {
         if let Some(commands) = &mut self.commands {
             let outcome = commands.action(action);
             if let Outcome::Message(message) = outcome {
-                self.commands = None;
-                return if message == Action::Escape {
-                    Outcome::Handled
-                } else {
-                    self.action(message, 1)
-                };
+                return self.finish_command(message);
             }
             return outcome;
         }
@@ -432,11 +433,8 @@ impl FormSession {
             return None;
         }
         if let Some(commands) = &mut self.commands {
-            let action = commands.mouse(event);
-            if action.is_some() {
-                self.commands = None;
-            }
-            return action.and_then(|a| self.action(a, 1).message());
+            let action = commands.mouse(event)?;
+            return self.finish_command(action).message();
         }
         let pos = Position::new(event.column, event.row);
         match event.kind {
