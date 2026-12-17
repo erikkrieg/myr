@@ -167,8 +167,15 @@ fn delete(out: &mut impl Write, id: u32) -> io::Result<()> {
     write!(out, "\x1b_Ga=d,d=I,i={id},q=2;\x1b\\")
 }
 fn upload(out: &mut impl Write, id: u32, image: &Image) -> io::Result<()> {
+    #[cfg(feature = "kitty-zlib")]
+    let compressed = (image.pixels.len() >= 32 * 1024)
+        .then(|| miniz_oxide::deflate::compress_to_vec_zlib(&image.pixels, 1))
+        .filter(|data| data.len() < image.pixels.len());
+    #[cfg(not(feature = "kitty-zlib"))]
+    let compressed: Option<Vec<u8>> = None;
+    let payload = compressed.as_deref().unwrap_or(&image.pixels);
     // Kitty limits each base64 payload to 4096 bytes. Only the last chunk may be padded.
-    let chunks = image.pixels.chunks(3072);
+    let chunks = payload.chunks(3072);
     let count = chunks.len();
     for (index, chunk) in chunks.enumerate() {
         write!(out, "\x1b_G")?;
@@ -178,6 +185,9 @@ fn upload(out: &mut impl Write, id: u32, image: &Image) -> io::Result<()> {
                 "a=t,t=d,f=24,i={id},s={},v={},",
                 image.width, image.height
             )?;
+            if compressed.is_some() {
+                write!(out, "o=z,")?;
+            }
         }
         let more = u8::from(index + 1 < count);
         write!(out, "q=2,m={more};{}\x1b\\", STANDARD.encode(chunk))?;

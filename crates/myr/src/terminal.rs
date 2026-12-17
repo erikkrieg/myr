@@ -68,6 +68,12 @@ pub trait Application {
     fn tick(&mut self, _now: Instant) -> bool {
         false
     }
+    /// An optional earlier wake-up for the next tick, for example during animation.
+    /// Input can still wake the runner sooner. Advance or clear an expired deadline
+    /// in `tick` or the next draw to avoid polling continuously.
+    fn next_tick(&self) -> Option<Instant> {
+        None
+    }
     /// Return `true` to stop the event loop and restore the terminal.
     fn finished(&self) -> bool;
     /// The runner paints the screen background before `draw`; return the active theme.
@@ -268,12 +274,7 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
         if starting_editor {
             std::thread::sleep(Duration::from_millis(30));
         }
-        let poll_interval =
-            highlight_deadline(app).map_or(Duration::from_millis(100), |deadline| {
-                deadline
-                    .saturating_duration_since(Instant::now())
-                    .min(Duration::from_millis(100))
-            });
+        let poll_interval = poll_timeout(Instant::now(), app.next_tick(), highlight_deadline(app));
         if !starting_editor && event::poll(poll_interval)? {
             let deadline = Instant::now() + Duration::from_millis(8);
             loop {
@@ -315,6 +316,13 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
     drop(editor);
     drop(session);
     Ok(())
+}
+
+fn poll_timeout(now: Instant, next: Option<Instant>, highlight: Option<Instant>) -> Duration {
+    next.into_iter()
+        .chain(highlight)
+        .map(|deadline| deadline.saturating_duration_since(now))
+        .fold(Duration::from_millis(100), Duration::min)
 }
 
 fn copy_requested(app: &mut impl Application) -> bool {
@@ -527,6 +535,20 @@ fn run_command(command: &mut Command, terminate: &AtomicBool) -> io::Result<Exit
 #[cfg(test)]
 mod mouse_tests {
     use super::*;
+    #[test]
+    fn runner_respects_early_deadlines_with_bounded_idle_waits() {
+        let now = Instant::now();
+        let ms = Duration::from_millis;
+        assert_eq!(poll_timeout(now, None, None), ms(100));
+        assert_eq!(poll_timeout(now, Some(now + ms(38)), None), ms(38));
+        assert_eq!(
+            poll_timeout(now, Some(now + ms(82)), Some(now + ms(15))),
+            ms(15)
+        );
+        assert_eq!(poll_timeout(now, Some(now + ms(200)), None), ms(100));
+        assert_eq!(poll_timeout(now + ms(5), Some(now), None), Duration::ZERO);
+    }
+
     #[test]
     fn reporting_modes_request_only_the_expected_events_and_restore_all_modes() {
         for (mode, expected) in [

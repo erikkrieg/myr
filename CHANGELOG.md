@@ -15,6 +15,9 @@ and roll back. The changes below apply to the development line.
   request `'kitty'` with automatic text fallback or start in `'text'`.
   `:graphics` switches the current session without a default key binding.
   `graphics::Graphic` pairs a text widget with a lazy `Image` in every build.
+  Optional `draw-2d` and `draw-3d` features supply a canvas and a depth-tested
+  scene. `kitty-zlib` can compress large uploads. Animated apps can schedule
+  their next frame with `Application::next_tick`.
 - **Pane navigation.** The default profile for `.myr` layouts and
   `InputDispatcher` is now `shiftHjkl`. This also affects existing apps that
   omitted the setting. To retain the previous controls, set

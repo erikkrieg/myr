@@ -271,6 +271,41 @@ mod backend {
         assert_eq!(STANDARD.decode(encoded).unwrap(), pixels);
     }
 
+    #[cfg(feature = "kitty-zlib")]
+    #[test]
+    fn compressed_frames_decode_losslessly_and_incompressible_frames_stay_raw() {
+        let mut x = 17_u32;
+        let noise: Vec<u8> = (0..128 * 128 * 3)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                x as u8
+            })
+            .collect();
+        for (pixels, compressed) in [(noise[..8192].repeat(6), true), (noise, false)] {
+            let image = Image::rgb(128, 128, pixels.clone()).unwrap();
+            let out = present(&mut Renderer::default(), |buf| image.render(buf.area, buf));
+            let mut bytes = Vec::new();
+            for part in out.split("\x1b_G").skip(1).filter(|s| s.contains("m=")) {
+                let (header, data) = part
+                    .split_once("\x1b\\")
+                    .unwrap()
+                    .0
+                    .split_once(';')
+                    .unwrap();
+                assert_eq!(header.contains("o=z,"), compressed && bytes.is_empty());
+                assert!(data.len() <= 4096);
+                bytes.extend(STANDARD.decode(data).unwrap());
+            }
+            if compressed {
+                assert!(bytes.len() > 3072 && bytes.len() < pixels.len());
+                bytes = miniz_oxide::inflate::decompress_to_vec_zlib(&bytes).unwrap();
+            }
+            assert_eq!(pixels, bytes);
+        }
+    }
+
     #[test]
     fn changing_fallback_or_clipping_removes_a_placement_and_preserves_dialog_text() {
         let mut renderer = Renderer::default();

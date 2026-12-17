@@ -6,6 +6,15 @@
 use ratatui::{buffer::Buffer, layout::Rect, widgets::Widget};
 use std::sync::Arc;
 
+#[cfg(feature = "draw-2d")]
+mod canvas;
+#[cfg(feature = "draw-2d")]
+pub use canvas::{Canvas, Rgb};
+#[cfg(feature = "draw-3d")]
+mod scene;
+#[cfg(feature = "draw-3d")]
+pub use scene::{Camera, Scene};
+
 #[cfg(feature = "kitty")]
 mod kitty;
 #[cfg(feature = "kitty")]

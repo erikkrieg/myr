@@ -292,6 +292,26 @@ Use separate tiles for regions that should remain visible independently.
 Equal images share an upload. The runner removes unused placements and releases
 its images before handing off the terminal.
 
+### Draw or animate an image
+
+Choose the drawing features independently of the terminal backend.
+All three paths produce the same `Image` for `Graphic::image`.
+
+| Source | Myr feature | How to supply pixels |
+| --- | --- | --- |
+| Your own renderer or image decoder | None | Pass RGB8 bytes to `Image::rgb` or generate them with `Image::from_fn`. |
+| Lines and rectangles | `draw-2d` | Draw into a `Canvas`, then call `into_image()`. |
+| Solid geometry | `draw-3d` (includes `draw-2d`) | Give a `Canvas` and orthographic `Camera` to `Scene::new`. Draw depth-tested triangles, quads or boxes. |
+
+Use `Camera::project` to locate a point on screen. Call `Scene::into_canvas`
+to add a 2D overlay that stays in front of the scene.
+
+For animation, return the next frame deadline from `Application::next_tick`.
+In `tick`, request a redraw when the deadline arrives and schedule the next
+frame. Return `None` from `next_tick` while the animation is idle or hidden.
+The optional `kitty-zlib` feature includes `kitty` and compresses uploads of
+at least 32 KiB when compression reduces their size.
+
 ## Review a visual change
 
 - [ ] Inspect normal, focused, marked, and focused-plus-marked states.

@@ -12,11 +12,15 @@ default = []
 derive = ["dep:myr-macros"]
 json5 = []
 kitty = ["dep:base64"]
+kitty-zlib = ["kitty", "dep:miniz_oxide"]
+draw-2d = []
+draw-3d = ["draw-2d"]
 layout-config = ["dep:json5", "dep:serde", "dep:myr-language", "myr-layout/serde", "dep:myr-neovim"]
 period-picker = ["dep:myr-period"]
 
 [dependencies]
 base64 = { version = "0.22", optional = true }
+miniz_oxide = { version = "0.9", optional = true }
 myr-neovim = { path = "../../editors/neovim", optional = true }
 myr-layout = { path = "../myr-layout" }
 myr-language = { path = "../myr-language", optional = true }
