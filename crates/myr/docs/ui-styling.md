@@ -209,9 +209,12 @@ For **editor** highlighting of whole `.myr` files, use [Neovim support](../../..
 
 ## Optional Kitty graphics
 
-Enable the `kitty` Cargo feature on `myr` to add images to a text interface.
-For apps using `layout-config`, choose the startup preference in the
-[app block](layout.md#application-settings).
+Pair a Ratatui widget with an optional image using `myr::graphics::Graphic`.
+The same code works in a text-only build. Enable the `kitty` feature on
+`myr` to display images in a supported terminal. A standalone
+[`Program`](../examples/kitty.rs) can then display them automatically.
+
+Apps using `ConfigSession` opt in through the [app block](layout.md#application-settings).
 
 ```text
 app { graphics: 'kitty' }
@@ -236,7 +239,7 @@ On a compatible terminal, an explicit preference adds `:graphics` to
 `ConfigSession::actions`. Use it to switch all panes together, or run
 `:graphics text` or `:graphics kitty` to choose a view. These commands leave
 the settings file alone. An unrelated reload preserves the current view.
-Changing the configured preference applies it at the next publication.
+Changing the configured preference switches all panes on the next successful reload.
 
 [Configured input](recipes/input-routing.md) handles the command through
 `complete_utility`. Myr assigns no key. Apps can bind `Action::Custom("graphics")`
@@ -244,19 +247,50 @@ in the contexts they choose and route it to `ConfigSession::action`.
 
 ### Draw a widget in either mode
 
-Render text and hit targets as usual, then render `&kitty::Image` over the
-same rectangle. The configured runner suppresses images in text mode. To skip
-expensive image generation, check `session.graphics() == kitty::Mode::Graphics`
-first. A [standalone program](../examples/kitty.rs) can select its mode with
-`kitty::Mode::detect().with_preference(layout::GraphicsPreference::Kitty)`
-and draw images only in graphics mode.
+Draw the fallback in the same cells as the image. The image closure can
+return an `Image` or an `Option<Image>`. Myr only calls it on a graphics frame
+when the target fits in the terminal. Return `None` to leave the text visible.
 
-`Image::rgb` takes a width and height in pixels and one row-major RGB byte
-triplet per pixel. Placements use terminal cells. Matching images share an
-upload. The runner removes unused placements on the next frame and releases
-images before handing off the terminal. Plain Ratatui backends and copy still
-see the text. Use separate images for regions that should remain visible
-independently beneath a dialog.
+```rust
+use myr::{
+    graphics::{Graphic, Image},
+    ratatui::{Frame, layout::Rect, widgets::Paragraph},
+    theme::{Role, Theme},
+};
+
+fn warning(frame: &mut Frame, area: Rect, theme: Theme) {
+    let label = Paragraph::new(theme.line("Warning", Role::Warning));
+    let badge = Graphic::new(label).image(|| {
+        let palette = theme.palette();
+        let ink = palette.warning.rgb_or([255, 192, 64]);
+        let paper = palette.background.rgb_or([20, 20, 24]);
+        Image::from_fn(16, 16, |x, y| {
+            if (7..=8).contains(&x) && matches!(y, 2..=9 | 12..=13) {
+                ink
+            } else {
+                paper
+            }
+        })
+    });
+    frame.render_widget(badge, area);
+}
+```
+
+`Image::from_fn` visits each pixel in row order from the top left. Both
+coordinates start at zero. `ThemeColor::rgb()` returns the explicit RGB
+channels when known. `rgb_or` accepts a fallback for terminal-owned colors.
+
+For photos, use `Image::rgb(width, height, pixels)` with tightly packed
+RGB8 bytes. Myr preserves those colors. Decode outside the draw loop and
+pass a cached preview to `.image(|| preview.clone())`. Image clones share
+pixels. When the preview is absent, the fallback can show the filename.
+
+The fallback also supplies the text for copying and ordinary Ratatui backends.
+Myr scales each image to the specified cell rectangle. If a later draw changes
+any covered cell or places another image over it, Myr skips that whole image.
+Use separate tiles for regions that should remain visible independently.
+Equal images share an upload. The runner removes unused placements and releases
+its images before handing off the terminal.
 
 ## Review a visual change
 

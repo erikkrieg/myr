@@ -1,23 +1,11 @@
-//! Optional Kitty graphics over ordinary Ratatui content.
-//!
-//! Keep a text rendering for unsupported terminals, copy, and overlays.
-//! In the Myr runner, draw an [&Image](Image) over it in the same cells.
-//! Equal images share one upload. Configured apps can declare `app { graphics: 'kitty' }`.
-//! Other apps can use [Mode::with_preference] directly.
-
 use crate::layout::GraphicsPreference;
-use ratatui::{buffer::Buffer, layout::Rect, widgets::Widget};
-use std::{env, sync::Arc};
-
-mod render;
-pub(crate) use render::{FrameImages, Renderer};
-#[cfg(test)]
-mod tests;
+use std::env;
 
 /// The user's display choice for a graphical component.
 ///
-/// Detection starts in text mode. An app with its own capability negotiation
-/// can explicitly choose either supported mode.
+/// Detection reports a capable terminal as [`Mode::Text`]. A configured session
+/// then applies its preference. Standalone programs can draw [`super::Graphic`]
+/// directly and let the runner select images when supported.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     /// Keep the text rendering and omit the toggle from help.
@@ -38,7 +26,7 @@ impl Mode {
         Self::from_env(|key| env::var_os(key).map(|value| value.to_string_lossy().into_owned()))
     }
 
-    fn from_env(get: impl Fn(&str) -> Option<String>) -> Self {
+    pub(super) fn from_env(get: impl Fn(&str) -> Option<String>) -> Self {
         let term = get("TERM").unwrap_or_default();
         if ["NO_COLOR", "TMUX", "STY"]
             .iter()
@@ -69,7 +57,7 @@ impl Mode {
     /// Apply the app or user preference without enabling an unavailable backend.
     ///
     /// ```
-    /// use myr::{kitty::Mode, layout::GraphicsPreference};
+    /// use myr::{graphics::Mode, layout::GraphicsPreference};
     /// let mode = Mode::detect().with_preference(GraphicsPreference::Kitty);
     /// ```
     #[must_use]
@@ -89,52 +77,5 @@ impl Mode {
             Self::Graphics => Self::Text,
         };
         true
-    }
-}
-
-/// An opaque image scaled to a terminal rectangle. Cloning shares the pixels.
-///
-/// Render the text first, then the image. The runner skips the whole image if
-/// later drawing changes any of those cells or a later image overlaps them.
-/// A plain Ratatui backend always shows the underlying text.
-///
-/// ```
-/// use myr::{kitty::{Image, Mode}, ratatui::{Frame, layout::Rect, widgets::Paragraph}};
-///
-/// fn swatch(frame: &mut Frame, area: Rect, mode: Mode, image: &Image) {
-///     frame.render_widget(Paragraph::new("Sky blue"), area);
-///     if mode == Mode::Graphics {
-///         frame.render_widget(image, area);
-///     }
-/// }
-/// let image = Image::rgb(1, 1, vec![66, 165, 245]).unwrap();
-/// ```
-#[derive(Clone, PartialEq, Eq, Hash)]
-pub struct Image {
-    width: u32,
-    height: u32,
-    pixels: Arc<[u8]>,
-}
-
-impl Image {
-    /// Create a tightly packed, row-major RGB8 image, starting at the top left.
-    /// Returns `None` for zero dimensions, overflow, or the wrong byte count.
-    pub fn rgb(width: u32, height: u32, pixels: Vec<u8>) -> Option<Self> {
-        let bytes = (width as usize)
-            .checked_mul(height as usize)?
-            .checked_mul(3)?;
-        (bytes != 0 && bytes == pixels.len()).then(|| Self {
-            width,
-            height,
-            pixels: pixels.into(),
-        })
-    }
-}
-
-impl Widget for &Image {
-    fn render(self, area: Rect, buffer: &mut Buffer) {
-        if !area.is_empty() && area.intersection(buffer.area) == area {
-            render::queue(self, buffer, area);
-        }
     }
 }

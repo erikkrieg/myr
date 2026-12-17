@@ -22,15 +22,22 @@ thread_local! {
     static PENDING: RefCell<Option<Vec<Request>>> = const { RefCell::new(None) };
 }
 
-pub(super) fn queue(image: &Image, buffer: &Buffer, area: Rect) {
-    PENDING.with_borrow_mut(|pending| {
-        if let Some(requests) = pending {
-            requests.push(Request {
-                image: image.clone(),
-                fallback: snapshot(buffer, area),
-            });
-        }
-    });
+pub(super) fn queue(area: Rect, buffer: &Buffer, build: impl FnOnce() -> Option<Image>) {
+    // Run user code outside the borrow so nested draws can save and restore the queue.
+    if !area.is_empty()
+        && area.intersection(buffer.area) == area
+        && PENDING.with_borrow(Option::is_some)
+        && let Some(image) = build()
+    {
+        PENDING.with_borrow_mut(|pending| {
+            if let Some(requests) = pending {
+                requests.push(Request {
+                    image,
+                    fallback: snapshot(buffer, area),
+                });
+            }
+        });
+    }
 }
 
 pub(crate) struct FrameImages(Option<Vec<Request>>);

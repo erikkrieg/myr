@@ -116,7 +116,9 @@ pub trait Application {
 struct Session {
     signals: Vec<signal_hook::SigId>,
     #[cfg(feature = "kitty")]
-    graphics: crate::kitty::Renderer,
+    graphics: crate::graphics::Renderer,
+    #[cfg(feature = "kitty")]
+    graphics_available: bool,
 }
 
 impl Session {
@@ -128,13 +130,12 @@ impl Session {
         io::stdout().sync_update(|_out| {
             #[cfg(feature = "kitty")]
             let images = {
+                let enabled = self.graphics_available && app.theme().color;
                 #[cfg(feature = "layout-config")]
-                let enabled = app
-                    .configuration()
-                    .is_none_or(|view| view.session.graphics() == crate::kitty::Mode::Graphics);
-                #[cfg(not(feature = "layout-config"))]
-                let enabled = true;
-                crate::kitty::FrameImages::begin(enabled)
+                let enabled = app.configuration().map_or(enabled, |view| {
+                    view.session.graphics() == crate::graphics::Mode::Graphics
+                });
+                crate::graphics::FrameImages::begin(enabled)
             };
             let _frame = terminal.draw(|frame| draw(app, frame))?;
             #[cfg(feature = "kitty")]
@@ -192,7 +193,9 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
     let mut session = Session {
         signals: vec![],
         #[cfg(feature = "kitty")]
-        graphics: crate::kitty::Renderer::default(),
+        graphics: crate::graphics::Renderer::default(),
+        #[cfg(feature = "kitty")]
+        graphics_available: crate::graphics::Mode::detect() != crate::graphics::Mode::Unavailable,
     };
     let interrupted = Arc::new(AtomicBool::new(false));
     for (signal, flag) in [

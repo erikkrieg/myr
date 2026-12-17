@@ -1,0 +1,146 @@
+//! Pair a Ratatui widget with an optional image in the same terminal cells.
+//!
+//! The text widget works in every build. Enable the `kitty` feature to present
+//! images in a compatible terminal. Configured apps can set `app { graphics: 'kitty' }`.
+
+use ratatui::{buffer::Buffer, layout::Rect, widgets::Widget};
+use std::sync::Arc;
+
+#[cfg(feature = "kitty")]
+mod kitty;
+#[cfg(feature = "kitty")]
+pub(crate) use kitty::{FrameImages, Renderer};
+#[cfg(feature = "kitty")]
+mod mode;
+#[cfg(feature = "kitty")]
+pub use mode::Mode;
+#[cfg(test)]
+mod tests;
+
+/// A text widget with a lazy image for the same area.
+///
+/// The fallback renders on every frame so copied text and hit targets stay
+/// available. The Myr runner skips a whole image if a later widget changes
+/// any of its cells or another image covers part of it.
+///
+/// ```
+/// use myr::{graphics::{Graphic, Image}, ratatui::{Frame, layout::Rect, widgets::Paragraph}};
+///
+/// fn preview(frame: &mut Frame, area: Rect, photo: Option<&Image>) {
+///     let content = Graphic::new(Paragraph::new("Lake · 1920 × 1080"))
+///         .image(|| photo.cloned());
+///     frame.render_widget(content, area);
+/// }
+/// ```
+pub struct Graphic<W, F = fn() -> Option<Image>> {
+    fallback: W,
+    image: F,
+}
+
+impl<W: Widget> Graphic<W> {
+    /// Start with the widget that supplies the text rendering.
+    pub fn new(fallback: W) -> Self {
+        Self {
+            fallback,
+            image: || None,
+        }
+    }
+
+    /// Attach a producer returning an [`Image`] or an `Option<Image>`.
+    ///
+    /// The producer runs at most once per draw, only on a graphics frame
+    /// with a nonempty, fully visible target. Return `None` to keep text
+    /// while an image loads. Keep I/O and expensive decoding outside the draw.
+    pub fn image<F, I>(self, image: F) -> Graphic<W, F>
+    where
+        F: FnOnce() -> I,
+        I: Into<Option<Image>>,
+    {
+        Graphic {
+            fallback: self.fallback,
+            image,
+        }
+    }
+}
+
+impl<W, F, I> Widget for Graphic<W, F>
+where
+    W: Widget,
+    F: FnOnce() -> I,
+    I: Into<Option<Image>>,
+{
+    fn render(self, area: Rect, buffer: &mut Buffer) {
+        self.fallback.render(area, buffer);
+        queue(area, buffer, || (self.image)().into());
+    }
+}
+
+#[cfg(feature = "kitty")]
+use kitty::queue;
+
+#[cfg(not(feature = "kitty"))]
+fn queue(_: Rect, _: &Buffer, _: impl FnOnce() -> Option<Image>) {}
+
+/// An opaque RGB8 image scaled to a terminal rectangle. Clones share pixels.
+///
+/// Use [`Graphic`] for a text fallback. To provide custom fallback drawing,
+/// draw the text first, then render `&Image` in the same cells.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct Image {
+    width: u32,
+    height: u32,
+    pixels: Arc<[u8]>,
+}
+
+impl Image {
+    fn byte_len(width: u32, height: u32) -> Option<usize> {
+        let len = (width as usize)
+            .checked_mul(height as usize)?
+            .checked_mul(3)?;
+        (len > 0).then_some(len)
+    }
+
+    /// Create a tightly packed, row-major RGB8 image, starting at the top left.
+    /// Returns `None` for zero dimensions, overflow, or the wrong byte count.
+    pub fn rgb(width: u32, height: u32, pixels: Vec<u8>) -> Option<Self> {
+        (Self::byte_len(width, height)? == pixels.len()).then(|| Self {
+            width,
+            height,
+            pixels: pixels.into(),
+        })
+    }
+
+    /// Generate pixels from zero-based `(x, y)` coordinates, left to right
+    /// and top to bottom. Returns `None` for empty dimensions, arithmetic
+    /// overflow or a failed reservation before calling the producer.
+    ///
+    /// ```
+    /// use myr::graphics::Image;
+    /// let diagonal = Image::from_fn(32, 32, |x, y| {
+    ///     if x == y { [255; 3] } else { [20; 3] }
+    /// });
+    /// assert!(diagonal.is_some());
+    /// ```
+    pub fn from_fn(
+        width: u32,
+        height: u32,
+        mut pixel: impl FnMut(u32, u32) -> [u8; 3],
+    ) -> Option<Self> {
+        let mut pixels = Vec::new();
+        pixels
+            .try_reserve_exact(Self::byte_len(width, height)?)
+            .ok()?;
+        for y in 0..height {
+            for x in 0..width {
+                pixels.extend(pixel(x, y));
+            }
+        }
+        Self::rgb(width, height, pixels)
+    }
+}
+
+impl Widget for &Image {
+    fn render(self, area: Rect, buffer: &mut Buffer) {
+        queue(area, buffer, || Some(self.clone()));
+    }
+}

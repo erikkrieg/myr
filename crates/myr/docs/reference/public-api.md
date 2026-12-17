@@ -9,11 +9,11 @@ Enable `layout-config` to read `.myr` documents through `myr`.
 
 | Feature on `myr` | Public entry points |
 | --- | --- |
-| Default (empty) | `Widget`, `PaneHost`, `InputDispatcher`, forms, tables, `terminal::Program`, `terminal::run`, `ScreenSession`, `SettingsContract::new` |
+| Default (empty) | `Widget`, `PaneHost`, `InputDispatcher`, forms, tables, `terminal::Program`, `terminal::run`, `graphics::Graphic`, `graphics::Image`, `ScreenSession`, `SettingsContract::new` |
 | `layout-config` | `layout::parse`, Serde decoders, `ConfigSession`, `Application::configuration`, `ConfigRuntime`, scoped editing and catalog export |
 | `derive` | `#[derive(myr::Widget)]` delegates to one field marked `#[widget]` |
 | `json5` | `json5::highlight` and `json5::semantic` display even incomplete text |
-| `kitty` | `kitty::Image` places RGB images over a text rendering. `layout::GraphicsPreference` selects a [startup mode with text fallback](../ui-styling.md#optional-kitty-graphics). |
+| `kitty` | The runner displays RGB images on compatible terminals. `graphics::Mode` reports availability. With `layout-config`, `ConfigSession::graphics` reports the [active display mode](../ui-styling.md#optional-kitty-graphics). |
 | `period-picker` | `period::PeriodPicker` uses host-supplied `Context` and `Range` |
 
 The five flags are independent. Layout parsing needs no highlighting feature.

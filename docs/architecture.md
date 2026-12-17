@@ -67,7 +67,8 @@ adds explicit setting descriptions, types, and choices to that model. It is a
 versioned data snapshot, with no callbacks. Undescribed JSON5 keys remain open.
 
 `app { ... }` has its own defaults → user precedence. Myr owns `startScreen`,
-`theme`, `themes`, and `floatingOverlay`; the runtime exposes custom values through a `SettingsContract`. The host chooses
+`theme`, `themes`, `navigationKeys`, `graphics` and `floatingOverlay`. The runtime
+exposes custom values through a `SettingsContract`. The host chooses
 when to apply custom settings and consumes the initial screen only at startup.
 Neither the resolver nor the watcher navigates or owns application data.
 
@@ -76,7 +77,10 @@ Theme palettes and inline definitions are validated in `myr-layout` without I/O.
 binding and catalog validation use that same loader. The watcher observes the user
 config and its selected theme file. `myr::theme::Theme` maps semantic colors to
 Ratatui styles, and `ConfigSession` owns the active selection, preview and persistence.
-The terminal runner uses `Application::configuration` to route framework pane input.
+The terminal runner uses `Application::configuration` to route framework pane input
+and read the session's [graphics preference](../crates/myr/docs/ui-styling.md#optional-kitty-graphics).
+The widget supplies its text and optional image. The runner owns terminal image
+uploads and placements.
 Hosts provide their normal configuration source, draw framework content through
 `ConfigSession::draw_pane` in ordinary pane order, include session actions in
 help/commands, and forward otherwise unhandled actions.

@@ -248,7 +248,7 @@ pub struct ConfigSession {
     path: Option<PathBuf>,
     configuration: Configuration,
     #[cfg(feature = "kitty")]
-    graphics: crate::kitty::Mode,
+    graphics: crate::graphics::Mode,
     selection: ThemeSelection,
     picker: Option<ThemePicker>,
     chooser: PaneChooser,
@@ -362,9 +362,9 @@ impl ConfigSession {
         Self {
             #[cfg(feature = "kitty")]
             graphics: if color {
-                crate::kitty::Mode::detect().with_preference(configuration.app().graphics.value)
+                crate::graphics::Mode::detect().with_preference(configuration.app().graphics.value)
             } else {
-                crate::kitty::Mode::Unavailable
+                crate::graphics::Mode::Unavailable
             },
             selection: ThemeSelection {
                 name: configuration.app().theme_name.value.clone(),
@@ -398,9 +398,9 @@ impl ConfigSession {
     /// Declaring `app.graphics` opts a configured app in. When absent, monochrome,
     /// or unsupported, the runner keeps text and omits the command.
     #[cfg(feature = "kitty")]
-    pub fn graphics(&self) -> crate::kitty::Mode {
+    pub fn graphics(&self) -> crate::graphics::Mode {
         if self.configuration.app().graphics.layer == super::Layer::Framework {
-            crate::kitty::Mode::Unavailable
+            crate::graphics::Mode::Unavailable
         } else {
             self.graphics
         }
@@ -539,7 +539,7 @@ impl ConfigSession {
             .group(crate::keys::BindingGroup::PaneNavigation),
         );
         #[cfg(feature = "kitty")]
-        if self.graphics() != crate::kitty::Mode::Unavailable {
+        if self.graphics() != crate::graphics::Mode::Unavailable {
             actions.define(
                 crate::commands::Command::new(
                     "graphics",
@@ -588,7 +588,7 @@ impl ConfigSession {
     pub fn invoke(&mut self, action: Action, argument: &str) -> Result<bool, super::Error> {
         #[cfg(feature = "kitty")]
         if action == Action::Custom("graphics")
-            && self.graphics() != crate::kitty::Mode::Unavailable
+            && self.graphics() != crate::graphics::Mode::Unavailable
         {
             let name = argument.trim();
             if name.is_empty() {
@@ -773,7 +773,7 @@ mod tests {
     #[cfg(feature = "kitty")]
     #[test]
     fn graphics_is_app_wide_temporary_and_never_installs_a_key_binding() {
-        use crate::kitty::Mode;
+        use crate::graphics::Mode;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("ui.myr");
         let settings = "app { graphics: 'kitty' }";
