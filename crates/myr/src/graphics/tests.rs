@@ -128,7 +128,8 @@ mod backend {
         let frame = FrameImages::begin(true);
         draw(&mut buffer);
         let mut out = Vec::new();
-        renderer.present(&mut out, frame, &buffer).unwrap();
+        let written = renderer.present(&mut out, frame, &buffer).unwrap();
+        assert_eq!(written, out.len());
         String::from_utf8(out).unwrap()
     }
 

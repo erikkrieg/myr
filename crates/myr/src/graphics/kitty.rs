@@ -162,6 +162,23 @@ impl Uploaded {
     }
 }
 
+struct Output<'a, W> {
+    writer: &'a mut W,
+    bytes: usize,
+}
+
+impl<W: Write> Write for Output<'_, W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let written = self.writer.write(bytes)?;
+        self.bytes += written;
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.writer.flush()
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Renderer {
     live: HashMap<Image, Uploaded>,
@@ -173,7 +190,11 @@ impl Renderer {
         out: &mut impl Write,
         requests: FrameImages,
         frame: &Buffer,
-    ) -> io::Result<()> {
+    ) -> io::Result<usize> {
+        let out = &mut Output {
+            writer: out,
+            bytes: 0,
+        };
         if self.screen != frame.area {
             self.clear(out)?;
             self.screen = frame.area;
@@ -213,7 +234,7 @@ impl Renderer {
             }
             live.areas = areas;
         }
-        Ok(())
+        Ok(out.bytes)
     }
 
     pub(crate) fn clear(&mut self, out: &mut impl Write) -> io::Result<()> {

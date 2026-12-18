@@ -44,6 +44,21 @@ pub enum MouseTracking {
     Motion,
 }
 
+/// A successful synchronized frame, measured by [`run`] through the output flush.
+/// These times describe application work and terminal I/O. The terminal may
+/// composite the frame later or combine it with a subsequent update.
+#[derive(Clone, Copy, Debug)]
+pub struct FrameStats {
+    /// Immediately before the runner starts drawing.
+    pub started: Instant,
+    /// Immediately after the runner flushes this frame.
+    pub finished: Instant,
+    /// Bytes written by the graphics renderer, including placement and deletion
+    /// commands. Text and synchronization sequences are excluded. Zero for
+    /// frames without graphics traffic.
+    pub graphics_bytes: usize,
+}
+
 /// A host that manages its own events and exit policy. For a small program
 /// with built-in keyboard controls, use [`Program`].
 ///
@@ -56,6 +71,9 @@ pub trait Application {
     }
     /// Draw the application into the current frame after the runner paints the background.
     fn draw(&mut self, frame: &mut Frame);
+    /// Observe a completed frame without scheduling another redraw.
+    /// Standalone [`draw`] calls have no output flush and skip this callback.
+    fn frame_presented(&mut self, _stats: FrameStats) {}
     /// Handle an event that reaches the application. Return `true` to request a redraw.
     fn event(&mut self, event: Event) -> bool;
     /// An unconsumed host action resolved while a framework pane owns focus.
@@ -133,7 +151,8 @@ impl Session {
         terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
         app: &mut impl Application,
     ) -> io::Result<()> {
-        io::stdout().sync_update(|_out| {
+        let started = Instant::now();
+        let graphics_bytes = io::stdout().sync_update(|_out| -> io::Result<usize> {
             #[cfg(feature = "kitty")]
             let images = {
                 let enabled = self.graphics_available && app.theme().color;
@@ -145,9 +164,18 @@ impl Session {
             };
             let _frame = terminal.draw(|frame| draw(app, frame))?;
             #[cfg(feature = "kitty")]
-            self.graphics.present(_out, images, _frame.buffer)?;
-            Ok(())
-        })?
+            {
+                self.graphics.present(_out, images, _frame.buffer)
+            }
+            #[cfg(not(feature = "kitty"))]
+            Ok(0)
+        })??;
+        app.frame_presented(FrameStats {
+            started,
+            finished: Instant::now(),
+            graphics_bytes,
+        });
+        Ok(())
     }
 
     fn leave(&mut self) {
