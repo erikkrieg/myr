@@ -21,7 +21,7 @@ pub use scene::{Camera, Scene};
 #[cfg(feature = "kitty")]
 mod kitty;
 #[cfg(feature = "kitty")]
-pub(crate) use kitty::{FrameImages, Renderer};
+pub(crate) use kitty::{FrameImages, Placements, Renderer};
 #[cfg(feature = "kitty")]
 mod mode;
 #[cfg(feature = "kitty")]

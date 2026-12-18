@@ -96,6 +96,11 @@ pub(super) fn queue(area: Rect, buffer: &Buffer, build: impl FnOnce() -> Option<
 
 pub(crate) struct FrameImages(Option<Vec<Request>>);
 
+pub(crate) struct Placements {
+    area: Rect,
+    images: HashMap<Image, HashSet<Rect>>,
+}
+
 impl FrameImages {
     pub(crate) fn begin(enabled: bool) -> Self {
         Self(PENDING.with(|slot| slot.replace(enabled.then(Vec::new))))
@@ -111,6 +116,13 @@ impl FrameImages {
                 }
             }
         });
+    }
+
+    pub(crate) fn resolve(self, final_buffer: &Buffer) -> Placements {
+        Placements {
+            area: final_buffer.area,
+            images: self.visible(final_buffer),
+        }
     }
 
     fn visible(self, final_buffer: &Buffer) -> HashMap<Image, HashSet<Rect>> {
@@ -191,6 +203,10 @@ impl Renderer {
         requests: FrameImages,
         frame: &Buffer,
     ) -> io::Result<usize> {
+        self.write(out, requests.resolve(frame))
+    }
+
+    pub(crate) fn write(&mut self, out: &mut impl Write, frame: Placements) -> io::Result<usize> {
         let out = &mut Output {
             writer: out,
             bytes: 0,
@@ -199,7 +215,7 @@ impl Renderer {
             self.clear(out)?;
             self.screen = frame.area;
         }
-        let visible = requests.visible(frame);
+        let visible = frame.images;
         for (image, live) in &self.live {
             if let Some(areas) = visible.get(image) {
                 for &area in live.areas.difference(areas) {
