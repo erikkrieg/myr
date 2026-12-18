@@ -57,18 +57,31 @@ impl Camera {
 pub struct Scene {
     canvas: Canvas,
     camera: Camera,
+    origin: [u32; 2],
     depth: Vec<f32>,
 }
 
 impl Scene {
     /// Use the canvas as a backdrop. Returns `None` if depth storage is unavailable.
     pub fn new(canvas: Canvas, camera: Camera) -> Option<Self> {
+        Self::region(canvas, camera, [0, 0])
+    }
+
+    /// Render just the rectangle starting at `[x, y]` in the full camera image.
+    /// The canvas determines its size. Project and sample in full-image coordinates
+    /// so neighboring regions agree exactly on depth and pixel boundaries.
+    /// Returns `None` if the rectangle overflows or depth storage is unavailable.
+    pub fn region(canvas: Canvas, camera: Camera, origin: [u32; 2]) -> Option<Self> {
+        let [width, height] = canvas.size();
+        origin[0].checked_add(width)?;
+        origin[1].checked_add(height)?;
         let mut depth = Vec::new();
         depth.try_reserve_exact(canvas.pixels.len()).ok()?;
         depth.resize(canvas.pixels.len(), f32::NEG_INFINITY);
         Some(Self {
             canvas,
             camera,
+            origin,
             depth,
         })
     }
@@ -123,14 +136,14 @@ impl Scene {
 
     fn panel(&mut self, a: [f32; 3], b: [f32; 3], color: Rgb) {
         let [width, height] = self.canvas.size();
-        let xs = span(a[0].min(b[0]), a[0].max(b[0]), width);
-        let ys = span(a[1].min(b[1]), a[1].max(b[1]), height);
+        let xs = span(a[0].min(b[0]), a[0].max(b[0]), self.origin[0], width);
+        let ys = span(a[1].min(b[1]), a[1].max(b[1]), self.origin[1], height);
         if xs.is_empty() || ys.is_empty() {
             return;
         }
         let slope = (b[2] - a[2]) / (b[1] - a[1]);
         for y in ys {
-            let z = a[2] + slope * (y as f32 + 0.5 - a[1]);
+            let z = a[2] + slope * ((self.origin[1] + y as u32) as f32 + 0.5 - a[1]);
             let start = y * width as usize;
             let row = start + xs.start..start + xs.end;
             for (depth, pixel) in self.depth[row.clone()]
@@ -153,15 +166,22 @@ impl Scene {
             return;
         }
         let [width, height] = self.canvas.size();
-        let extent = |i: usize, n| span(a[i].min(b[i]).min(c[i]), a[i].max(b[i]).max(c[i]), n);
+        let extent = |i: usize, n| {
+            span(
+                a[i].min(b[i]).min(c[i]),
+                a[i].max(b[i]).max(c[i]),
+                self.origin[i],
+                n,
+            )
+        };
         let xs = extent(0, width);
         if xs.is_empty() {
             return;
         }
         for y in extent(1, height) {
-            let dy = y as f32 + 0.5 - a[1];
+            let dy = (self.origin[1] + y as u32) as f32 + 0.5 - a[1];
             for x in xs.clone() {
-                let dx = x as f32 + 0.5 - a[0];
+                let dx = (self.origin[0] + x as u32) as f32 + 0.5 - a[0];
                 let v = (dx * cy - dy * cx) / area;
                 let w = (dy * bx - dx * by) / area;
                 if v < -1e-6 || w < -1e-6 || v + w > 1.000001 {
@@ -189,8 +209,8 @@ impl Scene {
 }
 
 // A pixel belongs to the interval containing its center.
-fn span(start: f32, end: f32, limit: u32) -> std::ops::Range<usize> {
-    let boundary = |v: f32| ((v - 0.5).ceil() as usize).min(limit as usize);
+fn span(start: f32, end: f32, origin: u32, limit: u32) -> std::ops::Range<usize> {
+    let boundary = |v: f32| ((v - 0.5).ceil() as u32).saturating_sub(origin).min(limit) as usize;
     boundary(start)..boundary(end)
 }
 
@@ -200,6 +220,41 @@ mod tests {
     const RED: Rgb = [255, 0, 0];
     const BLUE: Rgb = [0, 0, 255];
     const GREEN: Rgb = [0, 255, 0];
+
+    #[test]
+    fn regions_match_full_frames_across_pixel_boundaries_and_depth_ties() {
+        let paint = |yaw, origin, w, h| {
+            let camera = Camera::new([42.75, 40.125], 13.9, 0.52).with_yaw(yaw);
+            let mut scene =
+                Scene::region(Canvas::new(w, h, [0; 3]).unwrap(), camera, origin).unwrap();
+            scene.cuboid([-2., -2., -1.], [2., 1., 1.], [RED, GREEN, BLUE]);
+            scene.triangle([[-3., 1., 0.], [1., -3., 2.], [1.25, 4., 0.]], RED);
+            scene.quad(
+                [[-1., -1., 1.], [1., -1., 1.], [1., 1., 1.], [-1., 1., 1.]],
+                GREEN,
+            );
+            scene.into_canvas()
+        };
+        for yaw in [0., 0.6] {
+            let full = paint(yaw, [0, 0], 100, 80);
+            for [x, y] in [[0, 0], [19, 22], [46, 33], [79, 61]] {
+                let patch = paint(yaw, [x, y], 21, 19);
+                for j in 0..19 {
+                    for i in 0..21 {
+                        assert_eq!(patch.pixel(i, j), full.pixel(x as i32 + i, y as i32 + j));
+                    }
+                }
+            }
+        }
+        assert!(
+            Scene::region(
+                Canvas::new(2, 1, BLUE).unwrap(),
+                Camera::new([0., 0.], 1., 0.),
+                [u32::MAX, 0]
+            )
+            .is_none()
+        );
+    }
 
     #[test]
     fn camera_and_depth_agree_for_slopes_clipped_boxes_and_overlays() {
