@@ -82,8 +82,8 @@ pub trait Application {
     ///
     /// Input and ticks can change state between `draw` and `frame_presented`.
     /// Save any state needed for timing during `draw`. The runner reports
-    /// completion before drawing the next frame.
-    #[cfg(feature = "kitty")]
+    /// completion before drawing the next frame. Builds without the `kitty`
+    /// feature use synchronous output regardless of this setting.
     fn background_output(&self) -> bool {
         false
     }
@@ -169,12 +169,12 @@ impl Session {
         let started = Instant::now();
         #[cfg(feature = "kitty")]
         let images = {
-            let enabled = self.graphics_available && app.theme().color;
+            let enabled = app.theme().color;
             #[cfg(feature = "layout-config")]
-            let enabled = app.configuration().map_or(enabled, |view| {
-                view.session.graphics() == crate::graphics::Mode::Graphics
-            });
-            crate::graphics::FrameImages::begin(enabled)
+            let enabled = app
+                .configuration()
+                .map_or(enabled, |view| view.session.graphics().is_enabled());
+            crate::graphics::FrameImages::begin(self.graphics_available && enabled)
         };
         #[cfg(feature = "kitty")]
         if let Some(output) = &mut self.output {
@@ -274,7 +274,7 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
         #[cfg(feature = "kitty")]
         graphics: crate::graphics::Renderer::default(),
         #[cfg(feature = "kitty")]
-        graphics_available: crate::graphics::Mode::detect() != crate::graphics::Mode::Unavailable,
+        graphics_available: crate::graphics::Mode::detect().is_available(),
     };
     let interrupted = Arc::new(AtomicBool::new(false));
     for (signal, flag) in [

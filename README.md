@@ -235,6 +235,7 @@ mode changes, how the layout works and where your save logic belongs.
 | --- | --- |
 | [Modal interaction](crates/myr/docs/reference/interaction.md) | Navigate, select, and type through distinct interaction modes |
 | [Widgets and panes](crates/myr/docs/concepts/widgets-and-panes.md) | Place tables, forms, charts, text, and custom Rust widgets on a screen |
+| [Optional graphics](crates/myr/docs/ui-styling.md#optional-kitty-graphics) | Pair terminal text with images from your renderer, a 2D canvas or a 3D scene |
 | [Navigation](crates/myr/docs/concepts/navigation.md) | Open record screens, follow parent links, and revisit history |
 | [Background work](crates/myr/docs/concepts/background-work.md) | Keep the UI responsive while your app loads and saves data |
 

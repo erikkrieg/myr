@@ -213,6 +213,16 @@ Pair a Ratatui widget with an optional image using `myr::graphics::Graphic`.
 The same code works in a text-only build. Enable the `kitty` feature on
 `myr` to display images in a supported terminal. A standalone
 [`Program`](../examples/kitty.rs) can then display them automatically.
+To offer this as a build option, forward the feature in your own `Cargo.toml`.
+
+```toml
+[features]
+kitty = ["myr/kitty"]
+```
+
+Run `cargo run` for text or `cargo run --features kitty` for automatic
+detection. `myr::graphics::Mode::detect()` reports the standalone choice.
+In a text-only build it always returns `Mode::Unavailable`.
 
 Apps using `ConfigSession` opt in through the [app block](layout.md#application-settings).
 
@@ -244,6 +254,12 @@ Changing the configured preference switches all panes on the next successful rel
 [Configured input](recipes/input-routing.md) handles the command through
 `complete_utility`. Myr assigns no key. Apps can bind `Action::Custom("graphics")`
 in the contexts they choose and route it to `ConfigSession::action`.
+
+For an app-specific control, read `session.graphics()` and call
+`session.set_graphics(preference)`. Both work in every `layout-config`
+build. Use `is_available()` to decide whether to offer the control and
+`is_enabled()` to choose a layout. A widget with the same layout in
+both modes can simply use `Graphic` and skip these checks.
 
 ### Draw a widget in either mode
 
@@ -306,13 +322,25 @@ All three paths produce the same `Image` for `Graphic::image`.
 | Solid geometry | `draw-3d` (includes `draw-2d`) | Give a `Canvas` and orthographic `Camera` to `Scene::new`. Draw depth-tested triangles, quads or boxes. |
 
 Use `Camera::project` to locate a point on screen. Call `Scene::into_canvas`
-to add a 2D overlay that stays in front of the scene.
+to add a 2D overlay that stays in front of the scene. For a local update,
+`Scene::region` draws to a smaller canvas using the same camera and a
+pixel origin in the full image. Keep patch edges on terminal cell boundaries
+when placing the resulting images. `Image::pixels()` and `Canvas::pixels()`
+both borrow the colors as a row-major slice of `Rgb`. Use `Canvas::pixels_mut()`
+for in-place effects.
 
 For animation, return the next frame deadline from `Application::next_tick`.
 In `tick`, request a redraw when the deadline arrives and schedule the next
 frame. Return `None` from `next_tick` while the animation is idle or hidden.
 The optional `kitty-zlib` feature includes `kitty` and compresses uploads of
 at least 32 KiB when compression reduces their size.
+
+If encoding and output delay input, return `true` from
+`Application::background_output`. The runner reads this choice once at
+startup. It can process more input while one frame is in flight. The app
+still owns any expensive scene generation. Keep the state of the submitted
+frame if you use `Application::frame_presented` to measure responsiveness.
+Its `FrameStats` report the flush time and graphics bytes sent to the terminal.
 
 ## Review a visual change
 

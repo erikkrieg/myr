@@ -247,7 +247,6 @@ pub struct ConfigSession {
     definition: ApplicationDefinition,
     path: Option<PathBuf>,
     configuration: Configuration,
-    #[cfg(feature = "kitty")]
     graphics: crate::graphics::Mode,
     selection: ThemeSelection,
     picker: Option<ThemePicker>,
@@ -360,7 +359,6 @@ impl ConfigSession {
         color: bool,
     ) -> Self {
         Self {
-            #[cfg(feature = "kitty")]
             graphics: if color {
                 crate::graphics::Mode::detect().with_preference(configuration.app().graphics.value)
             } else {
@@ -397,13 +395,25 @@ impl ConfigSession {
     /// Current display mode across all panes, including temporary `:graphics` changes.
     /// Declaring `app.graphics` opts a configured app in. When absent, monochrome,
     /// or unsupported, the runner keeps text and omits the command.
-    #[cfg(feature = "kitty")]
     pub fn graphics(&self) -> crate::graphics::Mode {
         if self.configuration.app().graphics.layer == super::Layer::Framework {
             crate::graphics::Mode::Unavailable
         } else {
             self.graphics
         }
+    }
+
+    /// Choose the session's display without editing settings or dispatching a command.
+    /// Returns `true` if the active view changed. A session that omitted
+    /// `app.graphics` or lacks image support stays in text.
+    pub fn set_graphics(&mut self, preference: super::GraphicsPreference) -> bool {
+        let current = self.graphics();
+        let next = current.with_preference(preference);
+        if next == current {
+            return false;
+        }
+        self.graphics = next;
+        true
     }
 
     /// Draw framework-owned content in the host's ordinary pane order.
@@ -538,8 +548,7 @@ impl ConfigSession {
             )
             .group(crate::keys::BindingGroup::PaneNavigation),
         );
-        #[cfg(feature = "kitty")]
-        if self.graphics() != crate::graphics::Mode::Unavailable {
+        if self.graphics().is_available() {
             actions.define(
                 crate::commands::Command::new(
                     "graphics",
@@ -556,7 +565,6 @@ impl ConfigSession {
     }
     /// Publish an already validated configuration at the host's safe reload boundary.
     pub fn publish(&mut self, configuration: Configuration) {
-        #[cfg(feature = "kitty")]
         {
             let previous = &self.configuration.app().graphics;
             let next = &configuration.app().graphics;
@@ -586,10 +594,7 @@ impl ConfigSession {
     /// Invoke argument-bearing framework commands before forwarding app commands.
     /// A returned candidate still needs host validation and publication.
     pub fn invoke(&mut self, action: Action, argument: &str) -> Result<bool, super::Error> {
-        #[cfg(feature = "kitty")]
-        if action == Action::Custom("graphics")
-            && self.graphics() != crate::graphics::Mode::Unavailable
-        {
+        if action == Action::Custom("graphics") && self.graphics().is_available() {
             let name = argument.trim();
             if name.is_empty() {
                 self.graphics.toggle();
@@ -600,7 +605,7 @@ impl ConfigSession {
                         "Use :graphics, :graphics text or :graphics kitty",
                     )
                 })?;
-                self.graphics = self.graphics.with_preference(preference);
+                self.set_graphics(preference);
             }
             return Ok(true);
         }
@@ -770,7 +775,17 @@ mod tests {
         let config = app.resolve(&Overrides::default()).unwrap();
         ConfigSession::new(app, config, path, true)
     }
-    #[cfg(feature = "kitty")]
+    #[cfg(not(feature = "kitty"))]
+    #[test]
+    fn text_build_accepts_the_preference_without_advertising_a_switch() {
+        let mut session = session(None);
+        let user = parse("user", "app { graphics: 'kitty' }").unwrap();
+        session.publish(session.definition.resolve(&user.overrides).unwrap());
+        assert!(!session.graphics().is_available());
+        assert!(!session.set_graphics(GraphicsPreference::Kitty));
+        assert!(!session.action(Action::Custom("graphics")));
+    }
+
     #[test]
     fn graphics_is_app_wide_temporary_and_never_installs_a_key_binding() {
         use crate::graphics::Mode;
@@ -790,6 +805,7 @@ mod tests {
                 .any(|entry| entry.action == command)
         };
         assert!(!offered(&session));
+        assert!(!session.set_graphics(GraphicsPreference::Kitty));
         assert!(!session.invoke(command, "").unwrap());
         let resolve = |s: &ConfigSession, source: &str| {
             s.definition
@@ -799,6 +815,9 @@ mod tests {
         session.publish(resolve(&session, settings));
         assert_eq!(session.graphics(), Mode::Graphics);
         assert!(offered(&session));
+        assert!(session.set_graphics(GraphicsPreference::Text));
+        assert!(!session.set_graphics(GraphicsPreference::Text));
+        assert!(session.set_graphics(GraphicsPreference::Kitty));
         let actions = session.actions(ActionCatalog::default());
         assert!(actions.commands().is_ok());
         assert!(!actions.bindings().iter().any(|b| b.action == command));

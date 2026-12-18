@@ -1,7 +1,4 @@
-use super::Image;
-
-/// Red, green and blue channels in sRGB byte order.
-pub type Rgb = [u8; 3];
+use super::{Image, Rgb};
 
 /// A clipped, top-left-origin drawing surface. Positive Y points down.
 ///
@@ -38,6 +35,11 @@ impl Canvas {
     /// The size in pixels.
     pub fn size(&self) -> [u32; 2] {
         [self.width, self.height]
+    }
+
+    /// Borrow rows of pixels packed from top left to bottom right.
+    pub fn pixels(&self) -> &[Rgb] {
+        &self.pixels
     }
 
     /// Borrow tightly packed pixels for a filter or custom drawing routine.

@@ -21,7 +21,9 @@ fn procedural_pixels_are_sampled_once_per_coordinate_in_row_order() {
     .unwrap();
     assert_eq!(visits, [(0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1)]);
     let expected = vec![0, 0, 42, 1, 0, 42, 2, 0, 42, 0, 1, 42, 1, 1, 42, 2, 1, 42];
-    assert_eq!(image.pixels.as_slice(), expected);
+    assert_eq!(image.size(), [3, 2]);
+    assert_eq!(image.pixels()[3], [0, 1, 42]);
+    assert_eq!(image.pixels().as_flattened(), expected);
     assert!(Some(image) == Image::rgb(3, 2, expected));
 }
 
@@ -64,6 +66,15 @@ fn a_plain_backend_always_gets_the_styled_fallback_without_generating_art() {
     assert_eq!(buf[(3, 1)].symbol(), "T");
 }
 
+#[cfg(not(feature = "kitty"))]
+#[test]
+fn a_text_build_can_use_the_same_mode_api() {
+    let mut mode = Mode::detect().with_preference(crate::layout::GraphicsPreference::Kitty);
+    assert!(!mode.is_available());
+    assert!(!mode.is_enabled());
+    assert!(!mode.toggle());
+}
+
 #[cfg(feature = "kitty")]
 mod backend {
     use super::*;
@@ -79,15 +90,17 @@ mod backend {
     }
 
     #[test]
-    fn detect_offers_text_first_in_rex_and_kitty_without_consuming_input() {
+    fn detection_agrees_with_the_standalone_runner_and_respects_explicit_text() {
         for vars in [
             &[("TERM_PROGRAM", "rex"), ("TERM", "xterm-256color")][..],
             &[("TERM", "xterm-kitty")],
             &[("KITTY_WINDOW_ID", "2")],
             &[("MYR_KITTY", "1")],
         ] {
-            let mut mode = detect(vars);
-            assert_eq!(mode, Mode::Text);
+            let detected = detect(vars);
+            assert!(detected.is_available() && detected.is_enabled());
+            let mut mode = detected.with_preference(GraphicsPreference::Text);
+            assert!(mode.is_available() && !mode.is_enabled());
             assert_eq!(
                 mode.with_preference(GraphicsPreference::Kitty),
                 Mode::Graphics

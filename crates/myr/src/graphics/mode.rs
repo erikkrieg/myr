@@ -1,11 +1,10 @@
 use crate::layout::GraphicsPreference;
-use std::env;
 
 /// The user's display choice for a graphical component.
 ///
-/// Detection reports a capable terminal as [`Mode::Text`]. A configured session
-/// then applies its preference. Standalone programs can draw [`super::Graphic`]
-/// directly and let the runner select images when supported.
+/// [`Mode::detect`] gives the standalone runner's default. Configured
+/// applications use `ConfigSession::graphics()` to include the app setting,
+/// user overrides and temporary display changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     /// Keep the text rendering and omit the toggle from help.
@@ -21,11 +20,32 @@ impl Mode {
     ///
     /// Recognizes Rex and Kitty. Set `MYR_KITTY=1` for a different compatible
     /// terminal or `MYR_KITTY=0` to disable detection. Monochrome, dumb terminals
-    /// and screen/tmux sessions always use text.
+    /// and screen/tmux sessions always use text. Without the `kitty` feature
+    /// this returns [`Mode::Unavailable`] regardless of the environment.
     pub fn detect() -> Self {
-        Self::from_env(|key| env::var_os(key).map(|value| value.to_string_lossy().into_owned()))
+        #[cfg(feature = "kitty")]
+        {
+            Self::from_env(|key| {
+                std::env::var_os(key).map(|value| value.to_string_lossy().into_owned())
+            })
+        }
+        #[cfg(not(feature = "kitty"))]
+        {
+            Self::Unavailable
+        }
     }
 
+    /// Whether this session can switch between images and text.
+    pub fn is_available(self) -> bool {
+        self != Self::Unavailable
+    }
+
+    /// Whether this view currently uses images.
+    pub fn is_enabled(self) -> bool {
+        self == Self::Graphics
+    }
+
+    #[cfg(feature = "kitty")]
     pub(super) fn from_env(get: impl Fn(&str) -> Option<String>) -> Self {
         let term = get("TERM").unwrap_or_default();
         if ["NO_COLOR", "TMUX", "STY"]
@@ -48,7 +68,7 @@ impl Mode {
             }
         };
         if enabled {
-            Self::Text
+            Self::Graphics
         } else {
             Self::Unavailable
         }

@@ -12,7 +12,7 @@ use std::{
 #[cfg(feature = "draw-2d")]
 mod canvas;
 #[cfg(feature = "draw-2d")]
-pub use canvas::{Canvas, Rgb};
+pub use canvas::Canvas;
 #[cfg(feature = "draw-3d")]
 mod scene;
 #[cfg(feature = "draw-3d")]
@@ -22,10 +22,12 @@ pub use scene::{Camera, Scene};
 mod kitty;
 #[cfg(feature = "kitty")]
 pub(crate) use kitty::{FrameImages, Placements, Renderer};
-#[cfg(feature = "kitty")]
 mod mode;
-#[cfg(feature = "kitty")]
 pub use mode::Mode;
+
+/// Red, green and blue channels in sRGB byte order.
+pub type Rgb = [u8; 3];
+
 #[cfg(test)]
 mod tests;
 
@@ -116,6 +118,17 @@ impl Hash for Image {
 }
 
 impl Image {
+    /// Width and height of the source in pixels, before terminal scaling.
+    pub fn size(&self) -> [u32; 2] {
+        [self.width, self.height]
+    }
+
+    /// Borrow row-major RGB pixels, starting at the top left.
+    /// Use `pixels().as_flattened()` to read the packed bytes.
+    pub fn pixels(&self) -> &[Rgb] {
+        self.pixels.as_chunks::<3>().0
+    }
+
     fn byte_len(width: u32, height: u32) -> Option<usize> {
         let len = (width as usize)
             .checked_mul(height as usize)?
@@ -153,7 +166,7 @@ impl Image {
     pub fn from_fn(
         width: u32,
         height: u32,
-        mut pixel: impl FnMut(u32, u32) -> [u8; 3],
+        mut pixel: impl FnMut(u32, u32) -> Rgb,
     ) -> Option<Self> {
         let mut pixels = Vec::new();
         pixels
