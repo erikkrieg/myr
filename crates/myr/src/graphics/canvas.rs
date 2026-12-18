@@ -102,11 +102,8 @@ impl Canvas {
 
     /// Finish the frame for use with [`super::Graphic`].
     pub fn into_image(self) -> Image {
-        Image {
-            width: self.width,
-            height: self.height,
-            pixels: self.pixels.into_flattened().into(),
-        }
+        Image::rgb(self.width, self.height, self.pixels.into_flattened())
+            .expect("a canvas contains exactly one RGB triplet per pixel")
     }
 }
 

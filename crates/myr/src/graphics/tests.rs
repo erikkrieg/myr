@@ -21,8 +21,22 @@ fn procedural_pixels_are_sampled_once_per_coordinate_in_row_order() {
     .unwrap();
     assert_eq!(visits, [(0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1)]);
     let expected = vec![0, 0, 42, 1, 0, 42, 2, 0, 42, 0, 1, 42, 1, 1, 42, 2, 1, 42];
-    assert_eq!(image.pixels.as_ref(), expected);
+    assert_eq!(image.pixels.as_slice(), expected);
     assert!(Some(image) == Image::rgb(3, 2, expected));
+}
+
+#[test]
+fn shared_and_recreated_images_have_the_same_key_but_collisions_still_compare_pixels() {
+    let image = Image::rgb(2, 1, vec![1; 6]).unwrap();
+    let duplicate = Image::from_fn(2, 1, |_, _| [1; 3]).unwrap();
+    let mut different = Image::rgb(2, 1, vec![2; 6]).unwrap();
+    different.fingerprint = image.fingerprint;
+    let reshaped = Image::rgb(1, 2, vec![1; 6]).unwrap();
+    let mut keys = std::collections::HashSet::from([image.clone()]);
+    assert!(!keys.insert(image));
+    assert!(!keys.insert(duplicate));
+    assert!(keys.insert(different));
+    assert!(keys.insert(reshaped));
 }
 
 #[test]

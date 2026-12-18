@@ -4,7 +4,10 @@
 //! images in a compatible terminal. Configured apps can set `app { graphics: 'kitty' }`.
 
 use ratatui::{buffer::Buffer, layout::Rect, widgets::Widget};
-use std::sync::Arc;
+use std::{
+    hash::{DefaultHasher, Hash, Hasher},
+    sync::Arc,
+};
 
 #[cfg(feature = "draw-2d")]
 mod canvas;
@@ -94,11 +97,22 @@ fn queue(_: Rect, _: &Buffer, _: impl FnOnce() -> Option<Image>) {}
 ///
 /// Use [`Graphic`] for a text fallback. To provide custom fallback drawing,
 /// draw the text first, then render `&Image` in the same cells.
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Image {
     width: u32,
     height: u32,
-    pixels: Arc<[u8]>,
+    fingerprint: u64,
+    pixels: Arc<Vec<u8>>,
+}
+
+impl Hash for Image {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        // A frame looks up each immutable image several times. Equality still
+        // checks the complete pixels when two fingerprints match.
+        self.width.hash(state);
+        self.height.hash(state);
+        self.fingerprint.hash(state);
+    }
 }
 
 impl Image {
@@ -112,10 +126,16 @@ impl Image {
     /// Create a tightly packed, row-major RGB8 image, starting at the top left.
     /// Returns `None` for zero dimensions, overflow, or the wrong byte count.
     pub fn rgb(width: u32, height: u32, pixels: Vec<u8>) -> Option<Self> {
-        (Self::byte_len(width, height)? == pixels.len()).then(|| Self {
+        if Self::byte_len(width, height)? != pixels.len() {
+            return None;
+        }
+        let mut hasher = DefaultHasher::new();
+        pixels.hash(&mut hasher);
+        Some(Self {
             width,
             height,
-            pixels: pixels.into(),
+            fingerprint: hasher.finish(),
+            pixels: Arc::new(pixels),
         })
     }
 
