@@ -85,6 +85,59 @@ fn setup(_: &Location, _: &ResolvedScreen) -> Result<ScreenSetup, String> {
     ))
 }
 #[test]
+fn refreshing_visits_checks_forward_history_before_changing_the_current_screen() {
+    let mut router = Router::new(Location(0), &Catalog).unwrap();
+    let config = configuration(true);
+    let mut session = ScreenSession::new(&router, &config, setup).unwrap();
+    let host = PaneHost::default();
+    session
+        .visit(&mut router, Location(1), &Catalog, &config, &host, setup)
+        .unwrap();
+    session
+        .navigate(
+            &mut router,
+            ScreenNavigation::Back,
+            &Catalog,
+            &config,
+            &host,
+            setup,
+        )
+        .unwrap();
+    session.focus.focus(PaneId("details"));
+    let reduced = configuration(false);
+    let error = session
+        .refresh_visits(&mut router, &reduced, setup, |_, screen| {
+            if screen.name() == "reader" {
+                return Err(Error::new(
+                    screen.layout_source(),
+                    "Cannot apply reader settings",
+                ));
+            }
+            Ok(|state: &mut String| state.clear())
+        })
+        .unwrap_err();
+    assert!(error.contains("Cannot apply reader settings"));
+    assert_eq!(router.current().state, "draft 0");
+    assert_eq!(session.focus.context().pane, PaneId("details"));
+    assert!(router.can_go_forward());
+
+    session
+        .refresh_visits(&mut router, &reduced, setup, |_, screen| {
+            let suffix = screen.name().to_owned();
+            Ok(move |state: &mut String| state.push_str(&suffix))
+        })
+        .unwrap();
+    assert_eq!(session.focus.context().pane, PaneId("body"));
+    assert_eq!(
+        router
+            .history()
+            .map(|v| v.screen.state.as_str())
+            .collect::<Vec<_>>(),
+        ["draft 0library", "draft 1reader"]
+    );
+}
+
+#[test]
 fn screen_visits_restore_focus_and_modes_without_reloading_widgets() {
     let config = configuration(true);
     let mut router = Router::new(Location(0), &Catalog).unwrap();
@@ -248,7 +301,7 @@ fn navigation_requires_the_host_to_finish_its_floating_task() {
             .is_err()
     );
     assert_eq!(router.current().route(), &Location(0));
-    assert_eq!(session.visit, router.current_id());
+    assert_eq!(session.visit, Some(router.current_id()));
     assert!(host.navigate(&mut session.focus, Action::Escape));
 }
 

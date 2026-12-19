@@ -10,7 +10,7 @@ Enable `layout-config` to read `.myr` documents through `myr`.
 | Feature on `myr` | Public entry points |
 | --- | --- |
 | Default (empty) | `Widget`, `PaneHost`, `InputDispatcher`, forms, tables, `event`, `terminal::Program`, `terminal::Application`, `terminal::run`, `terminal::window_size`, `graphics::Graphic`, `graphics::Image`, `graphics::Rgb`, `graphics::Mode`, `ScreenSession`, `SettingsContract::new` |
-| `layout-config` | `terminal::ConfiguredApplication`, `terminal::AppSession`, `layout::PaneControls`, `layout::parse`, Serde decoders, `ConfigSession` (including `graphics` and `set_graphics`), `Application::configuration`, `ConfigRuntime`, scoped editing and catalog export |
+| `layout-config` | `terminal::ConfiguredApplication`, `terminal::AppSession`, `terminal::Reloadable`, `layout::PaneControls`, `layout::parse`, Serde decoders, `ConfigSession` (including `graphics` and `set_graphics`), `Application::configuration`, `ConfigRuntime`, scoped editing and catalog export |
 | `derive` | `#[derive(myr::Widget)]` delegates to one field marked `#[widget]` |
 | `json5` | `json5::highlight` and `json5::semantic` display even incomplete text |
 | `kitty` | The runner presents images on compatible terminals. See [display preferences](../ui-styling.md#optional-kitty-graphics). |
@@ -86,7 +86,9 @@ See [application controls](interaction.md#application-controls) for overrides.
 For [configured screens](../recipes/input-routing.md#use-the-configured-defaults),
 implement `terminal::ConfiguredApplication`. Myr supplies `terminal::Application`
 for that type. Use `AppSession::controls` for a single screen or
-`AppSession::visit` for a routed screen.
+`AppSession::visit` with a `ScreenSession` for either layout.
+[Reloadable](../recipes/configuration.md#reload-a-configured-application) coordinates validation,
+input deferral and publication.
 
 Implement `terminal::Application` directly for a host that needs raw events or
 its own input protocol. `InputDispatcher::default()`
@@ -131,7 +133,7 @@ public API diff for the default build and the features you enable.
 
 | Surface | What counts as a compatibility change |
 | --- | --- |
-| Traits | Required methods and tighter bounds affect implementors of `Widget`, `terminal::Program`, `terminal::ConfiguredApplication`, `terminal::Application`, `screen::Route`, `screen::ScreenCatalog` and `text::TextLine`. |
+| Traits | Required methods and tighter bounds affect implementors of `Widget`, `terminal::Program`, `terminal::ConfiguredApplication`, `terminal::Reloadable`, `terminal::Application`, `screen::Route`, `screen::ScreenCatalog` and `text::TextLine`. |
 | Enums and structs | New variants break exhaustive matches on `Action`, `Mode`, `widget::Event`, `Outcome`, `InputResult` or `layout::Value`. Required fields break struct literals. |
 | Identifiers | Preserve documented command names, aliases, settings and emitted `Action::Custom` tokens such as `"submit"`. Labels and error prose can change. |
 | Cargo and derive | Existing feature combinations, default exports, derive paths and helper attributes must keep compiling. |

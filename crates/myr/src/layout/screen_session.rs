@@ -50,9 +50,9 @@ pub enum ScreenNavigation<R> {
     Jump(HistoryEntryId),
 }
 
-/// Optional configured UI state for an app-owned router. Widgets and data stay in
-/// the router's application state. Focus is saved per visit, never per screen name.
-/// Use `navigate` for history changes and `refresh` before publishing a configuration.
+/// Configuration, focus and bindings for one screen or an app-owned router.
+/// Use [`Self::standalone`] without history or [`Self::new`] for routed visits.
+/// Widgets and data stay in the app. Focus is saved per visit.
 pub struct ScreenSession {
     /// The current visit's resolved layout and pane settings.
     pub screen: ResolvedScreen,
@@ -62,7 +62,7 @@ pub struct ScreenSession {
     pub input: InputDispatcher,
     /// Actions supplied by the host for the current visit.
     pub actions: ActionCatalog,
-    visit: HistoryEntryId,
+    visit: Option<HistoryEntryId>,
     saved_focus: BTreeMap<HistoryEntryId, Focus>,
 }
 struct Prepared {
@@ -79,29 +79,44 @@ impl Prepared {
     ) -> Result<Self, String> {
         let screen = config
             .screen(route.screen_id().0)
-            .ok_or_else(|| format!("Missing configured screen: {}", route.screen_id().0))?
-            .clone();
-        let setup = setup(route, &screen)?;
+            .ok_or_else(|| format!("Missing configured screen: {}", route.screen_id().0))?;
+        Self::for_screen(screen, previous, setup(route, screen)?)
+    }
+
+    fn for_screen(
+        screen: &ResolvedScreen,
+        previous: Option<&Focus>,
+        setup: ScreenSetup,
+    ) -> Result<Self, String> {
         let targets = screen.layout().panes();
-        let mut focus = if let Some(previous) = previous {
-            previous.clone()
+        let focus = if let Some(previous) = previous {
+            let mut focus = previous.clone();
+            focus.replace_targets(targets)?;
+            focus
         } else {
             let first = setup
                 .initial_focus
-                .filter(|id| targets.iter().any(|t| t.id == *id))
-                .or_else(|| targets.first().map(|t| t.id))
+                .filter(|id| targets.iter().any(|t| t.id == *id && t.focusable))
+                .or_else(|| targets.iter().find(|t| t.focusable).map(|t| t.id))
                 .ok_or("Screen needs a pane")?;
-            Focus::new(targets.clone(), first)?
+            Focus::new(targets, first)?
         };
-        focus.replace_targets(targets)?;
         Ok(Self {
-            screen,
+            screen: screen.clone(),
             focus,
             setup,
         })
     }
 }
 impl ScreenSession {
+    /// Initialize a screen without a router. Fails if there is no focusable pane.
+    pub fn standalone(screen: &ResolvedScreen, setup: ScreenSetup) -> Result<Self, String> {
+        Ok(Self::start(
+            Prepared::for_screen(screen, None, setup)?,
+            None,
+        ))
+    }
+
     /// Prepare the router's current visit without changing history. `setup` receives
     /// the current route and its resolved screen to supply actions, bindings, and focus.
     /// Returns an error if the screen is missing, setup fails, or focus cannot be initialized.
@@ -111,14 +126,18 @@ impl ScreenSession {
         setup: impl FnOnce(&R, &ResolvedScreen) -> Result<ScreenSetup, String>,
     ) -> Result<Self, String> {
         let prepared = Prepared::new(router.current().route(), config, None, setup)?;
-        Ok(Self {
+        Ok(Self::start(prepared, Some(router.current_id())))
+    }
+
+    fn start(prepared: Prepared, visit: Option<HistoryEntryId>) -> Self {
+        Self {
             screen: prepared.screen,
             focus: prepared.focus,
             input: InputDispatcher::new(prepared.setup.keymap),
             actions: prepared.setup.actions,
-            visit: router.current_id(),
+            visit,
             saved_focus: BTreeMap::new(),
-        })
+        }
     }
     fn check_navigation(&self, host: &PaneHost<()>) -> Result<(), String> {
         if host.floating().is_some() {
@@ -208,7 +227,7 @@ impl ScreenSession {
         config: &Configuration,
         setup: impl FnOnce(&R, &ResolvedScreen) -> Result<ScreenSetup, String>,
     ) -> Result<(), String> {
-        let focus = if self.visit == router.current_id() {
+        let focus = if self.visit == Some(router.current_id()) {
             Some(&self.focus)
         } else {
             self.saved_focus.get(&router.current_id())
@@ -217,13 +236,64 @@ impl ScreenSession {
         self.activate(router, prepared);
         Ok(())
     }
+
+    /// Prepare settings for every retained visit, including forward history,
+    /// before changing any of them. Return an infallible update per visit.
+    /// A missing screen, rejected setting or failed setup leaves the session
+    /// and all visits intact. Publish only after this succeeds.
+    pub fn refresh_visits<R: Route, S, F: FnOnce(&mut S)>(
+        &mut self,
+        router: &mut Router<R, S>,
+        config: &Configuration,
+        setup: impl FnOnce(&R, &ResolvedScreen) -> Result<ScreenSetup, String>,
+        mut prepare: impl FnMut(&S, &ResolvedScreen) -> Result<F, super::Error>,
+    ) -> Result<(), String> {
+        let updates = router
+            .history()
+            .map(|visit| {
+                let name = visit.screen.route().screen_id().0;
+                let screen = config
+                    .screen(name)
+                    .ok_or_else(|| format!("Missing configured screen: {name}"))?;
+                prepare(&visit.screen.state, screen).map_err(|error| error.to_string())
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        self.refresh(router, config, setup)?;
+        for (visit, update) in router.screens_mut().zip(updates) {
+            update(&mut visit.state);
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "layout-config")]
+    pub(crate) fn refresh_screen(
+        &mut self,
+        config: &Configuration,
+        setup: impl FnOnce(&ResolvedScreen) -> Result<ScreenSetup, String>,
+        configure: impl FnOnce(&ResolvedScreen) -> Result<(), super::Error>,
+    ) -> Result<(), String> {
+        let name = self.screen.name();
+        let screen = config
+            .screen(name)
+            .ok_or_else(|| format!("Missing configured screen: {name}"))?;
+        let prepared = Prepared::for_screen(screen, Some(&self.focus), setup(screen)?)?;
+        configure(screen).map_err(|error| error.to_string())?;
+        self.install(prepared);
+        Ok(())
+    }
+
     fn activate<R: Route, S>(&mut self, router: &Router<R, S>, prepared: Prepared) {
-        if self.visit != router.current_id() {
-            self.saved_focus.insert(self.visit, self.focus.clone());
+        if let Some(previous) = self.visit
+            && previous != router.current_id()
+        {
+            self.saved_focus.insert(previous, self.focus.clone());
         }
         let retained: BTreeSet<_> = router.history().map(|e| e.id).collect();
         self.saved_focus.retain(|id, _| retained.contains(id));
-        self.visit = router.current_id();
+        self.visit = Some(router.current_id());
+        self.install(prepared);
+    }
+    fn install(&mut self, prepared: Prepared) {
         self.screen = prepared.screen;
         self.focus = prepared.focus;
         self.actions = prepared.setup.actions;

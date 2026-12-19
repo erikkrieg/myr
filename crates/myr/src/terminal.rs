@@ -32,6 +32,10 @@ pub use crossterm::terminal::{WindowSize, window_size};
 mod configured;
 #[cfg(feature = "layout-config")]
 pub use configured::{AppSession, ConfiguredApplication};
+#[cfg(feature = "layout-config")]
+mod reload;
+#[cfg(feature = "layout-config")]
+pub use reload::Reloadable;
 #[cfg(feature = "kitty")]
 mod output;
 mod panic;

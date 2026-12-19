@@ -1,17 +1,36 @@
 use super::*;
-use crate::terminal::{AppSession, ConfiguredApplication};
+use crate::{
+    focus::NavigationKeys,
+    layout::{Configuration, Options, ScreenSession, ScreenSetup, WidgetSettings},
+    terminal::{AppSession, ConfiguredApplication, Reloadable},
+};
 
 struct Demo {
     ui: AppSession,
-    screen: ResolvedScreen,
-    focus: Focus,
-    input: InputDispatcher,
-    actions: ActionCatalog,
+    state: ScreenSession,
     widgets: Widgets,
     message: Option<(PaneId, usize)>,
     action: Option<(Action, usize)>,
     invocation: Option<(Action, String)>,
     error: Option<String>,
+}
+
+fn demo_keys() -> Keymap {
+    Keymap::default()
+        .with_defaults([DefaultBindings::Common, DefaultBindings::PaneNavigation])
+        .unwrap()
+}
+
+impl Reloadable for Demo {
+    fn reconfigure(&mut self, candidate: &Configuration) -> Result<(), String> {
+        let actions = self.state.actions.clone();
+        self.ui.reload_screen(
+            &mut self.state,
+            candidate,
+            |_, _| Ok(ScreenSetup::new(actions, demo_keys())),
+            &mut self.widgets,
+        )
+    }
 }
 
 impl Demo {
@@ -21,10 +40,11 @@ impl Demo {
         ui.host = app.host;
         let mut demo = Self {
             ui,
-            screen: app.screen,
-            focus: app.focus,
-            input: app.dispatcher,
-            actions: app.actions,
+            state: ScreenSession::standalone(
+                &app.screen,
+                ScreenSetup::new(app.actions, demo_keys()).focus(LIST),
+            )
+            .unwrap(),
             widgets: app.widgets,
             message: None,
             action: None,
@@ -44,22 +64,17 @@ impl ConfiguredApplication for Demo {
     }
 
     fn controls(&mut self) -> PaneControls<'_, impl PaneWidgets<Message = Self::Message>> {
-        self.ui.controls(
-            &self.screen,
-            &mut self.focus,
-            &mut self.input,
-            &self.actions,
-            "Home",
-            &mut self.widgets,
-        )
+        self.ui.visit(&mut self.state, "Home", &mut self.widgets)
     }
 
     fn render(&mut self, frame: &mut Frame) {
         assert_eq!(self.ui.size(), frame.area().as_size());
-        let panes =
-            self.ui
-                .host
-                .prepare(&self.screen, self.ui.size(), frame.area(), &mut self.focus);
+        let panes = self.ui.host.prepare(
+            &self.state.screen,
+            self.ui.size(),
+            frame.area(),
+            &mut self.state.focus,
+        );
         assert_eq!(panes.fixed_targets().len(), 2);
     }
 
@@ -97,7 +112,7 @@ fn runner_uses_session_theme_size_and_mode_aware_quit() {
     terminal::dispatch(&mut demo, quit.clone());
     assert!(!demo.finished());
     demo.widgets.list.text = false;
-    demo.focus.set_mode(Mode::Normal);
+    demo.state.focus.set_mode(Mode::Normal);
     assert!(terminal::dispatch(&mut demo, quit));
     assert!(demo.finished());
 
@@ -158,12 +173,80 @@ fn editor_and_pointer_completions_return_to_the_origin() {
     demo.focus_pane(PREVIEW);
     demo.editor_finished(Err(std::io::Error::other("cancelled")));
     assert_eq!(demo.message, Some((LIST, 42)));
-    assert!(demo.input.editor_owner().is_none());
+    assert!(demo.state.input.editor_owner().is_none());
     assert!(demo.pointer_cancelled(LIST, MouseButton::Left));
     assert_eq!(demo.message, Some((LIST, 17)));
     assert_eq!(demo.controls().active(), PREVIEW);
     demo.focus_pane(HELP);
     assert!(demo.take_editor_request().is_none());
+}
+
+#[test]
+fn editing_defers_publication_but_reports_config_errors_immediately() {
+    let mut demo = Demo::new();
+    demo.widgets.list.text = true;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("invalid.myr");
+    std::fs::write(&path, "screen home [missing]").unwrap();
+    demo.ui.runtime = ConfigRuntime::load(App::definition(), Some(path), None, true).unwrap();
+    assert!(demo.poll_config());
+    assert!(demo.error.as_ref().unwrap().contains("invalid.myr"));
+
+    demo.ui.runtime = ConfigRuntime::load(App::definition(), None, None, true).unwrap();
+    demo.ui.runtime.navigation_command("escapeEnter").unwrap();
+    assert!(!demo.poll_config());
+    assert_eq!(
+        demo.ui.runtime.configuration().app().navigation_keys.value,
+        NavigationKeys::ShiftHjkl
+    );
+    assert_eq!(demo.widgets.list.configured, 0);
+
+    demo.widgets.list.text = false;
+    demo.state.focus.set_mode(Mode::Normal);
+    assert!(demo.poll_config());
+    assert!(demo.error.is_none());
+    assert_eq!(
+        demo.ui.runtime.configuration().app().navigation_keys.value,
+        NavigationKeys::EscapeEnter
+    );
+    assert_eq!(demo.widgets.list.configured, 1);
+    assert_eq!(demo.widgets.draft.configured, 1);
+    assert!(!demo.poll_config());
+}
+
+#[test]
+fn rejected_widget_settings_preserve_capture_and_published_state() {
+    let mut demo = Demo::new();
+    demo.widgets.list.capture = true;
+    assert!(demo.input(press(10, MouseButton::Left)));
+    let before = demo.theme();
+    let mut def = App::definition();
+    let mut specs = def.panes.iter().cloned().collect::<Vec<_>>();
+    specs.iter_mut().find(|p| p.id == PREVIEW).unwrap().widget =
+        WidgetSettings::open(Options::default());
+    def.panes = PaneCatalog::new(specs).unwrap();
+    let changes = parse("change.myr", "app {theme:'paper'}\nscreen home [preview]").unwrap();
+    let bad = def.resolve(&changes.overrides).unwrap();
+    assert!(
+        demo.apply_config(bad)
+            .unwrap_err()
+            .contains("different Rust type")
+    );
+    assert_eq!(
+        demo.state.input.captured_pointer(),
+        Some((LIST, MouseButton::Left))
+    );
+    assert_eq!(demo.widgets.list.configured, 0);
+    assert_eq!(demo.widgets.draft.configured, 0);
+    assert_eq!(demo.controls().active(), LIST);
+    assert_eq!(demo.theme(), before);
+    let accepted = App::definition().resolve(&changes.overrides).unwrap();
+    demo.apply_config(accepted).unwrap();
+    assert!(demo.state.input.captured_pointer().is_none());
+    assert_eq!(demo.message, Some((LIST, 17)));
+    assert_eq!(demo.controls().active(), PREVIEW);
+    assert_ne!(demo.theme(), before);
+    assert_eq!(demo.widgets.list.configured, 1);
 }
 
 struct Guarded(Demo);
@@ -199,7 +282,7 @@ impl ConfiguredApplication for Guarded {
         if self.0.error.is_none() {
             return;
         }
-        self.0.screen = self
+        self.0.state.screen = self
             .0
             .ui
             .runtime
@@ -220,7 +303,7 @@ fn rejected_and_redirected_presses_stop_even_when_the_new_screen_reuses_the_pane
     assert!(!app.finished());
     assert_eq!(app.0.error.as_deref(), Some("Save first"));
     assert!(app.input(press(74, MouseButton::Left)));
-    assert_eq!(app.0.screen.name(), "other");
+    assert_eq!(app.0.state.screen.name(), "other");
     assert_eq!(app.controls().active(), PREVIEW);
     assert!(app.0.widgets.list.presses.is_empty());
     assert!(app.0.widgets.preview.presses.is_empty());

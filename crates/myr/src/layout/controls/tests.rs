@@ -35,13 +35,20 @@ struct Probe {
     owns_commands: bool,
     text: bool,
     edit: bool,
+    capture: bool,
+    configured: usize,
 }
 
 impl Widget for Probe {
     type Message = usize;
     type Settings = ();
     fn render(&mut self, _: &mut Frame, _: View) {}
-    fn configure(&mut self, _: &()) {}
+    fn configure(&mut self, _: &()) {
+        self.configured += 1;
+    }
+    fn captures_pointer(&self, button: MouseButton) -> bool {
+        self.capture && button == MouseButton::Left
+    }
     fn context(&self, pane: PaneId) -> Option<Context> {
         self.text.then_some(Context {
             pane,
@@ -111,7 +118,7 @@ struct App {
 }
 
 impl App {
-    fn new() -> Self {
+    fn definition() -> crate::layout::ApplicationDefinition {
         let mut specs = [LIST, PREVIEW, DRAFT]
             .map(|id| PaneSpec {
                 name: id.0.to_owned().into(),
@@ -126,14 +133,17 @@ impl App {
             HelpPane::spec("help", HELP),
             CommandDialog::<()>::spec("commands", COMMANDS),
         ]);
-        let definition = parse(
+        parse(
             "test.myr",
             "screen home { floating: ['draft','help','commands'] } [list preview] cols < 60 [list]\nscreen other [list preview]",
         )
         .unwrap()
         .application(&PaneCatalog::new(specs).unwrap())
-        .unwrap();
-        let runtime = ConfigRuntime::load(definition, None, None, true).unwrap();
+        .unwrap()
+    }
+
+    fn new() -> Self {
+        let runtime = ConfigRuntime::load(Self::definition(), None, None, true).unwrap();
         let screen = runtime.configuration().screen("home").unwrap().clone();
         let mut focus = Focus::new(screen.layout().panes(), LIST).unwrap();
         let mut host = PaneHost::default();

@@ -12,6 +12,8 @@
 - [Resolve before rendering](#resolve-before-rendering)
 - [Route user-defined screens](#route-user-defined-screens)
 - [Coordinate the config lifecycle](#coordinate-the-config-lifecycle)
+  - [Reload a configured application](#reload-a-configured-application)
+  - [Manage updates yourself](#manage-updates-yourself)
 - [Reload without losing a draft](#reload-without-losing-a-draft)
 - [Place utility panes](#place-utility-panes)
 - [Validate without starting the TUI](#validate-without-starting-the-tui)
@@ -284,6 +286,47 @@ let mut config = ConfigRuntime::load(
 )?;
 // Report config.take_error() if startup used defaults after an invalid user file.
 ```
+
+### Reload a configured application
+
+For [configured panes](input-routing.md#use-the-configured-defaults), keep a
+`ScreenSession` and implement `terminal::Reloadable`. For one screen, start
+with `ScreenSession::standalone(screen, setup)?`. Use
+`ui.configure_widgets(&screens.screen, &mut widgets)?` once at startup.
+Pass the same selector to `ui.visit` for input and to `reload_screen` below.
+
+```rust,ignore
+use myr::{layout::Configuration, terminal::Reloadable};
+
+impl Reloadable for App {
+    fn reconfigure(&mut self, candidate: &Configuration) -> Result<(), String> {
+        self.ui.reload_screen(
+            &mut self.screens, candidate, screen_setup, &mut self.widgets,
+        )
+    }
+}
+```
+
+*Implementation fragment. The app supplies its widgets and a `screen_setup`
+function that takes the resolved screen and whether a config path is available.
+It returns `Result<ScreenSetup, String>`.*
+
+Call `self.poll_config()` on every `on_tick`, even when other work already
+needs a redraw. Combine the two results with `|`. The method reports errors
+through `set_error` immediately. Valid changes wait for text input and theme
+preview to finish. Myr checks the layout, focus, bindings and registered
+widgets, including closed floats. Keep the same widget type for each pane
+during validation and application.
+
+Check domain constraints first. Make `reload_screen` the last fallible step
+before applying prepared changes to your model. With a router, use
+`screens.refresh_visits(&mut router, candidate, setup, prepare)?` instead.
+For each retained visit, `prepare` takes its state and resolved screen and
+returns an infallible closure to update that same state. A rejection leaves
+the old configuration active. After success Myr ends any captured pointer
+gesture and publishes the candidate. Retain the gesture owner through this step.
+
+### Manage updates yourself
 
 At each tick, call `config.poll(ready)` even while typing. Errors arrive immediately;
 valid candidates wait until `ready` and the theme preview has closed. Choose `ready`
