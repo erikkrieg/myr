@@ -33,7 +33,7 @@ impl<W> PaneHost<W> {
             .map_or(screen, |pane| &mut pane.focus)
     }
     /// Focus an in-grid pane or give an omitted/configured float its own focus scope.
-    /// Unknown IDs leave the current presentation untouched.
+    /// Unknown and unavailable IDs leave the current presentation untouched.
     pub fn open(
         &mut self,
         id: PaneId,
@@ -41,6 +41,9 @@ impl<W> PaneHost<W> {
         terminal: Size,
         screen: &mut Focus,
     ) -> bool {
+        if !screen.is_available(id) {
+            return false;
+        }
         let Some(pane) = layout
             .availability(terminal)
             .into_iter()
@@ -88,7 +91,7 @@ impl<W> PaneHost<W> {
         true
     }
     /// Application modals stay open until closed. A layout float also closes if a
-    /// reload removes it or makes it passive.
+    /// reload removes it, makes it passive or the screen marks it unavailable.
     /// If it becomes a grid member, that slot stays vacant to avoid a second rendering.
     /// Keep the screen's geometry current so closing restores a visible focus target.
     pub fn arrange(
@@ -99,13 +102,15 @@ impl<W> PaneHost<W> {
         screen: &mut Focus,
     ) -> Result<Vec<Target>, ArrangeError> {
         if self.floating.as_ref().is_some_and(|pane| {
-            pane.follows_layout && !layout.is_focusable(pane.focus.context().pane)
+            let id = pane.focus.context().pane;
+            pane.follows_layout && (!layout.is_focusable(id) || !screen.is_available(id))
         }) {
             self.close(screen);
         }
         screen.clear_areas();
         let mut targets = layout.select(terminal).targets(area)?;
-        targets.retain(|target| Some(target.id) != self.floating());
+        targets
+            .retain(|target| Some(target.id) != self.floating() && screen.is_available(target.id));
         for target in &targets {
             screen.set_area(target.id, target.area);
         }

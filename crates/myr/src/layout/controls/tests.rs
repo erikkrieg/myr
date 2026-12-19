@@ -1,0 +1,427 @@
+use super::*;
+use crate::{
+    Widget,
+    actions::ActionDefinition,
+    commands::Command,
+    event::{
+        Event as TerminalEvent, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent,
+        MouseEventKind,
+    },
+    focus::{Kind, Mode},
+    help::HelpPane,
+    interaction::CommandDialog,
+    keys::{DefaultBindings, Keymap},
+    layout::{PaneCatalog, PaneSpec, parse},
+    pane::PANE_CHOOSER,
+    render::{Frame, Rect, Surface},
+    terminal::{self, Application},
+    widget::{Outcome, View},
+};
+
+const LIST: PaneId = PaneId("list");
+const PREVIEW: PaneId = PaneId("preview");
+const DRAFT: PaneId = PaneId("draft");
+const HELP: PaneId = PaneId("help");
+const COMMANDS: PaneId = PaneId("commands");
+const MARK: Action = Action::Custom("mark");
+const OPEN: Action = Action::Custom("open");
+
+#[derive(Default)]
+struct Probe {
+    presses: Vec<MouseButton>,
+    marks: usize,
+    owns_commands: bool,
+}
+
+impl Widget for Probe {
+    type Message = usize;
+    type Settings = ();
+    fn render(&mut self, _: &mut Frame, _: View) {}
+    fn configure(&mut self, _: &()) {}
+    fn event(&mut self, event: Event, _: Instant) -> Outcome<usize> {
+        match event {
+            Event::Action(Action::Commands, _) if self.owns_commands => Outcome::Handled,
+            Event::Mouse(mouse) => {
+                if let MouseEventKind::Down(button) = mouse.kind {
+                    self.presses.push(button);
+                }
+                Outcome::Message(self.presses.len())
+            }
+            Event::Action(MARK, count) => {
+                self.marks += count;
+                Outcome::Message(self.marks)
+            }
+            _ => Outcome::Ignored,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Widgets {
+    list: Probe,
+    preview: Probe,
+    draft: Probe,
+}
+impl PaneWidgets for Widgets {
+    type Message = (PaneId, usize);
+    fn select(&mut self, id: PaneId) -> WidgetRef<'_, Self::Message> {
+        let widget = match id {
+            LIST => &mut self.list,
+            PREVIEW => &mut self.preview,
+            DRAFT => &mut self.draft,
+            _ => panic!("Unexpected app selector for {id:?}"),
+        };
+        WidgetRef::new(widget, move |count| (id, count))
+    }
+    fn filter_actions(&self, context: Context, actions: &mut ActionCatalog) {
+        if context.pane == PREVIEW {
+            actions.entries.retain(|entry| entry.action != OPEN);
+        }
+    }
+}
+
+struct App {
+    runtime: ConfigRuntime,
+    screen: ResolvedScreen,
+    host: PaneHost,
+    focus: Focus,
+    dispatcher: InputDispatcher,
+    actions: ActionCatalog,
+    utilities: UtilityPanes,
+    widgets: Widgets,
+}
+
+impl App {
+    fn new() -> Self {
+        let mut specs = [LIST, PREVIEW, DRAFT]
+            .map(|id| PaneSpec {
+                name: id.0.to_owned().into(),
+                id,
+                kind: Kind::Display,
+                minimum: Size::new(1, 1),
+                widget: Default::default(),
+                defaults: Default::default(),
+            })
+            .to_vec();
+        specs.extend([
+            HelpPane::spec("help", HELP),
+            CommandDialog::<()>::spec("commands", COMMANDS),
+        ]);
+        let definition = parse(
+            "test.myr",
+            "screen home { floating: ['draft','help','commands'] } [list preview] cols < 60 [list]",
+        )
+        .unwrap()
+        .application(&PaneCatalog::new(specs).unwrap())
+        .unwrap();
+        let runtime = ConfigRuntime::load(definition, None, None, true).unwrap();
+        let screen = runtime.configuration().screen("home").unwrap().clone();
+        let mut focus = Focus::new(screen.layout().panes(), LIST).unwrap();
+        let mut host = PaneHost::default();
+        let frame = host.prepare(
+            &screen,
+            Size::new(100, 30),
+            Rect::new(0, 0, 100, 30),
+            &mut focus,
+        );
+        assert_eq!(frame.fixed_targets().len(), 2);
+        let actions = ActionCatalog::new(vec![
+            Command::new("mark", "Mark item", MARK).into(),
+            Command::new("open", "Open path", OPEN)
+                .with_arguments()
+                .into(),
+            ActionDefinition::new(Action::FocusPane(DRAFT), "Draft").command("draft"),
+        ]);
+        let keymap = Keymap::default()
+            .with_defaults([DefaultBindings::Common, DefaultBindings::PaneNavigation])
+            .unwrap();
+        let utilities = UtilityPanes::new(HELP, COMMANDS, LIST, runtime.session().theme()).unwrap();
+        Self {
+            runtime,
+            screen,
+            host,
+            focus,
+            actions,
+            utilities,
+            dispatcher: InputDispatcher::new(keymap),
+            widgets: Widgets::default(),
+        }
+    }
+
+    fn controls(&mut self) -> PaneControls<'_, &mut Widgets> {
+        PaneControls {
+            runtime: &mut self.runtime,
+            screen: &self.screen,
+            host: &mut self.host,
+            focus: &mut self.focus,
+            input: &mut self.dispatcher,
+            terminal: Size::new(100, 30),
+            actions: &self.actions,
+            scopes: ["Content", "Home", "App"],
+            utilities: &mut self.utilities,
+            widgets: &mut self.widgets,
+        }
+    }
+
+    fn send(&mut self, event: Event) -> PaneResult<(PaneId, usize)> {
+        self.controls().event(event, Instant::now()).unwrap()
+    }
+
+    fn command(&mut self, text: &str) -> PaneResult<(PaneId, usize)> {
+        assert!(self.controls().action(Action::Commands).unwrap());
+        self.send(Event::Paste(text.to_owned()));
+        self.send(Event::Key(KeyCode::Enter.into()))
+    }
+}
+
+impl Application for App {
+    fn configuration(&mut self) -> Option<ConfigView<'_>> {
+        Some(self.controls().configuration())
+    }
+    fn finished(&self) -> bool {
+        false
+    }
+    fn draw(&mut self, frame: &mut Frame) {
+        let panes = self.host.prepare(
+            &self.screen,
+            frame.area().as_size(),
+            frame.area(),
+            &mut self.focus,
+        );
+        panes.draw(frame, self.theme(), true, |f, pane| {
+            self.runtime.session_mut().draw_pane(
+                f,
+                pane.id,
+                self.screen.pane(pane.id).unwrap(),
+                pane.presentation,
+            );
+        });
+    }
+}
+
+fn press(column: u16, button: MouseButton) -> Event {
+    Event::Mouse(MouseEvent {
+        kind: MouseEventKind::Down(button),
+        column,
+        row: 3,
+        modifiers: KeyModifiers::NONE,
+    })
+}
+
+#[test]
+fn clicks_enter_the_target_once_and_never_fall_through_a_float() {
+    let mut app = App::new();
+    app.focus.set_mode(Mode::Pane);
+    assert_eq!(
+        app.send(press(73, MouseButton::Right)),
+        PaneResult::Message((PREVIEW, 1))
+    );
+    assert_eq!(app.controls().context().mode, Mode::Normal);
+    assert_eq!(
+        app.send(press(3, MouseButton::Middle)),
+        PaneResult::Message((LIST, 1))
+    );
+    assert!(app.controls().open(DRAFT).unwrap());
+    assert_eq!(app.send(press(73, MouseButton::Left)), PaneResult::Ignored);
+    assert_eq!(app.widgets.list.presses, [MouseButton::Middle]);
+    assert_eq!(app.widgets.preview.presses, [MouseButton::Right]);
+    assert!(app.widgets.draft.presses.is_empty());
+}
+
+#[test]
+fn widget_command_mode_wins_and_unclaimed_quit_reaches_the_app() {
+    let mut app = App::new();
+    app.widgets.list.owns_commands = true;
+    assert_eq!(
+        app.send(Event::Key(KeyCode::Char(':').into())),
+        PaneResult::Handled
+    );
+    assert_eq!(app.controls().active(), LIST);
+    assert_eq!(
+        app.send(Event::Key(KeyCode::Char('q').into())),
+        PaneResult::Action(Action::QUIT, 1)
+    );
+}
+
+#[test]
+fn stale_hit_area_cannot_open_an_omitted_pane_but_an_explicit_action_can() {
+    let mut app = App::new();
+    let mut controls = app.controls();
+    controls.terminal = Size::new(50, 30);
+    let now = Instant::now();
+    assert_eq!(
+        controls.event(press(71, MouseButton::Left), now).unwrap(),
+        PaneResult::Handled
+    );
+    assert_eq!(controls.active(), LIST);
+    assert!(controls.widgets.preview.presses.is_empty());
+    assert_eq!(
+        controls
+            .event(Event::Action(Action::FocusPane(PREVIEW), 1), now)
+            .unwrap(),
+        PaneResult::Handled
+    );
+    assert_eq!(controls.host.floating(), Some(PREVIEW));
+    assert_eq!(
+        controls
+            .event(Event::Key(KeyCode::Char(':').into()), now)
+            .unwrap(),
+        PaneResult::Handled
+    );
+    assert_eq!(controls.active(), COMMANDS);
+    controls.event(Event::Paste("mark".into()), now).unwrap();
+    assert_eq!(
+        controls
+            .event(Event::Key(KeyCode::Enter.into()), now)
+            .unwrap(),
+        PaneResult::Message((PREVIEW, 1))
+    );
+    assert_eq!(controls.host.floating(), Some(PREVIEW));
+}
+
+#[test]
+fn unavailable_targets_are_skipped_by_clicks_shortcuts_navigation_and_discovery() {
+    let mut app = App::new();
+    app.focus.set_available(PREVIEW, false);
+    app.focus.set_available(DRAFT, false);
+    assert_eq!(app.send(press(64, MouseButton::Left)), PaneResult::Ignored);
+    assert!(!app.controls().action(Action::FocusPane(PREVIEW)).unwrap());
+    assert!(!app.controls().open(DRAFT).unwrap());
+    assert!(!app.host.open(
+        DRAFT,
+        app.screen.layout(),
+        Size::new(100, 30),
+        &mut app.focus
+    ));
+    let right = KeyEvent::new(KeyCode::Char('L'), KeyModifiers::SHIFT);
+    app.send(Event::Key(right));
+    assert!(app.focus.is_focused(LIST));
+    app.send(Event::Action(Action::FocusNext, 1));
+    assert!(app.focus.is_focused(LIST));
+    assert!(app.widgets.list.presses.is_empty() && app.widgets.preview.presses.is_empty());
+    assert!(
+        !app.controls()
+            .refresh()
+            .unwrap()
+            .entries
+            .iter()
+            .any(|item| item.action == Action::FocusPane(DRAFT))
+    );
+    app.focus
+        .replace_targets(app.screen.layout().panes())
+        .unwrap();
+    assert!(!app.controls().open(DRAFT).unwrap());
+    app.focus.set_available(PREVIEW, true);
+    app.host
+        .arrange(
+            app.screen.layout(),
+            Size::new(100, 30),
+            Rect::new(0, 0, 100, 30),
+            &mut app.focus,
+        )
+        .unwrap();
+    app.send(Event::Key(right));
+    assert!(app.focus.is_focused(PREVIEW));
+    app.focus.set_available(PREVIEW, false);
+    assert!(app.focus.is_focused(LIST));
+    app.focus.set_available(DRAFT, true);
+    assert!(app.controls().action(Action::FocusPane(DRAFT)).unwrap());
+    assert_eq!(app.host.floating(), Some(DRAFT));
+}
+
+#[test]
+fn configured_chooser_uses_live_availability_and_returns_to_the_original_pane() {
+    let mut app = App::new();
+    assert!(app.controls().open(PREVIEW).unwrap());
+    app.focus.set_available(DRAFT, false);
+    assert!(app.controls().action(Action::Custom("panes")).unwrap());
+    let mut surface = Surface::new(100, 30);
+    surface.draw(|f| terminal::draw(&mut app, f));
+    assert_eq!(app.controls().active(), PANE_CHOOSER);
+    assert!(surface.text().contains("preview"));
+    assert!(!surface.text().contains("draft"));
+    app.focus.set_available(DRAFT, true);
+    surface.draw(|f| terminal::draw(&mut app, f));
+    assert!(surface.text().contains("draft"));
+    terminal::dispatch(&mut app, TerminalEvent::Key(KeyCode::Esc.into()));
+    assert_eq!(app.controls().active(), PREVIEW);
+}
+
+#[test]
+fn commands_restore_the_origin_before_dispatch_and_keep_arguments_and_counts() {
+    let mut app = App::new();
+    assert!(app.controls().open(DRAFT).unwrap());
+    assert_eq!(
+        app.send(Event::Key(KeyCode::Char('?').into())),
+        PaneResult::Handled
+    );
+    assert_eq!(app.controls().active(), HELP);
+    assert_eq!(app.command("mark"), PaneResult::Message((DRAFT, 1)));
+    assert_eq!(app.host.floating(), Some(DRAFT));
+    assert_eq!(
+        app.send(Event::Action(MARK, 4)),
+        PaneResult::Message((DRAFT, 5))
+    );
+    assert_eq!(
+        app.send(Event::Action(OPEN, 7)),
+        PaneResult::Action(OPEN, 7)
+    );
+    assert_eq!(
+        app.command("open folder with spaces"),
+        PaneResult::Invocation(OPEN, "folder with spaces".into())
+    );
+    assert_eq!(app.controls().active(), DRAFT);
+    assert_eq!(app.widgets.list.marks, 0);
+}
+
+#[test]
+fn cancelled_or_newly_blocked_origins_never_invoke_a_command() {
+    let mut app = App::new();
+    app.controls().open(DRAFT).unwrap();
+    app.controls().open(COMMANDS).unwrap();
+    app.send(Event::Paste("mark".into()));
+    assert_eq!(
+        app.send(Event::Key(KeyCode::Esc.into())),
+        PaneResult::Handled
+    );
+    assert_eq!(app.controls().active(), DRAFT);
+    app.controls().open(COMMANDS).unwrap();
+    app.send(Event::Paste("mark".into()));
+    app.focus.set_available(DRAFT, false);
+    assert_eq!(
+        app.send(Event::Key(KeyCode::Enter.into())),
+        PaneResult::Handled
+    );
+    assert_eq!(app.controls().active(), LIST);
+    assert_eq!((app.widgets.list.marks, app.widgets.draft.marks), (0, 0));
+}
+
+#[test]
+fn framework_commands_and_app_edit_commands_remain_distinct() {
+    let mut app = App::new();
+    assert!(
+        !app.controls()
+            .action(Action::Custom("editDocument"))
+            .unwrap()
+    );
+    assert!(
+        app.controls()
+            .action(Action::Custom("editPaneConfig"))
+            .is_err()
+    );
+    assert_eq!(app.command("navigationKeys hl"), PaneResult::Handled);
+    let update = app.runtime.session_mut().take_update().unwrap();
+    assert_eq!(
+        update.app().navigation_keys.value,
+        crate::focus::NavigationKeys::Hl
+    );
+    app.controls().open(PREVIEW).unwrap();
+    assert!(
+        !app.controls()
+            .refresh()
+            .unwrap()
+            .entries
+            .iter()
+            .any(|item| item.action == OPEN)
+    );
+}

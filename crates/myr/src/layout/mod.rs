@@ -15,6 +15,10 @@
 //! assert_eq!(screen.name.value, "home");
 //! ```
 #[cfg(feature = "layout-config")]
+mod controls;
+#[cfg(feature = "layout-config")]
+pub use controls::{PaneControls, PaneResult, PaneWidgets};
+#[cfg(feature = "layout-config")]
 mod edit;
 #[cfg(feature = "layout-config")]
 pub use edit::{

@@ -40,7 +40,9 @@ impl ConfigView<'_> {
             self.screen.back_to_parent().value,
             self.focus,
         );
-        self.session.chooser.update(self.screen, self.terminal);
+        self.session
+            .chooser
+            .update_available(self.screen, self.terminal, |id| self.focus.is_available(id));
         if self.session.chooser_open_requested {
             let origin = self.host.focus(self.focus).context().pane;
             if origin != PANE_CHOOSER {
@@ -55,12 +57,10 @@ impl ConfigView<'_> {
             self.session.chooser_open_requested = false;
         }
         if self.session.chooser_close_requested {
-            let destination = self
-                .session
-                .chooser_target
-                .take()
-                .or(self.session.chooser_origin.take());
-            if !destination.is_some_and(|id| {
+            let target = self.session.chooser_target.take();
+            let origin = self.session.chooser_origin.take();
+            self.input.reset();
+            if !target.into_iter().chain(origin).any(|id| {
                 self.host
                     .open(id, self.screen.layout(), self.terminal, self.focus)
             }) {

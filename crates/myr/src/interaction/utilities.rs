@@ -89,6 +89,14 @@ impl UtilityPanes {
     pub fn owns(&self, id: PaneId) -> bool {
         id == self.help_id || id == self.commands_id
     }
+    #[cfg(feature = "layout-config")]
+    pub(crate) fn destination(&self, action: Action) -> Option<PaneId> {
+        match action {
+            Action::Help => Some(self.help_id),
+            Action::Commands => Some(self.commands_id),
+            _ => None,
+        }
+    }
     /// Returns the pane to resume when the utility closes.
     pub fn origin(&self) -> PaneId {
         self.origin

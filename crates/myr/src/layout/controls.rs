@@ -1,0 +1,282 @@
+use super::{ConfigRuntime, ConfigView, ResolvedScreen};
+use crate::{
+    actions::ActionCatalog,
+    focus::{Context, Focus, PaneId},
+    interaction::{InputDispatcher, InputResult, UtilityIntent, UtilityMessage, UtilityPanes},
+    keys::Action,
+    pane::PaneHost,
+    widget::{Event, WidgetRef},
+};
+use ratatui::layout::Size;
+use std::time::Instant;
+
+#[cfg(test)]
+mod tests;
+
+/// The application widgets on one screen. Myr selects its own pickers, Help
+/// and Commands separately. A widget may borrow the current visit's state.
+pub trait PaneWidgets {
+    /// Intent emitted by a content widget.
+    type Message;
+
+    /// Borrow the retained widget for this pane, mapping its messages to app intent.
+    fn select(&mut self, id: PaneId) -> WidgetRef<'_, Self::Message>;
+
+    /// Customize discovery for the current state, for example when a list is empty.
+    /// Check the action again when handling it since the state may have changed.
+    fn filter_actions(&self, _context: Context, _actions: &mut ActionCatalog) {}
+}
+
+impl<W: PaneWidgets + ?Sized> PaneWidgets for &mut W {
+    type Message = W::Message;
+
+    fn select(&mut self, id: PaneId) -> WidgetRef<'_, Self::Message> {
+        (**self).select(id)
+    }
+
+    fn filter_actions(&self, context: Context, actions: &mut ActionCatalog) {
+        (**self).filter_actions(context, actions);
+    }
+}
+
+/// What remains for the application after [`PaneControls::event`].
+#[derive(Debug, PartialEq, Eq)]
+pub enum PaneResult<M> {
+    /// Nothing changed.
+    Ignored,
+    /// Redraw, including when only focus changed.
+    Handled,
+    /// A typed message from the focused widget.
+    Message(M),
+    /// An action left for the app, with its repeat count.
+    Action(Action, usize),
+    /// A command with arguments, after returning to its origin.
+    Invocation(Action, String),
+}
+
+enum Message<M> {
+    Widget(M),
+    Utility(UtilityMessage),
+}
+
+/// Short-lived input routing for a configured screen with Help and Commands.
+///
+/// Borrow these fields together in one app method. Use [`Self::configuration`]
+/// for the terminal runner, [`Self::refresh`] before drawing, and [`Self::event`]
+/// for widget input. Pass unclaimed application actions to [`Self::action`]
+/// after handling any local cancellation or unsaved changes.
+///
+/// Set [`Focus::set_available`] on the screen for panes that depend on app state.
+/// For custom focus transitions or palettes with route completion, use
+/// [`super::ConfiguredInput`] directly.
+pub struct PaneControls<'a, W> {
+    /// Configuration, including framework pickers and the settings editor.
+    pub runtime: &'a mut ConfigRuntime,
+    /// Resolved screen for the current visit.
+    pub screen: &'a ResolvedScreen,
+    /// Screen and floating pane placement.
+    pub host: &'a mut PaneHost,
+    /// Focus on the underlying screen.
+    pub focus: &'a mut Focus,
+    /// Full terminal size in cells.
+    pub terminal: Size,
+    /// Retained dispatcher for this screen.
+    pub input: &'a mut InputDispatcher,
+    /// Command metadata for the current screen.
+    pub actions: &'a ActionCatalog,
+    /// Pane, screen and application scope labels in Help.
+    pub scopes: [&'a str; 3],
+    /// The retained Help and Commands panes.
+    pub utilities: &'a mut UtilityPanes,
+    /// Content widgets, typically a mutable reference or a borrowed view of a visit.
+    pub widgets: W,
+}
+
+impl<'a, W: PaneWidgets> PaneControls<'a, W> {
+    /// Use this same set of borrows for [`crate::terminal::Application::configuration`].
+    pub fn configuration(self) -> ConfigView<'a> {
+        ConfigView {
+            session: self.runtime.session_mut(),
+            screen: self.screen,
+            host: self.host,
+            focus: self.focus,
+            input: self.input,
+            terminal: self.terminal,
+        }
+    }
+
+    fn active(&self) -> PaneId {
+        self.host.focus(self.focus).context().pane
+    }
+
+    fn available(&self, id: PaneId) -> bool {
+        self.focus.is_available(id) && self.screen.layout().is_focusable(id)
+    }
+
+    /// The mode and kind of the active widget, including utility and framework panes.
+    pub fn context(&mut self) -> Context {
+        let id = self.active();
+        let mut input = self
+            .runtime
+            .session_mut()
+            .input(self.input, self.host, self.focus);
+        if let Some(widget) = self.utilities.widget(id) {
+            input.context(|_| widget)
+        } else {
+            input.context(|id| self.widgets.select(id))
+        }
+    }
+
+    /// Compute effective shortcuts and commands, and refresh both utilities from
+    /// their source. Switching between utilities preserves the original context.
+    pub fn refresh(&mut self) -> Result<ActionCatalog, String> {
+        let id = self.active();
+        let mut input = self
+            .runtime
+            .session_mut()
+            .input(self.input, self.host, self.focus);
+        let active = if let Some(widget) = self.utilities.widget(id) {
+            input.active(|_| widget)?
+        } else {
+            input.active(|id| self.widgets.select(id))?
+        };
+        let mut actions = active.actions(self.actions);
+        self.widgets.filter_actions(active.context, &mut actions);
+        let session = self.runtime.session();
+        let mut actions = session.actions(actions);
+        actions.entries.retain(|entry| {
+            self.destination(entry.action)
+                .is_none_or(|id| self.available(id))
+        });
+        self.utilities
+            .refresh(id, &actions, self.scopes, session.theme())?;
+        Ok(actions)
+    }
+
+    /// Open a fixed, omitted or floating pane, remembering the source before
+    /// opening a utility. Unavailable targets leave focus unchanged.
+    pub fn open(&mut self, id: PaneId) -> Result<bool, String> {
+        let layout = self.screen.layout();
+        if !self.available(id) {
+            return Ok(false);
+        }
+        if self.utilities.owns(id) {
+            self.refresh()?;
+        }
+        let opened = self.host.open(id, layout, self.terminal, self.focus);
+        if opened {
+            self.input.reset();
+        }
+        Ok(opened)
+    }
+
+    fn destination(&self, action: Action) -> Option<PaneId> {
+        match action {
+            Action::FocusPane(id) => Some(id),
+            _ => self.utilities.destination(action),
+        }
+    }
+
+    /// Handle standard pane actions and exact configuration commands. Returns
+    /// false for other actions, including application commands named `edit…`.
+    /// The app owns quit, parent navigation and all domain decisions.
+    pub fn action(&mut self, action: Action) -> Result<bool, String> {
+        if let Some(id) = self.destination(action) {
+            if !super::ConfigSession::owns_pane(id) {
+                return self.open(id);
+            }
+            if !self.available(id) {
+                return Ok(false);
+            }
+        }
+        if self.runtime.session_mut().action(action) || self.host.navigate(self.focus, action) {
+            return Ok(true);
+        }
+        if let Action::Custom(name) = action {
+            let pane = self.active();
+            return self
+                .runtime
+                .edit_command(name, self.screen.name(), pane.0)
+                .map_err(|error| error.to_string());
+        }
+        Ok(false)
+    }
+
+    fn dispatch(
+        &mut self,
+        event: Event,
+        now: Instant,
+    ) -> Result<InputResult<Message<W::Message>>, String> {
+        let id = self.active();
+        if !self.focus.is_available(id) {
+            return Ok(InputResult::Ignored);
+        }
+        let mut input = self
+            .runtime
+            .session_mut()
+            .input(self.input, self.host, self.focus);
+        if let Some(widget) = self.utilities.widget(id) {
+            input
+                .event(event, now, |_| widget)
+                .map(|result| result.map_message(Message::Utility))
+        } else {
+            input
+                .event(event, now, |id| self.widgets.select(id))
+                .map(|result| result.map_message(Message::Widget))
+        }
+    }
+
+    /// Route focus, Help and Commands after the widget has first refusal.
+    /// A press reaches its accepted target once. A utility restores its origin
+    /// before dispatching an action. Missing origins and cancellation consume the
+    /// event without invoking it. Arguments remain intact for the application.
+    pub fn event(&mut self, event: Event, now: Instant) -> Result<PaneResult<W::Message>, String> {
+        let mut result = self.dispatch(event, now)?;
+        let mut changed = false;
+        if let InputResult::Focus(id, mouse) = result {
+            // A resize can invalidate the previous frame's hit areas. Only
+            // explicit focus requests may open an omitted pane as a float.
+            let visible = self
+                .screen
+                .layout()
+                .select(self.terminal)
+                .panes()
+                .any(|p| p.id == id);
+            if !visible || !self.open(id)? || self.active() != id {
+                return Ok(PaneResult::Handled);
+            }
+            changed = true;
+            result = self.dispatch(Event::Mouse(mouse), now)?;
+        }
+        if let InputResult::Message(Message::Utility(message)) = result {
+            let intent = self
+                .runtime
+                .session_mut()
+                .input(self.input, self.host, self.focus)
+                .complete_utility(self.utilities, message, self.screen.layout(), self.terminal)?;
+            match intent {
+                None => return Ok(PaneResult::Handled),
+                Some(UtilityIntent::Invocation(action, argument)) => {
+                    return Ok(PaneResult::Invocation(action, argument));
+                }
+                Some(UtilityIntent::Action(action)) => {
+                    if self.utilities.owns(self.active()) {
+                        return Ok(PaneResult::Action(action, 1));
+                    }
+                    changed = true;
+                    result = self.dispatch(Event::Action(action, 1), now)?;
+                }
+            }
+        }
+        Ok(match result {
+            InputResult::Ignored if !changed => PaneResult::Ignored,
+            InputResult::Action(action, _) if self.destination(action).is_some() => {
+                self.action(action)?;
+                PaneResult::Handled
+            }
+            InputResult::Action(action, count) => PaneResult::Action(action, count),
+            InputResult::Message(Message::Widget(message)) => PaneResult::Message(message),
+            _ => PaneResult::Handled,
+        })
+    }
+}

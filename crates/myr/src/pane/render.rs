@@ -51,8 +51,8 @@ impl PaneRender {
 }
 impl PaneFrame {
     /// Fixed panes in draw order, including non-focusable panes. Excludes the
-    /// active float. Empty when the fixed layout cannot fit. Composite app content
-    /// can inspect these rectangles without arranging the layout a second time.
+    /// active float and unavailable panes. Empty when the fixed layout cannot fit.
+    /// Composite app content can inspect these rectangles without arranging the layout again.
     pub fn fixed_targets(&self) -> &[Target] {
         &self.fixed
     }

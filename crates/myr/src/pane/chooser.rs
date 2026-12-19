@@ -53,7 +53,16 @@ impl PaneChooser {
     /// omitted at this terminal size. Preserves the query and keeps the selected ID
     /// if it still appears in the results.
     pub fn update(&mut self, screen: &ResolvedScreen, terminal: Size) {
-        let entries = super::access::pane_entries(screen, terminal);
+        self.update_available(screen, terminal, |_| true);
+    }
+    pub(crate) fn update_available(
+        &mut self,
+        screen: &ResolvedScreen,
+        terminal: Size,
+        available: impl Fn(PaneId) -> bool,
+    ) {
+        let mut entries = super::access::pane_entries(screen, terminal);
+        entries.retain(|(id, _)| available(*id));
         if entries != self.entries {
             let dialog = super::access::choices(&entries);
             self.dialog.update(dialog.picker, dialog.table);

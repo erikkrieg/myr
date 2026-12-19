@@ -124,6 +124,7 @@ pub enum Direction {
 #[derive(Clone, Debug)]
 struct Scope {
     targets: Vec<Target>,
+    unavailable: Vec<PaneId>,
     active: usize,
     mode: Mode,
 }
@@ -159,6 +160,7 @@ impl Scope {
         }
         Ok(Self {
             targets,
+            unavailable: Vec::new(),
             active: index,
             mode,
         })
@@ -218,6 +220,25 @@ impl Focus {
     pub fn is_focused(&self, id: PaneId) -> bool {
         self.context().pane == id
     }
+    /// Allow or withhold a pane in the current scope, for example until a draft exists.
+    /// This applies to direct focus, keyboard navigation, clicks and the configured
+    /// pane chooser. It survives target replacement. Keep a usable pane available
+    /// and arrange the screen again after changing availability.
+    pub fn set_available(&mut self, id: PaneId, available: bool) {
+        let scope = self.scope_mut();
+        if available {
+            scope.unavailable.retain(|pane| *pane != id);
+        } else if !scope.unavailable.contains(&id) {
+            scope.unavailable.push(id);
+            if self.is_focused(id) {
+                self.ensure_visible();
+            }
+        }
+    }
+    /// Whether the app allows this ID. Layout membership and visibility are separate.
+    pub fn is_available(&self, id: PaneId) -> bool {
+        !self.scope().unavailable.contains(&id)
+    }
     /// Sets `mode` and returns `true` if the focused target supports it.
     /// Otherwise returns `false` and keeps the current mode.
     pub fn set_mode(&mut self, mode: Mode) -> bool {
@@ -229,8 +250,12 @@ impl Focus {
     }
     /// Focuses `id` even if the pane is hidden. Returns `false` for absent or passive
     /// targets and `true` for a pane that already has focus. Switching panes keeps
-    /// `Mode::Pane` and resets other modes to `Mode::Normal`.
+    /// `Mode::Pane` and resets other modes to `Mode::Normal`. Unavailable targets
+    /// return `false` even if they are still in the layout.
     pub fn focus(&mut self, id: PaneId) -> bool {
+        if !self.is_available(id) {
+            return false;
+        }
         let scope = self.scope_mut();
         let Some(index) = scope.targets.iter().position(|p| p.id == id) else {
             return false;
@@ -263,9 +288,9 @@ impl Focus {
         let context = self.context();
         let active = targets
             .iter()
-            .find(|p| p.id == context.pane)
-            .or_else(|| targets.first())
-            .ok_or("Focus scope needs at least one target")?;
+            .find(|p| p.id == context.pane && self.is_available(p.id))
+            .or_else(|| targets.iter().find(|p| self.is_available(p.id)))
+            .ok_or("Focus scope needs at least one available target")?;
         let screen_navigation = context.mode == Mode::Pane
             && matches!(
                 self.navigation_keys,
@@ -279,7 +304,8 @@ impl Focus {
             Mode::Normal
         };
         let active = active.id;
-        let next = Scope::new(targets, active, mode)?;
+        let mut next = Scope::new(targets, active, mode)?;
+        next.unavailable = std::mem::take(&mut self.scope_mut().unavailable);
         *self.scope_mut() = next;
         Ok(())
     }
@@ -295,7 +321,7 @@ impl Focus {
                 (scope.active + step) % len
             };
             let target = scope.targets[index];
-            (!target.area.is_empty()).then_some(target.id)
+            (!target.area.is_empty() && self.is_available(target.id)).then_some(target.id)
         });
         if let Some(id) = next {
             self.focus(id);
@@ -307,7 +333,7 @@ impl Focus {
             .targets
             .iter()
             .rev()
-            .find(|target| target.area.contains(position))
+            .find(|target| target.area.contains(position) && self.is_available(target.id))
             .map(|target| target.id)
     }
     /// Visible geometry in the active focus scope; excludes panes covered by a modal scope.
@@ -315,7 +341,7 @@ impl Focus {
         self.scope()
             .targets
             .iter()
-            .filter(|t| !t.area.is_empty())
+            .filter(|t| !t.area.is_empty() && self.is_available(t.id))
             .map(|t| (t.id, t.area))
     }
     /// Hosts register only panes rendered in this frame, so hidden targets cannot receive focus.
@@ -336,11 +362,12 @@ impl Focus {
     /// Call after registering all visible panes to recover from a hidden focused pane.
     pub fn ensure_visible(&mut self) {
         let scope = self.scope();
-        if scope.targets[scope.active].area.is_empty()
+        let active = scope.targets[scope.active];
+        if (active.area.is_empty() || !self.is_available(active.id))
             && let Some(id) = scope
                 .targets
                 .iter()
-                .find(|target| !target.area.is_empty())
+                .find(|target| !target.area.is_empty() && self.is_available(target.id))
                 .map(|target| target.id)
         {
             self.focus(id);
@@ -366,7 +393,7 @@ impl Focus {
         let next = scope
             .targets
             .iter()
-            .filter(|p| !p.area.is_empty())
+            .filter(|p| !p.area.is_empty() && self.is_available(p.id))
             .filter_map(|p| {
                 let (other_start, other_end, other_cross_start, other_cross_end) =
                     intervals(p.area);

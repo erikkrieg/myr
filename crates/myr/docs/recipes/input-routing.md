@@ -40,6 +40,57 @@ and unsupported actions stay out of help and commands. The widget-kind sets are
 available for hosts composing lower-level controls. `Keymap::standard()` continues
 to return every set. Repeating or reordering sets does not duplicate bindings.
 
+## Route a configured screen
+
+With `layout-config`, use `layout::PaneControls` for a screen with Help and
+Commands. Keep the dispatcher and `UtilityPanes` across frames. Implement
+`layout::PaneWidgets::select` for the app's content, returning a `WidgetRef`
+that maps each widget's messages into the app's message type. Myr selects its
+own pickers and the two utilities.
+
+Borrow the current screen in one place. For example, a draft editor can only
+receive focus while a draft exists.
+
+```rust,ignore
+fn controls(&mut self) -> PaneControls<'_, &mut Widgets> {
+    self.focus.set_available(EDITOR, self.widgets.editor.active);
+    PaneControls {
+        runtime: &mut self.runtime,
+        screen: &self.screen,
+        host: &mut self.host,
+        focus: &mut self.focus,
+        terminal: self.terminal_size,
+        input: &mut self.input,
+        actions: &self.actions,
+        scopes: ["Focused pane", "Tasks", "Application"],
+        utilities: &mut self.utilities,
+        widgets: &mut self.widgets,
+    }
+}
+```
+
+*App method fragment. `Widgets` implements `PaneWidgets`. A screen with visit
+history can instead construct a view borrowing the current visit in `widgets`.*
+
+1. Return `Some(self.controls().configuration())` from `Application::configuration`.
+   This applies availability to the pane chooser too. A withheld pane leaves its
+   grid slot empty. Keep at least one usable pane on the screen.
+2. Call `self.controls().refresh()?` before drawing Help or Commands. The returned
+   catalog also supplies footer hints. Use `PaneWidgets::filter_actions` to hide
+   actions that need a selection. Check that selection again before acting.
+3. Pass each `WidgetEvent` once to `self.controls().event(event, Instant::now())`.
+   The widget gets first refusal. Myr handles accepted mouse focus changes,
+   opens utilities and restores their origin before delivering a command.
+4. Handle `PaneResult::Message` as widget intent and `Invocation(action, arguments)`
+   as an app command with its arguments intact. For `Action(action, count)` use
+   the same handler as `Application::action`. Check local decisions such as
+   discarding edits first, then offer remaining actions to `controls().action(action)`.
+   Redraw for `Handled`. Return `false` for `Ignored`.
+
+Use `controls().open(id)` for an explicit focus change. It can open a pane
+omitted by a responsive layout as a float. A pane withheld by `set_available`
+stays out of navigation, clicks and the chooser until you enable it again.
+
 ## Dispatch to the retained widget
 
 Implement `terminal::Application::input` to receive a `myr::event::WidgetEvent`.
@@ -52,9 +103,9 @@ match result {
     InputResult::Action(action, count) => app_action(action, count),
     InputResult::Message(message) => app_message(message),
     InputResult::Focus(id, mouse) => {
-        // Select the target's retained widget and dispatch this mouse event again.
-        focus_pane(id);
-        dispatch(Event::Mouse(mouse));
+        if panes.open(id, layout, terminal_size, &mut focus) {
+            dispatch(Event::Mouse(mouse));
+        }
     }
     InputResult::Handled | InputResult::Ignored => {}
 }
@@ -109,7 +160,8 @@ application enum while preserving focus requests and unhandled actions.
 
 ## Include framework panes
 
-With `layout-config`, keep returning `ConfigView` from
+For custom focus transitions or a command palette with route completion,
+keep returning `ConfigView` from
 `Application::configuration` for framework pane lifecycle. Use
 `ConfigSession::input` to compose framework panes with your app widgets:
 

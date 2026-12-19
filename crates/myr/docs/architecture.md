@@ -92,6 +92,10 @@ may omit a pane without discarding it; a screen can also declare optional panes
 with `floating: ['name']`. `PaneHost` lends that retained view a
 floating focus scope; presentation changes do not create models or history visits.
 
+[`PaneControls`](recipes/input-routing.md#route-a-configured-screen) borrows the
+current screen and its widgets for focus, Help and command routing. The app
+decides when a pane is available and what to do with a widget message.
+
 ```text
 Screen
 ├── documents pane → Table widget

@@ -94,16 +94,19 @@ Consider **j** in Normal mode on a focused `TableWidget` with default controls.
    handle their input and forward unconsumed actions to `Application::action`.
    The [default event handler](interaction.md#terminal-input) delivers the
    table key to `Application::input` as a `WidgetEvent::Key`.
-2. The host passes the key once to `ConfigSession::input(...).event(...)`
-   or directly to `InputDispatcher::event`. Select the retained widget using
-   `PaneHost::focus`, which gives an active float priority over the screen.
+2. The host passes the key once to
+   [`PaneControls::event`](../recipes/input-routing.md#route-a-configured-screen),
+   `ConfigSession::input(...).event(...)` or `InputDispatcher::event`.
+   `PaneHost::focus` gives an active float priority over the screen.
 3. Widget bindings shadow overlapping host sequences. **j** resolves to
    `Action::Down`. `PaneHost::route_event` offers it to the table first.
    The table moves its cursor and returns `Outcome::Handled`.
    The host requests a redraw and stops routing.
 
 Pane mode bypasses the widget unless an overlay is active. A declined action
-can fall back to pane navigation. Handle a returned `InputResult::Action`
+can fall back to pane navigation. `PaneControls` returns `PaneResult` after
+handling mouse focus and utility completion. With the lower-level dispatcher,
+handle a returned `InputResult::Action`
 with its count or a `Message` as typed intent. Never replay the key. For
 `Focus`, forward the mouse press once if the host switches panes.
 See [input routing](../recipes/input-routing.md).
