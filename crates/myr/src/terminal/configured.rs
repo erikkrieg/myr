@@ -117,7 +117,7 @@ pub trait ConfiguredApplication: Sized {
     /// availability here before returning the controls.
     fn controls(&mut self) -> PaneControls<'_, impl PaneWidgets<Message = Self::Message>>;
 
-    /// Draw the current screen. Refresh contextual actions before drawing utilities.
+    /// Draw the current screen. Call [`Self::current_actions`] before drawing utilities.
     fn render(&mut self, frame: &mut Frame);
 
     /// Apply a content widget's intent.
@@ -125,6 +125,17 @@ pub trait ConfiguredApplication: Sized {
 
     /// Show a routing or editor error. A successful configuration edit clears it.
     fn set_error(&mut self, error: Option<String>);
+
+    /// Refresh Help and Commands and return the same catalog for hints.
+    /// A binding error is reported through [`Self::set_error`] and leaves the
+    /// rest of the screen free to draw with an empty catalog.
+    fn current_actions(&mut self) -> ActionCatalog {
+        let result = self.controls().refresh();
+        result.unwrap_or_else(|error| {
+            self.set_error(Some(error));
+            ActionCatalog::default()
+        })
+    }
 
     /// Handle an application action. Return false to use Myr's standard action.
     fn on_action(&mut self, _action: Action, _count: usize) -> bool {

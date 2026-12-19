@@ -113,7 +113,20 @@ fn runner_uses_session_theme_size_and_mode_aware_quit() {
 #[test]
 fn click_palette_and_framework_actions_share_one_dispatcher() {
     let mut demo = Demo::new();
+    assert!(
+        demo.current_actions()
+            .entries
+            .iter()
+            .any(|entry| entry.action == OPEN)
+    );
     assert!(demo.input(press(74, MouseButton::Right)));
+    assert!(
+        !demo
+            .current_actions()
+            .entries
+            .iter()
+            .any(|entry| entry.action == OPEN)
+    );
     assert_eq!(demo.message, Some((PREVIEW, 1)));
     assert_eq!(demo.widgets.preview.presses, [MouseButton::Right]);
     assert!(demo.input(Event::Action(MARK, 5)));

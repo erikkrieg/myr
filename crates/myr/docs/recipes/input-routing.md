@@ -90,10 +90,8 @@ impl ConfiguredApplication for App {
     }
 
     fn render(&mut self, frame: &mut Frame) {
-        match self.controls().refresh() {
-            Ok(actions) => self.draw_tasks(frame, &actions),
-            Err(error) => self.set_error(Some(error)),
-        }
+        let actions = self.current_actions();
+        self.draw_tasks(frame, &actions);
     }
 
     fn message(&mut self, message: Message) {
@@ -118,8 +116,10 @@ impl ConfiguredApplication for App {
 and confirmation dialog. On confirmation, call `self.ui.finish()`.*
 
 Pass the app to `terminal::run(&mut app)`. Myr supplies `Application`, including
-the active theme, terminal size, widget input and editor completion. Omit
-`on_quit` for automatic exit on an unclaimed quit action. Use `on_action` for
+the active theme, terminal size, widget input and editor completion.
+`current_actions()` refreshes Help and Commands and returns the same actions
+for your hints. Binding errors reach `set_error` and leave the screen drawable.
+Omit `on_quit` for automatic exit on an unclaimed quit action. Use `on_action` for
 your shortcuts and repeat counts. Return `false` to let Myr handle a standard
 action. Commands with arguments reach `on_command` after the palette restores
 its origin. A screen change in `focus_pane` consumes the original click.
