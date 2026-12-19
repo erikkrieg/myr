@@ -96,6 +96,25 @@ pub(super) fn queue(area: Rect, buffer: &Buffer, build: impl FnOnce() -> Option<
 
 pub(crate) struct FrameImages(Option<Vec<Request>>);
 
+pub(crate) struct OverlayImages(Vec<Request>);
+
+impl OverlayImages {
+    pub(crate) fn capture(render: impl FnOnce()) -> Self {
+        let _scope = FrameImages::begin(PENDING.with_borrow(Option::is_some));
+        render();
+        Self(PENDING.take().unwrap_or_default())
+    }
+
+    pub(crate) fn paint(self, area: Rect) {
+        FrameImages::cover(area);
+        PENDING.with_borrow_mut(|pending| {
+            if let Some(requests) = pending {
+                requests.extend(self.0);
+            }
+        });
+    }
+}
+
 pub(crate) struct Placements {
     area: Rect,
     images: HashMap<Image, HashSet<Rect>>,
@@ -115,6 +134,37 @@ impl FrameImages {
                     request.outside(area, requests);
                 }
             }
+        });
+    }
+
+    #[cfg(feature = "layout-config")]
+    pub(crate) fn style_background(
+        foreground: Rect,
+        style_cell: impl Fn(&mut ratatui::buffer::Cell),
+        style_pixel: impl Fn(super::Rgb) -> super::Rgb,
+    ) {
+        PENDING.with_borrow_mut(|pending| {
+            let Some(requests) = pending else { return };
+            let mut styled = HashMap::new();
+            requests.retain_mut(|request| {
+                if foreground.intersects(request.fallback.area) {
+                    return true;
+                }
+                // The visibility check compares fallback cells with the final text.
+                // Apply the same style here so only later edits suppress an image.
+                request.fallback.content.iter_mut().for_each(&style_cell);
+                let image = &request.image;
+                let Some(shaded) = styled.entry(image.clone()).or_insert_with(|| {
+                    let pixels = image.pixels();
+                    Image::from_fn(image.width, image.height, |x, y| {
+                        style_pixel(pixels[y as usize * image.width as usize + x as usize])
+                    })
+                }) else {
+                    return false;
+                };
+                request.image = shaded.clone();
+                true
+            });
         });
     }
 
@@ -338,6 +388,58 @@ mod tests {
                     .is_some_and(|places| places.contains(&area))
             );
         }
+    }
+
+    #[test]
+    fn deferred_popup_clips_a_later_pane_and_keeps_its_own_image_on_top() {
+        use crate::pane::overlays::{self, FrameOverlays};
+
+        let mut terminal = Terminal::new(TestBackend::new(8, 2)).unwrap();
+        let background = Image::rgb(1, 1, vec![1, 2, 3]).unwrap();
+        let badge = Image::rgb(1, 1, vec![4, 5, 6]).unwrap();
+        let popup = Rect::new(2, 0, 4, 2);
+        let icon = Rect::new(4, 0, 1, 1);
+        let images = FrameImages::begin(true);
+        terminal
+            .draw(|frame| {
+                let overlays = FrameOverlays::begin();
+                overlays::draw(frame, popup, |frame, _| frame.render_widget(&badge, icon));
+                frame.render_widget(&background, Rect::new(4, 0, 4, 2));
+                overlays.finish(frame);
+            })
+            .unwrap();
+        let visible = images.visible(terminal.backend().buffer());
+        assert_eq!(visible[&background], HashSet::from([Rect::new(6, 0, 2, 2)]));
+        assert_eq!(visible[&badge], HashSet::from([icon]));
+    }
+
+    #[cfg(feature = "layout-config")]
+    #[test]
+    fn floating_overlay_dims_only_the_visible_background_and_restores_original_pixels() {
+        use crate::theme::{BuiltinTheme, Theme};
+
+        let theme = Theme::builtin(BuiltinTheme::CatppuccinMocha, true);
+        let outer = Rect::new(0, 0, 6, 2);
+        let dialog = Rect::new(2, 0, 2, 2);
+        let mut buf = Buffer::empty(outer);
+        buf.set_style(outer, theme.base_style());
+        let icon = Image::rgb(1, 1, vec![230, 130, 46]).unwrap();
+        let images = FrameImages::begin(true);
+        queue(outer, &buf, || Some(icon.clone()));
+        FrameImages::cover(dialog);
+        queue(dialog, &buf, || Some(icon.clone()));
+        theme.floating_overlay(&mut buf, dialog);
+        let visible = images.visible(&buf);
+        let dim = Image::rgb(1, 1, vec![110, 70, 46]).unwrap();
+        assert_eq!(visible[&icon], HashSet::from([dialog]));
+        assert_eq!(
+            visible[&dim],
+            HashSet::from([Rect::new(0, 0, 2, 2), Rect::new(4, 0, 2, 2)])
+        );
+
+        let images = FrameImages::begin(true);
+        queue(outer, &buf, || Some(icon.clone()));
+        assert_eq!(images.visible(&buf)[&icon], HashSet::from([outer]));
     }
 
     #[test]
