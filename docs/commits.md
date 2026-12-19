@@ -1,9 +1,10 @@
 # Prepare a change for main
 
-Squash each pull request into one coherent change on `main`. Use its title
-as the subject, for example `fix(table): copy the focused row`. Temporary commits
-such as `WIP` or `fixup!` are fine on topic branches. Every commit that
-reaches `main` must pass, including parents introduced by a merge.
+The repository owner can push a tested, linear change directly to `main`.
+Other contributors use pull requests. Squash each pull request into one
+coherent change and use its title as the commit subject. Temporary commits
+such as `WIP` or `fixup!` are fine on topic branches. Every commit
+that reaches `main` must pass the title check.
 
 ## Write the title
 
@@ -25,12 +26,12 @@ The checker rejects `Add a shortcut` (missing type), `fix(UI): align rows`
 
 ## Check and land
 
-From the repository root with Python 3.9 or later and Git, check a proposed title
+From the repository root with Bash, Git and `jq`, check a proposed title
 or audit all subjects reachable from a complete local `main` history.
 
 ```sh
-printf '%s\n' 'fix(table): copy the focused row' | python3 -I -B tools/check_subject.py title
-python3 -I -B tools/check_subject.py audit . --tip refs/heads/main
+bash tools/check-title.sh title 'fix(table): copy the focused row'
+bash tools/check-title.sh audit refs/heads/main
 ```
 
 The optional [commit-msg hook](../.githooks/commit-msg) checks local commits
@@ -41,7 +42,7 @@ on `main`. Check `git config --show-origin --get core.hooksPath` and inspect
 Hooks can be bypassed. Select squash merging only, require the proposed-title
 check on `main`, and set the default squash subject to the pull request title.
 
-Describe user impact, tests, migration and rollback in the PR. Put relevant
+Describe user impact, tests, migration and rollback in the commit or PR. Put relevant
 public issue links in the body. Keep private identifiers out of titles,
 messages and examples. Ticket-shaped references such as an uppercase project
 key followed by a hyphen and a number are rejected in titles. Use the body

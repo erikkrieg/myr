@@ -20,7 +20,7 @@ implementation, feature selection or exhaustive match.
 3. Record the old and new usage, affected callers and features, required
    migration and test result for each incompatibility. Check the release
    level against the [release policy](releases.md). Compare
-   [documentation warnings](../tools/missing_docs.py) separately. The
+   Rustdoc warnings separately. The
    [Rust checks](ci.md#choose-a-suite) require documented public items and
    valid Rustdoc links in both the full workspace and minimal Myr builds.
    Compare the item lists too. A removed method can leave both documentation builds green.
@@ -38,14 +38,16 @@ From the [development shell](contributing.md), with locked dependencies
 already cached, run the relevant checks serially.
 
 ```sh
-python3 -B tools/check_features.py consumer
-python3 -B tools/check_features.py macro-consumer
-python3 -B tools/check_quickstart.py --terminal
+just build
+bin="${CARGO_TARGET_DIR:-target}/debug"
+"$bin/myr-checks" consumers
+"$bin/myr-checks" guides
 ```
 
-The first renders a pane without optional features. The second exercises
-a renamed derive dependency. The last builds the starter and both guides
-with `layout-config` and checks editing, saving and quitting with two themes.
+The consumer projects render a pane with default features and exercise a
+renamed derive dependency. The guide check compares both first-app guides
+with the starter, runs the shared code in two themes, and tests the
+configuration, navigation and catalog examples with `layout-config`.
 These separate projects use local sources and seed their locks from the
 workspace. Also test a fresh minimal host and a configured host against
 the exact Git revision before claiming a clean install.

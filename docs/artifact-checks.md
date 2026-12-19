@@ -1,79 +1,63 @@
-# Verify standalone Myr tools
+# Verify Myr source and the Neovim runtime
 
-Use this procedure for a reviewed build of `myr-config`, `myr-lsp` and the
-Neovim runtime. It produces local archives and an inventory. Deciding which
-builds to distribute is a separate [release decision](releases.md).
-Include the extracted contents in the [private candidate review](ci.md#review-an-exact-candidate-privately).
+[Contributing](contributing.md) / [Distribution maintenance](distributions.md)
 
-## Build from a clean revision
+Use a clean checkout of the exact revision in the pinned development shell.
+Record the revision, platform and checks privately. Follow the
+[release policy](releases.md) before publishing any source.
 
-Start in a fresh checkout on the target machine. Use the pinned Rust toolchain,
-Python 3.11 or later and Bash. For a release, use a dedicated builder without
-other Rust flags. Use a new directory outside the checkout for the results.
+## Check the local packages
+
+```sh
+test -z "$(git status --porcelain)" &&
+  git rev-parse HEAD &&
+  bash tools/ci.sh packages
+```
+
+The package check builds from the locked sources. It checks the CLI and
+server executables, all five demos, bundled licenses, palette notices and
+the standalone Neovim files. It then launches each installed demo in a
+temporary terminal and verifies a user action.
+
+For release review, compare the revision reported by each locally built
+tool with the full reviewed Git commit. Treat a development stamp or a
+dirty build as incomplete.
+
+```sh
+config=$(nix build --no-link --print-out-paths .#myr-config) &&
+  "$config/bin/myr-config" --version
+server=$(nix build --no-link --print-out-paths .#myr-lsp) &&
+  "$server/bin/myr-lsp" --version
+```
+
+## Verify an exported runtime
+
+Use Bash, Git, `jq` and `sha256sum` from the pinned shell. The following
+commands export the reviewed revision and compare every file with Git.
+The manifest alone cannot establish that its contents came from a trusted
+revision.
 
 ```bash
 set -euo pipefail
-test -z "$(git status --porcelain)"
-export CARGO_HOME="$PWD/.cargo-home"
-export CARGO_TARGET_DIR="$PWD/target"
-export MYR_BUILD_REVISION="$(git rev-parse HEAD)"
-out="$(mktemp -d)"
-rustc -vV > "$out/rustc-vV.txt"
-target="$(sed -n 's/^host: //p' "$out/rustc-vV.txt")"
-cargo fetch --locked --target "$target"
-export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$PWD=/src/myr"$'\x1f'"--remap-path-prefix=$CARGO_HOME=/cargo"
-cargo build --locked --offline --release -p myr-lsp -p myr-language --bins
-python3 -I -B tools/distribute.py tools "$out/myr-tools" --archive \
-  --server target/release/myr-lsp --config target/release/myr-config \
-  --target "$target" --revision "$MYR_BUILD_REVISION"
-python3 -I -B tools/distribute.py neovim "$out/myr.nvim" --archive \
-  --revision "$MYR_BUILD_REVISION"
-printf 'Review the exports in %s\n' "$out"
+revision=$(git rev-parse HEAD)
+out=$(mktemp -d)
+just dist-neovim "$out/myr.nvim" "$revision"
+manifest="$out/myr.nvim/SOURCE.json"
+jq -e --arg rev "$revision" '.revision == $rev and (.sha256 | length == 10)' "$manifest"
+for file in LICENSE-MIT LICENSE-APACHE README.md ftdetect/myr.vim syntax/myr.vim \
+            lua/myr/{init,health}.lua lsp/myr.lua doc/myr.txt ftplugin/myr.lua; do
+  case "$file" in
+    LICENSE-*) source=$file ;;
+    *) source=editors/neovim/$file ;;
+  esac
+  git cat-file blob "$revision:$source" | cmp - "$out/myr.nvim/$file"
+  digest=$(sha256sum < "$out/myr.nvim/$file")
+  test "${digest%% *}" = "$(jq -r --arg name "$file" '.sha256[$name]' "$manifest")"
+done
+test "$(find "$out/myr.nvim" -type f | wc -l)" -eq 11
+test -z "$(find "$out/myr.nvim" ! -type d ! -type f -print)"
+MYR_NVIM_RUNTIME="$out/myr.nvim" just test-ui neovim
 ```
 
-Compiler diagnostics can embed absolute source paths even in optimized
-binaries. The build remaps both the source and the Cargo cache. Review paths
-introduced by other tooling separately. The exporter rejects binaries that
-still contain the checkout or Cargo home and refuses stale dependency inputs.
-
-## Review the contents
-
-Check the two `SOURCE.json` manifests against the source revision, the compiler
-record and your independent build log. Review the [third-party notices](../THIRD_PARTY.md).
-The tools exporter reads the locked, offline Cargo graph for the target. Its
-`THIRD-PARTY/inventory.json` covers both tools' normal and build dependencies.
-Workspace features can pull in extra sources. The list does not describe which
-object code survived linking. Inspect the native library list separately.
-
-Review the actual notices, their scope and any additional source obligations.
-Stop on unknown terms or missing attribution. Repeat both exports from the same
-binaries into a second empty directory using the same basenames. Compare the
-archive bytes with `cmp`. A match verifies packaging determinism only.
-
-## Test outside the build shell
-
-Copy `tools/verify_distribution.py`, the two archives, their adjacent
-`.sha256` files and the compiler record to a separate directory on a trusted
-native test machine. Prepare `release.json` from the approved build record.
-See `python3 -I -B verify_distribution.py --help` for the exact fields.
-Supply the SHA-256 hashes of both reviewed archives and the dependency
-inventory. A sidecar from the download alone cannot establish provenance.
-
-Choose `relocatable` for a system-library-only archive. Choose `store` only
-for a Nix-dependent installation with the required store closure available.
-Use an absolute path to a trusted Neovim 0.11 or newer. Use only owner-reviewed
-artifacts. This test executes the supplied programs and plugin.
-
-```bash
-python3 -I -B verify_distribution.py --trusted-owner-build \
-  --tools myr-tools.tar.gz --neovim myr.nvim.tar.gz \
-  --expect release.json --compiler-info rustc-vV.txt \
-  --nvim "$(command -v nvim)" > verification.json
-```
-
-Keep the result with the build record. Check architecture, dynamic libraries,
-permissions and each extracted file hash. The launch test creates a temporary
-home and configuration, then exercises the CLI, server over stdio, diagnostics,
-syntax, help and editor health. It makes no assertion about other hosts.
-Run the [privacy checks](releases.md) on every extracted deliverable before
-authorizing distribution.
+Include the export in the [private candidate review](ci.md#review-an-exact-candidate-privately).
+Do not publish built executables, generated logs or the review directory.

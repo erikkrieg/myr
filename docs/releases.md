@@ -2,9 +2,9 @@
 
 Myr is in pre-1.0 development. The manifest version `0.1.0` identifies a
 development line. Use the **full source revision** to identify a build.
-The initial release scope is source, with separate checks for any standalone
-tools or Neovim runtime. This scope excludes registry packages and demo
-binary archives.
+Myr releases source only. Build the tools and Neovim runtime from the
+reviewed revision. The project publishes no binary archives or registry
+packages.
 
 <details>
 <summary>Table of contents</summary>
@@ -134,7 +134,7 @@ parser-only list. Supply `related: Vec<Source>` when constructing a
 - Check `myr-config --version` and `myr-lsp --version` against the commit.
   A `development` stamp cannot identify a release. Test the standalone
   runtime in Neovim without the checkout on its runtime path.
-- Inspect the source and any [extracted tools and runtime](artifact-checks.md)
+- Inspect the source and any [locally built tools and exported runtime](artifact-checks.md)
   for unintended files, local paths, secrets and missing notices. Record
   target, hashes and results. Before changing visibility, review
   hosted content, access, required checks and app permissions. Verify the

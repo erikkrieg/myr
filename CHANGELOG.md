@@ -110,5 +110,5 @@ and roll back. The changes below apply to the development line.
   strict. The CLI and server support comment-preserving formatting and
   catalog-based explanations of settings. The server reloads a changed
   catalog on the next message and drops stale completions on a failed reload.
-- Neovim provides help and health checks. [Standalone export checks](docs/artifact-checks.md)
-  cover source identity, manifests and archive contents.
+- Neovim provides help and health checks. [Source checks](docs/artifact-checks.md)
+  cover the committed Neovim runtime, its revision and file hashes.

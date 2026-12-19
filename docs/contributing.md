@@ -31,7 +31,7 @@ nix develop
 ```
 
 Use this shell for the rest of the guide. It supplies the pinned Rust
-toolchain, `just`, Neovim and Python test dependencies. The smaller `app`
+toolchain, `just`, Neovim and the validation tools. The smaller `app`
 shell is for library consumers. Keep one shell open, keep Cargo caches and
 targets local and run builds serially with at most two jobs. See the
 [development loop](development-loop.md).
@@ -107,7 +107,7 @@ scratch=$(mktemp -d) &&
 Expect the check to use the catalog and exit successfully. For local plugin
 development, add `editors/neovim` to Neovim's `runtimepath` and point
 `require('myr').setup` at the absolute path to `target/debug/myr-lsp`.
-The layout runner's `neovim-editor` workflow checks embedded syntax,
+The `just test-ui editors` workflow checks embedded syntax,
 opt-out, settings preservation and synchronization. Test the
 [standalone runtime](neovim.md) separately without the checkout on the path.
 
@@ -120,7 +120,7 @@ Run `just docs-palettes` to regenerate swatches and `just check-palettes`
 to detect drift.
 
 For a changed quickstart, compare the starter and guides with
-`python3 -B tools/check_quickstart.py`. The [API review](api-review.md)
+`just build` followed by `"${CARGO_TARGET_DIR:-target}/debug/myr-checks" guides`. The [API review](api-review.md)
 covers independent app builds and how to distinguish a local check from a
 clean install.
 
@@ -130,7 +130,7 @@ clean install.
 `demo-playground`, `demo-layout`, `demo-background` and `demo-shared-data`
 from an empty working directory. Starter, Flow and Measure are Cargo examples.
 
-See [release policy](releases.md), [standalone tool checks](artifact-checks.md)
+See [release policy](releases.md), [source and runtime checks](artifact-checks.md)
 and [performance measurements](measurements.md).
 
 ## Contributions and licensing

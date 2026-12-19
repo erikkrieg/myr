@@ -104,6 +104,11 @@ the full terminal dimensions, even when screen chrome reduces the content area.
 There are no configurable tracks, gaps, or nested groups. JSON5 settings remain
 available for app and widget behavior. See [grids](../crates/myr/docs/layout.md#grids).
 
+The unpublished [`myr-checks` tool](../tools/checks) drives compiled
+examples and builds independent guide consumers. Applications have no
+dependency on its terminal emulator, fixtures or capture utilities.
+See [validation](testing.md) for focused commands.
+
 ## Editor distributions
 
 The standalone Neovim plugin exports only runtime files from `editors/neovim`.

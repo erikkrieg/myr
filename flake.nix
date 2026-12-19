@@ -17,7 +17,7 @@
           src = pkgs.lib.fileset.toSource {
             root = ./.;
             fileset = pkgs.lib.fileset.unions [
-              ./Cargo.toml ./Cargo.lock ./.cargo/config.toml ./crates ./test_support ./editors
+              ./Cargo.toml ./Cargo.lock ./.cargo/config.toml ./crates ./editors ./tools/checks
               ./LICENSE-MIT ./LICENSE-APACHE ./THIRD_PARTY.md
             ];
           };
@@ -40,8 +40,7 @@
           };
           workspace = buildPackage (args // {
             cargoArtifacts = craneLib.buildDepsOnly args;
-            nativeCheckInputs = [ pkgs.python3 pkgs.bash pkgs.coreutils ];
-            MYR_TEST_PYTHON = "${pkgs.python3}/bin/python3";
+            nativeCheckInputs = [ pkgs.bash pkgs.coreutils pkgs.gitMinimal ];
           });
           serverArgs = args // { pname = "myr-lsp"; cargoExtraArgs = "-p myr-lsp --locked --offline"; };
           server = buildPackage (serverArgs // { cargoArtifacts = craneLib.buildDepsOnly serverArgs; });
@@ -131,7 +130,8 @@
           CARGO_NET_GIT_FETCH_WITH_CLI = "true";
         };
         default = s.pkgs.mkShell {
-          packages = [ s.toolchain s.pkgs.just s.pkgs.neovim s.pkgs.cargo-deny (s.pkgs.python3.withPackages (p: [ p.pyte p.pillow ])) ];
+          packages = with s.pkgs; [ s.toolchain just neovim cargo-deny jq rumdl resvg ];
+          MYR_CAPTURE_FONT_DIR = "${s.pkgs.dejavu_fonts}/share/fonts/truetype";
           shellHook = ''
             export CARGO_HOME="$PWD/.cargo-home"
             export CARGO_TARGET_DIR="$PWD/target"

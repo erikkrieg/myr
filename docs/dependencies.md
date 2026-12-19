@@ -1,10 +1,10 @@
 # Dependency checks
 
-Run both checks from a complete checkout with Python 3.11 or newer.
+In the [pinned shell](contributing.md), check the exception deadline and
+the locked workspace against RustSec.
 
 ```sh
-python3 -I -B tools/check_dependencies.py || exit 1
-cargo deny --locked --all-features check advisories
+bash tools/ci.sh advisories
 ```
 
 Check `cargo tree --workspace --locked --all-features -i serde_json -e features`
@@ -26,8 +26,8 @@ The framework maintainers own a single advisory exception for
 [chrono](https://rustsec.org/advisories/RUSTSEC-2026-0543.html) through
 2027-01-31 UTC. This covers maintenance status alone. Check new advisories
 independently. Starting 2027-02-01 UTC, the local check and `just check` fail
-while `deny.toml` still ignores this advisory. Run the boundary tests on any
-date with `python3 -B -m unittest discover -s tools -p test_dependencies.py`.
+while `deny.toml` still ignores this advisory. The [deadline check](../tools/check-dependencies.nix)
+also tests the boundary using fixed dates.
 
 The public date and weekday types in `myr-period` are aliases. Replacing them
 changes callers' types. Applications can leave `period-picker` disabled. Check

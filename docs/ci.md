@@ -26,13 +26,13 @@ nix develop --no-update-lock-file --no-write-lock-file --command bash tools/ci.s
 
 | Suite | What it exercises |
 | --- | --- |
-| `rust` | Rust 1.90 formatting, strict Clippy and Rustdoc, workspace tests, Python tests, Markdown links and standalone Rust snippets, core feature combinations, isolated graphics layers, named examples and separate consumer builds. |
+| `rust` | Rust 1.90 formatting, strict Clippy and Rustdoc, workspace and tooling tests, Markdown links and standalone Rust snippets, core feature combinations, isolated graphics layers, named examples and separate consumer builds. |
 | `terminal` | Prebuilt demos, themes, the starter, CLI, LSP, Neovim, documentation views and [terminal journeys](testing.md). |
 | `advisories` | The [exception deadline](dependencies.md) and a live RustSec database check with the locked dependency graph. |
 | `packages` | Native Nix tests, installed contents, license files and interaction with all five packaged demos. |
 | `stable` | Locked workspace tests with current stable Rust, independently of the pinned shell. |
 
-For the stable check, use a clean environment with rustup and Python 3.
+For the stable check, use a clean environment with rustup, Git, and a POSIX shell.
 Use a separate Cargo target directory when changing compilers.
 
 ```sh
@@ -46,7 +46,7 @@ A job definition alone does not establish [platform support](releases.md).
 
 ## Investigate a failure
 
-Start with the failing suite, test name, compiler and executable digest.
+Start with the failing suite, test name, compiler and source revision.
 See the [terminal guide](testing.md) to rerun one view. A changed terminal
 image needs human inspection. Generate [screenshots](assets/README.md)
 only on request and outside the checkout. Finish with a clean
@@ -61,14 +61,18 @@ No job uploads captures, publishes artifacts or changes repository settings.
 
 ## Review an exact candidate privately
 
-CI tests [the scanner](../tools/check_privacy.py) with fictional markers.
+CI tests [the scanner](../tools/checks/src/privacy.rs) with fictional markers.
+Build it in a trusted checkout with the pinned toolchain.
 Use a full, isolated local repository containing only approved refs.
 Pass every ref with its full object ID, including unpeeled annotated tags.
 Use a separate directory of regular files for each extracted archive. Keep
 a private UTF-8 file of literal terms, one per line, outside every input.
+The file must be at most 64 KiB. The scanner checks UTF-8 and UTF-16
+bytes ignoring ASCII case. It prints counts and omits matching strings.
 
 ```sh
-python3 -I -B tools/check_privacy.py --repo "$snapshot" \
+cargo build --locked -p myr-checks &&
+  "${CARGO_TARGET_DIR:-target}/debug/myr-checks" privacy --repo "$snapshot" \
   --ref "refs/heads/main=$approved_commit" \
   --rules "$private_rules" --artifact "$extracted_source"
 ```

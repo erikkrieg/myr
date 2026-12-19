@@ -51,8 +51,8 @@ runs an app to generate one. After replacing an export, run
 ## Support
 
 This plugin is maintained in [Myr's monorepo](https://github.com/erikkrieg/myr/tree/main/editors/neovim).
-The standalone repository is generated from that source. Changes belong in Myr;
-`SOURCE.json` in an exported distribution records its source revision.
+Make changes in Myr. A standalone Git export includes `SOURCE.json` with
+its source revision and file hashes.
 
 Run `:checkhealth myr` for runtime/server diagnostics and `:help myr` for setup,
 buffer defaults and troubleshooting. With filetype plugins enabled, untouched

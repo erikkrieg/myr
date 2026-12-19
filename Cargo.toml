@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/myr", "crates/myr-macros", "crates/myr-period", "crates/myr-lsp", "crates/myr-layout", "crates/myr-language", "editors/neovim"]
+members = ["crates/myr", "crates/myr-macros", "crates/myr-period", "crates/myr-lsp", "crates/myr-layout", "crates/myr-language", "editors/neovim", "tools/checks"]
 resolver = "2"
 
 [workspace.package]

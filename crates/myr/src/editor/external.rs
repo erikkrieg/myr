@@ -376,6 +376,9 @@ fn quiet(command: &mut Command, cancel: &AtomicBool) -> io::Result<String> {
 }
 
 #[cfg(all(test, unix))]
+mod fake_mux;
+
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use multiplexers::Target;
@@ -387,17 +390,7 @@ mod tests {
             .tempdir()
             .unwrap();
         let cli = dir.path().join("fake multiplexer");
-        let script = dir.path().join("fake_mux.py");
-        fs::write(&script, include_str!("external/fake_mux.py")).unwrap();
-        let python = env::var_os("MYR_TEST_PYTHON").unwrap_or_else(|| "python3".into());
-        let status = Command::new(python)
-            .args(["-I", "-B", "-S"])
-            .arg(script)
-            .arg("--install")
-            .arg(&cli)
-            .status()
-            .expect("Set MYR_TEST_PYTHON or put python3 on PATH");
-        assert!(status.success(), "Failed to install fake multiplexer");
+        fake_mux::install(&cli);
         (dir, cli)
     }
     fn test_editor(root: &Path, program: &str) -> Command {
@@ -426,14 +419,13 @@ mod tests {
         }
     }
     #[test]
-    fn fake_multiplexer_keeps_its_interpreter_without_python_on_the_host_path() {
+    fn fake_multiplexer_runs_with_an_empty_host_path() {
         let (dir, cli) = fixture();
         let output = Command::new(cli)
             .args(["--autostart=false", "whoami", "--json"])
             .env_clear()
             .env("HOME", dir.path())
             .env("PATH", dir.path())
-            .env("PYTHONHOME", dir.path())
             .output()
             .unwrap();
         assert!(output.status.success(), "{output:?}");

@@ -22,7 +22,9 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
       - name: Validate title from event data
-        run: python3 -I -B tools/check_subject.py event "$GITHUB_EVENT_PATH"
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: bash tools/check-title.sh title "$PR_TITLE"
 
   audit:
     name: Audit main commit subjects
@@ -37,4 +39,4 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Audit every reachable commit
-        run: python3 -I -B tools/check_subject.py audit . --tip "$GITHUB_SHA"
+        run: bash tools/check-title.sh audit "$GITHUB_SHA"

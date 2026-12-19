@@ -2,63 +2,129 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-export CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 PYTHONDONTWRITEBYTECODE=1
-export MYR_TEST_PYTHON="$(command -v python3)"
+export CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_INCREMENTAL=0
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
 export GIT_TERMINAL_PROMPT=0
-unset PYTHONOPTIMIZE
+if [[ "$CARGO_TARGET_DIR" != /* ]]; then
+  export CARGO_TARGET_DIR="$PWD/$CARGO_TARGET_DIR"
+fi
 bin="$CARGO_TARGET_DIR/debug"
 
-rustc -vV
-cargo -V
-python3 -V
+check_deadline() {
+  nix-instantiate --eval --strict --argstr today "$(date -u +%F)" tools/check-dependencies.nix
+}
 
-case "${1:-}" in
+check_features() {
+  cargo test --locked -p myr --no-fail-fast
+  cargo test --locked -p myr --no-fail-fast --no-default-features
+  local core=(derive json5 kitty layout-config period-picker)
+  local check=(cargo check --locked -p myr --all-targets)
+  local mask bit enabled
+  for ((mask=1; mask < 1 << ${#core[@]}; mask++)); do
+    enabled=""
+    for bit in "${!core[@]}"; do
+      if ((mask & (1 << bit))); then
+        enabled="${enabled:+$enabled,}${core[bit]}"
+      fi
+    done
+    "${check[@]}" --no-default-features --features "$enabled"
+  done
+  for enabled in draw-2d draw-3d kitty-zlib draw-3d,kitty-zlib; do
+    "${check[@]}" --no-default-features --features "$enabled"
+  done
+  "${check[@]}" --all-features
+}
+
+build_checks() {
+  cargo build --locked -p myr-checks
+}
+
+build_ui() {
+  cargo build --locked --workspace --all-features --bins --examples
+}
+
+terminal_cases() {
+  local fixtures
+  case " $* " in
+    "  "|*" pointer "*|*" editors "*)
+      fixtures=$(cargo test --locked -p myr --all-features --lib --test interaction --no-run --message-format=json |
+        jq -sc 'map(select(.executable != null)) | INDEX(.target.name) | map_values(.executable)')
+      MYR_POINTER_FIXTURE=$(jq -er .interaction <<< "$fixtures")
+      MYR_HOST_FIXTURE=$(jq -er .myr <<< "$fixtures")
+      export MYR_POINTER_FIXTURE MYR_HOST_FIXTURE
+      ;;
+  esac
+  "$bin/myr-checks" terminal "$@"
+}
+
+syntax() {
+  nvim --headless -u NONE -i NONE -n -l editors/neovim/tests/syntax.lua
+}
+
+lsp() {
+  local check
+  for check in lsp health; do
+    nvim --headless -u NONE -i NONE -n -l "editors/neovim/tests/$check.lua" "$bin/myr-lsp"
+  done
+}
+
+suite=${1:-}
+if [[ $# -gt 0 ]]; then shift; fi
+case "$suite" in
   rust)
-    python3 -I -B tools/check_dependencies.py
-    python3 -B -m unittest discover -s tools -p 'test_*.py'
+    check_deadline
     cargo fmt --all --check
     RUSTDOCFLAGS="-D warnings -D missing-docs" cargo doc --workspace --locked --lib --all-features --no-deps
     RUSTDOCFLAGS="-D warnings -D missing-docs" cargo doc --locked -p myr --no-default-features --no-deps
     cargo clippy --workspace --locked --all-targets --all-features -- -D warnings
     cargo test --workspace --locked --all-features --no-fail-fast
-    python3 -I -B tools/check_docs.py --rust
     cargo test --locked -p myr --all-features --no-fail-fast --example layout --example starter --example showcase
-    python3 -B tools/check_features.py matrix
-    python3 -B tools/check_features.py consumer
-    python3 -B tools/check_features.py macro-consumer
+    bash tools/ci.sh docs
+    bash tools/ci.sh features
+    ;;
+  docs)
+    rumdl check --no-config --no-cache --enable MD051,MD052,MD057 .
+    build_checks
+    "$bin/myr-checks" docs
+    ;;
+  features)
+    check_features
+    build_checks
+    "$bin/myr-checks" consumers
     ;;
   terminal)
-    python3 -B -m unittest discover -s test_support
-    cargo build --locked --workspace --all-features --examples --bins
+    build_ui
     "$bin/examples/palette_docs" --check
-    nvim --headless -u NONE -i NONE -n -l editors/neovim/tests/syntax.lua
-    python3 -B editors/neovim/tests/terminal.py
-    python3 -B tests/lsp.py "$bin/myr-lsp"
-    for check in lsp health; do
-      nvim --headless -u NONE -i NONE -n -l "editors/neovim/tests/$check.lua" "$bin/myr-lsp"
-    done
-    python3 -B tools/check_quickstart.py --terminal
-    python3 -B tools/check_guide_examples.py
-    python3 -B tools/capture_docs.py --binary-dir "$bin/examples"
-    python3 -B tools/check_terminal.py --examples "$bin/examples"
+    syntax
+    lsp
+    "$bin/myr-checks" guides
+    terminal_cases
+    ;;
+  ui) build_ui; terminal_cases "$@" ;;
+  capture) build_ui; "$bin/myr-checks" capture "$@" ;;
+  syntax) build_checks; syntax; terminal_cases neovim ;;
+  lsp)
+    cargo test --locked -p myr-lsp --test stdio
+    cargo build --locked -p myr-lsp
+    lsp
     ;;
   packages)
     system=$(nix eval --impure --raw --expr builtins.currentSystem)
     flags=(--no-link --print-out-paths --no-update-lock-file --no-write-lock-file --max-jobs 1 --cores 2)
     nix build "${flags[@]}" ".#checks.$system.tests" ".#checks.$system.packageContents"
     demos=$(nix build "${flags[@]}" .#myr-demos)
-    python3 -B tools/check_demos.py --binary-dir "$demos/bin"
+    build_checks
+    "$bin/myr-checks" demos "$demos/bin"
     ;;
   stable)
     cargo test --locked --workspace --all-features --no-fail-fast
     ;;
   advisories)
-    python3 -I -B tools/check_dependencies.py
+    check_deadline
     cargo deny --locked --all-features check advisories
     ;;
   *)
-    echo "Usage: bash tools/ci.sh {rust|terminal|packages|stable|advisories}" >&2
+    echo "Usage: bash tools/ci.sh {rust|terminal|packages|stable|advisories|docs|features|ui|capture|syntax|lsp}" >&2
     exit 2
     ;;
 esac

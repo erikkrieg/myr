@@ -53,12 +53,13 @@ Run this in a new directory. The source stays outside Neovim's package tree.
 ```sh
 git clone --branch main --single-branch https://github.com/erikkrieg/myr.git
 cd myr
-python3 -B tools/distribute.py neovim \
+bash tools/export-neovim.sh \
   "${XDG_DATA_HOME:-$HOME/.local/share}/nvim/site/pack/local/start/myr" \
-  --revision "$(git rev-parse HEAD)"
+  "$(git rev-parse HEAD)"
 ```
 
-The exporter needs Python 3.11 or later. It refuses an existing destination.
+The exporter needs Bash, Git, `jq`, and either `shasum` or `sha256sum`.
+It refuses an existing destination.
 To refresh the runtime, export to a fresh directory, check it, then move the
 old package out of `pack/*/start` before putting the new one in its place.
 Keep the previous revision for rollback.
