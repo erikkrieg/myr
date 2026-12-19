@@ -129,6 +129,12 @@ correspond to an available action.
 ## Choose navigation keys
 
 By default, Shift+H moves left, Shift+J down, Shift+K up and Shift+L right.
+In Normal mode, an app can assign lowercase `h` and `l` to a specific pane
+by calling `Binding::pane` or setting the `pane` field on a `Shortcut`.
+For example, bind `l` to `Action::Accept` to open a row in one table.
+Other panes keep their own controls. An active widget shortcut still
+takes precedence.
+
 The `navigationKeys` app setting selects a different profile.
 This **user override** enables two-step navigation on an existing `home` screen.
 

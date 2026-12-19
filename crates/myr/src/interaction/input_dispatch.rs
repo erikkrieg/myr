@@ -288,7 +288,9 @@ impl InputDispatcher {
                 );
             }
         }
-        let map = self.keymap.with_active_bindings(context, widget_bindings)?;
+        let map =
+            self.keymap
+                .with_active_bindings(context, widget_bindings, self.navigation_keys)?;
         let map = if self.navigation_keys != NavigationKeys::Hl {
             map.scoped_navigation(self.navigation_keys, context, self.back_to_parent)?
         } else {

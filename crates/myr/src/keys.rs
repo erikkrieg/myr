@@ -1,4 +1,4 @@
-use crate::focus::{Context, Kind, Mode, PaneId};
+use crate::focus::{Context, Kind, Mode, NavigationKeys, PaneId};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use std::time::{Duration, Instant};
 
@@ -367,6 +367,10 @@ impl Binding {
         self.modes.contains(&context.mode)
             && self.pane.is_none_or(|p| p == context.pane)
             && self.kind.is_none_or(|k| k == context.kind)
+    }
+    fn is_hl_navigation(&self) -> bool {
+        matches!(self.action, Action::Parent | Action::Accept)
+            && matches!(self.keys.as_slice(), [key] if *key == Key::char('h') || *key == Key::char('l'))
     }
     /// Returns the sequence as space-separated key labels, such as `g g`.
     pub fn key_label(&self) -> String {
@@ -780,8 +784,14 @@ impl Keymap {
         &self,
         context: Context,
         widget: Vec<Binding>,
+        profile: NavigationKeys,
     ) -> Result<Self, String> {
-        let mut widget: Vec<_> = widget.into_iter().filter(|b| b.matches(context)).collect();
+        // Retire inactive widget aliases before they can shadow pane-specific shortcuts.
+        let use_hl = profile == NavigationKeys::Hl || context.mode.is_text();
+        let mut widget: Vec<_> = widget
+            .into_iter()
+            .filter(|b| b.matches(context) && (use_hl || !b.is_hl_navigation()))
+            .collect();
         if context.mode == Mode::Pane {
             widget.clear();
         }
@@ -804,6 +814,7 @@ impl Keymap {
         }
         let mut bindings: Vec<_> = self
             .active(context)
+            .filter(|b| use_hl || b.pane.is_some() || !b.is_hl_navigation())
             .filter(|host| {
                 !widget
                     .iter()
@@ -816,7 +827,7 @@ impl Keymap {
     }
     pub(crate) fn scoped_navigation(
         self,
-        profile: crate::focus::NavigationKeys,
+        profile: NavigationKeys,
         context: Context,
         back_to_parent: bool,
     ) -> Result<Self, String> {
@@ -824,10 +835,6 @@ impl Keymap {
             return Ok(self);
         }
         let mut bindings: Vec<_> = self.active(context).cloned().collect();
-        bindings.retain(|binding| {
-            !(matches!(binding.action, Action::Parent | Action::Accept)
-                && matches!(binding.keys.as_slice(), [key] if *key == Key::char('h') || *key == Key::char('l')))
-        });
         let replacements = if context.mode == Mode::Pane {
             vec![
                 (Key::char(':'), Action::Commands, "Commands"),
@@ -888,7 +895,7 @@ impl Keymap {
                 );
             }
         }
-        let shifted = profile == crate::focus::NavigationKeys::ShiftHjkl;
+        let shifted = profile == NavigationKeys::ShiftHjkl;
         if shifted && context.mode == Mode::Normal {
             let escape = Key::code(KeyCode::Esc);
             if !bindings.iter().any(|b| b.keys.first() == Some(&escape)) {

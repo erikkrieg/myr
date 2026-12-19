@@ -97,6 +97,54 @@ fn a_default_dispatcher_enters_the_primary_pane_and_supplies_quit_and_navigation
 }
 
 #[test]
+fn explicit_pane_shortcuts_can_reuse_inactive_navigation_keys() {
+    let mut app = App::with_input(InputDispatcher::default());
+    let open = Key::char('l');
+    let before = app
+        .input
+        .active_for(app.focus.context(), &app.table)
+        .unwrap();
+    assert!(
+        before
+            .bindings()
+            .any(|b| b.keys == [open] && b.action == Action::Right)
+    );
+
+    let map = Keymap::application(vec![
+        Binding::new(vec![Key::char('h')], Action::Parent, "Go up").pane(TABLE),
+        Binding::new(vec![open], Action::Accept, "Open item").pane(TABLE),
+    ])
+    .unwrap();
+    app.input.set_keymap(map);
+    let active = app
+        .input
+        .active_for(app.focus.context(), &app.table)
+        .unwrap();
+    assert!(
+        active
+            .bindings()
+            .any(|b| b.keys == [open] && b.label == "Open item")
+    );
+    assert_eq!(app.key(KeyCode::Char('l')), InputResult::Message(1));
+    assert_eq!(
+        app.key(KeyCode::Char('h')),
+        InputResult::Action(Action::Parent, 1)
+    );
+    assert_eq!(app.key(KeyCode::Char('L')), InputResult::Handled);
+    assert_eq!(app.focus.context().pane, OTHER);
+    assert_eq!(app.key(KeyCode::Char('H')), InputResult::Handled);
+    assert_eq!(app.focus.context().pane, TABLE);
+
+    let local = Binding::new(vec![open], Action::Right, "Next column");
+    let active = app.input.active(app.focus.context(), vec![local]).unwrap();
+    assert!(
+        active
+            .bindings()
+            .any(|b| b.keys == [open] && b.label == "Next column")
+    );
+}
+
+#[test]
 fn shifted_pane_movement_yields_to_an_explicit_sequence() {
     let map = Keymap::application(vec![Binding::new(
         vec![Key::char('L'), Key::char('s')],

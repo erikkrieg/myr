@@ -7,6 +7,9 @@ and roll back. The changes below apply to the development line.
 
 ### Terminal input
 
+- Pane-specific shortcuts for lowercase `h` and `l` now work alongside
+  [Shift+H/J/K/L pane navigation](crates/myr/docs/reference/interaction.md#choose-navigation-keys).
+  The legacy table shortcut for opening rows no longer hides an explicit `l` binding.
 - Use [`myr::event`](crates/myr/docs/reference/interaction.md#terminal-input)
   for keyboard and mouse types. `Application::input` receives widget input
   with key releases filtered out. Resize and terminal focus have separate
