@@ -51,6 +51,9 @@ host and setup closure so layout and focus are validated before navigation.
 - `SettingsContract::for_widget` registers the concrete widget's decoder.
   `ApplicationDefinition::resolve` decodes the merged options and rejects
   the entire candidate configuration on error.
+- `ConfigArgs` selects the user layout path. Pass it to
+  [`ConfigRuntime::watched`](../recipes/configuration.md#coordinate-the-config-lifecycle)
+  to watch for edits and file creation. Passing `None` skips file access.
 - `ConfigRuntime::load` fails at startup if the embedded defaults are invalid.
   A bad override at startup reports an error and falls back to the defaults.
   Failed reloads leave the active configuration in place.
@@ -68,6 +71,9 @@ filtering clears the query. Disabling multi-selection clears marks.
 - `Graphic` always draws its text widget first. The optional image closure
   runs only for a visible target on an enabled graphics frame. Clones of
   `Image` share immutable RGB8 bytes. Use `Image::size` for source dimensions.
+- Use `PaneControls::prepare` or `prepare_anchored` with
+  `ConfiguredApplication::draw_panes`. Myr draws its utility panes and
+  passes content panes to the app's callback.
 - `PaneHost::prepare_anchored` positions the active float inside a visible
   fixed pane. A missing anchor uses the same content area as `prepare`.
 - `Application::next_tick` requests an earlier wake-up. The runner can still

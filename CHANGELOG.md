@@ -13,6 +13,22 @@ and roll back. The changes below apply to the development line.
   callbacks. Existing `Application::event` overrides still receive raw events.
 - `myr::terminal::window_size()` exposes cell counts and reported pixel dimensions.
 
+### Configured applications
+
+- [`ConfiguredApplication`](crates/myr/docs/recipes/input-routing.md#use-the-configured-defaults)
+  connects the terminal runner to `PaneControls`. Use `draw_panes` to let
+  Myr draw built-in panes while the app draws its content.
+- [`Reloadable`](crates/myr/docs/recipes/configuration.md#reload-a-configured-application)
+  coordinates validation and publication. A failed reload leaves the
+  last good configuration active. Valid changes wait during text input
+  and theme previews.
+- `ConfigArgs` handles `--config PATH` and `--no-config` in your argument
+  loop. `ConfigRuntime::watched` honors `NO_COLOR` and can watch for the
+  first creation of an override file.
+- [`ActionCatalog::hint_line`](crates/myr/docs/reference/interaction.md#describe-actions-once)
+  fits whole hints to the available width using the active bindings.
+  Page Up and Page Down display as `PgUp` and `PgDn`.
+
 ### Drawing in terminal cells
 
 - Use [`myr::render`](crates/myr/docs/ui-styling.md#draw-in-terminal-cells)
