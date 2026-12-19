@@ -213,6 +213,16 @@ controls where help appears. Validate derived bindings with `Keymap::new` and
 commands with `commands()`. Destinations remain in `ScreenCatalog` and `:go`
 completion; they need no individual action definitions.
 
+Use `hint_key(action)` on the effective catalog returned by
+[`current_actions()`](../recipes/input-routing.md#use-the-configured-defaults).
+It prefers Enter, then the first active key sequence. For a command-only
+action it uses the current Commands shortcut followed by the command name.
+Without a way to invoke the action, it returns `None`.
+
+`hint_line(theme, width, prefix, hints)` accepts ordered `(Action, label)`
+pairs. It preserves the prefix and skips unavailable or oversized hints.
+Later hints can still fit. Width is measured in terminal columns.
+
 ### Override a default in one context
 
 Build the explicit bindings first, then add default sets with `with_defaults`:

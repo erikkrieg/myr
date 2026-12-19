@@ -69,6 +69,12 @@ its own pickers and the two utilities.
 
 ### Use the configured defaults
 
+Start with `ActionCatalog::configured(runtime.path().is_some())` for contextual
+Help and the available configuration commands. Add your app actions, then
+call `actions.add_panes(screen, &PANES)` if you use `pane_set!`.
+`ScreenSetup::standard(actions)?` combines the catalog's shortcuts with quit,
+common commands and pane navigation. Use `ScreenSetup::new` for a custom keymap.
+
 In this draft editor the editor pane can receive focus only while a draft
 exists. Set availability in `controls` so shortcuts, clicks and the pane
 chooser all see the same rule. Keep at least one usable pane on the screen.
@@ -82,16 +88,23 @@ impl ConfiguredApplication for App {
     }
 
     fn controls(&mut self) -> PaneControls<'_, impl PaneWidgets<Message = Message>> {
-        self.focus.set_available(EDITOR, self.widgets.editor.active);
-        self.ui.controls(
-            &self.screen, &mut self.focus, &mut self.input,
-            &self.actions, "Tasks", &mut self.widgets,
-        )
+        self.screens.focus.set_available(EDITOR, self.widgets.editor.active);
+        self.ui.visit(&mut self.screens, "Tasks", &mut self.widgets)
     }
 
     fn render(&mut self, frame: &mut Frame) {
+        let (body, footer) = self.regions(frame.area());
+        let panes = self.controls().prepare(body);
+        if let Some(error) = panes.error() {
+            frame.render_widget(Paragraph::new(error.to_string()), body);
+        }
         let actions = self.current_actions();
-        self.draw_tasks(frame, &actions);
+        let context = self.draw_panes(frame, panes, Self::draw_content);
+        let mode = self.screens.input.mode_label(context);
+        let hints = actions.hint_line(self.theme(), footer.width, mode, &[
+            (Action::Accept, "open"), (Action::Filter, "filter"), (Action::Help, "help"),
+        ]);
+        frame.render_widget(hints, footer);
     }
 
     fn message(&mut self, message: Message) {
@@ -112,8 +125,9 @@ impl ConfiguredApplication for App {
 }
 ```
 
-*Implementation fragment. The app supplies the widgets, drawing, draft state
-and confirmation dialog. On confirmation, call `self.ui.finish()`.*
+*Implementation fragment. The app supplies its widgets, regions, content
+drawing, draft state and confirmation dialog. Start `screens` with
+`ScreenSession::standalone` for one screen. On confirmation, call `self.ui.finish()`.*
 
 Pass the app to `terminal::run(&mut app)`. Myr supplies `Application`, including
 the active theme, terminal size, widget input and editor completion.

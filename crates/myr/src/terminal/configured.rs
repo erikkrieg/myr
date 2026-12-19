@@ -3,14 +3,14 @@ use crate::{
     Widget,
     actions::ActionCatalog,
     event::{MouseButton, WidgetEvent},
-    focus::{Focus, PaneId},
+    focus::{Context, Focus, Mode, PaneId},
     interaction::{InputDispatcher, UtilityPanes},
     keys::Action,
     layout::{
         ConfigRuntime, ConfigSession, ConfigView, PaneControls, PaneResult, PaneWidgets,
         ResolvedScreen, ScreenSession, controls::route_event,
     },
-    pane::PaneHost,
+    pane::{PaneFrame, PaneHost, PaneRender},
     render::{Frame, Size},
     theme::Theme,
 };
@@ -135,6 +135,32 @@ pub trait ConfiguredApplication: Sized {
             self.set_error(Some(error));
             ActionCatalog::default()
         })
+    }
+
+    /// Draw fixed panes then the active float. Myr draws its pickers, Help and
+    /// Commands, and passes only content panes to `draw`. The active widget's
+    /// context determines screen-mode styling and is returned for status hints.
+    fn draw_panes(
+        &mut self,
+        frame: &mut Frame,
+        panes: PaneFrame,
+        mut draw: impl FnMut(&mut Self, &mut Frame, PaneRender),
+    ) -> Context {
+        let context = self.controls().context();
+        panes.draw(
+            frame,
+            self.theme(),
+            context.mode != Mode::Pane,
+            |frame, render| {
+                let result = self.controls().draw_builtin(frame, render);
+                match result {
+                    Some(Ok(())) => (),
+                    Some(Err(error)) => self.set_error(Some(error.to_string())),
+                    None => draw(self, frame, render),
+                }
+            },
+        );
+        context
     }
 
     /// Handle an application action. Return false to use Myr's standard action.

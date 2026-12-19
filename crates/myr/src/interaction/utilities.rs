@@ -65,6 +65,15 @@ impl UtilityReturn {
     }
 }
 impl UtilityPanes {
+    /// Register Help and Commands under their pane IDs in the layout.
+    /// Use each pane's own `spec` when its layout name and ID differ.
+    pub fn specs(help: PaneId, commands: PaneId) -> [crate::layout::PaneSpec; 2] {
+        [
+            HelpPane::spec(help.0, help),
+            CommandDialog::<()>::spec(commands.0, commands),
+        ]
+    }
+
     /// Creates empty utility panes with `origin` as their initial return target.
     /// Returns an error if help and commands share a pane ID.
     pub fn new(

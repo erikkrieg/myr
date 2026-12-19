@@ -7,7 +7,8 @@ use crate::{
         ActiveInput, InputDispatcher, InputResult, UtilityIntent, UtilityMessage, UtilityPanes,
     },
     keys::Action,
-    pane::PaneHost,
+    pane::{PaneFrame, PaneHost, PaneRender},
+    render::{Frame, Rect},
     widget::{Event, WidgetRef},
 };
 use ratatui::layout::Size;
@@ -106,6 +107,35 @@ impl<'a, W: PaneWidgets> PaneControls<'a, W> {
             input: self.input,
             terminal: self.terminal,
         }
+    }
+
+    /// Lay out this screen in the space left by the app header and footer.
+    /// The result has no borrow on the controls. Check [`PaneFrame::error`]
+    /// before drawing. The active float can still fit above a resize message.
+    pub fn prepare(&mut self, area: Rect) -> PaneFrame {
+        self.prepare_anchored(area, None)
+    }
+
+    /// As [`Self::prepare`], with an optional fixed pane as the float's bounds.
+    pub fn prepare_anchored(&mut self, area: Rect, anchor: Option<PaneId>) -> PaneFrame {
+        self.host
+            .prepare_anchored(self.screen, self.terminal, area, self.focus, anchor)
+    }
+
+    pub(crate) fn draw_builtin(
+        &mut self,
+        frame: &mut Frame,
+        render: PaneRender,
+    ) -> Option<Result<(), super::Error>> {
+        let Some(settings) = self.screen.pane(render.id) else {
+            return Some(Ok(()));
+        };
+        render.draw_builtin(
+            frame,
+            settings,
+            self.runtime.session_mut(),
+            Some(self.utilities),
+        )
     }
 
     /// Current pane, including any floating pane.

@@ -8,8 +8,6 @@ use crate::{
         MouseEventKind,
     },
     focus::{Kind, Mode},
-    help::HelpPane,
-    interaction::CommandDialog,
     keys::{DefaultBindings, Keymap},
     layout::{PaneCatalog, PaneSpec, parse},
     pane::PANE_CHOOSER,
@@ -129,10 +127,7 @@ impl App {
                 defaults: Default::default(),
             })
             .to_vec();
-        specs.extend([
-            HelpPane::spec("help", HELP),
-            CommandDialog::<()>::spec("commands", COMMANDS),
-        ]);
+        specs.extend(UtilityPanes::specs(HELP, COMMANDS));
         parse(
             "test.myr",
             "screen home { floating: ['draft','help','commands'] } [list preview] cols < 60 [list]\nscreen other [list preview]",

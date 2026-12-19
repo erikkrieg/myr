@@ -3,7 +3,7 @@ use crate::{
     actions::ActionCatalog,
     focus::{Focus, PaneId},
     interaction::InputDispatcher,
-    keys::Keymap,
+    keys::{DefaultBindings, Keymap},
     navigation::HistoryEntryId,
     pane::PaneHost,
     screen::{Route, Router, ScreenCatalog},
@@ -28,6 +28,14 @@ impl ScreenSetup {
             initial_focus: None,
         }
     }
+    /// Use the catalog's shortcuts with application quit, common commands
+    /// and pane navigation. Use [`Self::new`] for custom binding groups or counts.
+    pub fn standard(actions: ActionCatalog) -> Result<Self, String> {
+        let keymap = Keymap::application(actions.bindings())?
+            .with_defaults([DefaultBindings::Common, DefaultBindings::PaneNavigation])?;
+        Ok(Self::new(actions, keymap))
+    }
+
     /// Prefer `pane` on a new visit. If it is missing or cannot receive focus,
     /// the first focusable target takes its place.
     pub fn focus(mut self, pane: PaneId) -> Self {

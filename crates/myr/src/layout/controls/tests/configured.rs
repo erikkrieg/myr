@@ -69,12 +69,7 @@ impl ConfiguredApplication for Demo {
 
     fn render(&mut self, frame: &mut Frame) {
         assert_eq!(self.ui.size(), frame.area().as_size());
-        let panes = self.ui.host.prepare(
-            &self.state.screen,
-            self.ui.size(),
-            frame.area(),
-            &mut self.state.focus,
-        );
+        let panes = self.controls().prepare(frame.area());
         assert_eq!(panes.fixed_targets().len(), 2);
     }
 
@@ -96,6 +91,129 @@ impl ConfiguredApplication for Demo {
 
     fn on_command(&mut self, action: Action, argument: String) {
         self.invocation = Some((action, argument));
+    }
+}
+
+#[test]
+fn configured_drawing_handles_utility_floats_and_screen_mode() {
+    let mut demo = Demo::new();
+    let mut surface = Surface::new(100, 30);
+    for mode in [Mode::Normal, Mode::Pane] {
+        demo.state.focus.set_mode(mode);
+        surface.draw(|frame| {
+            let panes = demo.controls().prepare(frame.area());
+            let mut seen = Vec::new();
+            let context = demo.draw_panes(frame, panes, |_, _, pane| {
+                let p = pane.presentation;
+                seen.push((pane.id, p.focused, p.active));
+            });
+            assert_eq!(context.mode, mode);
+            assert_eq!(
+                seen,
+                [(LIST, true, mode == Mode::Normal), (PREVIEW, false, false)]
+            );
+        });
+    }
+    assert!(demo.controls().open(HELP).unwrap());
+    surface.draw(|frame| {
+        let panes = demo.controls().prepare(frame.area());
+        demo.current_actions();
+        let context = demo.draw_panes(frame, panes, |_, _, pane| {
+            assert!(matches!(pane.id, LIST | PREVIEW));
+            assert!(!pane.presentation.focused);
+        });
+        assert_eq!(context.pane, HELP);
+    });
+    let text = surface.text();
+    assert!(text.contains("Contextual help"));
+    assert!(text.contains("Enter focused pane"));
+    assert_eq!(demo.error, None);
+}
+
+#[test]
+fn standard_setup_uses_screen_titles_and_only_offers_available_commands() {
+    let mut demo = Demo::new();
+    let user = parse(
+        "titles.myr",
+        "pane preview {title: 'overview'} pane draft {focusable: false}",
+    )
+    .unwrap();
+    let config = App::definition().resolve(&user.overrides).unwrap();
+    let screen = config.screen("home").unwrap();
+    let panes = crate::pane_set![
+        (LIST, "list"),
+        (PREVIEW, "preview", 'w'),
+        (DRAFT, "draft", 'r')
+    ];
+    let mut actions = ActionCatalog::configured(false);
+    actions.add_panes(screen, &panes);
+    let setup = ScreenSetup::standard(actions).unwrap();
+    assert!(
+        setup
+            .actions
+            .entries
+            .iter()
+            .any(|entry| entry.label == "Focus overview")
+    );
+    assert!(
+        !setup
+            .actions
+            .entries
+            .iter()
+            .any(|entry| entry.action == Action::FocusPane(DRAFT))
+    );
+    assert!(
+        setup
+            .actions
+            .entries
+            .iter()
+            .any(|entry| entry.command.as_ref().is_some_and(|c| c.name == "help"))
+    );
+    let edits = |actions: &ActionCatalog| {
+        actions
+            .entries
+            .iter()
+            .any(|entry| entry.action == Action::Custom("discardConfig"))
+    };
+    assert!(!edits(&setup.actions));
+    assert!(edits(&ActionCatalog::configured(true)));
+    demo.state = ScreenSession::standalone(screen, setup).unwrap();
+    assert_eq!(
+        demo.current_actions()
+            .hint_key(Action::FocusPane(PREVIEW))
+            .as_deref(),
+        Some("w")
+    );
+}
+
+#[test]
+fn screen_titles_highlight_only_the_exact_pane_shortcut() {
+    use crate::{pane::Presentation, theme::Theme};
+    let demo = Demo::new();
+    let mut settings = demo.state.screen.pane(PREVIEW).unwrap().clone();
+    let definition = crate::pane_set![(PREVIEW, "preview", 'w')].get(PREVIEW);
+    let theme = Theme::new(true);
+    let mut surface = Surface::new(30, 6);
+    for (title, highlight) in [("overview", true), ("overvieW", false)] {
+        settings.title.value = title.into();
+        let buffer = surface.draw(|frame| {
+            let area = frame.area();
+            let p = Presentation {
+                area,
+                screen: area,
+                focused: false,
+                active: false,
+                theme,
+            };
+            p.pane_with(&settings, definition)
+                .render(frame, area, theme);
+        });
+        let cell = &buffer[(9, 0)];
+        assert_eq!(cell.symbol(), &title[7..]);
+        assert_eq!(
+            cell.modifier.contains(crate::render::Modifier::BOLD),
+            highlight
+        );
     }
 }
 

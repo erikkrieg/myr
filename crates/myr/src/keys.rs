@@ -368,12 +368,15 @@ impl Binding {
     }
     /// Returns the sequence as space-separated key labels, such as `g g`.
     pub fn key_label(&self) -> String {
-        self.keys
-            .iter()
-            .map(|k| k.label())
-            .collect::<Vec<_>>()
-            .join(" ")
+        sequence_label(&self.keys)
     }
+}
+
+pub(crate) fn sequence_label(keys: &[Key]) -> String {
+    keys.iter()
+        .map(|key| key.label())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 struct StandardCharacterBinding {

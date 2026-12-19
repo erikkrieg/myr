@@ -193,7 +193,7 @@ let mut utilities = UtilityPanes::new(HELP, COMMANDS, RECORDS, theme)?;
 utilities.refresh(active_pane, &active_actions, ["Focused pane", "Screen", "App"], theme)?;
 ```
 
-Register `HelpPane::spec` and `CommandDialog::spec` as usual. Use `utilities.widget(id)`
+Register both with `UtilityPanes::specs(HELP, COMMANDS)`. Use `utilities.widget(id)`
 for input/discovery and `utilities.draw(...)` for configured drawing. The host opens
 both through its existing `PaneHost`; users can place either in a grid or float.
 Refresh from the active app widget before opening one and while utilities are unfocused.
@@ -308,7 +308,15 @@ screen did not happen to place it there.
 
 ## Share the rendering loop
 
-`PaneHost::prepare` registers fixed and floating focus areas and returns an owned
+In a [configured app](../recipes/input-routing.md#use-the-configured-defaults),
+call `self.controls().prepare(content)` with the rectangle left after your
+header and footer. Use `prepare_anchored(content, Some(BOARD))` to bound the
+active float to a fixed pane. `self.draw_panes(frame, panes, Self::draw_content)`
+draws the built-in panes, routes errors to `set_error` and passes just your
+panes to the callback. The returned focus context determines which controls
+to show. The app can still draw a resize message before the active float.
+
+For a custom rendering loop, `PaneHost::prepare` registers fixed and floating focus areas and returns an owned
 `PaneFrame`. Its `draw` method renders fixed panes first, then clears and draws the
 active float. The callback can borrow your whole app; the prepared frame holds no
 widget or configuration references.
@@ -355,8 +363,9 @@ render.presentation.pane(settings)
 
 `draw_builtin` returns `None` for app content. Pass `None` for utilities when you
 compose help or commands yourself. An error still counts as handled content, so it
-must not fall through to the app's widget selector. For custom titles, construct
-`Pane::from_definition` and apply `render.presentation` as before.
+must not fall through to the app's widget selector. For a pane with a shortcut, use
+`render.presentation.pane_with(settings, PANES.get(render.id))`. The configured
+title highlights the shortcut only if the letter still appears with matching case.
 
 A fixed-layout size error still allows the active float to draw. The helper does
 not apply settings, create widgets, change history, or apply modal dimming; the

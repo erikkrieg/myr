@@ -1,9 +1,12 @@
 //! Application-selected action metadata shared by keys, commands and contextual help.
 use crate::{
     commands::{Command, Commands},
+    event::KeyCode,
     focus::{Kind, Mode, PaneId},
     help::Help,
     keys::{Action, Binding, BindingGroup, CommandScope, Key},
+    render::Line,
+    theme::{Role, Theme},
 };
 use std::borrow::Cow;
 
@@ -172,6 +175,46 @@ impl ActionCatalog {
     pub fn new(entries: Vec<ActionDefinition>) -> Self {
         Self { entries }
     }
+    /// Start with contextual help and, when a configuration path is available,
+    /// the built-in configuration commands. Quit policy stays with the app.
+    #[cfg(feature = "layout-config")]
+    pub fn configured(has_config: bool) -> Self {
+        let mut actions = Self::new(vec![
+            ActionDefinition::new(Action::Help, "Show contextual help").command("help"),
+        ]);
+        if has_config {
+            actions.entries.extend(crate::layout::edit_actions());
+        }
+        actions
+    }
+
+    /// Add the set's pane shortcuts using this screen's configured titles.
+    /// Omitted panes can still open as floats. Non-focusable targets are skipped.
+    pub fn add_panes<const N: usize>(
+        &mut self,
+        screen: &crate::layout::ResolvedScreen,
+        panes: &crate::pane_hotkeys::PaneSet<N>,
+    ) {
+        self.entries
+            .extend(panes.bindings().into_iter().filter_map(|mut binding| {
+                let Action::FocusPane(id) = binding.action else {
+                    return None;
+                };
+                let settings = screen.pane(id)?;
+                if !settings.focusable.value {
+                    return None;
+                }
+                let title = &settings.title.value;
+                let title = if title.is_empty() {
+                    id.0
+                } else {
+                    title.as_str()
+                };
+                binding.label = format!("Focus {title}").into();
+                Some(ActionDefinition::from(binding))
+            }));
+    }
+
     /// Replace an action's metadata, retaining shortcuts imported from an existing keymap.
     pub fn define(&mut self, mut definition: ActionDefinition) {
         self.entries.retain(|previous| {
@@ -212,6 +255,61 @@ impl ActionCatalog {
             Commands::new(commands)
         }
     }
+    fn shortcut_label(&self, action: Action) -> Option<String> {
+        self.entries
+            .iter()
+            .filter(|entry| entry.action == action)
+            .flat_map(|entry| &entry.shortcuts)
+            .filter(|shortcut| !shortcut.keys.is_empty())
+            .min_by_key(|shortcut| shortcut.keys != [Key::code(KeyCode::Enter)])
+            .map(|shortcut| crate::keys::sequence_label(&shortcut.keys))
+    }
+
+    /// Resolve an action in the effective catalog for the current input context.
+    /// Prefer Enter, then the first shortcut, then the command name prefixed by
+    /// the actual shortcut for opening Commands. Never assume a fixed prompt key.
+    pub fn hint_key(&self, action: Action) -> Option<String> {
+        self.shortcut_label(action).or_else(|| {
+            let name = self
+                .entries
+                .iter()
+                .filter(|entry| entry.action == action)
+                .find_map(|entry| entry.command.as_ref())?
+                .name;
+            Some(format!("{}{name}", self.shortcut_label(Action::Commands)?))
+        })
+    }
+
+    /// Append whole, available hints to a muted prefix in priority order.
+    /// Width is in terminal columns. An oversized hint leaves room for later
+    /// ones. The caller owns the prefix, which is never truncated here.
+    pub fn hint_line(
+        &self,
+        theme: Theme,
+        width: u16,
+        prefix: &str,
+        hints: &[(Action, &str)],
+    ) -> Line<'static> {
+        let mut line = theme.line(prefix, Role::Muted);
+        let mut used = line.width();
+        for &(action, label) in hints {
+            let Some(key) = self.hint_key(action) else {
+                continue;
+            };
+            let hint = theme.hint_line(&[(&key, label)]);
+            let separator = if used == 0 { 0 } else { 3 };
+            let next = used + separator + hint.width();
+            if next <= usize::from(width) {
+                if used > 0 {
+                    line.spans.push(theme.span(" · ", Role::Muted));
+                }
+                line.spans.extend(hint.spans);
+                used = next;
+            }
+        }
+        line
+    }
+
     /// Builds help for shortcuts and named commands using the supplied pane,
     /// screen, and application section titles.
     pub fn help(&self, pane: &str, screen: &str, application: &str) -> Help {
@@ -242,5 +340,44 @@ impl ActionCatalog {
             }
         }
         help
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hints_resolve_sequences_commands_and_alternate_enter_by_display_width() {
+        let actions = ActionCatalog::new(vec![
+            ActionDefinition::new(Action::Commands, "Open")
+                .shortcut(Shortcut::new(vec![Key::char(';')])),
+            ActionDefinition::new(Action::Accept, "Use")
+                .shortcut(Shortcut::new(vec![Key::char('l')]))
+                .shortcut(Shortcut::new(vec![Key::code(KeyCode::Enter)])),
+            ActionDefinition::new(Action::Custom("top"), "Top")
+                .shortcut(Shortcut::new(vec![Key::char('g'), Key::char('g')])),
+            ActionDefinition::new(Action::Help, "Help").command("help"),
+        ]);
+        let theme = Theme::new(false);
+        assert_eq!(actions.hint_key(Action::Accept).as_deref(), Some("Enter"));
+        assert_eq!(
+            actions.hint_key(Action::Custom("top")).as_deref(),
+            Some("g g")
+        );
+        let hints = [
+            (Action::Filter, "missing"),
+            (Action::Accept, "a long label"),
+            (Action::Help, ""),
+        ];
+        let line = actions.hint_line(theme, 10, "界", &hints);
+        assert_eq!(line.to_string(), "界 · ;help");
+        assert_eq!(line.width(), 10);
+        assert_eq!(actions.hint_line(theme, 9, "界", &hints).to_string(), "界");
+        assert_eq!(actions.hint_line(theme, 5, "", &hints).to_string(), ";help");
+        let no_prompt = ActionCatalog::new(vec![
+            ActionDefinition::new(Action::Help, "Help").command("help"),
+        ]);
+        assert_eq!(no_prompt.hint_key(Action::Help), None);
     }
 }

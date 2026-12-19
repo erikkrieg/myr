@@ -87,9 +87,24 @@ impl Presentation {
     /// Builds a pane that borrows the configured title and uses the configured border.
     /// Carries over the focus and activation state for this frame.
     pub fn pane(self, settings: &crate::layout::PaneSettings) -> Pane<'_> {
-        let mut pane = Pane::new(&settings.title.value)
-            .focused(self.focused)
-            .active(self.active);
+        self.style(Pane::new(&settings.title.value), settings)
+    }
+
+    /// Use the configured title and border, preserving the definition's
+    /// shortcut highlight only when the title still contains its exact key.
+    pub fn pane_with<'a>(
+        self,
+        settings: &'a crate::layout::PaneSettings,
+        definition: PaneDefinition,
+    ) -> Pane<'a> {
+        self.style(
+            Pane::from_definition(definition).with_title(&settings.title.value),
+            settings,
+        )
+    }
+
+    fn style<'a>(self, pane: Pane<'a>, settings: &crate::layout::PaneSettings) -> Pane<'a> {
+        let mut pane = pane.focused(self.focused).active(self.active);
         pane.bordered = settings.border.value;
         pane
     }
