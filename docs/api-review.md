@@ -29,7 +29,7 @@ implementation, feature selection or exhaustive match.
 | --- | --- |
 | Trait, enum or struct | Implement the old trait, match every variant and construct the old literal. Look for tighter bounds and new required fields. |
 | Cargo feature or derive | Compile with default features disabled. Rename the dependency and check `#[widget(crate = ::ui)]`. |
-| Terminal dependencies | Pass `myr::ratatui` frames and `myr::crossterm` events through existing host signatures. |
+| Terminal dependencies | Pass `myr::render::Frame` and `myr::crossterm` events through existing host signatures. Check the [direct widget example](../crates/myr/docs/ui-styling.md#use-a-ratatui-widget-directly). |
 | Input or settings | Exercise old command names, aliases, `Action::Custom` tokens, defaults and errors. Check the resulting state. |
 
 ## Check independent callers

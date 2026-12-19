@@ -19,7 +19,7 @@ use myr::{
     Widget,
     crossterm::event::{KeyCode, KeyEvent, KeyModifiers},
     picker::{Item, Picker},
-    ratatui::{Terminal, backend::TestBackend, layout::Rect},
+    render::{Rect, Surface},
     selection::Rows,
     table::{Column, Direction, Sort, Table, TableSession},
     theme::Theme,
@@ -150,12 +150,10 @@ fn copy(n: usize) {
             .join("\n");
         assert_eq!(table.copy_text(&rows), expected);
         assert_eq!(rows.action_targets().len(), ids.len());
-        let mut terminal = Terminal::new(TestBackend::new(32, 8)).unwrap();
-        terminal
-            .draw(|frame| {
-                table.render(frame, frame.area(), &mut rows, true, Theme::new(false));
-            })
-            .unwrap();
+        let mut terminal = Surface::new(32, 8);
+        terminal.draw(|frame| {
+            table.render(frame, frame.area(), &mut rows, true, Theme::new(false));
+        });
         let visible = match (n, stride) {
             (0, _) => 0,
             (_, 1) => 6,

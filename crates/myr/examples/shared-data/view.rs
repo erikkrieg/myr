@@ -3,12 +3,7 @@ use model::Report;
 use myr::{
     pane::{self, Footer, Pane, Placement},
     picker::{Item, Picker},
-    ratatui::{
-        Frame,
-        layout::{Constraint, Layout},
-        text::Line,
-        widgets::Paragraph,
-    },
+    render::{Constraint, Frame, Layout, Line, Paragraph},
     screen::{Destination, Route, ScreenCatalog, ScreenDefinition, ScreenId},
     scroll::ScrollState,
     table::{Column, Table, TableSession},

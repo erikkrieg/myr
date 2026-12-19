@@ -70,7 +70,7 @@ fn expand(mut input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
         impl #impl_generics #runtime::Widget for #name #ty_generics #where_clause {
             type Settings = <#ty as #runtime::Widget>::Settings;
             type Message = <#ty as #runtime::Widget>::Message;
-            fn render(&mut self, frame: &mut #runtime::ratatui::Frame, view: #runtime::widget::View) {
+            fn render(&mut self, frame: &mut #runtime::render::Frame, view: #runtime::widget::View) {
                 #runtime::Widget::render(&mut self.#member, frame, view);
             }
             fn event(&mut self, event: #runtime::widget::Event, now: ::std::time::Instant) -> #runtime::widget::Outcome<Self::Message> {
@@ -79,7 +79,7 @@ fn expand(mut input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
             fn copy_text(&self) -> ::core::option::Option<::std::string::String> {
                 #runtime::Widget::copy_text(&self.#member)
             }
-            fn copy_regions(&self) -> ::core::option::Option<::std::vec::Vec<#runtime::ratatui::layout::Rect>> {
+            fn copy_regions(&self) -> ::core::option::Option<::std::vec::Vec<#runtime::render::Rect>> {
                 #runtime::Widget::copy_regions(&self.#member)
             }
             fn overlay_active(&self) -> ::core::primitive::bool {

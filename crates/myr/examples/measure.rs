@@ -1,7 +1,7 @@
 use myr::{
     focus::{Kind, PaneId},
     layout::{self, PaneCatalog, PanePatch, PaneSpec, WidgetSettings},
-    ratatui::{Terminal, backend::TestBackend, layout::Size},
+    render::{Size, Surface},
     selection::Rows,
     table::{Column, Direction, Table},
     theme::{Role, Theme},
@@ -61,13 +61,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         None,
     )?;
     let mut rows = Rows::new((0..10_000).collect())?;
-    let mut terminal = Terminal::new(TestBackend::new(120, 34))?;
+    let mut terminal = Surface::new(120, 34);
     let render = samples(|| {
-        terminal
-            .draw(|frame| {
-                table.render(frame, frame.area(), &mut rows, true, theme);
-            })
-            .unwrap();
+        terminal.draw(|frame| {
+            table.render(frame, frame.area(), &mut rows, true, theme);
+        });
     });
     println!(
         "{}",

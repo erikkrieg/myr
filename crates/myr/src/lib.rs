@@ -9,15 +9,14 @@
 //!
 //! No optional features are enabled. Rust layouts, [`layout::SettingsContract::new`],
 //! [`pane::PaneHost`], [`interaction::InputDispatcher`] and [`terminal::run`] are
-//! available directly. Use the re-exported [`ratatui`] and [`crossterm`] types
-//! at these boundaries.
+//! available directly. Use [`render`] for drawing and [`crossterm`] for input.
 //!
 //! This host retains a [`widget::Widget`] and builds its [`pane::Pane`] each frame.
 //! The in-memory backend exercises one draw without taking over a terminal.
 //!
 //! ```
 //! use myr::{Widget, pane::Pane,
-//!     ratatui::{Frame, Terminal, backend::TestBackend, widgets::Paragraph},
+//!     render::{Frame, Surface, Paragraph},
 //!     terminal::Program, widget::View};
 //! struct Greeting(String);
 //! impl Widget for Greeting {
@@ -38,11 +37,9 @@
 //! }
 //! fn main() -> Result<(), Box<dyn std::error::Error>> {
 //!     let mut host = Host { greeting: Greeting("Hello".into()) };
-//!     let mut terminal = Terminal::new(TestBackend::new(32, 5))?;
-//!     terminal.draw(|frame| host.draw(frame))?;
-//!     let content = terminal.backend().buffer().content();
-//!     let text: String = content.iter().map(|cell| cell.symbol()).collect();
-//!     assert!(text.contains("Hello"));
+//!     let mut terminal = Surface::new(32, 5);
+//!     terminal.draw(|frame| host.draw(frame));
+//!     assert!(terminal.text().contains("Hello"));
 //!     // Use host.run()? for an interactive terminal.
 //!     Ok(())
 //! }
@@ -66,7 +63,6 @@ pub mod activation;
 mod animation;
 /// Add a focusable button to a form or a row of action buttons to a widget.
 pub mod button;
-/// Draw horizontal bars at eighth-cell precision with Unicode block characters.
 pub mod chart;
 pub mod choice;
 pub mod clipboard;
@@ -106,6 +102,7 @@ pub mod pane_hotkeys;
 pub mod picker;
 /// Render picker results, optional previews and single-choice lists.
 pub mod picker_view;
+pub mod render;
 /// Track pending requests and reject stale results while the host performs I/O.
 pub mod request;
 /// Define typed routes, resolve destinations and navigate between screens.
@@ -125,6 +122,8 @@ pub mod text;
 pub mod theme;
 
 pub use crossterm;
+/// Direct access for applications that also use Ratatui widgets. See [`render`]
+/// for the types shared across Myr’s drawing APIs.
 pub use ratatui;
 
 #[cfg(feature = "period-picker")]

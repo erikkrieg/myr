@@ -1,9 +1,9 @@
-//! Pair a Ratatui widget with an optional image in the same terminal cells.
+//! Pair a text drawable with an optional image in the same terminal cells.
 //!
 //! The text widget works in every build. Enable the `kitty` feature to present
 //! images in a compatible terminal. Configured apps can set `app { graphics: 'kitty' }`.
 
-use ratatui::{buffer::Buffer, layout::Rect, widgets::Widget};
+use crate::render::{Buffer, Drawable, Rect};
 use std::{
     hash::{DefaultHasher, Hash, Hasher},
     sync::Arc,
@@ -31,14 +31,14 @@ pub type Rgb = [u8; 3];
 #[cfg(test)]
 mod tests;
 
-/// A text widget with a lazy image for the same area.
+/// A text [`Drawable`] with a lazy image for the same area.
 ///
 /// The fallback renders on every frame so copied text and hit targets stay
 /// available. Myr clips graphics around its floating panes. A later direct
 /// write to any cell in a remaining region suppresses that region's image.
 ///
 /// ```
-/// use myr::{graphics::{Graphic, Image}, ratatui::{Frame, layout::Rect, widgets::Paragraph}};
+/// use myr::{graphics::{Graphic, Image}, render::{Frame, Rect, Paragraph}};
 ///
 /// fn preview(frame: &mut Frame, area: Rect, photo: Option<&Image>) {
 ///     let content = Graphic::new(Paragraph::new("Lake · 1920 × 1080"))
@@ -51,8 +51,8 @@ pub struct Graphic<W, F = fn() -> Option<Image>> {
     image: F,
 }
 
-impl<W: Widget> Graphic<W> {
-    /// Start with the widget that supplies the text rendering.
+impl<W: Drawable> Graphic<W> {
+    /// Start with a [`Drawable`] such as a [`crate::render::Paragraph`] or a custom cell.
     pub fn new(fallback: W) -> Self {
         Self {
             fallback,
@@ -77,9 +77,9 @@ impl<W: Widget> Graphic<W> {
     }
 }
 
-impl<W, F, I> Widget for Graphic<W, F>
+impl<W, F, I> Drawable for Graphic<W, F>
 where
-    W: Widget,
+    W: Drawable,
     F: FnOnce() -> I,
     I: Into<Option<Image>>,
 {
@@ -181,7 +181,7 @@ impl Image {
     }
 }
 
-impl Widget for &Image {
+impl Drawable for &Image {
     fn render(self, area: Rect, buffer: &mut Buffer) {
         queue(area, buffer, || Some(self.clone()));
     }

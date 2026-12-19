@@ -16,7 +16,7 @@ use std::{io, time::Instant};
 /// background work or configured pane dispatch, implement [`Application`] directly.
 ///
 /// ```no_run
-/// use myr::{ratatui::{Frame, widgets::Paragraph}, terminal::Program};
+/// use myr::{render::{Frame, Paragraph}, terminal::Program};
 ///
 /// struct Hello;
 /// impl Program for Hello {

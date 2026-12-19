@@ -4,10 +4,7 @@ use myr::{
     editor::Editor as ExternalEditor,
     form::{Field, Form, SelectInput, SelectOption},
     pane::{Footer, Pane},
-    ratatui::{
-        layout::{Constraint, Layout},
-        widgets::{Paragraph, Wrap},
-    },
+    render::{Constraint, Layout, Paragraph, Wrap},
 };
 use serde::{Deserialize, Serialize};
 use std::process::{Command, ExitStatus};

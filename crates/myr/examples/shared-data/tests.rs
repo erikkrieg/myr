@@ -1,9 +1,6 @@
 use super::*;
 use model::Repository;
-use myr::{
-    ratatui::{Terminal, backend::TestBackend},
-    selection::Motion,
-};
+use myr::{render::Surface, selection::Motion};
 
 fn loaded(data: &mut Data, repository: &Repository, query: Query) {
     let Job::Read { request, .. } = data.refresh(query).unwrap() else {
@@ -34,15 +31,9 @@ fn app() -> App {
     app
 }
 fn draw(app: &mut App, width: u16) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(width, 30)).unwrap();
-    terminal.draw(|frame| app.draw(frame)).unwrap();
-    terminal
-        .backend()
-        .buffer()
-        .content
-        .iter()
-        .map(|c| c.symbol())
-        .collect()
+    let mut terminal = Surface::new(width, 30);
+    terminal.draw(|frame| app.draw(frame));
+    terminal.text()
 }
 
 fn type_keys(app: &mut App, keys: &str) {

@@ -214,7 +214,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use myr::ratatui::{Terminal, backend::TestBackend, layout::Size};
+    use myr::render::{Size, Surface};
     fn config(source: &str) -> Configuration {
         let (panes, screens) = definitions();
         ApplicationDefinition::new(panes, screens)
@@ -223,10 +223,7 @@ mod tests {
             .unwrap()
     }
     fn draw(app: &mut App) {
-        Terminal::new(TestBackend::new(120, 34))
-            .unwrap()
-            .draw(|frame| app.draw(frame))
-            .unwrap();
+        Surface::new(120, 34).draw(|frame| app.draw(frame));
     }
 
     #[test]

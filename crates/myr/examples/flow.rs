@@ -6,11 +6,7 @@ use myr::{
     keys::Action,
     layout::{self, ConfigSession, ConfigView, Overrides, PaneCatalog, PaneSpec, ResolvedScreen},
     pane::PaneHost,
-    ratatui::{
-        Frame,
-        layout::{Constraint, Layout, Size},
-        widgets::Paragraph,
-    },
+    render::{Constraint, Frame, Layout, Paragraph, Size},
     terminal::{self, Application},
     theme::{Role, Theme},
     widget::Event as WidgetEvent,

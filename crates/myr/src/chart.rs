@@ -1,3 +1,10 @@
+//! Draw charts and compact bars inside a pane.
+
+pub use ratatui::{
+    symbols::Marker,
+    widgets::{Axis, Bar, BarChart, BarGroup, Chart, Dataset, GraphType, Sparkline},
+};
+
 /// Render a clamped, fractional-width bar. Positive values occupy at least one eighth-cell.
 pub fn fraction_bar(fraction: f64, width: u16) -> String {
     if !fraction.is_finite() || fraction <= 0.0 || width == 0 {

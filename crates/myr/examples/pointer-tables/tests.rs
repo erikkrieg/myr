@@ -1,13 +1,13 @@
 use super::*;
 use myr::{
     crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind},
-    ratatui::{Terminal, backend::TestBackend, buffer::Buffer, layout::Position},
+    render::{Buffer, Position, Surface},
 };
 
 fn draw(app: &mut App, height: u16) -> Buffer {
-    let mut terminal = Terminal::new(TestBackend::new(96, height)).unwrap();
-    terminal.draw(|frame| terminal::draw(app, frame)).unwrap();
-    terminal.backend().buffer().clone()
+    let mut terminal = Surface::new(96, height);
+    terminal.draw(|frame| terminal::draw(app, frame));
+    terminal.buffer().clone()
 }
 
 fn key(app: &mut App, code: KeyCode) {

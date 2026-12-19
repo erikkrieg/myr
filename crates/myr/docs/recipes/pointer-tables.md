@@ -56,7 +56,7 @@ fn copy_text(&self) -> Option<String> {
     self.table.copy_text()
 }
 
-fn copy_regions(&self) -> Option<Vec<myr::ratatui::layout::Rect>> {
+fn copy_regions(&self) -> Option<Vec<myr::render::Rect>> {
     self.table.copy_regions()
 }
 ```

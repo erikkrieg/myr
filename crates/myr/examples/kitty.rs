@@ -1,10 +1,6 @@
 use myr::{
     graphics::{Graphic, Image},
-    ratatui::{
-        Frame,
-        layout::{Constraint, Layout},
-        widgets::Paragraph,
-    },
+    render::{Constraint, Frame, Layout, Paragraph},
     terminal::Program,
     theme::Role,
 };

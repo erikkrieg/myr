@@ -282,7 +282,7 @@ impl ConfigSession {
     ///     focus::{Focus, Kind, Mode, PaneId}, form::{Field, Form, FormSession, FormSettings},
     ///     interaction::{InputDispatcher, InputResult}, keys::{Action, Keymap},
     ///     layout::{self, ConfigSession, ConfigView, PaneCatalog, PaneSpec, ResolvedScreen},
-    ///     pane::PaneHost, ratatui::{Frame, Terminal, backend::TestBackend, layout::Size},
+    ///     pane::PaneHost, render::{Frame, Surface, Size},
     ///     terminal::{self, Application}, theme::Theme, widget,
     /// };
     /// use std::time::Instant;
@@ -345,8 +345,8 @@ impl ConfigSession {
     ///         screen, focus, panes: PaneHost::default(), form, size: Size::new(40, 10),
     ///         input: InputDispatcher::new(Keymap::new(vec![])?), done: false,
     ///     };
-    ///     let mut terminal = Terminal::new(TestBackend::new(40, 10))?;
-    ///     terminal.draw(|frame| terminal::draw(&mut host, frame))?;
+    ///     let mut terminal = Surface::new(40, 10);
+    ///     terminal.draw(|frame| terminal::draw(&mut host, frame));
     ///     terminal::dispatch(&mut host, Event::Key(KeyCode::Char('s').into()));
     ///     assert!(host.finished());
     ///     Ok(())
