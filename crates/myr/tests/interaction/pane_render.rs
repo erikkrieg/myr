@@ -109,6 +109,38 @@ fn pane_render_orders_and_clears_float_and_registers_both_focus_scopes() {
         .unwrap();
 }
 #[test]
+fn anchored_float_draw_and_mouse_bounds_follow_the_visible_pane() {
+    let config = config();
+    let screen = config.screen("main").unwrap();
+    let mut focus = Focus::new(screen.layout().panes(), BODY).unwrap();
+    let mut host = PaneHost::<()>::default();
+    let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
+    assert!(host.open(NOTE, screen.layout(), Size::new(80, 30), &mut focus));
+    let area = Rect::new(3, 2, 90, 26);
+    let body = Rect::new(3, 2, 45, 26);
+    for (anchor, bounds) in [(BODY, body), (PaneId("missing"), area)] {
+        let expected = screen.pane(NOTE).unwrap().floating.area(bounds);
+        let panes =
+            host.prepare_anchored(screen, Size::new(120, 30), area, &mut focus, Some(anchor));
+        let mut drawn = None;
+        terminal
+            .draw(|frame| {
+                panes.draw(frame, Theme::new(false), true, |_, pane| {
+                    if pane.id == NOTE {
+                        drawn = Some(pane.presentation.area);
+                    }
+                })
+            })
+            .unwrap();
+        assert_eq!(drawn, Some(expected));
+        let inside = Position::new(expected.right() - 1, expected.y);
+        let outside = Position::new(expected.right(), expected.y);
+        assert_eq!(host.focus(&focus).target_at(inside), Some(NOTE));
+        assert_eq!(host.focus(&focus).target_at(outside), None);
+    }
+}
+
+#[test]
 fn pane_render_keeps_float_on_small_layout_and_updates_empty_geometry() {
     let config = config();
     let screen = config.screen("main").unwrap();

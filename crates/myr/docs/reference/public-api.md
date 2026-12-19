@@ -9,13 +9,19 @@ Enable `layout-config` to read `.myr` documents through `myr`.
 
 | Feature on `myr` | Public entry points |
 | --- | --- |
-| Default (empty) | `Widget`, `PaneHost`, `InputDispatcher`, forms, tables, `terminal::Program`, `terminal::run`, `ScreenSession`, `SettingsContract::new` |
-| `layout-config` | `layout::parse`, Serde decoders, `ConfigSession`, `Application::configuration`, `ConfigRuntime`, scoped editing and catalog export |
+| Default (empty) | `Widget`, `PaneHost`, `InputDispatcher`, forms, tables, `terminal::Program`, `terminal::run`, `graphics::Graphic`, `graphics::Image`, `graphics::Rgb`, `graphics::Mode`, `ScreenSession`, `SettingsContract::new` |
+| `layout-config` | `layout::parse`, Serde decoders, `ConfigSession` (including `graphics` and `set_graphics`), `Application::configuration`, `ConfigRuntime`, scoped editing and catalog export |
 | `derive` | `#[derive(myr::Widget)]` delegates to one field marked `#[widget]` |
 | `json5` | `json5::highlight` and `json5::semantic` display even incomplete text |
+| `kitty` | The runner presents images on compatible terminals. See [display preferences](../ui-styling.md#optional-kitty-graphics). |
+| `kitty-zlib` | Enables `kitty` and compresses large uploads when compression saves bytes. |
+| `draw-2d` | `graphics::Canvas` provides clipped pixel, line and rectangle drawing. |
+| `draw-3d` | Enables `draw-2d` and adds `graphics::Camera` and depth-tested `graphics::Scene`. |
 | `period-picker` | `period::PeriodPicker` uses host-supplied `Context` and `Range` |
 
-The four flags are independent. Layout parsing needs no highlighting feature.
+The drawing features work independently of the terminal backend. Text-only
+builds can use the same `Graphic` widgets and query `Mode` without pulling
+in a Kitty encoder. Layout parsing needs no highlighting feature.
 The derive defaults to `::myr`. With explicit crate paths, a dependency named
 `ui` uses `#[derive(ui::Widget)]` and `#[widget(crate = ::ui)]` on the struct.
 Keep `#[widget]` on the delegate field.
@@ -53,6 +59,20 @@ Keep models and pending work in the host. Borrow retained widgets for drawing
 and dispatch. Validate widgets and stage focus and bindings before publishing
 [configuration](../recipes/configuration.md). Disabling [table](tables.md)
 filtering clears the query. Disabling multi-selection clears marks.
+
+## Drawing and output
+
+- `Graphic` always draws its text widget first. The optional image closure
+  runs only for a visible target on an enabled graphics frame. Clones of
+  `Image` share immutable RGB8 bytes. Use `Image::size` for source dimensions.
+- `PaneHost::prepare_anchored` positions the active float inside a visible
+  fixed pane. A missing anchor uses the same content area as `prepare`.
+- `Application::next_tick` requests an earlier wake-up. The runner can still
+  handle input first. `Application::background_output` opts into one in-flight
+  frame on a graphics-capable terminal. It defaults to synchronous output.
+- `Application::frame_presented` receives `terminal::FrameStats` after the
+  runner flushes a frame. Its timestamps cover drawing through output flush.
+  The terminal can still be compositing the image at that point.
 
 ## Input ownership
 

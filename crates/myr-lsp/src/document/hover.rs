@@ -39,6 +39,7 @@ impl OpenDocument {
             }
             let description = match path.first().map(String::as_str) {
                 Some("startScreen") => Some(layout::catalog::START_SCREEN_HELP),
+                Some("graphics") => Some(layout::catalog::GRAPHICS_HELP),
                 Some("navigationKeys") => Some(layout::catalog::NAVIGATION_KEYS_HELP),
                 Some("floatingOverlay") => Some(layout::catalog::FLOATING_OVERLAY_HELP),
                 Some("theme") => Some(layout::catalog::THEME_HELP),

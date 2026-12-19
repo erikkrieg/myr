@@ -12,7 +12,6 @@ use crate::{
 use ratatui::{
     Frame,
     layout::{Rect, Size},
-    widgets::Clear,
 };
 
 /// Geometry prepared for one draw. Owns no widgets or configuration borrows, so the
@@ -79,7 +78,7 @@ impl PaneFrame {
             );
         }
         if let Some((id, area)) = self.floating {
-            frame.render_widget(Clear, area);
+            super::overlays::clear(frame, area);
             draw(frame, self.pane(id, area, frame.area(), theme, entered));
         }
     }
@@ -117,13 +116,29 @@ impl<W> PaneHost<W> {
         area: Rect,
         focus: &mut Focus,
     ) -> PaneFrame {
+        self.prepare_anchored(screen, terminal, area, focus, None)
+    }
+
+    /// Place the active float relative to a fixed pane in this frame. With no
+    /// visible anchor, the float uses the entire content area as in [`Self::prepare`].
+    pub fn prepare_anchored(
+        &mut self,
+        screen: &ResolvedScreen,
+        terminal: Size,
+        area: Rect,
+        focus: &mut Focus,
+        anchor: Option<PaneId>,
+    ) -> PaneFrame {
         let (fixed, error) = match self.arrange(screen.layout(), terminal, area, focus) {
             Ok(targets) => (targets, None),
             Err(error) => (Vec::new(), Some(error)),
         };
         let floating = self.floating().and_then(|id| {
             screen.pane(id).map(|settings| {
-                let rect = settings.floating.area(area);
+                let bounds = anchor
+                    .and_then(|anchor| fixed.iter().find(|target| target.id == anchor))
+                    .map_or(area, |target| target.area);
+                let rect = settings.floating.area(bounds);
                 self.focus_mut(focus).set_area(id, rect);
                 (id, rect)
             })

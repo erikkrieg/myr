@@ -26,7 +26,7 @@ nix develop --no-update-lock-file --no-write-lock-file --command bash tools/ci.s
 
 | Suite | What it exercises |
 | --- | --- |
-| `rust` | Rust 1.90 formatting, strict Clippy and Rustdoc, workspace tests, Python tests, Markdown links and standalone Rust snippets, all feature combinations, named examples and separate consumer builds. |
+| `rust` | Rust 1.90 formatting, strict Clippy and Rustdoc, workspace tests, Python tests, Markdown links and standalone Rust snippets, core feature combinations, isolated graphics layers, named examples and separate consumer builds. |
 | `terminal` | Prebuilt demos, themes, the starter, CLI, LSP, Neovim, documentation views and [terminal journeys](testing.md). |
 | `advisories` | The [exception deadline](dependencies.md) and a live RustSec database check with the locked dependency graph. |
 | `packages` | Native Nix tests, installed contents, license files and interaction with all five packaged demos. |

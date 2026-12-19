@@ -23,6 +23,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(feature = "kitty")]
+mod output;
 mod panic;
 pub use panic::{BackgroundOutcome, capture_background_unwind};
 mod program;
@@ -44,6 +46,21 @@ pub enum MouseTracking {
     Motion,
 }
 
+/// A successful synchronized frame, measured by [`run`] through the output flush.
+/// These times describe application work and terminal I/O. The terminal may
+/// composite the frame later or combine it with a subsequent update.
+#[derive(Clone, Copy, Debug)]
+pub struct FrameStats {
+    /// Immediately before the runner starts drawing.
+    pub started: Instant,
+    /// Immediately after the runner flushes this frame.
+    pub finished: Instant,
+    /// Bytes written by the graphics renderer, including placement and deletion
+    /// commands. Text and synchronization sequences are excluded. Zero for
+    /// frames without graphics traffic.
+    pub graphics_bytes: usize,
+}
+
 /// A host that manages its own events and exit policy. For a small program
 /// with built-in keyboard controls, use [`Program`].
 ///
@@ -56,6 +73,20 @@ pub trait Application {
     }
     /// Draw the application into the current frame after the runner paints the background.
     fn draw(&mut self, frame: &mut Frame);
+    /// Observe a completed frame without scheduling another redraw.
+    /// Standalone [`draw`] calls have no output flush and skip this callback.
+    fn frame_presented(&mut self, _stats: FrameStats) {}
+    /// Opt into background frame encoding and output on a graphics-capable
+    /// terminal. The runner reads this once at startup. Drawing stays on the
+    /// event thread and at most one complete frame is in flight.
+    ///
+    /// Input and ticks can change state between `draw` and `frame_presented`.
+    /// Save any state needed for timing during `draw`. The runner reports
+    /// completion before drawing the next frame. Builds without the `kitty`
+    /// feature use synchronous output regardless of this setting.
+    fn background_output(&self) -> bool {
+        false
+    }
     /// Handle an event that reaches the application. Return `true` to request a redraw.
     fn event(&mut self, event: Event) -> bool;
     /// An unconsumed host action resolved while a framework pane owns focus.
@@ -67,6 +98,12 @@ pub trait Application {
     /// `now` is a monotonic timestamp. Return `true` to request a redraw.
     fn tick(&mut self, _now: Instant) -> bool {
         false
+    }
+    /// An optional earlier wake-up for the next tick, for example during animation.
+    /// Input can still wake the runner sooner. Advance or clear an expired deadline
+    /// in `tick` or the next draw to avoid polling continuously.
+    fn next_tick(&self) -> Option<Instant> {
+        None
     }
     /// Return `true` to stop the event loop and restore the terminal.
     fn finished(&self) -> bool;
@@ -115,7 +152,84 @@ pub trait Application {
 
 struct Session {
     signals: Vec<signal_hook::SigId>,
+    #[cfg(feature = "kitty")]
+    graphics: crate::graphics::Renderer,
+    #[cfg(feature = "kitty")]
+    graphics_available: bool,
+    #[cfg(feature = "kitty")]
+    output: Option<output::Output>,
 }
+
+impl Session {
+    fn repaint(
+        &mut self,
+        terminal: &mut Terminal<CrosstermBackend<impl io::Write>>,
+        app: &mut impl Application,
+    ) -> io::Result<()> {
+        let started = Instant::now();
+        #[cfg(feature = "kitty")]
+        let images = {
+            let enabled = app.theme().color;
+            #[cfg(feature = "layout-config")]
+            let enabled = app
+                .configuration()
+                .map_or(enabled, |view| view.session.graphics().is_enabled());
+            crate::graphics::FrameImages::begin(self.graphics_available && enabled)
+        };
+        #[cfg(feature = "kitty")]
+        if let Some(output) = &mut self.output {
+            let frame = terminal.draw(|frame| draw(app, frame))?;
+            return output.submit(&mut self.graphics, started, images.resolve(frame.buffer));
+        }
+        let graphics_bytes = io::stdout().sync_update(|_out| -> io::Result<usize> {
+            let _frame = terminal.draw(|frame| draw(app, frame))?;
+            #[cfg(feature = "kitty")]
+            {
+                self.graphics.present(_out, images, _frame.buffer)
+            }
+            #[cfg(not(feature = "kitty"))]
+            Ok(0)
+        })??;
+        app.frame_presented(FrameStats {
+            started,
+            finished: Instant::now(),
+            graphics_bytes,
+        });
+        Ok(())
+    }
+
+    fn busy(&self) -> bool {
+        #[cfg(feature = "kitty")]
+        return self.output.as_ref().is_some_and(output::Output::busy);
+        #[cfg(not(feature = "kitty"))]
+        false
+    }
+
+    fn finish_frame(&mut self, app: &mut impl Application, wait: bool) -> io::Result<()> {
+        #[cfg(feature = "kitty")]
+        if let Some(output) = &mut self.output
+            && let Some(stats) = output.finish(&mut self.graphics, wait)?
+        {
+            app.frame_presented(stats);
+        }
+        #[cfg(not(feature = "kitty"))]
+        let _ = (app, wait);
+        Ok(())
+    }
+
+    fn leave(&mut self) {
+        #[cfg(feature = "kitty")]
+        if let Some(output) = &mut self.output {
+            let _ = output.finish(&mut self.graphics, true);
+        }
+        #[cfg(feature = "kitty")]
+        if ACTIVE.load(Ordering::Relaxed) {
+            let _ = self.graphics.clear(&mut io::stdout());
+        }
+        restore();
+    }
+}
+
 fn restore() {
     if !ACTIVE.swap(false, Ordering::Relaxed) {
         return;
@@ -134,7 +248,7 @@ fn restore() {
 }
 impl Drop for Session {
     fn drop(&mut self) {
-        restore();
+        self.leave();
         for id in &self.signals {
             signal_hook::low_level::unregister(*id);
         }
@@ -153,7 +267,15 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
     }
     panic::install_hook();
     let terminate = Arc::new(AtomicBool::new(false));
-    let mut session = Session { signals: vec![] };
+    let mut session = Session {
+        signals: vec![],
+        #[cfg(feature = "kitty")]
+        output: None,
+        #[cfg(feature = "kitty")]
+        graphics: crate::graphics::Renderer::default(),
+        #[cfg(feature = "kitty")]
+        graphics_available: crate::graphics::Mode::detect().is_available(),
+    };
     let interrupted = Arc::new(AtomicBool::new(false));
     for (signal, flag) in [
         (signal_hook::consts::SIGINT, interrupted.clone()),
@@ -164,7 +286,18 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
             .push(signal_hook::flag::register(signal, flag)?);
     }
     enter(app.mouse_tracking())?;
-    let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
+    #[cfg(feature = "kitty")]
+    let writer = if session.graphics_available && app.background_output() {
+        let output = output::Output::start(io::stdout())?;
+        let writer = output.writer();
+        session.output = Some(output);
+        writer
+    } else {
+        output::Text::Direct(io::stdout())
+    };
+    #[cfg(not(feature = "kitty"))]
+    let writer = io::stdout();
+    let mut terminal = Terminal::new(CrosstermBackend::new(writer))?;
     terminal.clear()?;
     let mut dirty = true;
     let mut pending = None;
@@ -173,6 +306,7 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
         && !terminate.load(Ordering::Relaxed)
         && !interrupted.load(Ordering::Relaxed)
     {
+        session.finish_frame(app, false)?;
         if let Some(outcome) = editor.as_ref().and_then(crate::editor::Job::poll) {
             editor = None;
             match outcome {
@@ -201,7 +335,8 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
             .or_else(|| app.take_terminal_command().map(|c| (c, false)))
         {
             cancel_pointer(app, false);
-            restore();
+            session.finish_frame(app, true)?;
+            session.leave();
             let result = run_command(&mut command, &terminate);
             interrupted.store(false, Ordering::Relaxed);
             if terminate.load(Ordering::Relaxed) {
@@ -216,21 +351,20 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
             }
             dirty = true;
         }
-        if dirty {
-            io::stdout().sync_update(|_| terminal.draw(|f| draw(app, f)))??;
-            flush_clipboard(app)?;
+        if dirty && !session.busy() {
+            session.repaint(&mut terminal, app)?;
+            dirty = false;
+            flush_clipboard(app, &mut session)?;
         }
-        dirty = false;
         let starting_editor = editor.as_ref().is_some_and(|job| !job.opened());
         if starting_editor {
             std::thread::sleep(Duration::from_millis(30));
         }
-        let poll_interval =
-            highlight_deadline(app).map_or(Duration::from_millis(100), |deadline| {
-                deadline
-                    .saturating_duration_since(Instant::now())
-                    .min(Duration::from_millis(100))
-            });
+        let poll_interval = if session.busy() {
+            Duration::from_millis(1)
+        } else {
+            poll_timeout(Instant::now(), app.next_tick(), highlight_deadline(app))
+        };
         if !starting_editor && event::poll(poll_interval)? {
             let deadline = Instant::now() + Duration::from_millis(8);
             loop {
@@ -260,18 +394,27 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
             }
         }
         if copy_requested(app) {
-            io::stdout().sync_update(|_| terminal.draw(|f| draw(app, f)))??;
+            session.finish_frame(app, true)?;
+            session.repaint(&mut terminal, app)?;
             dirty = false;
         }
-        flush_clipboard(app)?;
+        flush_clipboard(app, &mut session)?;
         dirty |= app.tick(Instant::now());
         dirty |= highlight_deadline(app).is_some_and(|deadline| Instant::now() >= deadline);
         dirty |= cancel_pointer(app, true);
     }
+    session.finish_frame(app, true)?;
     cancel_pointer(app, false);
     drop(editor);
     drop(session);
     Ok(())
+}
+
+fn poll_timeout(now: Instant, next: Option<Instant>, highlight: Option<Instant>) -> Duration {
+    next.into_iter()
+        .chain(highlight)
+        .map(|deadline| deadline.saturating_duration_since(now))
+        .fold(Duration::from_millis(100), Duration::min)
 }
 
 fn copy_requested(app: &mut impl Application) -> bool {
@@ -286,19 +429,20 @@ fn copy_requested(app: &mut impl Application) -> bool {
     }
 }
 
-fn flush_clipboard(app: &mut impl Application) -> io::Result<()> {
+fn flush_clipboard(app: &mut impl Application, session: &mut Session) -> io::Result<()> {
     #[cfg(feature = "layout-config")]
     if let Some(text) = app
         .configuration()
         .and_then(|view| view.input.clipboard().take_copy())
     {
+        session.finish_frame(app, true)?;
         execute!(
             io::stdout(),
             crossterm::clipboard::CopyToClipboard::to_clipboard_from(text)
         )?;
     }
     #[cfg(not(feature = "layout-config"))]
-    let _ = app;
+    let _ = (app, session);
     Ok(())
 }
 
@@ -484,6 +628,20 @@ fn run_command(command: &mut Command, terminate: &AtomicBool) -> io::Result<Exit
 #[cfg(test)]
 mod mouse_tests {
     use super::*;
+    #[test]
+    fn runner_respects_early_deadlines_with_bounded_idle_waits() {
+        let now = Instant::now();
+        let ms = Duration::from_millis;
+        assert_eq!(poll_timeout(now, None, None), ms(100));
+        assert_eq!(poll_timeout(now, Some(now + ms(38)), None), ms(38));
+        assert_eq!(
+            poll_timeout(now, Some(now + ms(82)), Some(now + ms(15))),
+            ms(15)
+        );
+        assert_eq!(poll_timeout(now, Some(now + ms(200)), None), ms(100));
+        assert_eq!(poll_timeout(now + ms(5), Some(now), None), Duration::ZERO);
+    }
+
     #[test]
     fn reporting_modes_request_only_the_expected_events_and_restore_all_modes() {
         for (mode, expected) in [

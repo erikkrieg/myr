@@ -11,7 +11,7 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-FEATURES = ("derive", "json5", "layout-config", "period-picker")
+FEATURES = ("derive", "json5", "kitty", "layout-config", "period-picker")
 
 
 def matrix_commands():
@@ -20,9 +20,12 @@ def matrix_commands():
     yield test
     yield [*test, "--no-default-features"]
     check = ["cargo", "check", "--locked", "-p", "myr", "--all-targets"]
-    for size in range(1, len(FEATURES)):
+    for size in range(1, len(FEATURES) + 1):
         for enabled in combinations(FEATURES, size):
             yield [*check, "--no-default-features", "--features", ",".join(enabled)]
+    # Exercise each drawing layer without a backend and the compressed transport alone.
+    for features in ("draw-2d", "draw-3d", "kitty-zlib", "draw-3d,kitty-zlib"):
+        yield [*check, "--no-default-features", "--features", features]
     yield [*check, "--all-features"]
 
 

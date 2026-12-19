@@ -16,6 +16,7 @@
   - [Theme picker](#theme-picker)
   - [Text, help, and diagnostics](#text-help-and-diagnostics)
 - [JSON5 syntax highlighting](#json5-syntax-highlighting)
+- [Optional Kitty graphics](#optional-kitty-graphics)
 - [Review a visual change](#review-a-visual-change)
 
 </details>
@@ -205,6 +206,141 @@ theme changes. Source spelling, whitespace, and incomplete drafts remain intact.
 Comments and punctuation use the `Muted` role and appear dim in monochrome.
 
 For **editor** highlighting of whole `.myr` files, use [Neovim support](../../../docs/neovim.md).
+
+## Optional Kitty graphics
+
+Pair a Ratatui widget with an optional image using `myr::graphics::Graphic`.
+The same code works in a text-only build. Enable the `kitty` feature on
+`myr` to display images in a supported terminal. A standalone
+[`Program`](../examples/kitty.rs) can then display them automatically.
+To offer this as a build option, forward the feature in your own `Cargo.toml`.
+
+```toml
+[features]
+kitty = ["myr/kitty"]
+```
+
+Run `cargo run` for text or `cargo run --features kitty` for automatic
+detection. `myr::graphics::Mode::detect()` reports the standalone choice.
+In a text-only build it always returns `Mode::Unavailable`.
+
+Apps using `ConfigSession` opt in through the [app block](layout.md#application-settings).
+
+```text
+app { graphics: 'kitty' }
+```
+
+| Preference | When Kitty is available | Otherwise |
+| --- | --- | --- |
+| Omitted | Text | Text |
+| `'text'` | Text with a session switch | Text |
+| `'kitty'` | Images with a session switch | Text |
+
+A user's `app { graphics: 'text' }` overrides an app that prefers images.
+The configuration remains valid in builds without the `kitty` feature.
+Myr recognizes Rex and Kitty through terminal environment hints without
+reading keyboard input. Set `MYR_KITTY=1` to declare another terminal compatible
+with the [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/).
+`MYR_KITTY=0`, `NO_COLOR`, dumb terminals, tmux and GNU Screen keep the text view.
+
+### Switch a running app
+
+On a compatible terminal, an explicit preference adds `:graphics` to
+`ConfigSession::actions`. Use it to switch all panes together, or run
+`:graphics text` or `:graphics kitty` to choose a view. These commands leave
+the settings file alone. An unrelated reload preserves the current view.
+Changing the configured preference switches all panes on the next successful reload.
+
+[Configured input](recipes/input-routing.md) handles the command through
+`complete_utility`. Myr assigns no key. Apps can bind `Action::Custom("graphics")`
+in the contexts they choose and route it to `ConfigSession::action`.
+
+For an app-specific control, read `session.graphics()` and call
+`session.set_graphics(preference)`. Both work in every `layout-config`
+build. Use `is_available()` to decide whether to offer the control and
+`is_enabled()` to choose a layout. A widget with the same layout in
+both modes can simply use `Graphic` and skip these checks.
+
+### Draw a widget in either mode
+
+Draw the fallback in the same cells as the image. The image closure can
+return an `Image` or an `Option<Image>`. Myr only calls it on a graphics frame
+when the target fits in the terminal. Return `None` to leave the text visible.
+
+```rust
+use myr::{
+    graphics::{Graphic, Image},
+    ratatui::{Frame, layout::Rect, widgets::Paragraph},
+    theme::{Role, Theme},
+};
+
+fn warning(frame: &mut Frame, area: Rect, theme: Theme) {
+    let label = Paragraph::new(theme.line("Warning", Role::Warning));
+    let badge = Graphic::new(label).image(|| {
+        let palette = theme.palette();
+        let ink = palette.warning.rgb_or([255, 192, 64]);
+        let paper = palette.background.rgb_or([20, 20, 24]);
+        Image::from_fn(16, 16, |x, y| {
+            if (7..=8).contains(&x) && matches!(y, 2..=9 | 12..=13) {
+                ink
+            } else {
+                paper
+            }
+        })
+    });
+    frame.render_widget(badge, area);
+}
+```
+
+`Image::from_fn` visits each pixel in row order from the top left. Both
+coordinates start at zero. `ThemeColor::rgb()` returns the explicit RGB
+channels when known. `rgb_or` accepts a fallback for terminal-owned colors.
+
+For photos, use `Image::rgb(width, height, pixels)` with tightly packed
+RGB8 bytes. Myr preserves those colors. Decode outside the draw loop and
+pass a cached preview to `.image(|| preview.clone())`. Image clones share
+pixels. When the preview is absent, the fallback can show the filename.
+
+The fallback also supplies the text for copying and ordinary Ratatui backends.
+Myr scales each image to its cell rectangle. Opening a floating pane or
+calling `pane::clear_overlay` clips underlying images to the visible regions
+around the overlay. Each region keeps the corresponding part of the picture.
+If a later widget directly changes a cell or draws an image over it, the
+affected region falls back to text. Use separate tiles for independent updates.
+Equal images share an upload. The runner removes unused placements and releases
+its images before handing off the terminal.
+
+### Draw or animate an image
+
+Choose the drawing features independently of the terminal backend.
+All three paths produce the same `Image` for `Graphic::image`.
+
+| Source | Myr feature | How to supply pixels |
+| --- | --- | --- |
+| Your own renderer or image decoder | None | Pass RGB8 bytes to `Image::rgb` or generate them with `Image::from_fn`. |
+| Lines and rectangles | `draw-2d` | Draw into a `Canvas`, then call `into_image()`. |
+| Solid geometry | `draw-3d` (includes `draw-2d`) | Give a `Canvas` and orthographic `Camera` to `Scene::new`. Draw depth-tested triangles, quads or boxes. |
+
+Use `Camera::project` to locate a point on screen. Call `Scene::into_canvas`
+to add a 2D overlay that stays in front of the scene. For a local update,
+`Scene::region` draws to a smaller canvas using the same camera and a
+pixel origin in the full image. Keep patch edges on terminal cell boundaries
+when placing the resulting images. `Image::pixels()` and `Canvas::pixels()`
+both borrow the colors as a row-major slice of `Rgb`. Use `Canvas::pixels_mut()`
+for in-place effects.
+
+For animation, return the next frame deadline from `Application::next_tick`.
+In `tick`, request a redraw when the deadline arrives and schedule the next
+frame. Return `None` from `next_tick` while the animation is idle or hidden.
+The optional `kitty-zlib` feature includes `kitty` and compresses uploads of
+at least 32 KiB when compression reduces their size.
+
+If encoding and output delay input, return `true` from
+`Application::background_output`. The runner reads this choice once at
+startup. It can process more input while one frame is in flight. The app
+still owns any expensive scene generation. Keep the state of the submitted
+frame if you use `Application::frame_presented` to measure responsiveness.
+Its `FrameStats` report the flush time and graphics bytes sent to the terminal.
 
 ## Review a visual change
 

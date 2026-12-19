@@ -1,9 +1,11 @@
 use super::{Gradient, Theme};
 use ratatui::{
-    buffer::Buffer,
+    buffer::{Buffer, Cell},
     layout::Rect,
     style::{Color, Modifier},
 };
+
+const DIM: f64 = 0.6;
 
 impl Theme {
     pub(crate) fn floating_overlay(self, buffer: &mut Buffer, foreground: Rect) {
@@ -12,26 +14,48 @@ impl Theme {
             return;
         }
         let surface = self.base_style().bg.unwrap_or(Color::Reset);
-        for y in buffer.area.top()..buffer.area.bottom() {
-            for x in buffer.area.left()..buffer.area.right() {
-                if foreground.contains((x, y).into()) {
-                    continue;
-                }
-                let cell = &mut buffer[(x, y)];
-                cell.modifier.remove(Modifier::BOLD);
-                if self.color
-                    && matches!(surface, Color::Rgb(..))
-                    && matches!(cell.fg, Color::Rgb(..))
-                    && matches!(cell.bg, Color::Rgb(..))
-                {
-                    cell.fg = Gradient::new(cell.fg, surface).at(0.6);
-                    cell.bg = Gradient::new(cell.bg, surface).at(0.6);
-                } else {
-                    // ANSI and default colors belong to the terminal, not an assumed palette.
-                    cell.modifier.insert(Modifier::DIM);
-                }
+        let dim = |cell: &mut Cell| {
+            cell.modifier.remove(Modifier::BOLD);
+            if self.color
+                && matches!(surface, Color::Rgb(..))
+                && matches!(cell.fg, Color::Rgb(..))
+                && matches!(cell.bg, Color::Rgb(..))
+            {
+                cell.fg = Gradient::new(cell.fg, surface).at(DIM);
+                cell.bg = Gradient::new(cell.bg, surface).at(DIM);
+            } else {
+                // ANSI and default colors belong to the terminal, not an assumed palette.
+                cell.modifier.insert(Modifier::DIM);
+            }
+        };
+        #[cfg(feature = "kitty")]
+        crate::graphics::FrameImages::style_background(foreground, dim, dim_pixels(surface));
+        for pos in buffer.area.positions() {
+            if !foreground.contains(pos) {
+                dim(&mut buffer[pos]);
             }
         }
+    }
+}
+
+#[cfg(feature = "kitty")]
+fn dim_pixels(surface: Color) -> impl Fn([u8; 3]) -> [u8; 3] {
+    // Match the text blend per channel. With a terminal-owned background,
+    // reduce intensity like DIM without assuming any particular theme color.
+    let levels: [[u8; 3]; 256] = std::array::from_fn(|i| {
+        let channel = i as u8;
+        let gray = Color::Rgb(channel, channel, channel);
+        match Gradient::new(gray, surface).at(DIM) {
+            Color::Rgb(r, g, b) => [r, g, b],
+            _ => [(i as f64 * (1.0 - DIM)).round() as u8; 3],
+        }
+    });
+    move |[r, g, b]| {
+        [
+            levels[r as usize][0],
+            levels[g as usize][1],
+            levels[b as usize][2],
+        ]
     }
 }
 
@@ -40,6 +64,18 @@ mod tests {
     use super::*;
     use crate::theme::BuiltinTheme;
     use ratatui::style::Style;
+
+    #[cfg(feature = "kitty")]
+    #[test]
+    fn graphics_follow_the_overlay_color_or_dim_their_own_intensity() {
+        let pixel = [200, 100, 50];
+        assert_eq!(
+            dim_pixels(Color::Rgb(240, 240, 250))(pixel),
+            [224, 184, 170]
+        );
+        assert_eq!(dim_pixels(Color::Reset)(pixel), [80, 40, 20]);
+        assert_eq!(dim_pixels(Color::Indexed(10))(pixel), [80, 40, 20]);
+    }
 
     #[test]
     fn floating_overlay_preserves_float_and_text_in_light_and_dark_themes() {

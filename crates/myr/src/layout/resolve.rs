@@ -233,7 +233,9 @@ pub struct AppSettings {
     pub start_screen: Setting<Option<String>>,
     /// Dim content behind the active floating pane, disabled by default.
     pub floating_overlay: Setting<bool>,
-    /// Keyboard navigation profile, defaulting to `hl`.
+    /// Requested rendering backend. The terminal may require a text fallback.
+    pub graphics: Setting<myr_layout::GraphicsPreference>,
+    /// Keyboard navigation profile, defaulting to `shiftHjkl`.
     pub navigation_keys: Setting<myr_layout::NavigationKeys>,
     /// Application-defined options and their decoded value, with Myr's reserved keys removed.
     pub custom: ResolvedSettings,
@@ -368,6 +370,7 @@ fn resolve_with_settings(
         start_screen: model.app().start_screen.clone(),
         floating_overlay: model.app().floating_overlay.clone(),
         navigation_keys: model.app().navigation_keys.clone(),
+        graphics: model.app().graphics.clone(),
         custom: contract.resolve(model.app().custom.clone())?,
     };
     let mut screens = BTreeMap::new();

@@ -116,6 +116,9 @@ pub const THEMES_HELP: &str = "Named custom themes: {base, colors} or {file}. Re
 /// Help for `floatingOverlay`, which controls dimming behind a floating pane.
 pub const FLOATING_OVERLAY_HELP: &str = "Dim content behind the active floating pane. Boolean, default false. Applies live to application and framework panes; closing the float restores the background.";
 
+/// Help for the `graphics` application preference.
+pub const GRAPHICS_HELP: &str = "Prefer 'text' (default) or 'kitty' for graphical widgets. Kitty falls back to text if the application build or terminal lacks support.";
+
 /// Help for `navigationKeys`, including how each profile moves focus between panes.
 pub const NAVIGATION_KEYS_HELP: &str = "Navigation keys: shiftHjkl (default) moves between panes with Shift+H/J/K/L and uses Escape to cancel or go back. hl uses h for parent and l to open. escapeEnter uses Escape to leave a widget and Enter to enter it, with hjkl moving between panes at screen level.";
 /// Help for the screen setting `backToParent` and when Escape can request the parent.
@@ -218,7 +221,12 @@ impl Catalog {
             if let Some(name) = setting.path.first()
                 && matches!(
                     name.as_str(),
-                    "startScreen" | "theme" | "themes" | "floatingOverlay" | "navigationKeys"
+                    "startScreen"
+                        | "theme"
+                        | "themes"
+                        | "floatingOverlay"
+                        | "graphics"
+                        | "navigationKeys"
                 )
             {
                 return Err(self.error(format!(
@@ -299,6 +307,8 @@ impl Catalog {
         let node = options.path(&keys)?;
         let description = if keys == ["startScreen"] {
             Some(START_SCREEN_HELP.into())
+        } else if keys == ["graphics"] {
+            Some(GRAPHICS_HELP.into())
         } else if keys == ["navigationKeys"] {
             Some(NAVIGATION_KEYS_HELP.into())
         } else if keys == ["floatingOverlay"] {

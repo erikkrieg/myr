@@ -1,14 +1,20 @@
 use ratatui::{Frame, buffer::Buffer, layout::Rect, widgets::Clear};
 use std::cell::RefCell;
 
+struct Layer {
+    cells: Buffer,
+    #[cfg(feature = "kitty")]
+    images: crate::graphics::OverlayImages,
+}
+
 thread_local! {
     // Ratatui lends a Frame only during drawing. Retain pixels, never widget
     // references, until all ordinary panes have drawn; nested frames stay isolated.
-    static PENDING: RefCell<Option<Vec<Buffer>>> = const { RefCell::new(None) };
+    static PENDING: RefCell<Option<Vec<Layer>>> = const { RefCell::new(None) };
 }
 
 pub(crate) struct FrameOverlays {
-    previous: Option<Vec<Buffer>>,
+    previous: Option<Vec<Layer>>,
 }
 impl FrameOverlays {
     pub(crate) fn begin() -> Self {
@@ -20,9 +26,11 @@ impl FrameOverlays {
         let layers = PENDING
             .with(|pending| pending.borrow_mut().take())
             .unwrap_or_default();
-        let foreground = layers.last().map(|layer| layer.area);
+        let foreground = layers.last().map(|layer| layer.cells.area);
         for layer in layers {
-            paint(frame.buffer_mut(), &layer);
+            #[cfg(feature = "kitty")]
+            layer.images.paint(layer.cells.area);
+            paint(frame.buffer_mut(), &layer.cells);
         }
         foreground
     }
@@ -33,23 +41,42 @@ impl Drop for FrameOverlays {
     }
 }
 
+pub(super) fn clear(frame: &mut Frame, area: Rect) {
+    #[cfg(feature = "kitty")]
+    crate::graphics::FrameImages::cover(area);
+    frame.render_widget(Clear, area);
+}
+
 pub(crate) fn draw(frame: &mut Frame, area: Rect, render: impl FnOnce(&mut Frame, Rect)) {
     let area = area.intersection(frame.area());
     if area.is_empty() {
         return;
     }
-    let deferred = PENDING.with(|pending| pending.borrow().is_some());
-    let beneath = deferred.then(|| snapshot(frame.buffer_mut(), area));
-    frame.render_widget(Clear, area);
-    render(frame, area);
-    if let Some(beneath) = beneath {
-        let layer = snapshot(frame.buffer_mut(), area);
-        paint(frame.buffer_mut(), &beneath);
-        PENDING.with(|pending| pending.borrow_mut().as_mut().unwrap().push(layer));
+    if PENDING.with_borrow(Option::is_none) {
+        clear(frame, area);
+        render(frame, area);
+        return;
     }
+
+    let beneath = snapshot(frame.buffer_mut(), area);
+    let draw = || {
+        clear(frame, area);
+        render(frame, area);
+    };
+    #[cfg(feature = "kitty")]
+    let images = crate::graphics::OverlayImages::capture(draw);
+    #[cfg(not(feature = "kitty"))]
+    draw();
+    let layer = Layer {
+        cells: snapshot(frame.buffer_mut(), area),
+        #[cfg(feature = "kitty")]
+        images,
+    };
+    paint(frame.buffer_mut(), &beneath);
+    PENDING.with_borrow_mut(|pending| pending.as_mut().unwrap().push(layer));
 }
 
-fn snapshot(buffer: &Buffer, area: Rect) -> Buffer {
+pub(crate) fn snapshot(buffer: &Buffer, area: Rect) -> Buffer {
     let mut copy = Buffer::empty(area);
     for y in area.y..area.bottom() {
         for x in area.x..area.right() {

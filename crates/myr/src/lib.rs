@@ -54,6 +54,10 @@
 //!   `Application::configuration`, live reload and scoped editing.
 //! - `derive` adds `#[derive(myr::Widget)]` for a struct with one `#[widget]` field.
 //! - `json5` adds `myr::json5` highlighting independently of layout parsing.
+//! - `kitty` lets the terminal runner display images from [`graphics::Graphic`].
+//! - `kitty-zlib` compresses large Kitty uploads when that saves bytes.
+//! - `draw-2d` adds an RGB canvas for drawing into an image.
+//! - `draw-3d` adds an orthographic camera and depth-tested geometry to that canvas.
 //! - `period-picker` adds `period::PeriodPicker` and its calendar types.
 pub mod actions;
 /// Schedule a delayed action that the event loop can replace or cancel before it fires.
@@ -76,6 +80,7 @@ pub mod flow;
 pub mod focus;
 /// Edit field drafts and pass submissions to the host for validation and saving.
 pub mod form;
+pub mod graphics;
 /// Build searchable, scrollable help from the current key bindings and commands.
 pub mod help;
 pub mod history;

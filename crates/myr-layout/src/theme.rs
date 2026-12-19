@@ -51,13 +51,28 @@ impl std::fmt::Display for ThemeColor {
 }
 
 impl ThemeColor {
+    /// Return the explicit RGB channels, if known. The terminal chooses the
+    /// appearance of default, ANSI and indexed colors.
+    pub const fn rgb(self) -> Option<[u8; 3]> {
+        match self {
+            Self::Rgb(r, g, b) => Some([r, g, b]),
+            Self::Reset | Self::Ansi(_) | Self::Indexed(_) => None,
+        }
+    }
+
+    /// Use the explicit RGB channels or an application-supplied substitute.
+    pub const fn rgb_or(self, fallback: [u8; 3]) -> [u8; 3] {
+        match self.rgb() {
+            Some(channels) => channels,
+            None => fallback,
+        }
+    }
+
     /// WCAG relative-luminance contrast for two explicit RGB colors.
     /// Terminal-owned ANSI, indexed and default colors have unknown contrast.
     pub fn contrast_ratio(self, other: Self) -> Option<f64> {
         fn luminance(color: ThemeColor) -> Option<f64> {
-            let ThemeColor::Rgb(r, g, b) = color else {
-                return None;
-            };
+            let [r, g, b] = color.rgb()?;
             let linear = |channel: u8| {
                 let value = f64::from(channel) / 255.0;
                 if value <= 0.04045 {
@@ -580,6 +595,18 @@ impl ThemeSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_explicit_rgb_overrides_the_callers_pixel_color() {
+        use ThemeColor::*;
+        let fallback = [45, 91, 255];
+        assert_eq!(Rgb(255, 0, 7).rgb(), Some([255, 0, 7]));
+        assert_eq!(Rgb(0, 0, 0).rgb_or(fallback), [0; 3]);
+        for color in [Reset, Ansi(3), Indexed(196)] {
+            assert_eq!(color.rgb(), None);
+            assert_eq!(color.rgb_or(fallback), fallback);
+        }
+    }
 
     #[test]
     fn rgb_contrast_has_known_reference_values_and_unknown_terminal_colors() {

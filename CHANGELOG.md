@@ -7,6 +7,20 @@ and roll back. The changes below apply to the development line.
 
 ### Migration notes
 
+- **Graphics.** `app.graphics` is now a framework setting. Move any custom
+  setting with that name under an app-specific key. When constructing
+  `myr::layout::AppSettings` or `myr_layout::AppSettings` directly, initialize
+  `graphics` with
+  `Setting::default(GraphicsPreference::Text)`. Apps with the optional
+  [Kitty backend](crates/myr/docs/ui-styling.md#optional-kitty-graphics) can
+  request `'kitty'` with automatic text fallback or start in `'text'`.
+  `:graphics` switches the current session without a default key binding.
+  `graphics::Graphic` pairs a text widget with a lazy `Image` in every build.
+  Optional `draw-2d` and `draw-3d` features supply a canvas and a depth-tested
+  scene. `kitty-zlib` can compress large uploads. Animated apps can schedule
+  their next frame with `Application::next_tick`, opt into background output
+  and collect `FrameStats` on presentation. `ConfigSession::set_graphics` lets
+  an app change the display for one session in a text or graphics build.
 - **Pane navigation.** The default profile for `.myr` layouts and
   `InputDispatcher` is now `shiftHjkl`. This also affects existing apps that
   omitted the setting. To retain the previous controls, set

@@ -34,6 +34,44 @@ impl NavigationKeys {
     }
 }
 
+/// App-wide rendering preference, independent of terminal capabilities.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GraphicsPreference {
+    /// Render the text representation.
+    #[default]
+    Text,
+    /// Prefer Kitty images when the build and terminal support them. Keep text otherwise.
+    Kitty,
+}
+
+impl GraphicsPreference {
+    /// Spelling used by the `graphics` app setting.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Kitty => "kitty",
+        }
+    }
+
+    /// Look up an exact configuration value.
+    pub fn named(name: &str) -> Option<Self> {
+        [Self::Text, Self::Kitty]
+            .into_iter()
+            .find(|p| p.name() == name)
+    }
+
+    /// Decode a preference at its original configuration location.
+    pub fn from_options(node: &Options) -> Result<Setting<Self>, Error> {
+        let name = node.string()?;
+        Ok(Setting {
+            value: Self::named(&name.value)
+                .ok_or_else(|| node.error("Expected graphics 'text' or 'kitty'"))?,
+            layer: name.layer,
+            source: name.source,
+        })
+    }
+}
+
 /// Application defaults merged with user overrides, which take precedence.
 #[derive(Clone, Debug)]
 pub struct AppSettings {
@@ -41,6 +79,8 @@ pub struct AppSettings {
     pub start_screen: Setting<Option<String>>,
     /// Dim content behind the active floating pane; disabled by default.
     pub floating_overlay: Setting<bool>,
+    /// Preferred graphics backend, defaulting to text.
+    pub graphics: Setting<GraphicsPreference>,
     /// Navigation profile for all screens. Defaults to [`NavigationKeys::ShiftHjkl`].
     pub navigation_keys: Setting<NavigationKeys>,
     /// Merged object of application-defined settings with the framework keys removed.
@@ -81,6 +121,12 @@ impl AppSettings {
             .map(|node| node.boolean())
             .transpose()?
             .unwrap_or_else(|| Setting::default(false));
+        let graphics = fields
+            .remove("graphics")
+            .as_ref()
+            .map(GraphicsPreference::from_options)
+            .transpose()?
+            .unwrap_or_else(|| Setting::default(GraphicsPreference::default()));
         let navigation_keys = fields
             .remove("navigationKeys")
             .map(|node| {
@@ -94,6 +140,7 @@ impl AppSettings {
             .unwrap_or_else(|| Setting::default(NavigationKeys::default()));
         Ok(Self {
             navigation_keys,
+            graphics,
             start_screen,
             floating_overlay,
             custom,
@@ -132,6 +179,14 @@ impl AppSettings {
                 value: Value::Bool(self.floating_overlay.value),
                 source: self.floating_overlay.source.clone(),
                 layer: self.floating_overlay.layer,
+            },
+        );
+        fields.insert(
+            "graphics".into(),
+            Options {
+                value: Value::String(self.graphics.value.name().into()),
+                source: self.graphics.source.clone(),
+                layer: self.graphics.layer,
             },
         );
         fields.insert(

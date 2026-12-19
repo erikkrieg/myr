@@ -206,3 +206,45 @@ fn navigation_settings_defaults_overrides_validation_and_formatting() {
     app.settings = Options::object([("navigationKeys", "unknown".into())]);
     assert!(app.resolve(&Default::default()).is_err());
 }
+
+#[test]
+fn graphics_preference_round_trips_without_needing_a_terminal() {
+    let mut app = application();
+    let implicit = app.resolve(&Overrides::default()).unwrap();
+    assert_eq!(implicit.app().graphics.value, GraphicsPreference::Text);
+    assert_eq!(implicit.app().graphics.layer, Layer::Framework);
+
+    app.settings = Options::object([("graphics", "kitty".into())]);
+    let initial = app.resolve(&Overrides::default()).unwrap();
+    assert_eq!(initial.app().graphics.value, GraphicsPreference::Kitty);
+    assert_eq!(initial.app().graphics.layer, Layer::Application);
+
+    let source = "app { graphics: 'text', other: { graphics: false } }";
+    let doc = parse("user", source).unwrap();
+    let user = app.resolve(&doc.overrides).unwrap();
+    let value = &user.app().graphics;
+    assert_eq!(value.layer, Layer::User);
+    assert_eq!(value.value, GraphicsPreference::Text);
+    assert_eq!(&source[value.source.bytes.clone()], "'text'");
+    assert!(user.app().custom.optional("graphics").is_none());
+    assert!(user.app().custom.optional("other").is_some());
+    let resolved = user.app().options();
+    let exported = resolved.get("graphics").unwrap().string().unwrap();
+    assert_eq!(exported.value, "text");
+    assert_eq!(exported.layer, value.layer);
+    assert_eq!(exported.source, value.source);
+
+    let formatted = format("user", "app {graphics:'kitty'}").unwrap();
+    let parsed = parse("user", &formatted).unwrap();
+    assert_eq!(
+        app.resolve(&parsed.overrides).unwrap().app().graphics.value,
+        GraphicsPreference::Kitty
+    );
+    for invalid in ["'other'", "true", "null", "[]"] {
+        let source = format!("app {{graphics:{invalid}}}");
+        let error = parse("bad", &source).unwrap_err();
+        assert_eq!(&source[error.source.bytes], invalid);
+    }
+    app.settings = Options::object([("graphics", "unknown".into())]);
+    assert!(app.resolve(&Overrides::default()).is_err());
+}
