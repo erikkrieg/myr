@@ -15,7 +15,7 @@
 //! assert_eq!(screen.name.value, "home");
 //! ```
 #[cfg(feature = "layout-config")]
-mod controls;
+pub(crate) mod controls;
 #[cfg(feature = "layout-config")]
 pub use controls::{PaneControls, PaneResult, PaneWidgets};
 #[cfg(feature = "layout-config")]

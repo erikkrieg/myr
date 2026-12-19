@@ -6,6 +6,22 @@ Use `InputDispatcher` when widgets and application shortcuts share one event loo
 For a small keyboard app, [`terminal::Program`](../reference/interaction.md#application-controls)
 can handle quitting for you.
 
+<details>
+<summary>Contents</summary>
+
+- [Set up once](#set-up-once)
+- [Route a configured screen](#route-a-configured-screen)
+  - [Use the configured defaults](#use-the-configured-defaults)
+  - [Route events yourself](#route-events-yourself)
+- [Dispatch to the retained widget](#dispatch-to-the-retained-widget)
+- [Use the same bindings for help](#use-the-same-bindings-for-help)
+- [Include framework panes](#include-framework-panes)
+  - [Keep risky commands searchable](#keep-risky-commands-searchable)
+- [Configure navigation](#configure-navigation)
+- [Custom table controls](#custom-table-controls)
+
+</details>
+
 ## Set up once
 
 ```rust
@@ -42,35 +58,81 @@ to return every set. Repeating or reordering sets does not duplicate bindings.
 
 ## Route a configured screen
 
-With `layout-config`, use `layout::PaneControls` for a screen with Help and
-Commands. Keep the dispatcher and `UtilityPanes` across frames. Implement
-`layout::PaneWidgets::select` for the app's content, returning a `WidgetRef`
-that maps each widget's messages into the app's message type. Myr selects its
-own pickers and the two utilities.
+Enable `layout-config` and implement `terminal::ConfiguredApplication` for
+a screen with Help and Commands. Create one `terminal::AppSession` with
+`AppSession::new(runtime, HELP, COMMANDS, initial_pane)?`. It owns the
+configuration runtime, pane host and both utilities across visits.
 
-Borrow the current screen in one place. For example, a draft editor can only
-receive focus while a draft exists.
+Implement `layout::PaneWidgets::select` for your content. Return a `WidgetRef`
+that maps each widget's messages into your app's message type. Myr selects
+its own pickers and the two utilities.
+
+### Use the configured defaults
+
+In this draft editor the editor pane can receive focus only while a draft
+exists. Set availability in `controls` so shortcuts, clicks and the pane
+chooser all see the same rule. Keep at least one usable pane on the screen.
 
 ```rust,ignore
-fn controls(&mut self) -> PaneControls<'_, &mut Widgets> {
-    self.focus.set_available(EDITOR, self.widgets.editor.active);
-    PaneControls {
-        runtime: &mut self.runtime,
-        screen: &self.screen,
-        host: &mut self.host,
-        focus: &mut self.focus,
-        terminal: self.terminal_size,
-        input: &mut self.input,
-        actions: &self.actions,
-        scopes: ["Focused pane", "Tasks", "Application"],
-        utilities: &mut self.utilities,
-        widgets: &mut self.widgets,
+impl ConfiguredApplication for App {
+    type Message = Message;
+
+    fn session(&self) -> &AppSession {
+        &self.ui
+    }
+
+    fn controls(&mut self) -> PaneControls<'_, impl PaneWidgets<Message = Message>> {
+        self.focus.set_available(EDITOR, self.widgets.editor.active);
+        self.ui.controls(
+            &self.screen, &mut self.focus, &mut self.input,
+            &self.actions, "Tasks", &mut self.widgets,
+        )
+    }
+
+    fn render(&mut self, frame: &mut Frame) {
+        match self.controls().refresh() {
+            Ok(actions) => self.draw_tasks(frame, &actions),
+            Err(error) => self.set_error(Some(error)),
+        }
+    }
+
+    fn message(&mut self, message: Message) {
+        self.apply(message);
+    }
+
+    fn set_error(&mut self, error: Option<String>) {
+        self.error = error;
+    }
+
+    fn on_quit(&mut self) {
+        if self.dirty() {
+            self.confirm_quit();
+        } else {
+            self.ui.finish();
+        }
     }
 }
 ```
 
-*App method fragment. `Widgets` implements `PaneWidgets`. A screen with visit
-history can instead construct a view borrowing the current visit in `widgets`.*
+*Implementation fragment. The app supplies the widgets, drawing, draft state
+and confirmation dialog. On confirmation, call `self.ui.finish()`.*
+
+Pass the app to `terminal::run(&mut app)`. Myr supplies `Application`, including
+the active theme, terminal size, widget input and editor completion. Omit
+`on_quit` for automatic exit on an unclaimed quit action. Use `on_action` for
+your shortcuts and repeat counts. Return `false` to let Myr handle a standard
+action. Commands with arguments reach `on_command` after the palette restores
+its origin. A screen change in `focus_pane` consumes the original click.
+
+For [visit history](../concepts/navigation.md#coordinate-configured-screens), return
+`self.ui.visit(&mut self.screens, "Directory", widgets)` from `controls`.
+Here `screens` is a `ScreenSession` and `widgets` can borrow the current visit.
+Keep the owning visit alive until any external editor returns.
+
+### Route events yourself
+
+For a custom `terminal::Application`, construct `PaneControls` directly
+from your own state and the current terminal size.
 
 1. Return `Some(self.controls().configuration())` from `Application::configuration`.
    This applies availability to the pane chooser too. A withheld pane leaves its

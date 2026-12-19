@@ -95,6 +95,9 @@ floating focus scope; presentation changes do not create models or history visit
 [`PaneControls`](recipes/input-routing.md#route-a-configured-screen) borrows the
 current screen and its widgets for focus, Help and command routing. The app
 decides when a pane is available and what to do with a widget message.
+`terminal::ConfiguredApplication` uses those same borrows to implement
+`Application`. One `AppSession` keeps configuration, utilities and pane
+placement across visits. The app retains its screen state, history and data.
 
 ```text
 Screen

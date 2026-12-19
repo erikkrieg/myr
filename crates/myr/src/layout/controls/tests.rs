@@ -18,6 +18,8 @@ use crate::{
     widget::{Outcome, View},
 };
 
+mod configured;
+
 const LIST: PaneId = PaneId("list");
 const PREVIEW: PaneId = PaneId("preview");
 const DRAFT: PaneId = PaneId("draft");
@@ -31,6 +33,8 @@ struct Probe {
     presses: Vec<MouseButton>,
     marks: usize,
     owns_commands: bool,
+    text: bool,
+    edit: bool,
 }
 
 impl Widget for Probe {
@@ -38,6 +42,20 @@ impl Widget for Probe {
     type Settings = ();
     fn render(&mut self, _: &mut Frame, _: View) {}
     fn configure(&mut self, _: &()) {}
+    fn context(&self, pane: PaneId) -> Option<Context> {
+        self.text.then_some(Context {
+            pane,
+            kind: Kind::Display,
+            mode: Mode::Insert,
+        })
+    }
+    fn take_editor_request(&mut self) -> Option<crate::editor::Request> {
+        std::mem::take(&mut self.edit)
+            .then(|| crate::editor::Request::new(std::process::Command::new("test-editor")))
+    }
+    fn editor_finished(&mut self, _: std::io::Result<std::process::ExitStatus>) -> Outcome<usize> {
+        Outcome::Message(42)
+    }
     fn event(&mut self, event: Event, _: Instant) -> Outcome<usize> {
         match event {
             Event::Action(Action::Commands, _) if self.owns_commands => Outcome::Handled,
@@ -47,6 +65,7 @@ impl Widget for Probe {
                 }
                 Outcome::Message(self.presses.len())
             }
+            Event::PointerCancelled(_) => Outcome::Message(17),
             Event::Action(MARK, count) => {
                 self.marks += count;
                 Outcome::Message(self.marks)
@@ -109,7 +128,7 @@ impl App {
         ]);
         let definition = parse(
             "test.myr",
-            "screen home { floating: ['draft','help','commands'] } [list preview] cols < 60 [list]",
+            "screen home { floating: ['draft','help','commands'] } [list preview] cols < 60 [list]\nscreen other [list preview]",
         )
         .unwrap()
         .application(&PaneCatalog::new(specs).unwrap())

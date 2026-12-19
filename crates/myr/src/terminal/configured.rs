@@ -1,0 +1,372 @@
+use super::{Application, FrameStats, MouseTracking};
+use crate::{
+    Widget,
+    actions::ActionCatalog,
+    event::{MouseButton, WidgetEvent},
+    focus::{Focus, PaneId},
+    interaction::{InputDispatcher, UtilityPanes},
+    keys::Action,
+    layout::{
+        ConfigRuntime, ConfigSession, ConfigView, PaneControls, PaneResult, PaneWidgets,
+        ResolvedScreen, ScreenSession, controls::route_event,
+    },
+    pane::PaneHost,
+    render::{Frame, Size},
+    theme::Theme,
+};
+use std::{cell::Cell, io, process::ExitStatus, time::Instant};
+
+/// State shared across screens of a [`ConfiguredApplication`]. Keep one for the
+/// lifetime of the application, even when replacing a screen or changing routes.
+pub struct AppSession {
+    /// Active configuration and its framework panes.
+    pub runtime: ConfigRuntime,
+    /// Placement and focus of floating panes.
+    pub host: PaneHost,
+    /// Help and Commands, including the origin of an open palette.
+    pub utilities: UtilityPanes,
+    terminal: Cell<Size>,
+    finished: Cell<bool>,
+}
+
+impl AppSession {
+    /// Start with the configured theme and the initial content pane as the utility origin.
+    pub fn new(
+        runtime: ConfigRuntime,
+        help: PaneId,
+        commands: PaneId,
+        origin: PaneId,
+    ) -> Result<Self, String> {
+        let utilities = UtilityPanes::new(help, commands, origin, runtime.session().theme())?;
+        Ok(Self {
+            runtime,
+            host: PaneHost::default(),
+            utilities,
+            terminal: Cell::default(),
+            finished: Cell::default(),
+        })
+    }
+
+    /// Current terminal size, updated before drawing and on resize.
+    pub fn size(&self) -> Size {
+        self.terminal.get()
+    }
+
+    /// Request exit after any confirmation or save has completed.
+    pub fn finish(&self) {
+        self.finished.set(true);
+    }
+
+    /// Borrow a single screen's routing state. `scope` labels screen actions in Help.
+    pub fn controls<'a, W: PaneWidgets>(
+        &'a mut self,
+        screen: &'a ResolvedScreen,
+        focus: &'a mut Focus,
+        input: &'a mut InputDispatcher,
+        actions: &'a ActionCatalog,
+        scope: &'a str,
+        widgets: W,
+    ) -> PaneControls<'a, W> {
+        PaneControls {
+            runtime: &mut self.runtime,
+            screen,
+            host: &mut self.host,
+            focus,
+            terminal: self.terminal.get(),
+            input,
+            actions,
+            scopes: ["Focused pane", scope, "Application"],
+            utilities: &mut self.utilities,
+            widgets,
+        }
+    }
+
+    /// Borrow a routed screen and the content widgets for the current visit.
+    pub fn visit<'a, W: PaneWidgets>(
+        &'a mut self,
+        screens: &'a mut ScreenSession,
+        scope: &'a str,
+        widgets: W,
+    ) -> PaneControls<'a, W> {
+        self.controls(
+            &screens.screen,
+            &mut screens.focus,
+            &mut screens.input,
+            &screens.actions,
+            scope,
+            widgets,
+        )
+    }
+}
+
+/// A configured pane application with standard input, theme and quit behavior.
+///
+/// Implement this trait and pass the app to [`super::run`]. The blanket
+/// [`Application`] implementation uses the same [`PaneControls`] for the runner,
+/// widgets and command palette. Keep business decisions in [`Self::message`],
+/// [`Self::on_action`] and [`Self::on_command`]. Override [`Self::on_quit`] to
+/// ask for confirmation. The application owns reload policy and visit state.
+pub trait ConfiguredApplication: Sized {
+    /// Intent emitted by content widgets.
+    type Message;
+
+    /// Retained state shared by all visits.
+    fn session(&self) -> &AppSession;
+
+    /// Borrow this session and the current screen. Set conditional pane
+    /// availability here before returning the controls.
+    fn controls(&mut self) -> PaneControls<'_, impl PaneWidgets<Message = Self::Message>>;
+
+    /// Draw the current screen. Refresh contextual actions before drawing utilities.
+    fn render(&mut self, frame: &mut Frame);
+
+    /// Apply a content widget's intent.
+    fn message(&mut self, message: Self::Message);
+
+    /// Show a routing or editor error. A successful configuration edit clears it.
+    fn set_error(&mut self, error: Option<String>);
+
+    /// Handle an application action. Return false to use Myr's standard action.
+    fn on_action(&mut self, _action: Action, _count: usize) -> bool {
+        false
+    }
+
+    /// Handle a command with its original argument after restoring its origin.
+    fn on_command(&mut self, _action: Action, _argument: String) {
+        self.set_error(Some("Unexpected command arguments".into()));
+    }
+
+    /// Request exit. To defer or veto, call [`AppSession::finish`] only after approval.
+    fn on_quit(&mut self) {
+        self.session().finish();
+    }
+
+    /// Open a pane. Override to prepare content, veto a transition, or switch
+    /// screens. A click follows focus only on the original screen and target.
+    fn focus_pane(&mut self, id: PaneId) {
+        let result = self.controls().open(id);
+        if let Err(error) = result {
+            self.set_error(Some(error));
+        }
+    }
+
+    /// Called after the dispatcher consumes input and before applying its intent.
+    fn input_handled(&mut self) {}
+
+    /// Route one event through the widget, focus policy and command palette.
+    fn widget_event(&mut self, event: WidgetEvent) -> bool {
+        let result = route_event(
+            self,
+            event,
+            Instant::now(),
+            |app, event, now| app.controls().route(event, now),
+            |app, id| {
+                let screen = app.controls().screen.name().to_owned();
+                app.focus_pane(id);
+                let controls = app.controls();
+                Ok(controls.screen.name() == screen && controls.active() == id)
+            },
+        );
+        if matches!(result, Ok(PaneResult::Ignored)) {
+            return false;
+        }
+        self.input_handled();
+        match result {
+            Ok(PaneResult::Message(message)) => self.message(message),
+            Ok(PaneResult::Action(action, count)) => {
+                Application::action(self, action, count);
+            }
+            Ok(PaneResult::Invocation(action, argument)) => self.on_command(action, argument),
+            Ok(PaneResult::Handled | PaneResult::Ignored) => (),
+            Err(error) => self.set_error(Some(error)),
+        }
+        true
+    }
+
+    /// Wrap [`Self::widget_event`] to measure input or synchronize dependent views.
+    fn on_input(&mut self, event: WidgetEvent) -> bool {
+        self.widget_event(event)
+    }
+
+    /// Advance application work and request a redraw if necessary.
+    fn on_tick(&mut self, _now: Instant) -> bool {
+        false
+    }
+
+    /// Earlier wake-up time for animation or pending work.
+    fn wake_at(&self) -> Option<Instant> {
+        None
+    }
+
+    /// Mouse reports to enable, including optional drag and hover motion.
+    fn tracking(&self) -> MouseTracking {
+        MouseTracking::Buttons
+    }
+
+    /// React to a terminal resize after the session size changes.
+    fn on_resize(&mut self, _size: Size) {}
+
+    /// React to terminal focus reports and return whether to redraw.
+    fn on_terminal_focus(&mut self, _focused: bool) -> bool {
+        false
+    }
+
+    /// Opt into background graphics output as described by [`Application::background_output`].
+    fn use_background_output(&self) -> bool {
+        false
+    }
+
+    /// Observe a synchronized frame after the terminal flush.
+    fn on_frame(&mut self, _stats: FrameStats) {}
+
+    /// Poll the settings editor, then the focused content widget. Override this
+    /// and [`Self::on_editor_finished`] together for application-owned edits.
+    fn editor_request(&mut self) -> Option<crate::editor::Request> {
+        let mut controls = self.controls();
+        if let Some(request) = controls.runtime.take_editor_request() {
+            return Some(request);
+        }
+        if controls.utilities.owns(controls.active()) {
+            return None;
+        }
+        controls
+            .runtime
+            .session_mut()
+            .input(controls.input, controls.host, controls.focus)
+            .take_editor_request(|id| controls.widgets.select(id))
+    }
+
+    /// Return the edit to its original pane. Retain that visit while editing.
+    fn on_editor_finished(&mut self, result: io::Result<ExitStatus>) {
+        let mut controls = self.controls();
+        if controls.input.editor_owner().is_some() {
+            let outcome = controls
+                .input
+                .editor_finished(result, |id| controls.widgets.select(id));
+            drop(controls);
+            if let Some(message) = outcome.and_then(|o| o.message()) {
+                self.message(message);
+            }
+        } else {
+            let error = controls
+                .runtime
+                .editor_finished(result)
+                .err()
+                .map(|e| e.to_string());
+            drop(controls);
+            self.set_error(error);
+        }
+    }
+
+    /// Report a recoverable notice from the terminal's editor launcher.
+    fn on_editor_notice(&mut self, message: &str) {
+        self.set_error(Some(message.into()));
+    }
+}
+
+impl<A: ConfiguredApplication> Application for A {
+    fn configuration(&mut self) -> Option<ConfigView<'_>> {
+        Some(self.controls().configuration())
+    }
+
+    fn draw(&mut self, frame: &mut Frame) {
+        self.session().terminal.set(frame.area().as_size());
+        self.render(frame);
+    }
+
+    fn theme(&self) -> Theme {
+        self.session().runtime.session().theme()
+    }
+
+    fn finished(&self) -> bool {
+        self.session().finished.get()
+    }
+
+    fn input(&mut self, event: WidgetEvent) -> bool {
+        self.on_input(event)
+    }
+
+    fn action(&mut self, action: Action, count: usize) -> bool {
+        if action == Action::QUIT {
+            self.on_quit();
+            return true;
+        }
+        if self.on_action(action, count) {
+            return true;
+        }
+        let destination = self.controls().destination(action);
+        if let Some(id) = destination
+            && !ConfigSession::owns_pane(id)
+        {
+            self.focus_pane(id);
+            return true;
+        }
+        let result = self.controls().action(action);
+        result.unwrap_or_else(|error| {
+            self.set_error(Some(error));
+            true
+        })
+    }
+
+    fn tick(&mut self, now: Instant) -> bool {
+        self.on_tick(now)
+    }
+
+    fn next_tick(&self) -> Option<Instant> {
+        self.wake_at()
+    }
+
+    fn resized(&mut self, size: Size) {
+        self.session().terminal.set(size);
+        self.on_resize(size);
+    }
+
+    fn terminal_focus_changed(&mut self, focused: bool) -> bool {
+        self.on_terminal_focus(focused)
+    }
+
+    fn background_output(&self) -> bool {
+        self.use_background_output()
+    }
+
+    fn frame_presented(&mut self, stats: FrameStats) {
+        self.on_frame(stats);
+    }
+
+    fn capture_mouse(&self) -> bool {
+        self.tracking() != MouseTracking::Disabled
+    }
+
+    fn mouse_tracking(&self) -> MouseTracking {
+        self.tracking()
+    }
+
+    fn pointer_cancelled(&mut self, pane: PaneId, button: MouseButton) -> bool {
+        let outcome = {
+            let mut controls = self.controls();
+            if controls.utilities.owns(pane) || ConfigSession::owns_pane(pane) {
+                return false;
+            }
+            controls
+                .widgets
+                .select(pane)
+                .event(WidgetEvent::PointerCancelled(button), Instant::now())
+        };
+        if let Some(message) = outcome.message() {
+            self.message(message);
+        }
+        true
+    }
+
+    fn take_editor_request(&mut self) -> Option<crate::editor::Request> {
+        self.editor_request()
+    }
+
+    fn editor_finished(&mut self, result: io::Result<ExitStatus>) {
+        self.on_editor_finished(result);
+    }
+
+    fn editor_notice(&mut self, message: &str) {
+        self.on_editor_notice(message);
+    }
+}

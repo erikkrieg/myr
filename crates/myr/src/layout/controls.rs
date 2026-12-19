@@ -1,8 +1,11 @@
 use super::{ConfigRuntime, ConfigView, ResolvedScreen};
 use crate::{
     actions::ActionCatalog,
+    event::MouseEvent,
     focus::{Context, Focus, PaneId},
-    interaction::{InputDispatcher, InputResult, UtilityIntent, UtilityMessage, UtilityPanes},
+    interaction::{
+        ActiveInput, InputDispatcher, InputResult, UtilityIntent, UtilityMessage, UtilityPanes,
+    },
     keys::Action,
     pane::PaneHost,
     widget::{Event, WidgetRef},
@@ -105,7 +108,8 @@ impl<'a, W: PaneWidgets> PaneControls<'a, W> {
         }
     }
 
-    fn active(&self) -> PaneId {
+    /// Current pane, including any floating pane.
+    pub fn active(&self) -> PaneId {
         self.host.focus(self.focus).context().pane
     }
 
@@ -130,6 +134,12 @@ impl<'a, W: PaneWidgets> PaneControls<'a, W> {
     /// Compute effective shortcuts and commands, and refresh both utilities from
     /// their source. Switching between utilities preserves the original context.
     pub fn refresh(&mut self) -> Result<ActionCatalog, String> {
+        self.refresh_with_input().map(|(_, actions)| actions)
+    }
+
+    /// Also return the effective bindings used to build the catalog, for example
+    /// for a status line that displays the current widget's shortcuts.
+    pub fn refresh_with_input(&mut self) -> Result<(ActiveInput, ActionCatalog), String> {
         let id = self.active();
         let mut input = self
             .runtime
@@ -150,7 +160,7 @@ impl<'a, W: PaneWidgets> PaneControls<'a, W> {
         });
         self.utilities
             .refresh(id, &actions, self.scopes, session.theme())?;
-        Ok(actions)
+        Ok((active, actions))
     }
 
     /// Open a fixed, omitted or floating pane, remembering the source before
@@ -170,7 +180,7 @@ impl<'a, W: PaneWidgets> PaneControls<'a, W> {
         Ok(opened)
     }
 
-    fn destination(&self, action: Action) -> Option<PaneId> {
+    pub(crate) fn destination(&self, action: Action) -> Option<PaneId> {
         match action {
             Action::FocusPane(id) => Some(id),
             _ => self.utilities.destination(action),
@@ -231,6 +241,23 @@ impl<'a, W: PaneWidgets> PaneControls<'a, W> {
     /// before dispatching an action. Missing origins and cancellation consume the
     /// event without invoking it. Arguments remain intact for the application.
     pub fn event(&mut self, event: Event, now: Instant) -> Result<PaneResult<W::Message>, String> {
+        let result = route_event(self, event, now, Self::route, |controls, id| {
+            Ok(controls.open(id)? && controls.active() == id)
+        })?;
+        if let PaneResult::Action(action, _) = result
+            && self.destination(action).is_some()
+        {
+            self.action(action)?;
+            return Ok(PaneResult::Handled);
+        }
+        Ok(result)
+    }
+
+    pub(crate) fn route(
+        &mut self,
+        event: Event,
+        now: Instant,
+    ) -> Result<Routing<W::Message>, String> {
         let mut result = self.dispatch(event, now)?;
         let mut changed = false;
         if let InputResult::Focus(id, mouse) = result {
@@ -242,11 +269,10 @@ impl<'a, W: PaneWidgets> PaneControls<'a, W> {
                 .select(self.terminal)
                 .panes()
                 .any(|p| p.id == id);
-            if !visible || !self.open(id)? || self.active() != id {
-                return Ok(PaneResult::Handled);
+            if visible && self.available(id) {
+                return Ok(Routing::Press(id, mouse));
             }
-            changed = true;
-            result = self.dispatch(Event::Mouse(mouse), now)?;
+            return Ok(Routing::Done(PaneResult::Handled));
         }
         if let InputResult::Message(Message::Utility(message)) = result {
             let intent = self
@@ -255,28 +281,52 @@ impl<'a, W: PaneWidgets> PaneControls<'a, W> {
                 .input(self.input, self.host, self.focus)
                 .complete_utility(self.utilities, message, self.screen.layout(), self.terminal)?;
             match intent {
-                None => return Ok(PaneResult::Handled),
+                None => return Ok(Routing::Done(PaneResult::Handled)),
                 Some(UtilityIntent::Invocation(action, argument)) => {
-                    return Ok(PaneResult::Invocation(action, argument));
+                    return Ok(Routing::Done(PaneResult::Invocation(action, argument)));
                 }
                 Some(UtilityIntent::Action(action)) => {
                     if self.utilities.owns(self.active()) {
-                        return Ok(PaneResult::Action(action, 1));
+                        return Ok(Routing::Done(PaneResult::Action(action, 1)));
                     }
                     changed = true;
                     result = self.dispatch(Event::Action(action, 1), now)?;
                 }
             }
         }
-        Ok(match result {
+        Ok(Routing::Done(match result {
             InputResult::Ignored if !changed => PaneResult::Ignored,
-            InputResult::Action(action, _) if self.destination(action).is_some() => {
-                self.action(action)?;
-                PaneResult::Handled
-            }
             InputResult::Action(action, count) => PaneResult::Action(action, count),
             InputResult::Message(Message::Widget(message)) => PaneResult::Message(message),
             _ => PaneResult::Handled,
-        })
+        }))
+    }
+}
+
+pub(crate) enum Routing<M> {
+    Press(PaneId, MouseEvent),
+    Done(PaneResult<M>),
+}
+
+// Release the widget borrow before asking the host to focus a pane. It may
+// replace the entire screen. Never forward a press more than once.
+pub(crate) fn route_event<T, M>(
+    source: &mut T,
+    event: Event,
+    now: Instant,
+    mut dispatch: impl FnMut(&mut T, Event, Instant) -> Result<Routing<M>, String>,
+    open: impl FnOnce(&mut T, PaneId) -> Result<bool, String>,
+) -> Result<PaneResult<M>, String> {
+    match dispatch(source, event, now)? {
+        Routing::Done(result) => Ok(result),
+        Routing::Press(id, mouse) => {
+            if open(source, id)?
+                && let Routing::Done(result) = dispatch(source, Event::Mouse(mouse), now)?
+                && !matches!(result, PaneResult::Ignored)
+            {
+                return Ok(result);
+            }
+            Ok(PaneResult::Handled)
+        }
     }
 }

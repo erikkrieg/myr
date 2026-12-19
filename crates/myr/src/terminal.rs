@@ -28,6 +28,10 @@ use std::{
 };
 
 pub use crossterm::terminal::{WindowSize, window_size};
+#[cfg(feature = "layout-config")]
+mod configured;
+#[cfg(feature = "layout-config")]
+pub use configured::{AppSession, ConfiguredApplication};
 #[cfg(feature = "kitty")]
 mod output;
 mod panic;
@@ -67,7 +71,8 @@ pub struct FrameStats {
 }
 
 /// A host that manages its own events and exit policy. For a small program
-/// with built-in keyboard controls, use [`Program`].
+/// with built-in keyboard controls, use [`Program`]. With `layout-config`,
+/// implement `ConfiguredApplication` for standard pane and command routing.
 ///
 /// State updates return whether the frame changed. Idle polling never redraws.
 pub trait Application {

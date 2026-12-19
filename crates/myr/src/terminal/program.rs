@@ -11,8 +11,9 @@ use std::{io, time::Instant};
 /// A terminal program with Myr's application controls and automatic shutdown.
 ///
 /// Implement just [`draw`](Self::draw) for a display. A program with a text
-/// editor also reports its input [`mode`](Self::mode). For custom event loops,
-/// background work or configured pane dispatch, implement [`Application`] directly.
+/// editor also reports its input [`mode`](Self::mode). For configured panes,
+/// use `ConfiguredApplication` with `layout-config`. For custom event handling,
+/// implement [`Application`] directly.
 ///
 /// ```no_run
 /// use myr::{render::{Frame, Paragraph}, terminal::Program};

@@ -58,7 +58,10 @@ fn main() -> std::io::Result<()> {
   `run_with(Keymap::new(bindings)?)` uses only your explicit bindings.
 
 For a multi-pane host, `InputDispatcher::default()` returns `Action::QUIT`
-to the application. The [starter form](../getting-started.md) also recognizes
+to the application. With [configured defaults](../recipes/input-routing.md#use-the-configured-defaults),
+this calls `ConfiguredApplication::on_quit`. Its default requests exit.
+Override it to defer exit and call `AppSession::finish` after confirmation.
+The [starter form](../getting-started.md) also recognizes
 `:q` and `:quit`. A host that provides its own command prompt can register
 `Command::quit()`. See [input routing](../recipes/input-routing.md).
 
