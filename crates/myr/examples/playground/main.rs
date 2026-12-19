@@ -15,7 +15,7 @@ use navigation::{Page, Screen};
 use myr::{
     activation::DelayedActivation,
     commands::{Command as UiCommand, Commands},
-    crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind},
+    event::{KeyCode, KeyModifiers, MouseButton, MouseEventKind, WidgetEvent},
     focus::{Context, Direction, Focus, Kind, Mode, PaneId, Target},
     help::Help,
     input::TextInput,
@@ -28,7 +28,7 @@ use myr::{
     },
     picker::{Item, Picker, fuzzy_matches},
     picker_view::{ChoiceListView, PickerView},
-    render::{Frame, Line, Position, Rect},
+    render::{Frame, Line, Position, Rect, Size},
     screen::{Router, ScreenCatalog},
     screen_navigation::{ScreenLink, ScreenNavigation},
     scroll::ScrollState,
@@ -1061,12 +1061,21 @@ impl Application for Playground {
     fn draw(&mut self, frame: &mut Frame) {
         view::draw(self, frame);
     }
-    fn event(&mut self, event: Event) -> bool {
+    fn resized(&mut self, _: Size) {
+        self.row_activation.cancel();
+    }
+    fn terminal_focus_changed(&mut self, focused: bool) -> bool {
+        if !focused {
+            self.row_activation.cancel();
+        }
+        false
+    }
+    fn input(&mut self, event: WidgetEvent) -> bool {
         #[cfg(feature = "period-picker")]
         if let Some(Overlay::Period(picker)) = self.overlays.last_mut() {
             use myr::period::Outcome;
             let result = match event {
-                Event::Key(key) if key.kind != KeyEventKind::Release => {
+                WidgetEvent::Key(key) => {
                     if key.code == KeyCode::Char('c')
                         && key.modifiers.contains(KeyModifiers::CONTROL)
                     {
@@ -1075,11 +1084,11 @@ impl Application for Playground {
                     }
                     picker.key(key)
                 }
-                Event::Paste(text) => {
+                WidgetEvent::Paste(text) => {
                     picker.paste(&text);
                     Outcome::Pending
                 }
-                Event::Mouse(mouse) if self.mouse => picker.mouse(mouse),
+                WidgetEvent::Mouse(mouse) if self.mouse => picker.mouse(mouse),
                 _ => Outcome::Pending,
             };
             match result {
@@ -1100,19 +1109,13 @@ impl Application for Playground {
             }
             return true;
         }
-        let interrupts_activation = match &event {
-            Event::Key(key) => key.kind != KeyEventKind::Release,
-            Event::Mouse(mouse) => {
-                !matches!(mouse.kind, MouseEventKind::Up(_) | MouseEventKind::Moved)
-            }
-            Event::FocusGained => false,
-            _ => true,
-        };
-        if interrupts_activation {
+        if !matches!(&event, WidgetEvent::Mouse(mouse)
+            if matches!(mouse.kind, MouseEventKind::Up(_) | MouseEventKind::Moved))
+        {
             self.row_activation.cancel();
         }
         match event {
-            Event::Key(key) => {
+            WidgetEvent::Key(key) => {
                 if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
                     self.quit = true;
                     return true;
@@ -1133,7 +1136,7 @@ impl Application for Playground {
                 }
                 true
             }
-            Event::Paste(value) if self.context().mode.is_text() => {
+            WidgetEvent::Paste(value) if self.context().mode.is_text() => {
                 let pane = self.context().pane;
                 if let Some(form) = self.edit_form() {
                     form.insert(pane, &value);
@@ -1143,10 +1146,12 @@ impl Application for Playground {
                 }
                 true
             }
-            Event::Mouse(mouse) if self.mouse && myr::scroll::wheel_delta(mouse).is_some() => {
+            WidgetEvent::Mouse(mouse)
+                if self.mouse && myr::scroll::wheel_delta(mouse).is_some() =>
+            {
                 self.scroll_at(mouse)
             }
-            Event::Mouse(mouse)
+            WidgetEvent::Mouse(mouse)
                 if self.mouse
                     && mouse.kind == MouseEventKind::Down(MouseButton::Left)
                     && mouse.modifiers.is_empty() =>
@@ -1199,7 +1204,6 @@ impl Application for Playground {
                 self.hints_visible = false;
                 true
             }
-            Event::Resize(..) => true,
             _ => false,
         }
     }

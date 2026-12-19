@@ -5,6 +5,14 @@
 The [release policy](docs/releases.md) explains how to pin a revision
 and roll back. The changes below apply to the development line.
 
+### Terminal input
+
+- Use [`myr::event`](crates/myr/docs/reference/interaction.md#terminal-input)
+  for keyboard and mouse types. `Application::input` receives widget input
+  with key releases filtered out. Resize and terminal focus have separate
+  callbacks. Existing `Application::event` overrides still receive raw events.
+- `myr::terminal::window_size()` exposes cell counts and reported pixel dimensions.
+
 ### Drawing in terminal cells
 
 - Use [`myr::render`](crates/myr/docs/ui-styling.md#draw-in-terminal-cells)

@@ -1,6 +1,6 @@
 use super::*;
 use myr::{
-    crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind},
+    event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind},
     render::{Buffer, Position, Surface},
 };
 

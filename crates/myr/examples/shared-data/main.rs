@@ -10,7 +10,7 @@ use model::{Query, Record, Saved};
 use myr::{
     Widget,
     button::Button,
-    crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers},
+    event::{KeyCode, KeyModifiers},
     focus::{Context, Kind, Mode, PaneId},
     form::{Field, Form, FormSession},
     keys::{Action, Keymap, Keys},
@@ -239,8 +239,8 @@ impl Application for App {
     fn draw(&mut self, frame: &mut myr::render::Frame) {
         view::draw(self, frame);
     }
-    fn event(&mut self, event: Event) -> bool {
-        if let Event::Paste(text) = event {
+    fn input(&mut self, event: WidgetEvent) -> bool {
+        if let WidgetEvent::Paste(text) = event {
             if self.editor {
                 let draft = self.router.current_mut().state.draft.as_mut().unwrap();
                 if draft.pending.is_none() {
@@ -255,12 +255,9 @@ impl Application for App {
             }
             return true;
         }
-        let Event::Key(key) = event else {
-            return matches!(event, Event::Resize(..));
-        };
-        if key.kind == KeyEventKind::Release {
+        let WidgetEvent::Key(key) = event else {
             return false;
-        }
+        };
         if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
             self.force_quit = true;
             return true;

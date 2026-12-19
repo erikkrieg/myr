@@ -6,9 +6,9 @@ use crate::{
     actions::ActionCatalog,
     choice::ChoiceResult,
     clipboard::frame::CopyRequest,
+    event::{Event, WidgetEvent},
     keys::Action,
     theme::{Theme, ThemePicker, ThemePickerResult, ThemeSelection, theme_action},
-    widget::Event as WidgetEvent,
 };
 use crate::{
     focus::{Focus, PaneId},
@@ -16,7 +16,6 @@ use crate::{
     pane::{PANE_CHOOSER, PaneChooser, PaneHost, Presentation},
     theme::THEMES,
 };
-use crossterm::event::{Event, KeyEventKind};
 use ratatui::{Frame, layout::Size};
 
 /// Borrows the ordinary screen host so framework panes share its layout and focus.
@@ -211,7 +210,7 @@ impl ConfigView<'_> {
     }
     pub(crate) fn event(&mut self, event: &Event) -> Option<InputResult<std::convert::Infallible>> {
         self.sync();
-        let event = widget_event(event)?;
+        let event = WidgetEvent::from_terminal(event.clone())?;
         let result =
             self.session
                 .event(self.input, self.host, self.focus, event, Instant::now())?;
@@ -228,14 +227,6 @@ impl ConfigView<'_> {
         };
         self.sync();
         Some(result)
-    }
-}
-fn widget_event(event: &Event) -> Option<WidgetEvent> {
-    match event {
-        Event::Key(key) if key.kind != KeyEventKind::Release => Some(WidgetEvent::Key(*key)),
-        Event::Mouse(mouse) => Some(WidgetEvent::Mouse(*mouse)),
-        Event::Paste(text) => Some(WidgetEvent::Paste(text.clone())),
-        _ => None,
     }
 }
 
@@ -278,12 +269,12 @@ impl ConfigSession {
     ///
     /// ```
     /// use myr::{
-    ///     button::Button, crossterm::event::{Event, KeyCode},
+    ///     button::Button, event::{Event, KeyCode, WidgetEvent},
     ///     focus::{Focus, Kind, Mode, PaneId}, form::{Field, Form, FormSession, FormSettings},
     ///     interaction::{InputDispatcher, InputResult}, keys::{Action, Keymap},
     ///     layout::{self, ConfigSession, ConfigView, PaneCatalog, PaneSpec, ResolvedScreen},
     ///     pane::PaneHost, render::{Frame, Surface, Size},
-    ///     terminal::{self, Application}, theme::Theme, widget,
+    ///     terminal::{self, Application}, theme::Theme,
     /// };
     /// use std::time::Instant;
     ///
@@ -312,11 +303,10 @@ impl ConfigSession {
     ///             }
     ///         });
     ///     }
-    ///     fn event(&mut self, event: Event) -> bool {
-    ///         let Event::Key(key) = event else { return false };
+    ///     fn input(&mut self, event: WidgetEvent) -> bool {
     ///         let form = &mut self.form;
     ///         let result = self.session.input(&mut self.input, &mut self.panes, &mut self.focus)
-    ///             .event(widget::Event::Key(key), Instant::now(), |_| form)
+    ///             .event(event, Instant::now(), |_| form)
     ///             .expect("valid form bindings");
     ///         self.done = matches!(result, InputResult::Message(Action::Custom("submit")));
     ///         !matches!(result, InputResult::Ignored)
@@ -687,7 +677,7 @@ impl ConfigSession {
         if !self.active() {
             return false;
         }
-        if let Some(event) = widget_event(event)
+        if let Some(event) = WidgetEvent::from_terminal(event.clone())
             && let Some(result) =
                 crate::Widget::event(self.picker.as_mut().unwrap(), event, Instant::now()).message()
         {

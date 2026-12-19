@@ -1,5 +1,5 @@
 use super::*;
-use myr::{crossterm::event::KeyEvent, render::Surface};
+use myr::{event::KeyEvent, render::Surface};
 fn app() -> App {
     let (panes, screens) = definitions();
     App::new(
@@ -131,8 +131,8 @@ fn omitted_table_keeps_filter_selection_marks_and_viewport_and_blocks_background
     assert!(page.picker.rows.scroll_metrics().offset > 0);
     assert!(before > 0);
     let floating_offset = page.picker.rows.scroll_metrics().offset;
-    app.event(Event::Mouse(myr::crossterm::event::MouseEvent {
-        kind: myr::crossterm::event::MouseEventKind::Down(myr::crossterm::event::MouseButton::Left),
+    app.event(Event::Mouse(myr::event::MouseEvent {
+        kind: myr::event::MouseEventKind::Down(myr::event::MouseButton::Left),
         column: 0,
         row: 1,
         modifiers: KeyModifiers::NONE,

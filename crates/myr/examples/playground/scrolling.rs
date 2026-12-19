@@ -1,5 +1,5 @@
 use super::*;
-use myr::{crossterm::event::MouseEvent, scroll::wheel_delta};
+use myr::{event::MouseEvent, scroll::wheel_delta};
 
 impl Playground {
     pub(super) fn scroll_at(&mut self, event: MouseEvent) -> bool {

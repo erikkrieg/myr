@@ -9,7 +9,7 @@ Enable `layout-config` to read `.myr` documents through `myr`.
 
 | Feature on `myr` | Public entry points |
 | --- | --- |
-| Default (empty) | `Widget`, `PaneHost`, `InputDispatcher`, forms, tables, `terminal::Program`, `terminal::run`, `graphics::Graphic`, `graphics::Image`, `graphics::Rgb`, `graphics::Mode`, `ScreenSession`, `SettingsContract::new` |
+| Default (empty) | `Widget`, `PaneHost`, `InputDispatcher`, forms, tables, `event`, `terminal::Program`, `terminal::Application`, `terminal::run`, `terminal::window_size`, `graphics::Graphic`, `graphics::Image`, `graphics::Rgb`, `graphics::Mode`, `ScreenSession`, `SettingsContract::new` |
 | `layout-config` | `layout::parse`, Serde decoders, `ConfigSession` (including `graphics` and `set_graphics`), `Application::configuration`, `ConfigRuntime`, scoped editing and catalog export |
 | `derive` | `#[derive(myr::Widget)]` delegates to one field marked `#[widget]` |
 | `json5` | `json5::highlight` and `json5::semantic` display even incomplete text |
@@ -92,7 +92,8 @@ Consider **j** in Normal mode on a focused `TableWidget` with default controls.
 
 1. `terminal::dispatch` checks the optional `ConfigView`. Framework panes
    handle their input and forward unconsumed actions to `Application::action`.
-   The table key reaches `Application::event`.
+   The [default event handler](interaction.md#terminal-input) delivers the
+   table key to `Application::input` as a `WidgetEvent::Key`.
 2. The host passes the key once to `ConfigSession::input(...).event(...)`
    or directly to `InputDispatcher::event`. Select the retained widget using
    `PaneHost::focus`, which gives an active float priority over the screen.
@@ -126,5 +127,5 @@ public API diff for the default build and the features you enable.
 | Enums and structs | New variants break exhaustive matches on `Action`, `Mode`, `widget::Event`, `Outcome`, `InputResult` or `layout::Value`. Required fields break struct literals. |
 | Identifiers | Preserve documented command names, aliases, settings and emitted `Action::Custom` tokens such as `"submit"`. Labels and error prose can change. |
 | Cargo and derive | Existing feature combinations, default exports, derive paths and helper attributes must keep compiling. |
-| Terminal types | Use `myr::render` and `myr::crossterm`. Direct [Ratatui interoperation](../ui-styling.md#use-a-ratatui-widget-directly) remains available. An incompatible update changes the identity of frame and event types in public signatures. |
+| Terminal types | Use `myr::render` and `myr::event`. Direct [Ratatui interoperation](../ui-styling.md#use-a-ratatui-widget-directly) and `myr::crossterm` remain available. An incompatible backend update changes the identity of shared frame and event types in public signatures. |
 | Stored formats | Catalogs and recovery data have independent versions. Re-export catalogs for matching tools. Preserve drafts on version errors. |

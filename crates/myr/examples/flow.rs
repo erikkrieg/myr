@@ -1,5 +1,4 @@
 use myr::{
-    crossterm::event::{Event, KeyEventKind},
     flow::{Flow, Node, Summary},
     focus::{Focus, Kind, PaneId},
     interaction::{InputDispatcher, InputResult},
@@ -175,13 +174,7 @@ impl<Id: Clone + Ord> Application for App<Id> {
             footer,
         );
     }
-    fn event(&mut self, event: Event) -> bool {
-        let event = match event {
-            Event::Key(key) if key.kind != KeyEventKind::Release => WidgetEvent::Key(key),
-            Event::Mouse(mouse) => WidgetEvent::Mouse(mouse),
-            Event::Resize(_, _) => return true,
-            _ => return false,
-        };
+    fn input(&mut self, event: WidgetEvent) -> bool {
         match self
             .config
             .input(&mut self.input, &mut self.host, &mut self.focus)

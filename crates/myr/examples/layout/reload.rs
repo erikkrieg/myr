@@ -453,7 +453,7 @@ mod tests {
         });
         assert_eq!(app.router.current().state.layout.title().value, "Overview");
         assert!(app.filter.is_some());
-        app.event(Event::Key(myr::crossterm::event::KeyEvent::new(
+        app.event(Event::Key(myr::event::KeyEvent::new(
             KeyCode::Esc,
             KeyModifiers::NONE,
         )));

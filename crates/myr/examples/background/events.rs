@@ -4,17 +4,15 @@ impl Application for App {
     fn draw(&mut self, frame: &mut Frame) {
         view::draw(self, frame);
     }
-    fn event(&mut self, event: Event) -> bool {
-        if let Event::Key(key) = event
-            && key.code == myr::crossterm::event::KeyCode::Char('c')
-            && key
-                .modifiers
-                .contains(myr::crossterm::event::KeyModifiers::CONTROL)
+    fn input(&mut self, event: WidgetEvent) -> bool {
+        if let WidgetEvent::Key(key) = event
+            && key.code == KeyCode::Char('c')
+            && key.modifiers.contains(KeyModifiers::CONTROL)
         {
             self.quit = true;
             return true;
         }
-        if let Event::Mouse(mouse) = event
+        if let WidgetEvent::Mouse(mouse) = event
             && let Some(Overlay::Logs(view)) = &mut self.overlay
             && let Some(amount) = myr::scroll::wheel_delta(mouse)
         {
@@ -34,7 +32,7 @@ impl Application for App {
             Some(Overlay::Choices { dialog, .. }) => dialog.context(),
             None => self.focus.context(),
         };
-        if let Event::Paste(text) = &event {
+        if let WidgetEvent::Paste(text) = &event {
             match &mut self.overlay {
                 Some(Overlay::Commands(dialog)) => dialog.paste(
                     text,
@@ -62,8 +60,8 @@ impl Application for App {
             }
             return true;
         }
-        let Event::Key(key) = event else {
-            return matches!(event, Event::Resize(..));
+        let WidgetEvent::Key(key) = event else {
+            return false;
         };
         let dispatch = self.keys.feed(&self.keymap, context, key, Instant::now());
         if let Some(Overlay::Commands(dialog)) = &mut self.overlay {

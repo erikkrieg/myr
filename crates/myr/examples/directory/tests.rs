@@ -1,6 +1,6 @@
 use super::*;
 use myr::{
-    crossterm::event::{KeyCode, KeyEvent, KeyModifiers},
+    event::{Event, KeyCode, KeyEvent, KeyModifiers},
     render::Surface,
     theme::BuiltinTheme,
 };

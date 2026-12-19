@@ -1,3 +1,5 @@
+#[cfg(test)]
+use myr::event::Event;
 use myr::table::TableSettings;
 #[cfg(test)]
 mod access_tests;
@@ -13,7 +15,7 @@ use myr::{
     Widget,
     choice::{ChoiceDialog, ChoiceResult},
     commands::{Command, Commands},
-    crossterm::event::{Event, KeyCode, KeyModifiers},
+    event::{KeyCode, KeyModifiers, WidgetEvent},
     focus::{Direction, Mode, PaneId},
     help::{Help, HelpPane},
     input::TextInput,
@@ -571,32 +573,24 @@ impl Application for App {
     fn capture_mouse(&self) -> bool {
         true
     }
-    fn event(&mut self, event: Event) -> bool {
-        if matches!(&event, Event::Key(key) if key.code == KeyCode::Char('c') && key.modifiers == KeyModifiers::CONTROL)
+    fn input(&mut self, event: WidgetEvent) -> bool {
+        if matches!(&event, WidgetEvent::Key(key) if key.code == KeyCode::Char('c') && key.modifiers == KeyModifiers::CONTROL)
         {
             self.quit = true;
             return true;
         }
         if matches!(self.overlay, Some(Overlay::Themes(_))) {
-            let input = match event {
-                Event::Key(key) => Some(myr::widget::Event::Key(key)),
-                Event::Mouse(mouse) => Some(myr::widget::Event::Mouse(mouse)),
-                Event::Paste(text) => Some(myr::widget::Event::Paste(text)),
-                _ => None,
-            };
-            if let Some(input) = input {
-                self.theme_event(input);
-            }
+            self.theme_event(event);
             return true;
         }
-        if let Event::Mouse(mouse) = event {
+        if let WidgetEvent::Mouse(mouse) = event {
             return self.mouse(mouse);
         }
-        if let Event::Paste(text) = &event {
+        if let WidgetEvent::Paste(text) = &event {
             match &mut self.overlay {
                 Some(Overlay::Themes(_)) => unreachable!("Theme input routed above"),
                 Some(Overlay::Help(help)) => {
-                    help.event(myr::widget::Event::Paste(text.clone()), Instant::now());
+                    help.event(WidgetEvent::Paste(text.clone()), Instant::now());
                 }
                 Some(Overlay::Diagnostics(view)) => view.paste(text),
                 Some(Overlay::Commands(dialog)) => dialog.paste(
@@ -625,13 +619,13 @@ impl Application for App {
             }
             return true;
         }
-        let Event::Key(key) = event else {
-            return matches!(event, Event::Resize(..));
+        let WidgetEvent::Key(key) = event else {
+            return false;
         };
         if let Some(Overlay::Help(help)) = &mut self.overlay {
             use myr::{
                 focus::{Context, Kind},
-                widget::{Event as WidgetEvent, Outcome},
+                widget::Outcome,
             };
             let now = Instant::now();
             let event = if help.mode() == Mode::Filter {
@@ -804,7 +798,7 @@ mod tests {
     #[cfg(feature = "layout-config")]
     #[test]
     fn configuration_help_filters_scrolls_and_closes_without_changing_pane_focus() {
-        use myr::crossterm::event::KeyEvent;
+        use myr::event::KeyEvent;
         let directory = tempfile::tempdir().unwrap();
         let options = options::Options::parse([
             "--no-watch".into(),

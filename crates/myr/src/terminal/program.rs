@@ -5,7 +5,6 @@ use crate::{
     theme::Theme,
     widget::Event,
 };
-use crossterm::event::{Event as TerminalEvent, KeyEventKind};
 use ratatui::Frame;
 use std::{io, time::Instant};
 
@@ -100,10 +99,10 @@ impl<P: Program> Application for Session<'_, P> {
         self.program.theme()
     }
 
-    fn event(&mut self, event: TerminalEvent) -> bool {
+    fn input(&mut self, event: Event) -> bool {
         let now = Instant::now();
         let input = match event {
-            TerminalEvent::Key(key) if key.kind != KeyEventKind::Release => {
+            Event::Key(key) => {
                 let context = Context {
                     pane: PaneId("main"),
                     kind: Kind::Display,
@@ -115,7 +114,7 @@ impl<P: Program> Application for Session<'_, P> {
                     Dispatch::Text(_) | Dispatch::Ignored => Event::Key(key),
                 }
             }
-            TerminalEvent::Paste(text) => Event::Paste(text),
+            Event::Paste(_) => event,
             _ => return false,
         };
         let request = match input {
@@ -136,11 +135,11 @@ impl<P: Program> Application for Session<'_, P> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::event::{Event as TerminalEvent, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
     use crate::{
         keys::{Binding, Key},
         terminal::dispatch,
     };
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     struct Hello;
     impl Program for Hello {

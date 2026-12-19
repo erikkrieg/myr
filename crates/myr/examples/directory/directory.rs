@@ -2,7 +2,6 @@ mod people;
 
 use myr::{
     actions::ActionCatalog,
-    crossterm::event::Event,
     focus::{Focus, Kind, Mode, PaneId},
     help::HelpPane,
     interaction::{
@@ -246,12 +245,10 @@ impl Application for App {
         });
     }
 
-    fn event(&mut self, event: Event) -> bool {
-        let input = match event {
-            Event::Key(key) => Input::Key(key),
-            Event::Paste(text) => Input::Paste(text),
-            _ => return matches!(event, Event::Resize(..)),
-        };
+    fn input(&mut self, input: Input) -> bool {
+        if !matches!(input, Input::Key(_) | Input::Paste(_)) {
+            return false;
+        }
         if let Err(error) = self.dispatch(input) {
             self.error = Some(error);
         }

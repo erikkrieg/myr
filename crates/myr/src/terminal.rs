@@ -1,9 +1,13 @@
+use crate::{
+    event::{Event, KeyEventKind, MouseButton, MouseEventKind, WidgetEvent},
+    render::Size,
+};
 use crossterm::{
     SynchronizedUpdate,
     cursor::{Hide, Show},
     event::{
         self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
-        EnableFocusChange, Event, KeyEventKind, MouseButton, MouseEventKind,
+        EnableFocusChange,
     },
     execute,
     style::Print,
@@ -23,6 +27,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub use crossterm::terminal::{WindowSize, window_size};
 #[cfg(feature = "kitty")]
 mod output;
 mod panic;
@@ -87,8 +92,35 @@ pub trait Application {
     fn background_output(&self) -> bool {
         false
     }
-    /// Handle an event that reaches the application. Return `true` to request a redraw.
-    fn event(&mut self, event: Event) -> bool;
+    /// Handle a key press or repeat, a mouse report or pasted text. Return
+    /// `true` to redraw. Pass the event to the active widget's input dispatcher
+    /// to resolve bindings and actions.
+    fn input(&mut self, _event: WidgetEvent) -> bool {
+        false
+    }
+    /// Update size-dependent state before the next draw. The size is in cells.
+    /// The default event handler requests a redraw even without this hook.
+    fn resized(&mut self, _size: Size) {}
+    /// Handle terminal focus reports when available. Return `true` to redraw.
+    /// [`MouseTracking::Drag`] and [`MouseTracking::Motion`] enable these reports.
+    fn terminal_focus_changed(&mut self, _focused: bool) -> bool {
+        false
+    }
+    /// Handle a raw terminal event that framework panes did not consume.
+    /// Override this to handle reports such as key releases yourself. An override
+    /// replaces the default calls to [`input`](Self::input), [`resized`](Self::resized)
+    /// and [`terminal_focus_changed`](Self::terminal_focus_changed).
+    fn event(&mut self, event: Event) -> bool {
+        match event {
+            Event::Resize(columns, rows) => {
+                self.resized(Size::new(columns, rows));
+                true
+            }
+            Event::FocusGained => self.terminal_focus_changed(true),
+            Event::FocusLost => self.terminal_focus_changed(false),
+            event => WidgetEvent::from_terminal(event).is_some_and(|input| self.input(input)),
+        }
+    }
     /// An unconsumed host action resolved while a framework pane owns focus.
     /// Route intent directly; do not replay its raw key into an underlying widget.
     fn action(&mut self, _action: crate::keys::Action, _count: usize) -> bool {

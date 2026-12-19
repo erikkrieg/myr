@@ -9,7 +9,7 @@
 //!
 //! No optional features are enabled. Rust layouts, [`layout::SettingsContract::new`],
 //! [`pane::PaneHost`], [`interaction::InputDispatcher`] and [`terminal::run`] are
-//! available directly. Use [`render`] for drawing and [`crossterm`] for input.
+//! available directly. Use [`render`] for drawing and [`event`] for input.
 //!
 //! This host retains a [`widget::Widget`] and builds its [`pane::Pane`] each frame.
 //! The in-memory backend exercises one draw without taking over a terminal.
@@ -70,6 +70,7 @@ pub mod clipboard;
 pub mod commands;
 /// Keep a temporary text draft across external editor launches and retries.
 pub mod editor;
+pub mod event;
 pub mod file_browser;
 pub mod flow;
 /// Track the active pane and input mode across directional moves and floating panes.
@@ -121,6 +122,8 @@ pub mod terminal;
 pub mod text;
 pub mod theme;
 
+/// Direct terminal access for applications that need backend-specific commands.
+/// See [`event`] for the input types shared across Myr’s APIs.
 pub use crossterm;
 /// Direct access for applications that also use Ratatui widgets. See [`render`]
 /// for the types shared across Myr’s drawing APIs.

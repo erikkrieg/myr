@@ -11,7 +11,7 @@ use myr::{
     button::Button,
     choice::{ChoiceDialog, ChoiceResult},
     commands::{Command, Commands},
-    crossterm::event::Event,
+    event::{KeyCode, KeyModifiers, WidgetEvent},
     focus::{Context, Focus, Kind, Mode, PaneId, Target},
     form::{Field, Form},
     input::TextInput,

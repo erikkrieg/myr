@@ -343,7 +343,7 @@ impl InputDispatcher {
     /// # Examples
     ///
     /// ```
-    /// use myr::{crossterm::event::KeyCode, focus::{Focus, Kind, PaneId, Target},
+    /// use myr::{event::KeyCode, focus::{Focus, Kind, PaneId, Target},
     ///     interaction::{InputDispatcher, InputResult}, keys::{Action, DefaultBindings, Keymap},
     ///     pane::PaneHost, picker::{Item, Picker}, table::{Column, Table, TableSession, TableWidget},
     ///     widget::Event};

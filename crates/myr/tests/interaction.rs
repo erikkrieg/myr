@@ -19,6 +19,9 @@ mod default_bindings;
 #[path = "interaction/input_dispatch.rs"]
 mod input_dispatch;
 
+#[path = "interaction/terminal_input.rs"]
+mod terminal_input;
+
 #[path = "interaction/table_composition.rs"]
 mod table_composition;
 

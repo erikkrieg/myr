@@ -58,7 +58,8 @@ features = ["layout-config"]
 
 The only feature this app needs is `layout-config` to read `.myr` files. Use
 [`myr::render`](ui-styling.md#draw-in-terminal-cells) for drawing and
-`myr::crossterm` for input. Both come with the framework.
+[`myr::event`](reference/interaction.md#terminal-input) for keyboard and mouse types.
+Both come with the framework.
 
 ## 2. Define the pane and screen
 

@@ -6,6 +6,7 @@
 <summary>Table of contents</summary>
 
 - [Application controls](#application-controls)
+- [Terminal input](#terminal-input)
 - [Know which mode receives the key](#know-which-mode-receives-the-key)
 - [Choose navigation keys](#choose-navigation-keys)
 - [Describe actions once](#describe-actions-once)
@@ -60,6 +61,30 @@ For a multi-pane host, `InputDispatcher::default()` returns `Action::QUIT`
 to the application. The [starter form](../getting-started.md) also recognizes
 `:q` and `:quit`. A host that provides its own command prompt can register
 `Command::quit()`. See [input routing](../recipes/input-routing.md).
+
+## Terminal input
+
+With `terminal::Application`, implement `input` for ordinary interaction.
+Import `WidgetEvent`, `KeyCode`, `KeyModifiers` and mouse types from
+`myr::event`. `WidgetEvent` is the same type as `myr::widget::Event`.
+
+| Terminal report | Default application behavior |
+| --- | --- |
+| Key press or repeat, mouse event, paste | `input` receives a `WidgetEvent`. Return `true` to redraw. |
+| Key release | Ignored |
+| Resize | `resized` receives a `myr::render::Size` in cells. Myr requests a redraw. |
+| Focus gained or lost | `terminal_focus_changed` receives `true` or `false` respectively. Return `true` to redraw. |
+
+The runner requests focus reports with `MouseTracking::Drag` and
+`MouseTracking::Motion`. Terminal support varies. For layout, use
+`frame.area()` during drawing. For pixel graphics, `terminal::window_size()`
+returns columns, rows and a pixel width and height. Use a fallback when
+the query fails or the terminal reports zero dimensions.
+
+Override `Application::event` to receive raw `myr::event::Event` values,
+including key releases. This replaces the callbacks above. A raw handler
+can call `WidgetEvent::from_terminal(event)` to convert just the input
+reports. Framework panes still handle their own events first.
 
 ## Know which mode receives the key
 

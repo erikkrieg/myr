@@ -1,6 +1,10 @@
 use super::*;
 use model::Repository;
-use myr::{render::Surface, selection::Motion};
+use myr::{
+    event::{Event, KeyEvent},
+    render::Surface,
+    selection::Motion,
+};
 
 fn loaded(data: &mut Data, repository: &Repository, query: Query) {
     let Job::Read { request, .. } = data.refresh(query).unwrap() else {
@@ -326,7 +330,7 @@ fn forward_recovers_the_protected_draft_and_allows_discard_then_branch() {
     type_keys(&mut app, "2");
     let visit = app.router.current_id();
     type_keys(&mut app, "ei");
-    app.event(Event::Key(myr::crossterm::event::KeyEvent::new(
+    app.event(Event::Key(KeyEvent::new(
         KeyCode::Char('u'),
         KeyModifiers::CONTROL,
     )));

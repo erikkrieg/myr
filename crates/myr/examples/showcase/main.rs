@@ -3,7 +3,7 @@ use myr::{
     button::Button,
     chart::Sparkline,
     commands::Command,
-    crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind},
+    event::{KeyCode, KeyModifiers, MouseButton, MouseEventKind},
     focus::{Focus, Kind, Mode, PaneId},
     form::{Field, Form, FormSession, SelectInput, SelectOption, SubmissionMode},
     interaction::{CommandDialog, CommandResult, InputDispatcher, InputResult},
@@ -601,39 +601,23 @@ impl Application for App {
             None => (),
         }
     }
-    fn event(&mut self, event: Event) -> bool {
+    fn input(&mut self, input: WidgetEvent) -> bool {
         if self.overlay.is_some() {
-            let input = match event {
-                Event::Key(key)
-                    if key.code == KeyCode::Char('c') && key.modifiers == KeyModifiers::CONTROL =>
-                {
-                    self.quit = true;
-                    return true;
-                }
-                Event::Key(key) => Some(WidgetEvent::Key(key)),
-                Event::Mouse(mouse) => Some(WidgetEvent::Mouse(mouse)),
-                Event::Paste(text) => Some(WidgetEvent::Paste(text)),
-                _ => None,
-            };
-            if let Some(input) = input {
+            if matches!(&input, WidgetEvent::Key(key)
+                if key.code == KeyCode::Char('c') && key.modifiers == KeyModifiers::CONTROL)
+            {
+                self.quit = true;
+            } else {
                 self.overlay_event(input);
             }
             return true;
         }
         let typing = self.focus.is_focused(SETTINGS) && self.form.mode().is_text()
             || self.focus.is_focused(DIAGNOSTICS) && self.logs.mode().is_text();
-        let input = match event {
-            Event::Key(key) if key.kind == KeyEventKind::Release => return false,
-            Event::Key(key) if !typing && key.code == KeyCode::Char(':') => {
-                self.commands();
-                return true;
-            }
-            Event::Key(key) => WidgetEvent::Key(key),
-            Event::Paste(text) => WidgetEvent::Paste(text),
-            Event::Mouse(mouse) => WidgetEvent::Mouse(mouse),
-            Event::Resize(_, _) => return true,
-            _ => return false,
-        };
+        if !typing && matches!(&input, WidgetEvent::Key(key) if key.code == KeyCode::Char(':')) {
+            self.commands();
+            return true;
+        }
         match self.handle(input) {
             Ok(changed) => changed,
             Err(error) => {
@@ -777,7 +761,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use myr::render::Surface;
+    use myr::{event::Event, render::Surface};
     #[test]
     fn configured_widgets_render_and_selection_updates_response() {
         let user = layout::parse("user.myr", "app {theme:'paper'}").unwrap();

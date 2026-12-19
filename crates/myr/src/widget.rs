@@ -1,11 +1,11 @@
 //! Interactive content, independent of pane geometry and application models.
 use crate::{
+    event::{Event as TerminalEvent, KeyEvent, KeyEventKind, MouseButton, MouseEvent},
     focus::{Context, PaneId},
     keys::{Action, Binding, Dispatch},
     layout::{Error, ResolvedWidgetSettings},
     theme::Theme,
 };
-use crossterm::event::{KeyEvent, MouseButton, MouseEvent};
 use ratatui::{Frame, layout::Rect};
 use std::time::Instant;
 
@@ -25,6 +25,17 @@ pub enum Event {
 }
 
 impl Event {
+    /// Convert key presses, repeats, mouse events and paste into widget input.
+    /// Key releases, focus changes and resizes have no widget equivalent.
+    pub fn from_terminal(event: TerminalEvent) -> Option<Self> {
+        match event {
+            TerminalEvent::Key(key) if key.kind != KeyEventKind::Release => Some(Self::Key(key)),
+            TerminalEvent::Mouse(mouse) => Some(Self::Mouse(mouse)),
+            TerminalEvent::Paste(text) => Some(Self::Paste(text)),
+            _ => None,
+        }
+    }
+
     /// Converts an action or text key into a widget event, defaulting an absent count
     /// to `1`. Returns `None` for `Dispatch::Pending` and `Dispatch::Ignored`.
     pub fn from_dispatch(dispatch: Dispatch) -> Option<Self> {

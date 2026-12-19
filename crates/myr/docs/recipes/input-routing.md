@@ -42,6 +42,10 @@ to return every set. Repeating or reordering sets does not duplicate bindings.
 
 ## Dispatch to the retained widget
 
+Implement `terminal::Application::input` to receive a `myr::event::WidgetEvent`.
+Pass it directly to the dispatcher. Myr already filters key releases and
+handles resize and terminal focus reports [separately](../reference/interaction.md#terminal-input).
+
 ```rust,ignore
 let result = input.event(&mut panes, &mut focus, &mut widget, event, now)?;
 match result {
@@ -201,7 +205,7 @@ This exercise prints requests without opening a TUI or navigating to another rou
 ```rust
 use myr::{
     Widget,
-    crossterm::event::KeyCode::{Char, Enter, Esc},
+    event::KeyCode::{Char, Enter, Esc},
     focus::{Focus, Kind, PaneId},
     interaction::{InputDispatcher, InputResult},
     keys::{Action, DefaultBindings, Keymap},

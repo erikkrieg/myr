@@ -1,7 +1,6 @@
 use myr::{
     Widget,
     button::{ActionButton, ActionPanel, ActionPanelMessage},
-    crossterm::event::{Event, KeyEventKind},
     focus::{Focus, Kind, Mode, PaneId},
     interaction::{InputDispatcher, InputResult},
     keys::{Action, Binding, DefaultBindings, Key, Keymap},
@@ -245,14 +244,7 @@ impl Application for App {
         frame.render_widget(Paragraph::new(lines), status);
     }
 
-    fn event(&mut self, event: Event) -> bool {
-        let event = match event {
-            Event::Key(key) if key.kind != KeyEventKind::Release => WidgetEvent::Key(key),
-            Event::Mouse(mouse) => WidgetEvent::Mouse(mouse),
-            Event::Paste(text) => WidgetEvent::Paste(text),
-            Event::Resize(..) => return true,
-            _ => return false,
-        };
+    fn input(&mut self, event: WidgetEvent) -> bool {
         self.handle(event).unwrap_or_else(|error| {
             self.notice = error;
             true

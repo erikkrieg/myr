@@ -1,6 +1,6 @@
 use super::*;
 use myr::{
-    crossterm::event::{MouseButton, MouseEvent, MouseEventKind},
+    event::{MouseButton, MouseEvent, MouseEventKind},
     render::Position,
     scroll::wheel_delta,
 };
