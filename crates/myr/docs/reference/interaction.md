@@ -215,13 +215,16 @@ completion; they need no individual action definitions.
 
 Use `hint_key(action)` on the effective catalog returned by
 [`current_actions()`](../recipes/input-routing.md#use-the-configured-defaults).
-It prefers Enter, then the first active key sequence. For a command-only
+It prefers Enter for acceptance and entering a pane, or Space for other
+actions. Otherwise it uses the first active key sequence. For a command-only
 action it uses the current Commands shortcut followed by the command name.
 Without a way to invoke the action, it returns `None`.
 
 `hint_line(theme, width, prefix, hints)` accepts ordered `(Action, label)`
 pairs. It preserves the prefix and skips unavailable or oversized hints.
-Later hints can still fit. Width is measured in terminal columns.
+Later hints can still fit. Give adjacent actions the same nonempty label
+to group their active keys, as in `PgUp/PgDn pages`. Width is measured in
+terminal columns.
 
 ### Override a default in one context
 

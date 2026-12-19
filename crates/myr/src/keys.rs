@@ -180,6 +180,8 @@ impl Key {
             KeyCode::Char(c) => c.to_string(),
             KeyCode::Esc => "Esc".into(),
             KeyCode::BackTab => "Shift-Tab".into(),
+            KeyCode::PageUp => "PgUp".into(),
+            KeyCode::PageDown => "PgDn".into(),
             key => format!("{key:?}"),
         };
         if self.modifiers.contains(KeyModifiers::CONTROL) {

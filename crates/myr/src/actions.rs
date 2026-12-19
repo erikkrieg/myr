@@ -179,13 +179,20 @@ impl ActionCatalog {
     /// the built-in configuration commands. Quit policy stays with the app.
     #[cfg(feature = "layout-config")]
     pub fn configured(has_config: bool) -> Self {
-        let mut actions = Self::new(vec![
-            ActionDefinition::new(Action::Help, "Show contextual help").command("help"),
-        ]);
-        if has_config {
-            actions.entries.extend(crate::layout::edit_actions());
-        }
+        let mut actions = Self::default();
+        actions.add_standard_commands(has_config);
         actions
+    }
+
+    /// Append Help and any configuration commands after your app commands.
+    /// Use this order to keep the app's actions visible in a short palette.
+    #[cfg(feature = "layout-config")]
+    pub fn add_standard_commands(&mut self, has_config: bool) {
+        self.entries
+            .push(ActionDefinition::new(Action::Help, "Show contextual help").command("help"));
+        if has_config {
+            self.entries.extend(crate::layout::edit_actions());
+        }
     }
 
     /// Add the set's pane shortcuts using this screen's configured titles.
@@ -256,18 +263,23 @@ impl ActionCatalog {
         }
     }
     fn shortcut_label(&self, action: Action) -> Option<String> {
+        let preferred = match action {
+            Action::Accept | Action::NormalMode => Key::code(KeyCode::Enter),
+            _ => Key::char(' '),
+        };
         self.entries
             .iter()
             .filter(|entry| entry.action == action)
             .flat_map(|entry| &entry.shortcuts)
             .filter(|shortcut| !shortcut.keys.is_empty())
-            .min_by_key(|shortcut| shortcut.keys != [Key::code(KeyCode::Enter)])
+            .min_by_key(|shortcut| shortcut.keys != [preferred])
             .map(|shortcut| crate::keys::sequence_label(&shortcut.keys))
     }
 
     /// Resolve an action in the effective catalog for the current input context.
-    /// Prefer Enter, then the first shortcut, then the command name prefixed by
-    /// the actual shortcut for opening Commands. Never assume a fixed prompt key.
+    /// Prefer Enter for acceptance and entering a pane, or Space for other
+    /// actions. Otherwise use the first shortcut, then the command name
+    /// prefixed by the active shortcut for opening Commands.
     pub fn hint_key(&self, action: Action) -> Option<String> {
         self.shortcut_label(action).or_else(|| {
             let name = self
@@ -282,7 +294,8 @@ impl ActionCatalog {
 
     /// Append whole, available hints to a muted prefix in priority order.
     /// Width is in terminal columns. An oversized hint leaves room for later
-    /// ones. The caller owns the prefix, which is never truncated here.
+    /// ones. Consecutive actions with the same nonempty label share one hint,
+    /// such as `PgUp/PgDn pages`. The prefix is never truncated here.
     pub fn hint_line(
         &self,
         theme: Theme,
@@ -292,10 +305,16 @@ impl ActionCatalog {
     ) -> Line<'static> {
         let mut line = theme.line(prefix, Role::Muted);
         let mut used = line.width();
-        for &(action, label) in hints {
-            let Some(key) = self.hint_key(action) else {
-                continue;
-            };
+        for group in hints.chunk_by(|a, b| !a.1.is_empty() && a.1 == b.1) {
+            let label = group[0].1;
+            let mut keys = group
+                .iter()
+                .filter_map(|(action, _)| self.hint_key(*action));
+            let Some(mut key) = keys.next() else { continue };
+            for other in keys {
+                key.push('/');
+                key.push_str(&other);
+            }
             let hint = theme.hint_line(&[(&key, label)]);
             let separator = if used == 0 { 0 } else { 3 };
             let next = used + separator + hint.width();
@@ -346,6 +365,32 @@ impl ActionCatalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hints_group_available_keys_and_respect_the_action() {
+        let mark = Action::Custom("mark");
+        let prev = Action::Custom("previous");
+        let next = Action::Custom("next");
+        let mut actions = ActionCatalog::new(vec![
+            ActionDefinition::new(mark, "Mark")
+                .shortcut(Shortcut::new(vec![Key::code(KeyCode::Enter)]))
+                .shortcut(Shortcut::new(vec![Key::char(' ')])),
+            ActionDefinition::new(prev, "Previous")
+                .shortcut(Shortcut::new(vec![Key::code(KeyCode::PageUp)])),
+            ActionDefinition::new(next, "Next")
+                .shortcut(Shortcut::new(vec![Key::code(KeyCode::PageDown)])),
+        ]);
+        let hints = [(prev, "pages"), (next, "pages"), (mark, "mark")];
+        let line = |actions: &ActionCatalog, width| {
+            actions
+                .hint_line(Theme::new(false), width, "", &hints)
+                .to_string()
+        };
+        assert_eq!(line(&actions, 40), "PgUp/PgDn pages · Space mark");
+        assert_eq!(line(&actions, 14), "Space mark");
+        actions.entries.remove(1);
+        assert_eq!(line(&actions, 40), "PgDn pages · Space mark");
+    }
 
     #[test]
     fn hints_resolve_sequences_commands_and_alternate_enter_by_display_width() {

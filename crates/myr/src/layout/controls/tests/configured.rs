@@ -177,6 +177,12 @@ fn standard_setup_uses_screen_titles_and_only_offers_available_commands() {
     };
     assert!(!edits(&setup.actions));
     assert!(edits(&ActionCatalog::configured(true)));
+    let mut app_first = ActionCatalog::new(vec![Command::quit().into()]);
+    app_first.add_standard_commands(true);
+    assert_eq!(
+        app_first.commands().unwrap().entries()[0].action,
+        Action::QUIT
+    );
     demo.state = ScreenSession::standalone(screen, setup).unwrap();
     assert_eq!(
         demo.current_actions()

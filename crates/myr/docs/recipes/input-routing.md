@@ -72,6 +72,8 @@ its own pickers and the two utilities.
 Start with `ActionCatalog::configured(runtime.path().is_some())` for contextual
 Help and the available configuration commands. Add your app actions, then
 call `actions.add_panes(screen, &PANES)` if you use `pane_set!`.
+To list your own commands first, start with `ActionCatalog::default()` and
+call `actions.add_standard_commands(runtime.path().is_some())` last.
 `ScreenSetup::standard(actions)?` combines the catalog's shortcuts with quit,
 common commands and pane navigation. Use `ScreenSetup::new` for a custom keymap.
 
