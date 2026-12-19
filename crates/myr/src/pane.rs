@@ -227,6 +227,19 @@ impl<'a> Pane<'a> {
         self.controls = Some(controls);
         self
     }
+    /// Returns the row available to [`Self::controls`] so callers can fit
+    /// a line and locate its mouse targets before drawing the pane.
+    pub fn controls_area(&self, area: Rect) -> Rect {
+        let mut block = self.frame_block();
+        if !self.bordered && (!self.title.is_empty() || self.right_title(area).is_some()) {
+            block = block.title(self.title);
+        }
+        let inner = block.inner(area);
+        Rect {
+            height: inner.height.min(1),
+            ..inner
+        }
+    }
     /// Reserves space below the body for the footer after wrapping it to fit.
     pub fn footer(mut self, footer: Footer<'a>) -> Self {
         self.footer = Some(footer);
@@ -236,6 +249,15 @@ impl<'a> Pane<'a> {
     pub fn borderless(mut self) -> Self {
         self.bordered = false;
         self
+    }
+    fn frame_block(&self) -> Block<'a> {
+        if self.bordered {
+            Block::default()
+                .borders(Borders::ALL)
+                .padding(Padding::horizontal(1))
+        } else {
+            Block::default()
+        }
     }
     fn right_title(&self, area: Rect) -> Option<Line<'a>> {
         let title_width = usize::from(area.width.saturating_sub(if self.bordered { 2 } else { 0 }));
@@ -286,18 +308,9 @@ impl<'a> Pane<'a> {
         } else {
             theme.style(Role::Muted)
         };
-        let block = Block::default()
+        let block = self
+            .frame_block()
             .style(surface)
-            .borders(if self.bordered {
-                Borders::ALL
-            } else {
-                Borders::NONE
-            })
-            .padding(if self.bordered {
-                Padding::horizontal(1)
-            } else {
-                Padding::ZERO
-            })
             .border_type(if screen_focus {
                 BorderType::Double
             } else {
@@ -549,6 +562,33 @@ mod tests {
     use super::*;
     use crate::widget::{Draw, View};
     use ratatui::{Terminal, backend::TestBackend};
+
+    #[test]
+    fn controls_area_matches_the_drawn_row_with_and_without_a_title_or_border() {
+        let mut terminal = Terminal::new(TestBackend::new(30, 8)).unwrap();
+        let area = Rect::new(3, 1, 22, 6);
+        for (pane, row) in [
+            (Pane::new("list"), Rect::new(5, 2, 18, 1)),
+            (Pane::new("").borderless(), Rect::new(3, 1, 22, 1)),
+            (Pane::new("list").borderless(), Rect::new(3, 2, 22, 1)),
+            (
+                Pane::new("").borderless().title_right("info"),
+                Rect::new(3, 2, 22, 1),
+            ),
+        ] {
+            assert!(pane.controls_area(Rect::default()).is_empty());
+            assert_eq!(pane.controls_area(area), row);
+            let frame = terminal
+                .draw(|frame| {
+                    let body = pane
+                        .controls("path".into())
+                        .render(frame, area, Theme::new(false));
+                    assert_eq!(body.y, row.bottom());
+                })
+                .unwrap();
+            assert_eq!(frame.buffer[(row.x, row.y)].symbol(), "p");
+        }
+    }
 
     #[test]
     fn screen_tint_only_replaces_base_backgrounds_in_the_focused_pane() {

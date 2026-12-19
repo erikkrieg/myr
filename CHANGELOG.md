@@ -90,6 +90,12 @@ and roll back. The changes below apply to the development line.
 
 ### Interaction changes
 
+- [Tables](crates/myr/docs/reference/tables.md#retain-table-interaction) can
+  place filter and sort controls on the bottom border with
+  `TableWidget::with_controls_on_bottom_border()`. The default stays above
+  the column names.
+- `Pane::controls_area` returns the row for [pane controls](crates/myr/docs/concepts/widgets-and-panes.md)
+  so apps can fit labels and position click targets.
 - **[Application controls](crates/myr/docs/reference/interaction.md#application-controls).**
   A display can implement `terminal::Program` with only `draw`. Myr handles
   `q` and Ctrl-C. Override `quit_requested` to protect drafts. Multi-pane

@@ -92,6 +92,11 @@ row when an empty view receives data; hosts do not need to reset the cursor.
 
 ## Retain table interaction
 
+`TableWidget::new(session)` puts clickable filter and sort controls above
+the columns. Use `TableWidget::new(session).with_controls_on_bottom_border()`
+to move them to the bottom border. A borderless pane uses the last content
+row. While you edit a filter, the query editor replaces the controls.
+
 Use `TableSession::new(table, picker)` for filtering, selection and sorting together.
 It implements `Widget`; forward dispatched actions, text keys and paste events, then
 use `session.mode()` for the focused pane's input context. The host draws the filter

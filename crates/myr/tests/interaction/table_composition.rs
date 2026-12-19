@@ -381,6 +381,101 @@ fn compact_controls_keep_complete_labels_and_matching_clicks() {
 }
 
 #[test]
+fn bottom_border_controls_keep_header_space_and_follow_their_labels() {
+    let mut w = widget().with_controls_on_bottom_border();
+    let area = Rect::new(5, 3, 42, 8);
+    let bottom = area.bottom() - 1;
+    let line = |t: &Terminal<TestBackend>, y| {
+        (area.x..area.right())
+            .map(|x| t.backend().buffer()[(x, y)].symbol())
+            .collect::<String>()
+    };
+    let click = |column, row| {
+        Event::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+    let now = Instant::now();
+    let t = render(&mut w, area);
+    assert!(line(&t, area.y + 1).contains("Name"));
+    let footer = line(&t, bottom);
+    assert!(
+        footer.starts_with("└ / Filter: — · s Sort: Amount ↑ ─"),
+        "{footer}"
+    );
+    assert!(footer.ends_with('┘'));
+    let x = area.x + 2;
+    assert_eq!(w.event(click(x, area.y + 1), now), Outcome::Ignored);
+    assert_eq!(w.event(click(x, bottom), now), Outcome::Handled);
+    assert_eq!(w.session.mode(), Mode::Filter);
+    w.event(Event::Paste("Al".into()), now);
+    let editing = line(&render(&mut w, area), bottom);
+    assert!(
+        editing.starts_with("└ / Al") && editing.ends_with('┘'),
+        "{editing}"
+    );
+    assert!(!editing.contains("Sort"));
+    key(&mut w, KeyCode::Enter);
+    let footer = line(&render(&mut w, area), bottom);
+    assert!(footer.contains("/ Filter: Al · s Sort: Amount ↑"));
+    let sort = footer.chars().position(|c| c == 'S').unwrap();
+    w.event(click(area.x + sort as u16, bottom), now);
+    assert!(w.sort_is_open());
+    key(&mut w, KeyCode::Esc);
+    w.configure(&TableOptions {
+        filtering: false,
+        sorting: false,
+        ..w.options()
+    });
+    let disabled = line(&render(&mut w, area), bottom);
+    assert!(!disabled.contains("Filter") && !disabled.contains("Sort"));
+    assert_eq!(w.event(click(x, bottom), now), Outcome::Ignored);
+}
+
+#[test]
+fn bottom_controls_fit_narrow_panes_and_reserve_a_row_without_borders() {
+    let mut w = widget().with_controls_on_bottom_border();
+    for size in 0..=6 {
+        render(&mut w, Rect::new(5, 2, size, size));
+    }
+    let area = Rect::new(2, 2, 22, 7);
+    assert!(text(&render(&mut w, area)).contains("└ / Filter · s Sort ─┘"));
+    let mut terminal = Terminal::new(TestBackend::new(30, 12)).unwrap();
+    for editing in [false, true] {
+        if editing {
+            key(&mut w, KeyCode::Char('/'));
+            w.event(Event::Paste("Al".into()), Instant::now());
+        }
+        terminal
+            .draw(|frame| {
+                let mut pane = Pane::new("").focused(true).with_widget(&mut w);
+                pane.bordered = false;
+                pane.draw(frame, area, Theme::new(false));
+            })
+            .unwrap();
+        let row = |y| {
+            (area.x..area.right())
+                .map(|x| terminal.backend().buffer()[(x, y)].symbol())
+                .collect::<String>()
+        };
+        assert!(row(area.y).contains("Name"));
+        let footer = row(area.bottom() - 1);
+        assert!(
+            footer.contains(if editing {
+                "/ Al"
+            } else {
+                "/ Filter: — · s Sort"
+            }),
+            "{footer}"
+        );
+        assert!(!row(area.bottom() - 2).contains("Filter"));
+    }
+}
+
+#[test]
 fn controls_are_clickable_and_filter_keeps_floating_border_corners() {
     let mut w = widget();
     let area = Rect::new(5, 3, 70, 16);

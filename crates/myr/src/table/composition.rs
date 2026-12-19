@@ -13,7 +13,7 @@ use crate::{
 use crossterm::event::{KeyCode, KeyEventKind, MouseButton, MouseEventKind};
 use ratatui::{
     Frame,
-    layout::{Position, Rect},
+    layout::{Margin, Position, Rect},
     widgets::Paragraph,
 };
 use std::time::Instant;
@@ -251,6 +251,7 @@ pub struct TableWidget<Id: Ord> {
     /// Retained query, row state and sort choice together with the formatted table.
     pub session: TableSession<Id>,
     options: TableOptions,
+    controls_on_bottom_border: bool,
     sort: Option<SortPicker>,
     keys: Keys,
     body: Rect,
@@ -265,6 +266,7 @@ impl<Id: Ord + Clone> TableWidget<Id> {
         Self {
             session,
             options: TableOptions::default(),
+            controls_on_bottom_border: false,
             sort: None,
             keys: Keys::default(),
             body: Rect::default(),
@@ -277,6 +279,13 @@ impl<Id: Ord + Clone> TableWidget<Id> {
     /// Sets the message for an empty table with no query. Defaults to `No rows`.
     pub fn with_empty_message(mut self, text: impl Into<String>) -> Self {
         self.empty = text.into();
+        self
+    }
+    /// Put the filter and sort controls on the pane's bottom border instead of
+    /// above the columns. A borderless pane uses its last content row.
+    /// While filtering, the query editor takes the place of the controls.
+    pub fn with_controls_on_bottom_border(mut self) -> Self {
+        self.controls_on_bottom_border = true;
         self
     }
     /// Returns a copy of the current interaction settings.
@@ -308,6 +317,97 @@ impl<Id: Ord + Clone> TableWidget<Id> {
         self.session.replace_items(table, items)?;
         self.cancel_stale_sort();
         Ok(())
+    }
+    fn render_controls(&mut self, frame: &mut Frame, view: &mut View) {
+        self.filter_control = Rect::default();
+        self.sort_control = Rect::default();
+        if self.controls_on_bottom_border && self.session.filter.is_some() {
+            return;
+        }
+
+        let on_border = self.controls_on_bottom_border && view.bordered;
+        let mut row = if on_border {
+            if view.outer.height < 2 {
+                return;
+            }
+            view.outer.inner(Margin::new(2, 0))
+        } else {
+            view.area
+        };
+        if row.is_empty() {
+            return;
+        }
+        if self.controls_on_bottom_border {
+            row.y = row.bottom() - 1;
+        }
+        row.height = 1;
+        let query = self.session.picker.query.value();
+        let mut hints = self.options.hints(&self.session);
+        let mut controls = Vec::new();
+        let reserve_sort = self.controls_on_bottom_border && hints.len() == 2;
+        let mut x = row.x;
+        for (key, label) in &mut hints {
+            if !controls.is_empty() {
+                x = x.saturating_add(" · ".width() as u16);
+            }
+            let mut available = usize::from(row.right().saturating_sub(x));
+            if reserve_sort && *key == "/" && available >= "/ … · s Sort".width() {
+                available -= " · s Sort".width();
+            }
+            let prefix = key.width() + 1;
+            if available < key.width() {
+                break;
+            }
+            if prefix + label.width() > available {
+                match *key {
+                    "s" if available >= prefix + "Sort".width() => *label = "Sort".into(),
+                    "s" if !controls.is_empty() => break,
+                    "/" if !query.is_empty() && available > prefix => {
+                        let text = if available >= prefix + "Filter: …".width() {
+                            label.as_str()
+                        } else {
+                            query
+                        };
+                        *label = super::clip(&text.into(), available - prefix).to_string();
+                    }
+                    "/" if available >= prefix + "Filter".width() => *label = "Filter".into(),
+                    _ => label.clear(),
+                }
+            }
+            let width = key.width() + usize::from(!label.is_empty()) + label.width();
+            let area = Rect::new(x, row.y, width as u16, 1);
+            if *key == "/" {
+                self.filter_control = area;
+            } else {
+                self.sort_control = area;
+            }
+            x = area.right();
+            controls.push((*key, label.as_str()));
+        }
+        if !controls.is_empty() {
+            let mut line = view.theme.hint_line(&controls);
+            if self.session.filter.is_some()
+                && self.sorting_enabled()
+                && let Some(label) = self.session.table.sort_label(self.session.sort)
+            {
+                let status = view.theme.span(format!(" · {label}"), Role::Muted);
+                if line.width() + status.width() <= usize::from(row.width) {
+                    line.spans.push(status);
+                }
+            }
+            if on_border {
+                row.x -= 1;
+                row.width += 2;
+                line.spans.insert(0, view.theme.span(" ", Role::Muted));
+                line.spans.push(view.theme.span(" ", Role::Muted));
+            } else {
+                if !self.controls_on_bottom_border {
+                    view.area.y += 1;
+                }
+                view.area.height -= 1;
+            }
+            frame.render_widget(Paragraph::new(line), row);
+        }
     }
     fn cancel_stale_sort(&mut self) -> bool {
         let Some(picker) = &self.sort else {
@@ -404,8 +504,6 @@ impl<Id: Ord + Clone> Widget for TableWidget<Id> {
     }
     fn render(&mut self, frame: &mut Frame, mut view: View) {
         self.cancel_stale_sort();
-        self.filter_control = Rect::default();
-        self.sort_control = Rect::default();
         let input = self.session.filter.as_ref().map(|_| {
             InputArea::new(
                 InputPlacement {
@@ -421,68 +519,12 @@ impl<Id: Ord + Clone> Widget for TableWidget<Id> {
         if let Some(input) = &input {
             view.area = input.body;
         }
-        let query = self.session.picker.query.value();
-        let mut hints = self.options.hints(&self.session);
-        let mut controls = Vec::new();
-        let mut x = view.area.x;
-        for (key, label) in &mut hints {
-            if !controls.is_empty() {
-                x = x.saturating_add(" · ".width() as u16);
-            }
-            let available = usize::from(view.area.right().saturating_sub(x));
-            let prefix = key.width() + 1;
-            if view.area.height == 0 || available < key.width() {
-                break;
-            }
-            if prefix + label.width() > available {
-                match *key {
-                    "s" if available >= prefix + "Sort".width() => *label = "Sort".into(),
-                    "s" if !controls.is_empty() => break,
-                    "/" if !query.is_empty() && available > prefix => {
-                        let text = if available >= prefix + "Filter: …".width() {
-                            label.as_str()
-                        } else {
-                            query
-                        };
-                        *label = super::clip(&text.into(), available - prefix).to_string();
-                    }
-                    "/" if available >= prefix + "Filter".width() => *label = "Filter".into(),
-                    _ => label.clear(),
-                }
-            }
-            let width = key.width() + usize::from(!label.is_empty()) + label.width();
-            let area = Rect::new(x, view.area.y, width as u16, 1);
-            if *key == "/" {
-                self.filter_control = area;
-            } else {
-                self.sort_control = area;
-            }
-            x = area.right();
-            controls.push((*key, label.as_str()));
-        }
-        if !controls.is_empty() {
-            let mut line = view.theme.hint_line(&controls);
-            if self.session.filter.is_some()
-                && self.sorting_enabled()
-                && let Some(label) = self.session.table.sort_label(self.session.sort)
-            {
-                let status = view.theme.span(format!(" · {label}"), Role::Muted);
-                if line.width() + status.width() <= usize::from(view.area.width) {
-                    line.spans.push(status);
-                }
-            }
-            frame.render_widget(
-                Paragraph::new(line),
-                Rect::new(view.area.x, view.area.y, view.area.width, 1),
-            );
-            view.area.y += 1;
-            view.area.height = view.area.height.saturating_sub(1);
-        }
+        self.render_controls(frame, &mut view);
         self.body = view.area;
         if self.session.picker.rows.ids().is_empty() {
             frame.render_widget(
                 Paragraph::new(view.theme.line(
-                    if query.is_empty() {
+                    if self.session.picker.query.value().is_empty() {
                         &self.empty
                     } else {
                         "No matching rows"

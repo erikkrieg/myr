@@ -53,6 +53,10 @@ Pane::new("notes")
 `with_widget` accepts an owned or borrowed widget. `Pane::render` is the lower-level
 alternative: draw the frame and receive the content rectangle for custom rendering.
 
+Use `pane.controls_area(area)` to size a line above the widget and position
+its click targets. Call it after setting the titles and border, then pass the
+line to `pane.controls(line)`. The pane reserves that row when it draws.
+
 ## The widget contract
 
 | Part | Responsibility |
