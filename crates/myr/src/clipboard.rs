@@ -1,10 +1,9 @@
 //! Plain-text pane snapshots and user-requested clipboard writes.
 #[cfg(feature = "layout-config")]
 pub(crate) mod frame;
-use crate::focus::PaneId;
+use crate::{focus::PaneId, render::plain_text};
 use ratatui::{buffer::Buffer, layout::Rect};
 use std::collections::BTreeMap;
-use unicode_width::UnicodeWidthStr;
 
 #[cfg(feature = "layout-config")]
 struct CopyOrigin {
@@ -74,7 +73,7 @@ impl Clipboard {
         }
         for (id, area) in regions {
             self.panes
-                .insert(id, text(buffer, area.intersection(buffer.area)));
+                .insert(id, plain_text(buffer, area.intersection(buffer.area)));
         }
     }
     /// Prefer widget-provided text; otherwise use its rendered pane interior.
@@ -108,23 +107,6 @@ impl Clipboard {
     pub fn take_copy(&mut self) -> Option<String> {
         self.pending.take()
     }
-}
-fn text(buffer: &Buffer, area: Rect) -> String {
-    let mut lines = Vec::new();
-    for y in area.y..area.bottom() {
-        let mut line = String::new();
-        let mut x = area.x;
-        while x < area.right() {
-            let symbol = buffer[(x, y)].symbol();
-            line.push_str(symbol);
-            x += (symbol.width().max(1) as u16).min(area.right() - x);
-        }
-        lines.push(line.trim_end_matches(' ').to_owned());
-    }
-    while lines.last().is_some_and(String::is_empty) {
-        lines.pop();
-    }
-    lines.join("\n")
 }
 
 #[cfg(test)]

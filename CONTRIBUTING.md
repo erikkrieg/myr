@@ -13,6 +13,10 @@ able to do. For questions, see [Support](SUPPORT.md). Follow the
   apps, their data, commands, files and product choices. A table can report
   which rows are marked. The app decides which rows a save may change.
 
+Use [Myr’s drawing API](crates/myr/docs/ui-styling.md#draw-in-terminal-cells)
+in bundled examples, including their previews and tests. Keep direct
+backend usage in the [interoperability example](crates/myr/docs/ui-styling.md#use-a-ratatui-widget-directly).
+
 When a sample exposes a shared problem, reduce it to a framework example.
 Review the reusable behavior here first. Keep the app change separate and
 test the proposed pair before landing both app locks together.

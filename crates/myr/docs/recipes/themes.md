@@ -186,7 +186,7 @@ of assigning colors directly:
 
 ```rust
 use myr::{
-    ratatui::{Frame, widgets::Paragraph},
+    render::{Frame, Paragraph},
     theme::Role,
     widget::View,
 };
@@ -233,7 +233,7 @@ label an accent without assigning it a status meaning.
 Choose two colors from the current theme when rendering:
 
 ```rust
-use myr::{ratatui::style::Color, theme::Theme};
+use myr::{render::Color, theme::Theme};
 
 fn column_color(theme: Theme, column: usize, column_count: usize) -> Color {
     let palette = theme.palette();
@@ -249,7 +249,7 @@ clamped to 0–1. A zero- or one-cell range uses the start color.
 For an already rendered region, recolor its foregrounds across columns or rows:
 
 ```rust
-use myr::{ratatui::{Frame, layout::Direction}, widget::View};
+use myr::{render::{Frame, Direction}, widget::View};
 
 fn tint_plot(frame: &mut Frame<'_>, view: View) {
     let palette = view.theme.palette();
@@ -301,7 +301,7 @@ Alignment is independent of semantic colors and column width. For example, a
 mixed-currency total can use the same right alignment as its body cells:
 
 ```rust
-use myr::{ratatui::{layout::Alignment, text::Span}, table::{Cell, Column, Table}, theme::Role};
+use myr::{render::{Alignment, Span}, table::{Cell, Column, Table}, theme::Role};
 
 let amount = || Cell::spans([
     (Span::raw("+12 USD "), Role::Positive),

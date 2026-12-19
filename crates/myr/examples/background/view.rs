@@ -1,8 +1,5 @@
 use super::*;
-use myr::ratatui::{
-    layout::{Constraint, Layout},
-    widgets::Paragraph,
-};
+use myr::render::{Constraint, Layout, Paragraph};
 use myr::{
     input_area::{InputLine, InputPresentation},
     loading::LoadStatus,
@@ -49,7 +46,7 @@ pub fn draw(app: &mut App, frame: &mut Frame) {
             let areas =
                 Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).split(content);
             frame.render_widget(
-                Paragraph::new(myr::ratatui::text::Line::from(vec![
+                Paragraph::new(myr::render::Line::from(vec![
                     theme.span("/", Role::Keybind),
                     theme.span(" Filter: ", Role::Muted),
                     theme.span(
@@ -106,7 +103,7 @@ pub fn draw(app: &mut App, frame: &mut Frame) {
                 lines.push(theme.line(error, Role::Negative));
             }
             frame.render_widget(
-                Paragraph::new(lines).wrap(myr::ratatui::widgets::Wrap { trim: false }),
+                Paragraph::new(lines).wrap(myr::render::Wrap { trim: false }),
                 body,
             );
             let mut pane = Pane::new("Context")
@@ -128,7 +125,7 @@ pub fn draw(app: &mut App, frame: &mut Frame) {
                 lines.push(theme.line(error, Role::Negative));
             }
             frame.render_widget(
-                Paragraph::new(lines).wrap(myr::ratatui::widgets::Wrap { trim: false }),
+                Paragraph::new(lines).wrap(myr::render::Wrap { trim: false }),
                 body,
             );
         }

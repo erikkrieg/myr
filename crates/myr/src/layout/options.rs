@@ -82,7 +82,7 @@ impl SettingsContract {
     ///
     /// ```
     /// use myr::{Widget, focus::{Kind, PaneId}, layout::{self, Options, PaneCatalog,
-    ///     PaneSpec, SettingsContract}, ratatui::{Frame, layout::Size}, widget::View};
+    ///     PaneSpec, SettingsContract}, render::{Frame, Size}, widget::View};
     /// use std::collections::BTreeMap;
     ///
     /// struct List { compact: bool }

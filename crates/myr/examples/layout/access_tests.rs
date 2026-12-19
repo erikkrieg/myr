@@ -1,8 +1,5 @@
 use super::*;
-use myr::{
-    crossterm::event::KeyEvent,
-    ratatui::{Terminal, backend::TestBackend},
-};
+use myr::{crossterm::event::KeyEvent, render::Surface};
 fn app() -> App {
     let (panes, screens) = definitions();
     App::new(
@@ -14,15 +11,9 @@ fn app() -> App {
     .unwrap()
 }
 fn draw(app: &mut App, width: u16) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(width, 34)).unwrap();
-    terminal.draw(|frame| app.draw(frame)).unwrap();
-    terminal
-        .backend()
-        .buffer()
-        .content()
-        .iter()
-        .map(|c| c.symbol())
-        .collect()
+    let mut terminal = Surface::new(width, 34);
+    terminal.draw(|frame| app.draw(frame));
+    terminal.text()
 }
 fn key(app: &mut App, code: KeyCode) {
     app.event(Event::Key(KeyEvent::new(code, KeyModifiers::NONE)));

@@ -5,6 +5,13 @@
 The [release policy](docs/releases.md) explains how to pin a revision
 and roll back. The changes below apply to the development line.
 
+### Drawing in terminal cells
+
+- Use [`myr::render`](crates/myr/docs/ui-styling.md#draw-in-terminal-cells)
+  for frames, geometry, styles, text and custom drawing. `Readout` shows
+  labeled values in a panel or a single row. `Surface` provides an
+  in-memory frame for previews. Existing Ratatui widgets still work.
+
 ### Migration notes
 
 - **Graphics.** `app.graphics` is now a framework setting. Move any custom

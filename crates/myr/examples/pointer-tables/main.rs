@@ -8,11 +8,7 @@ use myr::{
     layout::{self, ConfigSession, ConfigView, PaneCatalog, PaneSpec, ResolvedScreen},
     pane::PaneHost,
     picker::{Item, Picker},
-    ratatui::{
-        Frame,
-        layout::{Constraint, Layout, Size},
-        widgets::Paragraph,
-    },
+    render::{Constraint, Frame, Layout, Paragraph, Size},
     table::{
         Column, Direction, SelectionEvent, SelectionTable, Table, TableOptions, TableSession,
         TableWidget,

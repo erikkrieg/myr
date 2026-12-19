@@ -5,7 +5,7 @@ use ui::{
     Widget,
     focus::{Kind, PaneId},
     layout::{self, GridSpec, LayoutSpec, PaneCatalog, PaneSpec, ScreenSpec},
-    ratatui::{Frame, layout::Size},
+    render::{Frame, Size},
     widget::View,
 };
 

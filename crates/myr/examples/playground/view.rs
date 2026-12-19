@@ -1,10 +1,8 @@
 use super::*;
 use myr::{
+    chart::{Bar, BarChart, BarGroup},
     pane::{self, Pane, Placement},
-    ratatui::{
-        layout::{Constraint, Layout, Rect},
-        widgets::{Bar, BarChart, BarGroup, Paragraph, Wrap},
-    },
+    render::{Constraint, Layout, Paragraph, Rect, Wrap},
 };
 
 pub(super) fn draw(app: &mut Playground, frame: &mut Frame) {

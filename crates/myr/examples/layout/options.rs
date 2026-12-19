@@ -187,7 +187,7 @@ mod tests {
     #[cfg(feature = "layout-config")]
     #[test]
     fn rust_and_embedded_spans_choose_the_same_terminal_variants() {
-        use myr::ratatui::layout::{Rect, Size};
+        use myr::render::{Rect, Size};
         for args in [&["--rust-defaults"][..], &["--no-user-config"][..]] {
             let config = options(args).unwrap().config().unwrap();
             let layout = config.screen("Spans").unwrap().layout();

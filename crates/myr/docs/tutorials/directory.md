@@ -43,8 +43,8 @@ Save the contents of both linked files beside `app.myr`. Use the **Raw** view to
   `83` through the table, the search index and Cy's `FormSession`. That ID
   still identifies Cy when a filter changes the row numbers.
 - [`directory.rs`](../../examples/directory/directory.rs) as **`main.rs`**.
-  The [pane catalog](../../examples/directory/directory.rs#L34-L50) connects
-  the grid to Rust. The [widget selector](../../examples/directory/directory.rs#L64-L78)
+  The [pane catalog](../../examples/directory/directory.rs#L30-L46) connects
+  the grid to Rust. The [widget selector](../../examples/directory/directory.rs#L60-L74)
   lends the same table and current form to drawing and input.
 
 Use an 80 × 20 terminal and a fresh filename for the optional override.
@@ -58,8 +58,8 @@ Look for **People**, **Details** and **Note for Ada**. Press `j` to move to Bo.
 The note changes to **Check the icons**. Type `/zzz` to empty the list.
 **No matching person** replaces the note. Press Esc to get Bo back.
 
-[Draw both panes](../../examples/directory/directory.rs#L214-L251) ·
-[Check how the details follow the cursor](../../examples/directory/tests.rs#L31-L46)
+[Draw both panes](../../examples/directory/directory.rs#L210-L247) ·
+[Check how the details follow the cursor](../../examples/directory/tests.rs#L25-L40)
 
 ## 2. Copy the design team
 
@@ -82,9 +82,9 @@ Cy	design
 Return to **People** and press Esc to clear the marks. If your terminal blocked
 the clipboard write, you can still finish the exercise.
 
-[Command discovery](../../examples/directory/directory.rs#L132-L150) ·
-[Return to the originating pane](../../examples/directory/directory.rs#L152-L186) ·
-[Check both copies](../../examples/directory/tests.rs#L48-L98)
+[Command discovery](../../examples/directory/directory.rs#L128-L146) ·
+[Return to the originating pane](../../examples/directory/directory.rs#L148-L182) ·
+[Check both copies](../../examples/directory/tests.rs#L42-L92)
 
 ## 3. Give Cy a draft
 
@@ -98,7 +98,7 @@ the clipboard write, you can still finish the exercise.
 The [current row ID selects a retained form](../../examples/directory/people.rs#L49-L52).
 Both panes belong to one screen. Moving focus leaves screen history alone.
 
-[Check focus and draft retention](../../examples/directory/tests.rs#L100-L140)
+[Check focus and draft retention](../../examples/directory/tests.rs#L94-L134)
 
 ## 4. Break and repair a live override
 
@@ -133,10 +133,10 @@ The error clears. **Ready** appears above `queue prints` and Cy's star remains.
 Type `:w` and press Enter. The star disappears. Press `q` to quit. Notes live
 in memory for this run. Empty `directory.myr` before repeating the lesson.
 
-[Watch the override](../../examples/directory/directory.rs#L94-L100) ·
-[Poll for changes](../../examples/directory/directory.rs#L283-L294) ·
-[Publish the screen and theme together](../../examples/directory/directory.rs#L188-L195) ·
-[Check rejection and recovery](../../examples/directory/tests.rs#L153-L201)
+[Watch the override](../../examples/directory/directory.rs#L90-L96) ·
+[Poll for changes](../../examples/directory/directory.rs#L279-L290) ·
+[Publish the screen and theme together](../../examples/directory/directory.rs#L184-L191) ·
+[Check rejection and recovery](../../examples/directory/tests.rs#L147-L195)
 
 ## Follow the same ideas into other apps
 

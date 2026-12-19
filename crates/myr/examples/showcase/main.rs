@@ -1,6 +1,7 @@
 use myr::{
     Widget,
     button::Button,
+    chart::Sparkline,
     commands::Command,
     crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind},
     focus::{Focus, Kind, Mode, PaneId},
@@ -10,12 +11,7 @@ use myr::{
     layout::{self, Overrides, PaneCatalog, PanePatch, PaneSpec, ResolvedScreen, WidgetSettings},
     logs::{LogEntry, LogPane},
     pane::{Footer, Pane, PaneHost},
-    ratatui::{
-        Frame,
-        layout::{Constraint, Layout, Position, Rect, Size},
-        text::Line,
-        widgets::{Paragraph, Sparkline},
-    },
+    render::{Constraint, Frame, Layout, Line, Paragraph, Position, Rect, Size},
     scroll::ScrollState,
     selection::Rows,
     table::{Column, Table},
@@ -558,7 +554,7 @@ impl Application for App {
         if let Some(id) = self.access.floating() {
             let settings = self.screen.pane(id).unwrap();
             let area = settings.floating.area(content);
-            frame.render_widget(myr::ratatui::widgets::Clear, area);
+            frame.render_widget(myr::render::Clear, area);
             self.access.focus_mut(&mut self.focus).set_area(id, area);
             self.config.draw_pane(
                 frame,
@@ -781,7 +777,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use myr::ratatui::{Terminal, backend::TestBackend};
+    use myr::render::Surface;
     #[test]
     fn configured_widgets_render_and_selection_updates_response() {
         let user = layout::parse("user.myr", "app {theme:'paper'}").unwrap();
@@ -790,15 +786,9 @@ mod tests {
             app.config.theme().palette(),
             myr::theme::BuiltinTheme::Paper.palette()
         );
-        let mut terminal = Terminal::new(TestBackend::new(100, 38)).unwrap();
-        terminal.draw(|f| app.draw(f)).unwrap();
-        let output: String = terminal
-            .backend()
-            .buffer()
-            .content
-            .iter()
-            .map(|c| c.symbol())
-            .collect();
+        let mut terminal = Surface::new(100, 38);
+        terminal.draw(|f| app.draw(f));
+        let output = terminal.text();
         for label in [
             "requests",
             "response body",
@@ -822,8 +812,8 @@ mod tests {
         app.form.form.mark_saved();
         app.save();
         assert!(app.notice.contains("sandbox"));
-        let mut small = Terminal::new(TestBackend::new(10, 5)).unwrap();
-        small.draw(|f| app.draw(f)).unwrap();
+        let mut small = Surface::new(10, 5);
+        small.draw(|f| app.draw(f));
         assert!(app.focus.target_at(Position::new(1, 3)).is_none());
     }
 }

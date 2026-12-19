@@ -96,7 +96,7 @@ use myr::{
     keys::Action,
     layout::{self, Overrides, PaneCatalog, PaneSpec, ResolvedScreen},
     pane::{Footer, Presentation},
-    ratatui::{Frame, layout::Size, widgets::Paragraph},
+    render::{Frame, Paragraph, Size},
     terminal::Program,
     theme::{Role, Theme},
     widget::Event,

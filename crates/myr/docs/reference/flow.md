@@ -12,7 +12,7 @@ The widget is available with Myr's default features.
 
 ```rust
 use myr::flow::{Flow, Node, Summary};
-use myr::ratatui::style::Color;
+use myr::render::Color;
 use myr::theme::Role;
 
 let flow = Flow::new(

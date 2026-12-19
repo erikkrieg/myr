@@ -56,8 +56,9 @@ default-features = false
 features = ["layout-config"]
 ```
 
-The only feature this app needs is `layout-config` to read `.myr` files. Myr
-re-exports Ratatui and Crossterm, so you can use both through `myr`.
+The only feature this app needs is `layout-config` to read `.myr` files. Use
+[`myr::render`](ui-styling.md#draw-in-terminal-cells) for drawing and
+`myr::crossterm` for input. Both come with the framework.
 
 ## 2. Define the pane and screen
 
@@ -92,7 +93,7 @@ use myr::{
     keys::Action,
     layout::{self, Overrides, PaneCatalog, PaneSpec, ResolvedScreen},
     pane::{Footer, Presentation},
-    ratatui::{Frame, layout::Size, widgets::Paragraph},
+    render::{Frame, Paragraph, Size},
     terminal::Program,
     theme::{Role, Theme},
     widget::Event,

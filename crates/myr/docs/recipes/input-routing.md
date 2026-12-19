@@ -208,7 +208,7 @@ use myr::{
     layout::{self, PaneCatalog, PaneSpec},
     pane::PaneHost,
     picker::{Item, Picker},
-    ratatui::layout::{Rect, Size},
+    render::{Rect, Size},
     table::{Column, Table, TableOptions, TableSession, TableWidget},
     widget::Event,
 };

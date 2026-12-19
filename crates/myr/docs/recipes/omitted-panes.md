@@ -75,7 +75,7 @@ use myr::{
     focus::{Focus, PaneId},
     layout::ResolvedScreen,
     pane::PaneHost,
-    ratatui::layout::Size,
+    render::Size,
 };
 
 fn open_notes(

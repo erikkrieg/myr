@@ -6,7 +6,7 @@ use myr::{
     keys::Action,
     layout::{self, Overrides, PaneCatalog, PaneSpec, ResolvedScreen},
     pane::{Footer, Presentation},
-    ratatui::{Frame, layout::Size, widgets::Paragraph},
+    render::{Frame, Paragraph, Size},
     terminal::Program,
     theme::{Role, Theme},
     widget::Event,
@@ -140,7 +140,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 mod tests {
     use super::*;
     use myr::crossterm::event::KeyCode;
-    use myr::ratatui::{Terminal, backend::TestBackend};
+    use myr::render::Surface;
 
     #[test]
     fn quit_commands_do_not_save_and_write_quit_saves_before_closing() {
@@ -185,15 +185,9 @@ mod tests {
     fn starter_draws_the_configured_form_and_handles_small_terminals() {
         let mut app = App::new().unwrap();
         for (width, text) in [(60, "Saved: Ada · platform"), (10, "Resize")] {
-            let mut terminal = Terminal::new(TestBackend::new(width, 16)).unwrap();
-            terminal.draw(|frame| app.draw(frame)).unwrap();
-            let output: String = terminal
-                .backend()
-                .buffer()
-                .content
-                .iter()
-                .map(|c| c.symbol())
-                .collect();
+            let mut terminal = Surface::new(width, 16);
+            terminal.draw(|frame| app.draw(frame));
+            let output = terminal.text();
             assert!(output.contains(text), "{output}");
         }
     }

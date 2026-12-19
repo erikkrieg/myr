@@ -28,11 +28,7 @@ use myr::{
     },
     picker::{Item, Picker, fuzzy_matches},
     picker_view::{ChoiceListView, PickerView},
-    ratatui::{
-        Frame,
-        layout::{Position, Rect},
-        text::Line,
-    },
+    render::{Frame, Line, Position, Rect},
     screen::{Router, ScreenCatalog},
     screen_navigation::{ScreenLink, ScreenNavigation},
     scroll::ScrollState,

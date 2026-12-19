@@ -24,11 +24,7 @@ use myr::{
     logs::{self, LogView},
     navigation::HistoryEntryId,
     pane::{self, Pane, Placement},
-    ratatui::{
-        Frame,
-        layout::{Constraint, Layout as FrameLayout, Rect},
-        widgets::{Paragraph, Wrap},
-    },
+    render::{Constraint, Frame, Layout as FrameLayout, Paragraph, Rect, Wrap},
     screen::Router,
     selection::{Motion, Rows},
     terminal::{self, Application},
@@ -61,7 +57,7 @@ struct App {
     quit: bool,
     overlay_area: Rect,
     filter_area: Rect,
-    terminal_size: myr::ratatui::layout::Size,
+    terminal_size: myr::render::Size,
 }
 impl App {
     fn new(config: Configuration) -> Result<Self, String> {
@@ -429,7 +425,7 @@ impl Application for App {
         }
         if let Some(id) = page.access.floating() {
             let bounds = page.layout.pane(id).unwrap().floating.area(regions[1]);
-            frame.render_widget(myr::ratatui::widgets::Clear, bounds);
+            frame.render_widget(myr::render::Clear, bounds);
             page.active_focus_mut().set_area(id, bounds);
             let target = myr::focus::Target {
                 id,
@@ -471,7 +467,7 @@ impl Application for App {
             .and_then(|r| r.editor.recovery_path())
             .is_some();
         let footer = if has_recovery {
-            myr::ratatui::text::Line::from(vec![
+            myr::render::Line::from(vec![
                 self.theme
                     .span("Draft retained · reopen its edit command or ", Role::Muted),
                 self.theme.span(":discardConfig", Role::Keybind),
@@ -804,7 +800,7 @@ fn main() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use myr::ratatui::{Terminal, backend::TestBackend};
+    use myr::render::Surface;
     #[cfg(feature = "layout-config")]
     #[test]
     fn configuration_help_filters_scrolls_and_closes_without_changing_pane_focus() {
@@ -832,8 +828,8 @@ mod tests {
         assert!(application.contains(":editConfig") && application.contains(":editAppConfig"));
         app.action(Action::Help);
         for width in [80, 120] {
-            let mut terminal = Terminal::new(TestBackend::new(width, 34)).unwrap();
-            terminal.draw(|frame| app.draw(frame)).unwrap();
+            let mut terminal = Surface::new(width, 34);
+            terminal.draw(|frame| app.draw(frame));
         }
         let key =
             |app: &mut App, code| app.event(Event::Key(KeyEvent::new(code, KeyModifiers::NONE)));
@@ -869,14 +865,9 @@ mod tests {
         )
         .unwrap();
         for width in [120, 80] {
-            let mut terminal = Terminal::new(TestBackend::new(width, 34)).unwrap();
-            terminal.draw(|f| app.draw(f)).unwrap();
-            let buffer = terminal.backend().buffer();
-            let text = buffer
-                .content
-                .iter()
-                .map(|c| c.symbol())
-                .collect::<String>();
+            let mut terminal = Surface::new(width, 34);
+            terminal.draw(|f| app.draw(f));
+            let text = terminal.text();
             assert!(text.contains("Sample 001"));
             assert!(text.contains("summary"));
             assert_eq!(text.contains("Application-provided content"), width >= 100);

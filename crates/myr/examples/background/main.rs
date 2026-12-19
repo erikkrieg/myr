@@ -21,7 +21,7 @@ use myr::{
     logs::{LogEntry, LogView},
     navigation::HistoryEntryId,
     picker::{Item, Picker, fuzzy_matches},
-    ratatui::Frame,
+    render::Frame,
     request::{RefreshTarget, RequestId, RequestSlot, Resource},
     screen::{Router, ScreenCatalog},
     selection::{Motion, Rows},

@@ -1,21 +1,15 @@
 use super::*;
 use myr::{
     crossterm::event::{KeyCode, KeyEvent, KeyModifiers},
-    ratatui::{Terminal, backend::TestBackend},
+    render::Surface,
     theme::BuiltinTheme,
 };
 use std::{fs, time::Duration};
 
 fn draw(app: &mut App) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(80, 20)).unwrap();
-    terminal.draw(|frame| terminal::draw(app, frame)).unwrap();
-    terminal
-        .backend()
-        .buffer()
-        .content
-        .iter()
-        .map(|c| c.symbol())
-        .collect()
+    let mut terminal = Surface::new(80, 20);
+    terminal.draw(|frame| terminal::draw(app, frame));
+    terminal.text()
 }
 
 fn key(app: &mut App, code: KeyCode) {

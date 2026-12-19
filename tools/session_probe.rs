@@ -5,7 +5,7 @@ use myr::{
     keys::Action,
     navigation::History,
     picker::{Item, Picker},
-    ratatui::{Terminal, backend::TestBackend},
+    render::Surface,
     table::{Column, Table, TableSession},
     theme::Theme,
     widget::{Event, Outcome},
@@ -108,23 +108,21 @@ fn session(ids: Range<usize>) -> TableSession<usize> {
     TableSession::new(table, Picker::new(items).unwrap()).unwrap()
 }
 
-fn draw(terminal: &mut Terminal<TestBackend>, page: &mut TableSession<usize>, expected: usize) {
+fn draw(terminal: &mut Surface, page: &mut TableSession<usize>, expected: usize) {
     let mut focus = None;
-    terminal
-        .draw(|frame| {
-            focus = page.table.render(
-                frame,
-                frame.area(),
-                &mut page.picker.rows,
-                true,
-                Theme::new(true),
-            );
-        })
-        .unwrap();
+    terminal.draw(|frame| {
+        focus = page.table.render(
+            frame,
+            frame.area(),
+            &mut page.picker.rows,
+            true,
+            Theme::new(true),
+        );
+    });
     let item = page.picker.current().unwrap();
     assert_eq!(item.id, expected);
     let start = usize::from(focus.unwrap().y) * usize::from(WIDTH);
-    let cells = &terminal.backend().buffer().content()[start..start + item.label.len()];
+    let cells = &terminal.buffer().content()[start..start + item.label.len()];
     let painted = cells.iter().flat_map(|cell| cell.symbol().bytes());
     assert!(
         painted.eq(item.label.bytes()),
@@ -132,11 +130,7 @@ fn draw(terminal: &mut Terminal<TestBackend>, page: &mut TableSession<usize>, ex
     );
 }
 
-fn window(
-    terminal: &mut Terminal<TestBackend>,
-    history: &mut History<TableSession<usize>>,
-    n: usize,
-) {
+fn window(terminal: &mut Surface, history: &mut History<TableSession<usize>>, n: usize) {
     for id in 1..=MOVES {
         let root = history.current_mut();
         let down = Event::Action(Action::Down, 1);
@@ -175,7 +169,7 @@ fn window(
 fn main() {
     assert!(!cfg!(debug_assertions), "compile the probe with -O");
     let before = heap::live();
-    let mut terminal = Terminal::new(TestBackend::new(WIDTH, 34)).unwrap();
+    let mut terminal = Surface::new(WIDTH, 34);
     let mut history = History::new(session(0..ROWS));
     history.current_mut().picker.rows.mark(0);
     window(&mut terminal, &mut history, 0);

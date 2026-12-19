@@ -236,7 +236,7 @@ impl App {
     }
 }
 impl Application for App {
-    fn draw(&mut self, frame: &mut myr::ratatui::Frame) {
+    fn draw(&mut self, frame: &mut myr::render::Frame) {
         view::draw(self, frame);
     }
     fn event(&mut self, event: Event) -> bool {

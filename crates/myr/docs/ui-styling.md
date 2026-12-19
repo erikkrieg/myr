@@ -15,6 +15,9 @@
   - [Forms and input](#forms-and-input)
   - [Theme picker](#theme-picker)
   - [Text, help, and diagnostics](#text-help-and-diagnostics)
+- [Draw in terminal cells](#draw-in-terminal-cells)
+  - [Show labeled values](#show-labeled-values)
+  - [Use a Ratatui widget directly](#use-a-ratatui-widget-directly)
 - [JSON5 syntax highlighting](#json5-syntax-highlighting)
 - [Optional Kitty graphics](#optional-kitty-graphics)
 - [Review a visual change](#review-a-visual-change)
@@ -190,9 +193,81 @@ Logs use bold timestamp/operation, negative-colored errors, normal trace/details
 context. They use the same filter controls and scroll marker as other views.
 The [utility pane reference](reference/utility-panes.md) covers fixed/floating composition.
 
+## Draw in terminal cells
+
+Use `myr::render` in a `Program::draw` or `Widget::render` implementation.
+`Frame` is the drawing target. A `Rect` uses columns and rows relative to
+the terminal. Within a pane, draw inside `view.area` so that the border
+and footer stay visible.
+
+| When you want to… | Start with |
+| --- | --- |
+| Style a word or row | `Theme::span` or `Theme::line` with a [role](#semantic-roles) |
+| Wrap a paragraph | `render::Paragraph` and `render::Wrap` |
+| Arrange content within a widget | `render::Layout` and `render::Constraint` |
+| Draw a chart | `myr::chart` for bars, line charts and sparklines |
+| Paint individual cells | Implement `render::Drawable` against a `render::Buffer` |
+| Preview a frame in memory | `render::Surface` |
+
+Use [pane layouts](layout.md) for the screen itself. A `Drawable`
+paints one frame. Keep input and configuration in the surrounding
+[widget](concepts/widgets-and-panes.md).
+
+### Show labeled values
+
+A `Readout` draws a title, an optional hint and a right-aligned column of
+values. Use the same readings in a single row when space is tight.
+`draw_inline` returns the space still available for the heading. It drops
+the hint first, then leaves out any label and value that cannot fit together.
+
+```rust
+use myr::{
+    render::{Frame, Readout, Rect, Surface},
+    theme::{Role, Theme},
+};
+
+fn draw(frame: &mut Frame, area: Rect, theme: Theme) {
+    let queue = Readout::new("Queue")
+        .row("ready", "12", Role::Positive)
+        .row("waiting", "4", Role::Text)
+        .hint("p", "pause");
+    if area.height >= queue.height() {
+        queue.draw(frame, area, theme);
+    } else {
+        let left = queue.draw_inline(frame, area, 24, theme);
+        frame.render_widget(theme.line("Import", Role::Strong), left);
+    }
+}
+
+let mut preview = Surface::new(36, 1);
+preview.draw(|frame| draw(frame, frame.area(), Theme::new(true)));
+assert!(preview.text().starts_with("Import"));
+assert!(preview.text().contains("Queue · ready 12"));
+```
+
+In a real pane pass `view.area` and `view.theme`. To try both layouts
+in the preview, call `preview.resize(36, 4)` before the next draw.
+
+### Use a Ratatui widget directly
+
+If you already have a Ratatui widget, pass it to the same frame.
+`myr::ratatui` exposes the compatible library version. You can also
+import widgets from your own dependency when the versions resolve
+to the same widget and frame types.
+
+```rust
+use myr::{ratatui::widgets::Gauge, render::Surface};
+
+let mut preview = Surface::new(20, 1);
+preview.draw(|frame| {
+    frame.render_widget(Gauge::default().percent(75), frame.area());
+});
+assert!(preview.text().contains("75%"));
+```
+
 ## JSON5 syntax highlighting
 
-Enable `json5`, then use `json5::highlight(source, theme)` for ordinary Ratatui lines.
+Enable `json5`, then use `json5::highlight(source, theme)` for styled lines.
 It is a tolerant lexer, not validation or formatting; cache lines until source or
 theme changes. Source spelling, whitespace, and incomplete drafts remain intact.
 
@@ -209,7 +284,7 @@ For **editor** highlighting of whole `.myr` files, use [Neovim support](../../..
 
 ## Optional Kitty graphics
 
-Pair a Ratatui widget with an optional image using `myr::graphics::Graphic`.
+Pair a text drawable with an optional image using `myr::graphics::Graphic`.
 The same code works in a text-only build. Enable the `kitty` feature on
 `myr` to display images in a supported terminal. A standalone
 [`Program`](../examples/kitty.rs) can then display them automatically.
@@ -270,7 +345,7 @@ when the target fits in the terminal. Return `None` to leave the text visible.
 ```rust
 use myr::{
     graphics::{Graphic, Image},
-    ratatui::{Frame, layout::Rect, widgets::Paragraph},
+    render::{Frame, Rect, Paragraph},
     theme::{Role, Theme},
 };
 
@@ -301,7 +376,7 @@ RGB8 bytes. Myr preserves those colors. Decode outside the draw loop and
 pass a cached preview to `.image(|| preview.clone())`. Image clones share
 pixels. When the preview is absent, the fallback can show the filename.
 
-The fallback also supplies the text for copying and ordinary Ratatui backends.
+The fallback also supplies the text for copying and text-only terminals.
 Myr scales each image to its cell rectangle. Opening a floating pane or
 calling `pane::clear_overlay` clips underlying images to the visible regions
 around the overlay. Each region keeps the corresponding part of the picture.

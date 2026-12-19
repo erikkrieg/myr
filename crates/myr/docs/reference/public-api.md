@@ -62,6 +62,9 @@ filtering clears the query. Disabling multi-selection clears marks.
 
 ## Drawing and output
 
+- [`myr::render`](../ui-styling.md#draw-in-terminal-cells) supplies frames,
+  geometry, text, styles and the `Drawable` trait. `Surface` draws frames
+  in memory. `Readout` displays labeled values in a panel or a heading.
 - `Graphic` always draws its text widget first. The optional image closure
   runs only for a visible target on an enabled graphics frame. Clones of
   `Image` share immutable RGB8 bytes. Use `Image::size` for source dimensions.
@@ -123,5 +126,5 @@ public API diff for the default build and the features you enable.
 | Enums and structs | New variants break exhaustive matches on `Action`, `Mode`, `widget::Event`, `Outcome`, `InputResult` or `layout::Value`. Required fields break struct literals. |
 | Identifiers | Preserve documented command names, aliases, settings and emitted `Action::Custom` tokens such as `"submit"`. Labels and error prose can change. |
 | Cargo and derive | Existing feature combinations, default exports, derive paths and helper attributes must keep compiling. |
-| Terminal types | Use `myr::ratatui` and `myr::crossterm`. An incompatible update changes the identity of frame and event types in public signatures. |
+| Terminal types | Use `myr::render` and `myr::crossterm`. Direct [Ratatui interoperation](../ui-styling.md#use-a-ratatui-widget-directly) remains available. An incompatible update changes the identity of frame and event types in public signatures. |
 | Stored formats | Catalogs and recovery data have independent versions. Re-export catalogs for matching tools. Preserve drafts on version errors. |

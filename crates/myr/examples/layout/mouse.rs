@@ -1,7 +1,7 @@
 use super::*;
 use myr::{
     crossterm::event::{MouseButton, MouseEvent, MouseEventKind},
-    ratatui::layout::Position,
+    render::Position,
     scroll::wheel_delta,
 };
 
@@ -91,7 +91,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use myr::ratatui::{Terminal, backend::TestBackend};
+    use myr::render::Surface;
     fn click(app: &mut App, x: u16, y: u16) {
         app.event(Event::Mouse(MouseEvent {
             kind: MouseEventKind::Down(MouseButton::Left),
@@ -110,8 +110,8 @@ mod tests {
                 .unwrap(),
         )
         .unwrap();
-        let mut terminal = Terminal::new(TestBackend::new(120, 34)).unwrap();
-        terminal.draw(|f| app.draw(f)).unwrap();
+        let mut terminal = Surface::new(120, 34);
+        terminal.draw(|f| app.draw(f));
         assert!(app.capture_mouse());
         click(&mut app, 65, 4);
         assert!(app.router.current().state.focus.is_focused(NOTES));
@@ -119,18 +119,18 @@ mod tests {
         assert!(app.router.current().state.focus.is_focused(TABLE));
         assert_eq!(app.router.current().state.picker.rows.current(), Some(&1));
         app.action(Action::Filter);
-        terminal.draw(|f| app.draw(f)).unwrap();
+        terminal.draw(|f| app.draw(f));
         let input = app.filter_area;
         click(&mut app, input.x, input.y);
         assert!(app.filter.is_some());
         click(&mut app, 65, 4);
         assert!(app.filter.is_none());
         app.action(Action::Help);
-        terminal.draw(|f| app.draw(f)).unwrap();
+        terminal.draw(|f| app.draw(f));
         click(&mut app, 3, 6);
         assert!(app.router.current().state.focus.is_focused(NOTES));
         app.overlay = None;
-        terminal.draw(|f| app.draw(f)).unwrap();
+        terminal.draw(|f| app.draw(f));
         assert!(app.event(Event::Mouse(MouseEvent {
             kind: MouseEventKind::ScrollDown,
             column: 5,

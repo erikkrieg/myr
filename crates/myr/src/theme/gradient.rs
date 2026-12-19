@@ -10,7 +10,7 @@ use ratatui::{
 /// colors retain terminal ownership: mixed samples choose the nearer endpoint.
 ///
 /// ```
-/// use myr::{theme::{BuiltinTheme, Theme}, ratatui::{buffer::Buffer, layout::{Direction, Rect}}};
+/// use myr::{theme::{BuiltinTheme, Theme}, render::{Buffer, Direction, Rect}};
 /// let theme = Theme::builtin(BuiltinTheme::Lavender, true);
 /// let palette = theme.palette();
 /// let gradient = theme.gradient(palette.accent2, palette.accent);

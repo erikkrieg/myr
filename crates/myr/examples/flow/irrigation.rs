@@ -1,6 +1,6 @@
 use myr::{
     flow::{Error, Flow, Node, Summary},
-    ratatui::style::Color,
+    render::Color,
     theme::Role,
 };
 

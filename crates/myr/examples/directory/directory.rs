@@ -14,11 +14,7 @@ use myr::{
         WatchOptions,
     },
     pane::PaneHost,
-    ratatui::{
-        Frame,
-        layout::{Constraint, Layout, Size},
-        widgets::Paragraph,
-    },
+    render::{Frame, Constraint, Layout, Size, Paragraph},
     terminal::{self, Application},
     theme::{Role, Theme},
     widget::{Draw, Event as Input, View, WidgetRef},

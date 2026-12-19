@@ -4,17 +4,14 @@ use myr::{
     Widget,
     flow::Flow,
     keys::Action,
-    ratatui::{Terminal, backend::TestBackend, layout::Rect},
+    render::Surface,
     theme::{BuiltinTheme, Theme},
     widget::{Event, Outcome, View},
 };
 use serde_json::{Value, json};
 use std::{error::Error, hint::black_box, time::Instant};
 
-fn draw(
-    terminal: &mut Terminal<TestBackend>,
-    flow: &mut Flow<Meter>,
-) -> Result<(), Box<dyn Error>> {
+fn draw(terminal: &mut Surface, flow: &mut Flow<Meter>) {
     terminal.draw(|frame| {
         let area = frame.area();
         flow.render(
@@ -27,46 +24,43 @@ fn draw(
                 bordered: false,
             },
         );
-    })?;
-    black_box(terminal.backend().buffer());
-    Ok(())
+    });
+    black_box(terminal.buffer());
 }
 
 fn sample(aligned: bool) -> Result<Value, Box<dyn Error>> {
     let mut flow = irrigation::expanded(aligned)?;
-    let mut terminal = Terminal::new(TestBackend::new(120, 34))?;
+    let mut terminal = Surface::new(120, 34);
     let start = Instant::now();
-    draw(&mut terminal, &mut flow)?;
+    draw(&mut terminal, &mut flow);
     let first = start.elapsed();
     for _ in 0..5 {
-        draw(&mut terminal, &mut flow)?;
+        draw(&mut terminal, &mut flow);
     }
     let start = Instant::now();
-    draw(&mut terminal, &mut flow)?;
+    draw(&mut terminal, &mut flow);
     let warm = start.elapsed();
 
     let start = Instant::now();
     let event = flow.event(Event::Action(Action::Down, 1), start);
-    draw(&mut terminal, &mut flow)?;
+    draw(&mut terminal, &mut flow);
     let focus = start.elapsed();
     assert_eq!(event, Outcome::Handled);
     assert_eq!(flow.selected(), Some(&Meter::Plot(2)));
     assert_eq!(flow.copy_text().as_deref(), Some("Plot 2\t0.008 L/s"));
 
     let start = Instant::now();
-    terminal.backend_mut().resize(80, 24);
-    terminal.resize(Rect::new(0, 0, 80, 24))?;
-    draw(&mut terminal, &mut flow)?;
+    terminal.resize(80, 24);
+    draw(&mut terminal, &mut flow);
     let resize = start.elapsed();
     assert_eq!(flow.copy_regions().unwrap().len(), 1);
 
     flow.set_expanded(&Meter::Orchard, false);
     assert_eq!(flow.selected(), Some(&Meter::Orchard));
-    terminal.backend_mut().resize(120, 34);
-    terminal.resize(Rect::new(0, 0, 120, 34))?;
-    draw(&mut terminal, &mut flow)?;
+    terminal.resize(120, 34);
+    draw(&mut terminal, &mut flow);
     let start = Instant::now();
-    draw(&mut terminal, &mut flow)?;
+    draw(&mut terminal, &mut flow);
     let collapsed = start.elapsed();
     Ok(json!({
         "first": first.as_nanos(),

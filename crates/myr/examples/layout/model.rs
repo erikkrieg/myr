@@ -4,7 +4,7 @@ use myr::{
     layout::*,
     pane::PaneHost,
     picker::{Item, Picker},
-    ratatui::layout::Size,
+    render::Size,
     screen::{Destination, Route, ScreenCatalog, ScreenDefinition, ScreenId},
     table::{Column, Direction, Table, TableSettings},
     theme::{Role, Theme},

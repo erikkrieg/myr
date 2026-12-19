@@ -32,7 +32,7 @@ Myr supplies mode-aware dispatch, focus, input widgets, and selection.
 `terminal::Program` can run a display with just a draw method.
 
 ```rust
-use myr::{ratatui::{Frame, widgets::Paragraph}, terminal::Program};
+use myr::{render::{Frame, Paragraph}, terminal::Program};
 
 struct Hello;
 

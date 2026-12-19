@@ -132,7 +132,7 @@ Replace **`src/main.rs`** with this program.
 use myr::{
     focus::{Kind, PaneId},
     layout::{self, Options, PaneCatalog, PaneSpec, WidgetSettings},
-    ratatui::layout::Size,
+    render::Size,
     scroll::ScrollState,
     text::{TextSettings, TextView},
 };
