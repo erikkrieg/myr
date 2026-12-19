@@ -500,7 +500,7 @@ fn pointer_capture_is_scoped_to_float_and_explicit_cancellation_preserves_messag
 
 #[cfg(feature = "layout-config")]
 #[test]
-#[ignore = "PTY fixture; run through crates/myr/tests/pointer_pty.py"]
+#[ignore = "PTY fixture; run through just test-ui pointer"]
 fn pointer_terminal_fixture() {
     terminal::run(&mut App::new()).unwrap();
 }

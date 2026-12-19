@@ -95,9 +95,12 @@ pub enum Mouse {
 }
 
 #[derive(Default)]
-struct Replies(Vec<u8>);
+struct TerminalState {
+    replies: Vec<u8>,
+    in_frame: bool,
+}
 
-impl vt100::Callbacks for Replies {
+impl vt100::Callbacks for TerminalState {
     fn unhandled_csi(
         &mut self,
         screen: &mut vt100::Screen,
@@ -106,9 +109,14 @@ impl vt100::Callbacks for Replies {
         params: &[&[u16]],
         op: char,
     ) {
-        if (prefix, op) == (None, 'n') && matches!(params, [[6]]) {
-            let (row, col) = screen.cursor_position();
-            write!(self.0, "\x1b[{};{}R", row + 1, col + 1).unwrap();
+        match (prefix, params, op) {
+            (None, [[6]], 'n') => {
+                let (row, col) = screen.cursor_position();
+                write!(self.replies, "\x1b[{};{}R", row + 1, col + 1).unwrap();
+            }
+            (Some(b'?'), [[2026]], 'h') => self.in_frame = true,
+            (Some(b'?'), [[2026]], 'l') => self.in_frame = false,
+            _ => {}
         }
     }
 }
@@ -117,7 +125,7 @@ pub struct Session {
     child: Child,
     master: Option<File>,
     slave: File,
-    parser: vt100::Parser<Replies>,
+    parser: vt100::Parser<TerminalState>,
     pub raw: Vec<u8>,
     deadline: Instant,
     _home: TempDir,
@@ -156,7 +164,7 @@ impl Session {
             child,
             master: Some(File::from(pty.master)),
             slave,
-            parser: vt100::Parser::new_with_callbacks(rows, cols, 0, Replies::default()),
+            parser: vt100::Parser::new_with_callbacks(rows, cols, 0, TerminalState::default()),
             raw: Vec::new(),
             deadline: Instant::now() + Duration::from_secs(120),
             _home: home,
@@ -230,7 +238,7 @@ impl Session {
         );
         self.raw.extend_from_slice(&bytes[..count]);
         self.parser.process(&bytes[..count]);
-        let replies = &mut self.parser.callbacks_mut().0;
+        let replies = &mut self.parser.callbacks_mut().replies;
         self.master.as_mut().unwrap().write_all(replies)?;
         replies.clear();
         Ok(true)
@@ -238,7 +246,11 @@ impl Session {
 
     pub fn drain(&mut self, period: Duration) -> Result<()> {
         let until = Instant::now() + period;
-        while Instant::now() < until {
+        while Instant::now() < until || self.parser.callbacks().in_frame {
+            ensure!(
+                Instant::now() < until + TIMEOUT,
+                "incomplete terminal frame"
+            );
             if !self.pump()? {
                 thread::sleep(STEP);
             }
@@ -249,7 +261,8 @@ impl Session {
     pub fn wait_for(&mut self, description: &str, condition: impl Fn(&Self) -> bool) -> Result<()> {
         let until = Instant::now() + TIMEOUT;
         loop {
-            if condition(self) {
+            // A partial synchronized update can contain both old and new click targets.
+            if !self.parser.callbacks().in_frame && condition(self) {
                 return Ok(());
             }
             if Instant::now() >= until {
@@ -382,4 +395,18 @@ impl Drop for Session {
             }
         }
     }
+}
+
+#[test]
+fn synchronized_updates_can_span_reads_and_request_a_cursor_position() {
+    let mut parser = vt100::Parser::new_with_callbacks(3, 20, 0, TerminalState::default());
+    parser.process(b"\x1b[?202");
+    parser.process(b"6hnew label\x1b[6n");
+    assert!(parser.callbacks().in_frame);
+    assert_eq!(parser.callbacks().replies, b"\x1b[1;10R");
+    parser.process(b"\r\nnew child\x1b[?2026");
+    assert!(parser.callbacks().in_frame);
+    parser.process(b"l");
+    assert!(!parser.callbacks().in_frame);
+    assert_eq!(parser.screen().contents(), "new label\nnew child");
 }
