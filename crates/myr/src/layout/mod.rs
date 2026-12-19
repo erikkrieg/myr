@@ -34,6 +34,10 @@ mod reload;
 mod resolve;
 #[cfg(feature = "layout-config")]
 mod runtime;
+#[cfg(feature = "layout-config")]
+mod startup;
+#[cfg(feature = "layout-config")]
+pub use startup::ConfigArgs;
 mod screen_session;
 #[cfg(feature = "layout-config")]
 mod session;

@@ -204,3 +204,57 @@ impl super::ResolvedScreen {
         pane.widget.require::<W::Settings>()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::table::TableOptions;
+
+    #[test]
+    fn table_settings_expose_only_filtering_and_sorting() {
+        let base = TableOptions {
+            sorting: false,
+            multi_select: false,
+            activate: true,
+            ..Default::default()
+        };
+        let contract = base.filter_sort_settings();
+        let defaults = contract.resolve(contract.defaults.clone()).unwrap();
+        assert_eq!(defaults.get::<TableOptions>(), Some(&base));
+        let settings = contract
+            .resolve(Options::object([
+                ("filtering", false.into()),
+                ("sorting", true.into()),
+            ]))
+            .unwrap();
+        assert_eq!(
+            settings.get::<TableOptions>(),
+            Some(&TableOptions {
+                filtering: false,
+                sorting: true,
+                ..base
+            })
+        );
+        for (field, value, reason) in [
+            (
+                "activate",
+                false.into(),
+                "Unsupported widget setting \"activate\"",
+            ),
+            ("sorting", "yes".into(), "Expected true or false"),
+        ] {
+            let mut options = contract.defaults.clone();
+            options.overlay(
+                &Options::object([(field, value)]),
+                crate::layout::Layer::User,
+            );
+            assert!(
+                contract
+                    .resolve(options)
+                    .unwrap_err()
+                    .to_string()
+                    .contains(reason)
+            );
+        }
+    }
+}

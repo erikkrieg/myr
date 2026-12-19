@@ -46,6 +46,26 @@ impl Default for TableOptions {
 }
 
 impl TableOptions {
+    /// Expose just `filtering` and `sorting` as boolean pane settings, using
+    /// this table's defaults. All other interaction policies stay app-owned.
+    pub fn filter_sort_settings(self) -> crate::layout::WidgetSettings {
+        use crate::layout::{Options, WidgetSettings};
+        WidgetSettings::new(
+            Options::object([
+                ("filtering", self.filtering.into()),
+                ("sorting", self.sorting.into()),
+            ]),
+            move |values| {
+                values.only(&["filtering", "sorting"])?;
+                Ok(Self {
+                    filtering: values.get("filtering")?.boolean()?.value,
+                    sorting: values.get("sorting")?.boolean()?.value,
+                    ..self
+                })
+            },
+        )
+    }
+
     /// Returns whether both this policy and the session's table allow sorting.
     pub fn sorting_enabled<Id: Ord + Clone>(&self, session: &TableSession<Id>) -> bool {
         self.sorting && session.table.sorting_enabled()

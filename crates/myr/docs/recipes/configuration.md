@@ -94,6 +94,11 @@ Register a decoder before adding one. With `layout-config`, you can decode
 a separate Serde type using `WidgetSettings::typed::<T>(defaults)`.
 `WidgetSettings::new` accepts a custom decoder.
 
+For a table, `TableOptions::default().filter_sort_settings()` registers just
+`filtering` and `sorting`. Set fields such as `activate` on the Rust options
+before calling it. Overrides can change the two booleans, and any other key
+fails validation.
+
 ## Bind typed widget settings
 
 Give a text pane a boolean `wrap` preference. This example reads the user file
@@ -279,13 +284,30 @@ With `layout-config`, `ConfigRuntime` combines startup loading, a watcher, scope
 editing and a `ConfigSession`. App models and retained widgets stay in your host.
 
 ```rust,ignore
-let mut config = ConfigRuntime::load(
-    definition, Some(user_path),
-    Some(WatchOptions { allow_initial_missing: true, ..Default::default() }),
-    true,
-)?;
-// Report config.take_error() if startup used defaults after an invalid user file.
+use myr::layout::{ConfigArgs, ConfigRuntime};
+
+let mut config = ConfigArgs::new("notes");
+let mut args = std::env::args_os().skip(1);
+while let Some(arg) = args.next() {
+    if !config.consume(&arg, &mut args)? {
+        return Err(format!("Unknown argument {arg:?}").into());
+    }
+}
+let mut runtime = ConfigRuntime::watched(definition, config.path)?;
+if let Some(error) = runtime.take_error() {
+    show_startup_error(error);
+}
 ```
+
+*Startup fragment. Supply your embedded `definition`, report startup errors
+and handle your app's flags in the loop.*
+
+`ConfigArgs` looks for `notes/ui.myr` under `$XDG_CONFIG_HOME` or
+`$HOME/.config`. The last `--config PATH` or `--no-config` wins. File paths
+stay as OS strings. Your app decides whether to read unrelated files.
+`watched` honors `NO_COLOR` and watches an initially missing file for creation.
+Without a path it uses embedded defaults and starts no watcher.
+Use `ConfigRuntime::load` for manual reloads, custom timing or explicit color.
 
 ### Reload a configured application
 
@@ -429,8 +451,10 @@ shows an empty state.
 | `bottom` | Full width, configured height |
 | `fill` | Full available area |
 
-Use each utility widget's `spec` helper; app defaults and user overrides merge like
-any other pane. `render_content` avoids a second border when the host draws the frame.
+Use `panes.extend(UtilityPanes::specs(HELP, COMMANDS))` before building your
+catalog to register both utilities using their pane IDs as layout names.
+Use individual `spec` helpers for other names or just one utility.
+`render_content` avoids a second border when the host draws the frame.
 
 ## Validate without starting the TUI
 

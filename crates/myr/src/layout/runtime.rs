@@ -20,6 +20,25 @@ pub struct ConfigRuntime {
     error: Option<Error>,
 }
 impl ConfigRuntime {
+    /// Load an optional override file with Myr's interactive defaults. An absent
+    /// file is watched for creation. Passing `None` skips file I/O and watching.
+    /// The presence of `NO_COLOR` disables color. For manual reloads, custom
+    /// timing or explicit color control, use [`Self::load`].
+    pub fn watched(
+        definition: ApplicationDefinition,
+        path: Option<PathBuf>,
+    ) -> Result<Self, Error> {
+        Self::load(
+            definition,
+            path,
+            Some(WatchOptions {
+                allow_initial_missing: true,
+                ..Default::default()
+            }),
+            std::env::var_os("NO_COLOR").is_none(),
+        )
+    }
+
     /// Resolve embedded defaults first, then load an optional override file.
     ///
     /// An absent file uses the defaults. A read, parse or binding failure also
