@@ -14,6 +14,7 @@
 - [Place input where it belongs](#place-input-where-it-belongs)
 - [Mouse and scrolling](#mouse-and-scrolling)
   - [Copy pane text](#copy-pane-text)
+  - [Copy original content](#copy-original-content)
   - [Captured drags](#captured-drags)
   - [Rows and scrolling](#rows-and-scrolling)
   - [Selection notifications](#selection-notifications)
@@ -371,9 +372,33 @@ Custom runners using `terminal::dispatch` must follow a changed event with
 is requested only when copying, never on ordinary redraws.
 
 > [!NOTE]
-> Clipboard writes use OSC 52, so the terminal or multiplexer must allow it.
+> Default pane copies use OSC 52, so the terminal or multiplexer must allow it.
 > In Zellij, a configured `copy_command` can supply a system clipboard backend.
 > See [Zellij's clipboard options](https://zellij.dev/documentation/options.html).
+
+### Copy original content
+
+For a preview that shows only part of a file, call
+`input.delegate_yank([PREVIEW])` on the screen's `InputDispatcher` at setup.
+Both **y** and `:yank` now send `Action::Yank` to the host for that pane.
+Other panes keep their usual behavior. For a table, `Rows::copy_targets()`
+returns the selected IDs, including hidden marks, or the focused ID.
+
+Handle the action by preparing the original content and calling
+`input.clipboard().write(PREVIEW, Content::Jpeg(bytes), None)` with
+`myr::clipboard::Content`. Pass the widget's `copy_regions()` instead of
+`None` to flash selected rows. If loading takes time, do it off the input
+loop and discard superseded results. Report errors to the user.
+
+Enable Myr's optional `native-clipboard` feature for local macOS pasteboard
+writes. It works independently of Kitty graphics. `Content::Text` carries
+UTF-8 text. `Png`, `Jpeg`, `Gif` and `WebP` carry the complete encoded file,
+including embedded metadata. The host is responsible for validating the data.
+Myr never needs to read the user's clipboard.
+
+Without the feature, on other platforms, in detected SSH sessions or with
+`MYR_NATIVE_CLIPBOARD=0`, `write` queues text for OSC 52 and returns
+`Unsupported` for images. It never substitutes a preview caption.
 
 ### Captured drags
 

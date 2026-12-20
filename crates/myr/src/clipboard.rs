@@ -1,9 +1,45 @@
-//! Plain-text pane snapshots and user-requested clipboard writes.
+//! Pane snapshots and user-requested clipboard writes.
 #[cfg(feature = "layout-config")]
 pub(crate) mod frame;
+#[cfg(all(feature = "native-clipboard", target_os = "macos"))]
+mod macos;
 use crate::{focus::PaneId, render::plain_text};
 use ratatui::{buffer::Buffer, layout::Rect};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, io};
+
+/// Content supplied by an application for an explicit [`Clipboard::write`].
+/// Images are complete encoded files. Myr neither decodes nor strips metadata.
+#[non_exhaustive]
+pub enum Content {
+    /// Exact UTF-8 text.
+    Text(String),
+    /// Encoded PNG data.
+    Png(Vec<u8>),
+    /// Encoded JPEG data.
+    Jpeg(Vec<u8>),
+    /// Encoded GIF data.
+    Gif(Vec<u8>),
+    /// Encoded WebP data.
+    WebP(Vec<u8>),
+}
+impl Content {
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Self::Text(text) => text.as_bytes(),
+            Self::Png(bytes) | Self::Jpeg(bytes) | Self::Gif(bytes) | Self::WebP(bytes) => bytes,
+        }
+    }
+
+    fn terminal_text(self) -> io::Result<String> {
+        match self {
+            Self::Text(text) => Ok(text),
+            _ => Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "Image copying requires a local macOS session with native clipboard support.",
+            )),
+        }
+    }
+}
 
 #[cfg(feature = "layout-config")]
 struct CopyOrigin {
@@ -81,6 +117,44 @@ impl Clipboard {
     pub fn yank(&mut self, pane: PaneId, widget_text: impl FnOnce() -> Option<String>) {
         self.yank_regions(pane, widget_text, None);
     }
+
+    /// Copy application content after a user action. With `native-clipboard`, local
+    /// macOS sessions write directly to the pasteboard. SSH sessions and other
+    /// builds queue text for [`Self::take_copy`] and reject images as unsupported.
+    /// Set `MYR_NATIVE_CLIPBOARD=0` to force terminal delivery.
+    ///
+    /// Pass the source widget's [`copy_regions`](crate::Widget::copy_regions)
+    /// for selection feedback, or `None` for the pane interior. Empty content
+    /// is rejected. A failure never falls back to a rendered pane snapshot.
+    pub fn write(
+        &mut self,
+        pane: PaneId,
+        content: Content,
+        regions: Option<Vec<Rect>>,
+    ) -> io::Result<()> {
+        if content.bytes().is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Nothing to copy.",
+            ));
+        }
+        #[cfg(all(feature = "native-clipboard", target_os = "macos"))]
+        let pending = if macos::local() {
+            macos::write(&content)?;
+            None
+        } else {
+            Some(content.terminal_text()?)
+        };
+        #[cfg(not(all(feature = "native-clipboard", target_os = "macos")))]
+        let pending = Some(content.terminal_text()?);
+        #[cfg(feature = "layout-config")]
+        {
+            self.requested = None;
+        }
+        self.pending = pending;
+        self.yanked = Some((pane, regions));
+        Ok(())
+    }
     pub(crate) fn yank_regions(
         &mut self,
         pane: PaneId,
@@ -113,6 +187,25 @@ impl Clipboard {
 mod tests {
     use super::*;
     const PANE: PaneId = PaneId("pane");
+    #[test]
+    fn terminal_delivery_is_text_only_and_empty_writes_are_rejected() {
+        let text = "one\tline\r\n";
+        assert_eq!(Content::Text(text.into()).terminal_text().unwrap(), text);
+        let image = Content::Jpeg(vec![0xff, 0xd8, 0xff]);
+        assert_eq!(
+            image.terminal_text().unwrap_err().kind(),
+            io::ErrorKind::Unsupported
+        );
+        let mut clipboard = Clipboard::default();
+        clipboard.yank(PANE, || Some("first".into()));
+        assert!(
+            clipboard
+                .write(PANE, Content::Text(String::new()), None)
+                .is_err()
+        );
+        assert_eq!(clipboard.take_copy().as_deref(), Some("first"));
+    }
+
     #[test]
     fn clipboard_snapshots_exclude_borders_preserve_text_and_survive_command_overlays() {
         let mut clipboard = Clipboard::default();

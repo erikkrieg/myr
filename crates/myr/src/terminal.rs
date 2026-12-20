@@ -574,6 +574,7 @@ pub fn dispatch(app: &mut impl Application, event: Event) -> bool {
         && view.screen.name() == screen
         && view.host.focus(view.focus).context() == context
         && view.input.event_serial() == serial
+        && !view.input.delegates_yank(context.pane)
         && matches!(
             context.mode,
             crate::focus::Mode::Normal | crate::focus::Mode::Visual

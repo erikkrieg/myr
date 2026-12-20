@@ -29,7 +29,7 @@ check_features() {
     done
     "${check[@]}" --no-default-features --features "$enabled"
   done
-  for enabled in draw-2d draw-3d kitty-zlib draw-3d,kitty-zlib; do
+  for enabled in draw-2d draw-3d kitty-zlib draw-3d,kitty-zlib native-clipboard; do
     "${check[@]}" --no-default-features --features "$enabled"
   done
   "${check[@]}" --all-features

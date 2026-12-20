@@ -117,7 +117,9 @@ impl<Id: Ord + Clone> Rows<Id> {
     fn has_selection(&self) -> bool {
         self.is_visual() || !self.marked.is_empty()
     }
-    pub(crate) fn copy_targets(&self) -> impl Iterator<Item = &Id> {
+    /// Yanks use the current row unless there are marks or a visual range.
+    /// Visible targets come first in display order, followed by hidden marks in ID order.
+    pub fn copy_targets(&self) -> impl Iterator<Item = &Id> {
         let selected = self.has_selection();
         let visible = if selected { self.ids() } else { &[] };
         let hidden = self

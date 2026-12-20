@@ -106,6 +106,7 @@ pub struct InputDispatcher {
     pointer: Option<PointerCapture>,
     editor_owner: Option<PaneId>,
     clipboard: crate::clipboard::Clipboard,
+    app_yanks: Vec<PaneId>,
     navigation_keys: NavigationKeys,
     requested_navigation: NavigationKeys,
     back_to_parent: bool,
@@ -129,6 +130,7 @@ impl InputDispatcher {
             pointer: None,
             editor_owner: None,
             clipboard: Default::default(),
+            app_yanks: Vec::new(),
             navigation_keys: NavigationKeys::default(),
             requested_navigation: NavigationKeys::default(),
             back_to_parent: true,
@@ -191,6 +193,17 @@ impl InputDispatcher {
     /// Pane snapshots and queued clipboard writes. The configured terminal runner manages this.
     pub fn clipboard(&mut self) -> &mut crate::clipboard::Clipboard {
         &mut self.clipboard
+    }
+
+    /// Route `y` and `:yank` in these panes to the host as [`Action::Yank`].
+    /// This replaces the previous set. Other panes and widget overlays keep
+    /// the standard copy behavior. Host actions can prepare content asynchronously.
+    pub fn delegate_yank(&mut self, panes: impl IntoIterator<Item = PaneId>) {
+        self.app_yanks = panes.into_iter().collect();
+    }
+
+    pub(crate) fn delegates_yank(&self, pane: PaneId) -> bool {
+        self.app_yanks.contains(&pane)
     }
     /// Retain this widget while its editor is active; focus changes do not change the owner.
     pub fn editor_owner(&self) -> Option<PaneId> {
@@ -484,9 +497,12 @@ impl InputDispatcher {
                 return Ok(InputResult::Handled);
             }
         }
-        if matches!(event, Event::Action(Action::Yank, _))
+        if let Event::Action(Action::Yank, count) = event
             && matches!(context.mode, Mode::Normal | Mode::Visual)
         {
+            if self.delegates_yank(context.pane) && !widget.overlay_active() {
+                return Ok(InputResult::Action(Action::Yank, count));
+            }
             self.clipboard
                 .yank_regions(context.pane, || widget.copy_text(), widget.copy_regions());
             return Ok(InputResult::Handled);

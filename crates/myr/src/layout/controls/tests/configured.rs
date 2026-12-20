@@ -82,7 +82,7 @@ impl ConfiguredApplication for Demo {
     }
 
     fn on_action(&mut self, action: Action, count: usize) -> bool {
-        if action != OPEN {
+        if !matches!(action, OPEN | Action::Yank) {
             return false;
         }
         self.action = Some((action, count));
@@ -92,6 +92,31 @@ impl ConfiguredApplication for Demo {
     fn on_command(&mut self, action: Action, argument: String) {
         self.invocation = Some((action, argument));
     }
+}
+
+#[test]
+fn delegated_yank_uses_the_restored_pane_and_respects_text_input() {
+    let mut demo = Demo::new();
+    demo.state.input.delegate_yank([LIST]);
+    let key = |c| TerminalEvent::Key(KeyCode::Char(c).into());
+    terminal::dispatch(&mut demo, key('y'));
+    assert_eq!(demo.action.take(), Some((Action::Yank, 1)));
+    assert!(demo.state.input.clipboard().take_copy().is_none());
+
+    terminal::dispatch(&mut demo, key(':'));
+    terminal::dispatch(&mut demo, TerminalEvent::Paste("yank".into()));
+    terminal::dispatch(&mut demo, TerminalEvent::Key(KeyCode::Enter.into()));
+    assert_eq!(demo.controls().active(), LIST);
+    assert_eq!(demo.action.take(), Some((Action::Yank, 1)));
+    assert!(!demo.state.input.clipboard().requested());
+
+    demo.widgets.list.text = true;
+    terminal::dispatch(&mut demo, key('y'));
+    assert!(demo.action.is_none());
+    demo.widgets.list.text = false;
+    demo.focus_pane(PREVIEW);
+    terminal::dispatch(&mut demo, key('y'));
+    assert!(demo.action.is_none());
 }
 
 #[test]

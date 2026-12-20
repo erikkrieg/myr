@@ -15,6 +15,7 @@ Enable `layout-config` to read `.myr` documents through `myr`.
 | `json5` | `json5::highlight` and `json5::semantic` display even incomplete text |
 | `kitty` | The runner presents images on compatible terminals. See [display preferences](../ui-styling.md#optional-kitty-graphics). |
 | `kitty-zlib` | Enables `kitty` and compresses large uploads when compression saves bytes. |
+| `native-clipboard` | `Clipboard::write` can send [text and encoded images](interaction.md#copy-original-content) to the local macOS pasteboard. |
 | `draw-2d` | `graphics::Canvas` provides clipped pixel, line and rectangle drawing. |
 | `draw-3d` | Enables `draw-2d` and adds `graphics::Camera` and depth-tested `graphics::Scene`. |
 | `period-picker` | `period::PeriodPicker` uses host-supplied `Context` and `Range` |
@@ -128,6 +129,8 @@ Normal and Visual modes reserve **y** for copy. `Widget::copy_text` can supply
 text, return `None` for the captured interior or return an empty string to skip
 copying. The configured runner handles capture and delivery. Custom loops
 capture the pane and drain `Clipboard::take_copy`.
+Use `InputDispatcher::delegate_yank` to handle `Action::Yank` for specific
+panes and supply original content through `Clipboard::write`.
 
 ## Compatibility
 

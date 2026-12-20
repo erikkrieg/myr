@@ -46,8 +46,8 @@ impl ConfigSession {
 
 impl ConfiguredInput<'_> {
     /// Complete help or commands, restore the origin, and clear pending keys.
-    /// Framework commands and pane yank are consumed here; app intent keeps its arguments and
-    /// should be dispatched through the restored widget or handled by the app.
+    /// Framework commands and default pane yank are consumed here. App intent,
+    /// including delegated yank, should be dispatched through the restored widget.
     /// Cancellation or a missing origin returns `None` without invoking anything.
     pub fn complete_utility(
         &mut self,
@@ -70,6 +70,9 @@ impl ConfiguredInput<'_> {
         };
         if action == crate::keys::Action::Yank {
             let context = self.panes.focus(self.focus).context();
+            if self.dispatcher.delegates_yank(context.pane) {
+                return Ok(Some(UtilityIntent::Action(action)));
+            }
             self.dispatcher.clipboard().request_current(context.pane);
             return Ok(None);
         }

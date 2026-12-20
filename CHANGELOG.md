@@ -7,6 +7,10 @@ and roll back. The changes below apply to the development line.
 
 ### Terminal input
 
+- Use [delegated yank](crates/myr/docs/reference/interaction.md#copy-original-content)
+  to copy original content from selected panes. The optional `native-clipboard`
+  feature supports writing text and encoded images on macOS.
+
 - Pane-specific shortcuts for lowercase `h` and `l` now work alongside
   [Shift+H/J/K/L pane navigation](crates/myr/docs/reference/interaction.md#choose-navigation-keys).
   The legacy table shortcut for opening rows no longer hides an explicit `l` binding.
