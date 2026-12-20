@@ -25,6 +25,10 @@ and roll back. The changes below apply to the development line.
 
 ### Configured applications
 
+- [`draw_screen`](crates/myr/docs/concepts/widgets-and-panes.md#share-the-rendering-loop)
+  arranges configured panes between header lines and a footer, refreshes
+  actions and shows resize guidance. Use `prepare_screen` for custom drawing
+  or a dialog anchored to one pane.
 - [`ConfiguredApplication`](crates/myr/docs/recipes/input-routing.md#use-the-configured-defaults)
   connects the terminal runner to `PaneControls`. Use `draw_widgets` to draw
   the widgets you already select for input. Add controls and footers with

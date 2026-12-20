@@ -33,6 +33,10 @@ mod configured;
 #[cfg(feature = "layout-config")]
 pub use configured::{AppSession, ConfiguredApplication};
 #[cfg(feature = "layout-config")]
+mod screen_frame;
+#[cfg(feature = "layout-config")]
+pub use screen_frame::ScreenFrame;
+#[cfg(feature = "layout-config")]
 mod reload;
 #[cfg(feature = "layout-config")]
 pub use reload::Reloadable;

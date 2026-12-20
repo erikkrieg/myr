@@ -92,6 +92,10 @@ impl Grid {
     pub fn panes(&self) -> impl Iterator<Item = Target> + '_ {
         self.regions.iter().map(|region| region.target)
     }
+    #[cfg(feature = "layout-config")]
+    pub(crate) fn single_full_span(&self) -> bool {
+        matches!(self.regions.as_slice(), [pane] if pane.width == self.columns && pane.height == self.rows)
+    }
     /// Assign each target a rectangle in terminal cells within `area`.
     /// Returns `ArrangeError::Pane` for the first pane whose span is too small.
     pub fn targets(&self, area: Rect) -> Result<Vec<Target>, ArrangeError> {

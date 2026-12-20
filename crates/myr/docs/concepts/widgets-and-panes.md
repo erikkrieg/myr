@@ -313,12 +313,32 @@ screen did not happen to place it there.
 ## Share the rendering loop
 
 In a [configured app](../recipes/input-routing.md#use-the-configured-defaults),
-call `self.controls().prepare(content)` with the rectangle left after your
-header and footer. Use `prepare_anchored(content, Some(BOARD))` to bound the
-active float to a fixed pane. `self.draw_widgets(frame, panes)` draws built-in
-panes and uses the same `PaneWidgets::select` as input for your content.
-Myr sends drawing errors to `set_error` and returns the focus context for
-status hints. The app can still draw a resize message before the active float.
+`self.draw_screen(frame, &header, Self::footer)` arranges the panes between
+your header lines and a one-line footer. The full terminal size selects the
+responsive grid. Each pane must fit its share of the remaining body.
+
+For a custom header or an anchored dialog, use `prepare_screen`. It reserves
+the same rows and draws any resize guidance. The returned `ScreenFrame` owns
+its rectangles, so the app can freely borrow its state between steps.
+
+```rust,ignore
+let screen = self.prepare_screen(frame, 1, Some(BOARD));
+frame.render_widget(self.title(), screen.header);
+let actions = self.current_actions();
+let context = self.draw_widgets(frame, screen.panes);
+let status = self.footer(context, &actions, screen.footer.width);
+frame.render_widget(status, screen.footer);
+```
+
+*Drawing fragment. The app defines `title` and `footer`. The active float
+stays inside the fixed `BOARD` pane when visible. Pass `None` to use the body.*
+
+For a different frame layout, pass your own body rectangle to
+`self.controls().prepare(content)` or `prepare_anchored(content, Some(BOARD))`.
+Draw your resize message if `panes.error()` reports a failure. Always pass
+the panes to `draw_widgets` so an open dialog can still appear. Myr draws
+built-in panes, uses the same `PaneWidgets::select` as input for content and
+reports drawing errors through `set_error`.
 
 Use `PaneWidgets::decorate` for controls, titles and footers. For a custom
 drawing pass, `self.draw_panes(frame, panes, Self::draw_content)` calls your

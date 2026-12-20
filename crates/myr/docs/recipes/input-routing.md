@@ -95,18 +95,13 @@ impl ConfiguredApplication for App {
     }
 
     fn render(&mut self, frame: &mut Frame) {
-        let (body, footer) = self.regions(frame.area());
-        let panes = self.controls().prepare(body);
-        if let Some(error) = panes.error() {
-            frame.render_widget(Paragraph::new(error.to_string()), body);
-        }
-        let actions = self.current_actions();
-        let context = self.draw_widgets(frame, panes);
-        let mode = self.screens.input.mode_label(context);
-        let hints = actions.hint_line(self.theme(), footer.width, mode, &[
-            (Action::Accept, "open"), (Action::Filter, "filter"), (Action::Help, "help"),
-        ]);
-        frame.render_widget(hints, footer);
+        let header = [self.theme().line("Tasks", Role::Strong)];
+        self.draw_screen(frame, &header, |app, context, actions, width| {
+            let mode = app.screens.input.mode_label(context);
+            actions.hint_line(app.theme(), width, mode, &[
+                (Action::Accept, "open"), (Action::Filter, "filter"), (Action::Help, "help"),
+            ])
+        });
     }
 
     fn message(&mut self, message: Message) {
@@ -127,13 +122,20 @@ impl ConfiguredApplication for App {
 }
 ```
 
-*Implementation fragment. The app supplies its widgets, regions, draft
+*Implementation fragment. The app supplies its widgets, draft
 state and confirmation dialog. Start `screens` with
 `ScreenSession::standalone` for one screen. On confirmation, call `self.ui.finish()`.*
 
+`draw_screen` takes one row per header line and reserves the last row for
+the footer. Pass `&[]` for no header. Resize the terminal until a pane no
+longer fits. Myr puts guidance in the body and keeps the active float above it.
+If a layout change moves focus, the footer gets the new pane's actions on
+that same draw. See [custom screen layouts](../concepts/widgets-and-panes.md#share-the-rendering-loop)
+to position a dialog or draw your own header.
+
 Use the same selector for [setup and reload](configuration.md#reload-a-configured-application),
-input and drawing. `draw_widgets` draws the selected widget in each visible pane,
-then draws the active float. Myr applies the configured title, border and focus.
+input and drawing. Myr calls `draw_widgets` to draw the selected widget in each
+visible pane, then the active float. It applies the configured title, border and focus.
 If `select` constructs a fresh view each time, return
 `WidgetRef::new(view, map).configure_on_draw()` to apply its settings on each
 draw. Retained widgets keep their settings between frames.
@@ -156,8 +158,8 @@ Use a hint that matches your editor's bindings.*
 
 Pass the app to `terminal::run(&mut app)`. Myr supplies `Application`, including
 the active theme, terminal size, widget input and editor completion.
-`current_actions()` refreshes Help and Commands and returns the same actions
-for your hints. Binding errors reach `set_error` and leave the screen drawable.
+`draw_screen` calls `current_actions()` to refresh Help and Commands and supply
+the same actions for your hints. Binding errors reach `set_error` and leave the screen drawable.
 Omit `on_quit` for automatic exit on an unclaimed quit action. Use `on_action` for
 your shortcuts and repeat counts. Return `false` to let Myr handle a standard
 action. Commands with arguments reach `on_command` after the palette restores

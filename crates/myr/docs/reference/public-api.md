@@ -72,7 +72,14 @@ filtering clears the query. Disabling multi-selection clears marks.
 - `Graphic` always draws its text widget first. The optional image closure
   runs only for a visible target on an enabled graphics frame. Clones of
   `Image` share immutable RGB8 bytes. Use `Image::size` for source dimensions.
-- Use `PaneControls::prepare` or `prepare_anchored` with
+- [`ConfiguredApplication::draw_screen`](../recipes/input-routing.md#use-the-configured-defaults)
+  arranges panes between header lines and a one-row footer. On very short
+  screens the header shrinks first, then the footer. A pane spanning the
+  entire grid gets a terminal size hint including the requested header and
+  footer. Other panes report their own minimum and available cells.
+- `ConfiguredApplication::prepare_screen` returns a [`terminal::ScreenFrame`](../concepts/widgets-and-panes.md#share-the-rendering-loop)
+  for custom drawing with the same resize guidance and an optional float anchor.
+- For custom geometry, use `PaneControls::prepare` or `prepare_anchored` with
   [`ConfiguredApplication::draw_widgets`](../recipes/input-routing.md#use-the-configured-defaults).
   Myr draws utility panes and the widgets selected by `PaneWidgets::select`.
   The first plain ASCII letter or digit bound to `FocusPane` in Normal mode

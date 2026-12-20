@@ -1,4 +1,4 @@
-use super::{Application, FrameStats, MouseTracking};
+use super::{Application, FrameStats, MouseTracking, ScreenFrame};
 use crate::{
     Widget,
     actions::ActionCatalog,
@@ -11,7 +11,7 @@ use crate::{
         ResolvedScreen, ScreenSession, controls::route_event,
     },
     pane::{PaneFrame, PaneHost, PaneRender},
-    render::{Frame, Size},
+    render::{Frame, Line, Size},
     theme::Theme,
 };
 use std::{cell::Cell, io, process::ExitStatus, time::Instant};
@@ -117,7 +117,7 @@ pub trait ConfiguredApplication: Sized {
     /// availability here before returning the controls.
     fn controls(&mut self) -> PaneControls<'_, impl PaneWidgets<Message = Self::Message>>;
 
-    /// Draw the current screen. Call [`Self::current_actions`] before drawing utilities.
+    /// Draw the current screen. Use [`Self::draw_screen`] for the standard layout.
     fn render(&mut self, frame: &mut Frame);
 
     /// Apply a content widget's intent.
@@ -135,6 +135,59 @@ pub trait ConfiguredApplication: Sized {
             self.set_error(Some(error));
             ActionCatalog::default()
         })
+    }
+
+    /// Draw a header, configured panes and one status line. Each header line
+    /// gets one row. Pass an empty slice to omit the header. Myr refreshes
+    /// Help and Commands after resolving focus, then calls `footer` with the
+    /// active context, those same actions and the available width in cells.
+    ///
+    /// If the grid cannot fit, the body shows resize guidance underneath
+    /// any active float. Use [`Self::prepare_screen`] for custom drawing.
+    ///
+    /// ```
+    /// use myr::{
+    ///     keys::Action, render::Frame, terminal::{Application, ConfiguredApplication},
+    ///     theme::Role,
+    /// };
+    ///
+    /// fn draw(app: &mut impl ConfiguredApplication, frame: &mut Frame) {
+    ///     let header = [app.theme().line("Library", Role::Strong)];
+    ///     app.draw_screen(frame, &header, |app, context, actions, width| {
+    ///         actions.hint_line(app.theme(), width, context.pane.0, &[(Action::Help, "help")])
+    ///     });
+    /// }
+    /// ```
+    fn draw_screen<'a>(
+        &mut self,
+        frame: &mut Frame,
+        header: &[Line<'_>],
+        footer: impl FnOnce(&Self, Context, &ActionCatalog, u16) -> Line<'a>,
+    ) {
+        let rows = u16::try_from(header.len()).unwrap_or(u16::MAX);
+        let screen = self.prepare_screen(frame, rows, None);
+        for (line, row) in header.iter().zip(screen.header.rows()) {
+            frame.render_widget(line, row);
+        }
+        let actions = self.current_actions();
+        let context = self.draw_widgets(frame, screen.panes);
+        if !screen.footer.is_empty() {
+            let line = footer(self, context, &actions, screen.footer.width);
+            frame.render_widget(line, screen.footer);
+        }
+    }
+
+    /// Reserve the header and footer, arrange the body and draw any resize
+    /// guidance. Set `anchor` to keep a float inside a visible fixed pane.
+    /// Call [`Self::current_actions`] or refresh your cached actions, then
+    /// pass the returned panes to [`Self::draw_widgets`] even on layout failure.
+    fn prepare_screen(
+        &mut self,
+        frame: &mut Frame,
+        header_rows: u16,
+        anchor: Option<PaneId>,
+    ) -> ScreenFrame {
+        ScreenFrame::prepare(frame, self.controls(), header_rows, anchor)
     }
 
     /// Draw each configured pane with its selected widget, including framework

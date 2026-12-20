@@ -97,7 +97,10 @@ current screen and its widgets for drawing, focus, Help and command routing. The
 decides when a pane is available and what to do with a widget message.
 `terminal::ConfiguredApplication` uses those same borrows to implement
 `Application`. One `AppSession` keeps configuration, utilities and pane
-placement across visits. The app retains its screen state, history and data.
+placement across visits. The app supplies its header and footer content.
+[`draw_screen`](concepts/widgets-and-panes.md#share-the-rendering-loop) fits the panes
+between them and shows resize guidance when needed. The app retains its
+screen state, history and data.
 With [`Reloadable`](recipes/configuration.md#reload-a-configured-application),
 Myr polls and publishes updates after the app accepts them. The app checks
 its own invariants and prepares changes to retained visits.

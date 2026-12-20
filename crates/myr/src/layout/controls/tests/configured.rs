@@ -2,6 +2,7 @@ use super::*;
 use crate::{
     focus::NavigationKeys,
     layout::{Configuration, Options, ScreenSession, ScreenSetup, WidgetSettings},
+    render::Line,
     terminal::{AppSession, ConfiguredApplication, Reloadable},
 };
 
@@ -153,6 +154,109 @@ fn configured_drawing_handles_utility_floats_and_screen_mode() {
     assert!(text.contains("Contextual help"));
     assert!(text.contains("Enter focused pane"));
     assert_eq!(demo.error, None);
+}
+
+#[test]
+fn standard_screen_resolves_focus_before_building_the_footer() {
+    let mut demo = Demo::new();
+    demo.focus_pane(PREVIEW);
+    let mut surface = Surface::new(100, 10);
+    let draw = |demo: &mut Demo, surface: &mut Surface| {
+        surface.draw(|frame| {
+            demo.resized(frame.area().as_size());
+            demo.draw_screen(
+                frame,
+                &["Library".into(), "Two items".into()],
+                |_, context, actions, width| {
+                    let open = actions.entries.iter().any(|entry| entry.action == OPEN);
+                    Line::from(format!("{} {width} open={open}", context.pane.0))
+                },
+            );
+        });
+        surface.text()
+    };
+    let text = draw(&mut demo, &mut surface);
+    assert!(text.starts_with("Library\nTwo items\n"));
+    assert!(text.ends_with("preview 100 open=false"));
+    assert_eq!(
+        demo.widgets.preview.view.take().unwrap().outer,
+        Rect::new(50, 2, 50, 7)
+    );
+
+    surface.resize(59, 10);
+    assert!(draw(&mut demo, &mut surface).ends_with("list 59 open=true"));
+    assert!(demo.widgets.preview.view.is_none());
+    assert_eq!(
+        demo.widgets.list.view.unwrap().outer,
+        Rect::new(0, 2, 59, 7)
+    );
+}
+
+fn with_list_minimum(minimum: Size) -> Demo {
+    let mut demo = Demo::new();
+    let mut definition = App::definition();
+    let mut panes: Vec<_> = definition.panes.iter().cloned().collect();
+    panes
+        .iter_mut()
+        .find(|pane| pane.id == LIST)
+        .unwrap()
+        .minimum = minimum;
+    definition.panes = PaneCatalog::new(panes).unwrap();
+    demo.apply_config(definition.resolve(&Default::default()).unwrap())
+        .unwrap();
+    demo
+}
+
+#[test]
+fn resize_guidance_accounts_for_the_requested_header_and_recovers_at_the_boundary() {
+    let mut demo = with_list_minimum(Size::new(20, 6));
+    let header = ["Library".into(), "Two items".into()];
+    for (cols, rows) in [(20, 1), (20, 2), (20, 3), (19, 9), (20, 8), (20, 9)] {
+        let mut surface = Surface::new(cols, rows);
+        demo.resized(Size::new(cols, rows));
+        surface.draw(|frame| demo.draw_screen(frame, &header, |_, _, _, _| "Status".into()));
+        let text = surface.text();
+        assert_eq!(text.contains("Library"), rows > 2, "{text}");
+        assert_eq!(text.contains("Two items"), rows > 3, "{text}");
+        assert_eq!(text.ends_with("Status"), rows > 1, "{text}");
+        assert_eq!(text.contains("Need 20×9"), cols < 20 || rows < 9, "{text}");
+        assert_eq!(demo.widgets.list.view.is_some(), cols >= 20 && rows >= 9);
+    }
+}
+
+#[test]
+fn grid_failure_keeps_pane_budgets_distinct_from_terminal_size_and_help_above_the_message() {
+    let mut demo = with_list_minimum(Size::new(51, 6));
+    let mut surface = Surface::new(100, 30);
+    assert!(demo.controls().open(HELP).unwrap());
+    surface.draw(|frame| {
+        demo.draw_screen(frame, &["Library".into()], |_, context, _, _| {
+            context.pane.0.into()
+        });
+    });
+    let text = surface.text();
+    assert!(text.starts_with("Library\nResize · list needs 51×6 cells (has 50×28)"));
+    assert!(text.contains("Contextual help"));
+    assert!(text.ends_with("\nhelp"));
+    assert!(demo.widgets.list.view.is_none());
+}
+
+#[test]
+fn custom_screen_keeps_the_float_in_its_pane_and_out_of_the_status_rows() {
+    let mut demo = Demo::new();
+    assert!(demo.controls().open(DRAFT).unwrap());
+    Surface::new(100, 30).draw(|frame| {
+        let screen = demo.prepare_screen(frame, 1, Some(PREVIEW));
+        assert_eq!(screen.header, Rect::new(0, 0, 100, 1));
+        assert_eq!(screen.body, Rect::new(0, 1, 100, 28));
+        assert_eq!(screen.footer, Rect::new(0, 29, 100, 1));
+        demo.current_actions();
+        demo.draw_widgets(frame, screen.panes);
+    });
+    assert_eq!(
+        demo.widgets.draft.view.unwrap().outer,
+        Rect::new(51, 3, 48, 24)
+    );
 }
 
 #[test]
