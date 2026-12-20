@@ -378,14 +378,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut specs = Vec::new();
     for name in ["a", "b", "c", "d"] {
         let id = PaneId(name);
-        specs.push(PaneSpec {
-            name: name.to_owned().into(),
-            id,
-            kind: Kind::Rows,
-            minimum: Size::new(16, 4),
-            widget: Default::default(),
-            defaults: Default::default(),
-        });
+        specs.push(PaneSpec::new(id, Kind::Rows, Size::new(16, 4)));
         let column = Column::text("Name", |s: &String| s.clone().into()).unsortable();
         let table = Table::new(vec![column], vec![(1, name.to_owned())], None)?;
         let picker = Picker::new(vec![Item::new(1, name, "")])?;

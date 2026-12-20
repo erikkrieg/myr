@@ -49,6 +49,10 @@ host and setup closure so layout and focus are validated before navigation.
 - `TableSession::new` requires matching picker and cell IDs. Initial focus
   goes to the first row after sorting. Use `replace_items` or `replace` to
   refresh the data and retain state.
+- [`PaneSpec::new(id, kind, minimum)`](../recipes/configuration.md#register-the-available-panes)
+  uses the ID as the layout name. Call `with_settings` to expose widget options
+  such as `TextSettings::default().layout_settings()` for text wrapping.
+  `PaneCatalog::with_utilities(help, commands, panes)` includes both utilities.
 - `SettingsContract::for_widget` registers the concrete widget's decoder.
   `ApplicationDefinition::resolve` decodes the merged options and rejects
   the entire candidate configuration on error.

@@ -82,14 +82,7 @@ impl<Id> App<Id> {
         flow: Flow<Id>,
         open: fn(Id) -> String,
     ) -> Result<Self, Box<dyn Error>> {
-        let catalog = PaneCatalog::new(vec![PaneSpec {
-            name: "flow".to_owned().into(),
-            id: FLOW,
-            kind: Kind::List,
-            minimum: Size::new(20, 8),
-            widget: Default::default(),
-            defaults: Default::default(),
-        }])?;
+        let catalog = PaneCatalog::new(vec![PaneSpec::new(FLOW, Kind::List, Size::new(20, 8))])?;
         let definition =
             layout::parse("flow/app.myr", "app { theme: 'slate' }\nscreen home [flow]")?
                 .application(&catalog)?;

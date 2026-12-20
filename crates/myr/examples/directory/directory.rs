@@ -3,10 +3,7 @@ mod people;
 use myr::{
     actions::ActionCatalog,
     focus::{Focus, Kind, Mode, PaneId},
-    help::HelpPane,
-    interaction::{
-        CommandDialog, InputDispatcher, InputResult, UtilityIntent, UtilityMessage, UtilityPanes,
-    },
+    interaction::{InputDispatcher, InputResult, UtilityIntent, UtilityMessage, UtilityPanes},
     keys::{Action, DefaultBindings, Keymap},
     layout::{
         self, ConfigRuntime, ConfigView, Configuration, PaneCatalog, PaneSpec, ResolvedScreen,
@@ -27,20 +24,15 @@ const HELP: PaneId = PaneId("help");
 const COMMANDS: PaneId = PaneId("commands");
 
 fn definition() -> Result<layout::ApplicationDefinition, layout::Error> {
-    let pane = |id: PaneId, kind| PaneSpec {
-        name: id.0.to_owned().into(),
-        id,
-        kind,
-        minimum: Size::new(26, 9),
-        widget: Default::default(),
-        defaults: Default::default(),
-    };
-    let catalog = PaneCatalog::new(vec![
-        pane(PEOPLE, Kind::Rows),
-        pane(DETAILS, Kind::Input),
-        HelpPane::spec(HELP.0, HELP),
-        CommandDialog::<()>::spec(COMMANDS.0, COMMANDS),
-    ])?;
+    let minimum = Size::new(26, 9);
+    let catalog = PaneCatalog::with_utilities(
+        HELP,
+        COMMANDS,
+        [
+            PaneSpec::new(PEOPLE, Kind::Rows, minimum),
+            PaneSpec::new(DETAILS, Kind::Input, minimum),
+        ],
+    )?;
     layout::parse("app.myr", include_str!("app.myr"))?.application(&catalog)
 }
 

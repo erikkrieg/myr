@@ -25,6 +25,10 @@ and roll back. The changes below apply to the development line.
 
 ### Configured applications
 
+- [`PaneSpec::new`](crates/myr/docs/recipes/configuration.md#register-the-available-panes)
+  uses the pane ID as its layout name. Use `with_settings` to supply a widget
+  contract, including `TextSettings::layout_settings` for wrapping.
+  `PaneCatalog::with_utilities` registers Help and Commands alongside your panes.
 - [`draw_screen`](crates/myr/docs/concepts/widgets-and-panes.md#share-the-rendering-loop)
   arranges configured panes between header lines and a footer, refreshes
   actions and shows resize guidance. Use `prepare_screen` for custom drawing

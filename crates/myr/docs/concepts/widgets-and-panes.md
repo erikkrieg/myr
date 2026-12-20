@@ -197,7 +197,8 @@ let mut utilities = UtilityPanes::new(HELP, COMMANDS, RECORDS, theme)?;
 utilities.refresh(active_pane, &active_actions, ["Focused pane", "Screen", "App"], theme)?;
 ```
 
-Register both with `UtilityPanes::specs(HELP, COMMANDS)`. Use `utilities.widget(id)`
+Register both with [`PaneCatalog::with_utilities(HELP, COMMANDS, panes)`](../recipes/configuration.md#register-the-available-panes).
+Use `utilities.widget(id)`
 for input/discovery and `utilities.draw(...)` for configured drawing. The host opens
 both through its existing `PaneHost`; users can place either in a grid or float.
 Refresh from the active app widget before opening one and while utilities are unfocused.

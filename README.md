@@ -117,14 +117,8 @@ struct App {
 
 impl App {
     fn definition() -> Result<layout::ApplicationDefinition, Box<dyn Error>> {
-        let catalog = PaneCatalog::new(vec![PaneSpec {
-            name: "profile".to_owned().into(),
-            id: PROFILE,
-            kind: Kind::Display,
-            minimum: Size::new(28, 12),
-            widget: Default::default(),
-            defaults: Default::default(),
-        }])?;
+        let profile = PaneSpec::new(PROFILE, Kind::Display, Size::new(28, 12));
+        let catalog = PaneCatalog::new(vec![profile])?;
         Ok(layout::parse("app.myr", include_str!("app.myr"))?.application(&catalog)?)
     }
 

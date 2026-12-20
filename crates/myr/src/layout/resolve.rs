@@ -32,6 +32,31 @@ fn framework_panes() -> [PaneSpec; 2] {
 }
 
 impl PaneSpec {
+    /// Use the ID as the case-sensitive layout name. The minimum includes
+    /// borders and padding. The pane starts with no presentation overrides
+    /// and accepts no widget settings until you call [`Self::with_settings`].
+    ///
+    /// For a different layout name or custom pane defaults, set [`Self::name`]
+    /// or [`Self::defaults`] before building the catalog.
+    pub fn new(id: PaneId, kind: Kind, minimum: Size) -> Self {
+        Self {
+            name: id.0.to_owned().into(),
+            id,
+            kind,
+            minimum,
+            widget: WidgetSettings::default(),
+            defaults: PanePatch::default(),
+        }
+    }
+
+    /// Register the widget's defaults and decoder without changing the pane's
+    /// interaction kind. The application retains the widget itself.
+    #[must_use]
+    pub fn with_settings(mut self, settings: WidgetSettings) -> Self {
+        self.widget = settings;
+        self
+    }
+
     fn reuses_framework_pane(&self, pane: &Self) -> bool {
         self.name.value == pane.name.value
             && self.id == pane.id
@@ -58,6 +83,35 @@ pub struct PaneCatalog {
     panes: BTreeMap<String, PaneSpec>,
 }
 impl PaneCatalog {
+    /// Register the app's panes together with Help and Commands, named after
+    /// their IDs. All registrations pass through [`Self::new`] together.
+    /// The screen layout still decides which panes are fixed or floating.
+    ///
+    /// ```
+    /// use myr::{
+    ///     focus::{Kind, PaneId}, layout::{PaneCatalog, PaneSpec}, render::Size,
+    ///     text::TextSettings,
+    /// };
+    ///
+    /// let notes = PaneId("notes");
+    /// let catalog = PaneCatalog::with_utilities(
+    ///     PaneId("help"), PaneId("commands"),
+    ///     [PaneSpec::new(notes, Kind::Display, Size::new(24, 6))
+    ///         .with_settings(TextSettings::default().layout_settings())],
+    /// )?;
+    /// assert_eq!(catalog.get("notes").unwrap().id, notes);
+    /// assert!(catalog.get("help").is_some());
+    /// # Ok::<(), myr::layout::Error>(())
+    /// ```
+    pub fn with_utilities(
+        help: PaneId,
+        commands: PaneId,
+        panes: impl IntoIterator<Item = PaneSpec>,
+    ) -> Result<Self, Error> {
+        let utilities = crate::interaction::UtilityPanes::specs(help, commands);
+        Self::new(panes.into_iter().chain(utilities).collect())
+    }
+
     /// Reserve framework names and IDs here so both application constructors can
     /// add missing built-ins without introducing a second owner of either identity.
     pub fn new(panes: Vec<PaneSpec>) -> Result<Self, Error> {

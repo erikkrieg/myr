@@ -24,24 +24,61 @@ fn table() -> Table<usize> {
 }
 fn catalog() -> PaneCatalog {
     PaneCatalog::new(vec![
-        PaneSpec {
-            name: "a".to_string().into(),
-            id: A,
-            kind: Kind::Rows,
-            minimum: Size::new(4, 3),
-            widget: table().layout_settings(true),
-            defaults: PanePatch::default(),
-        },
-        PaneSpec {
-            name: "b".to_string().into(),
-            id: B,
-            kind: Kind::Display,
-            minimum: Size::new(4, 3),
-            widget: WidgetSettings::default(),
-            defaults: PanePatch::default(),
-        },
+        PaneSpec::new(A, Kind::Rows, Size::new(4, 3)).with_settings(table().layout_settings(true)),
+        PaneSpec::new(B, Kind::Display, Size::new(4, 3)),
     ])
     .unwrap()
+}
+
+#[test]
+fn pane_declarations_keep_names_settings_and_focus_independent() {
+    use myr::text::TextSettings;
+
+    let id = PaneId("eventLog");
+    let spec = PaneSpec::new(id, Kind::Preview, Size::new(17, 5))
+        .with_settings(TextSettings { wrap: false }.layout_settings());
+    assert_eq!(spec.name.value, "eventLog");
+    assert_eq!(spec.kind, Kind::Preview);
+    assert_eq!(spec.minimum, Size::new(17, 5));
+    assert!(spec.defaults.title.is_none());
+    let mut custom = spec;
+    custom.name = "log".to_owned().into();
+    custom.defaults.title = Some("Events".to_owned().into());
+    let catalog = PaneCatalog::new(vec![custom]).unwrap();
+    assert_eq!(catalog.get("log").unwrap().id, id);
+    let screen = ScreenSpec::new("main", LayoutSpec::new(GridSpec::rows(&[&["log"]])));
+    let config = resolve(&catalog, &[screen], &Overrides::default()).unwrap();
+    let pane = config.screen("main").unwrap().pane(id).unwrap();
+    assert_eq!(pane.title.value, "Events");
+    assert!(!pane.widget.get::<TextSettings>().unwrap().wrap);
+}
+
+#[test]
+fn pane_declarations_validate_utility_collisions_names_and_sizes_together() {
+    let help = PaneId("shortcuts");
+    let commands = PaneId("palette");
+    let body = PaneSpec::new(A, Kind::Display, Size::new(12, 4));
+    let panes = PaneCatalog::with_utilities(help, commands, [body.clone()]).unwrap();
+    assert_eq!(panes.iter().count(), 3);
+    assert_eq!(panes.get("shortcuts").unwrap().id, help);
+    assert_eq!(panes.get("palette").unwrap().id, commands);
+    assert!(panes.get("help").is_none());
+    assert!(panes.get("commands").is_none());
+
+    let mut alias = body.clone();
+    alias.name = Located::at("palette".to_owned(), Source::rust("custom pane"));
+    let collision = PaneCatalog::with_utilities(help, commands, [alias]).unwrap_err();
+    assert_eq!(collision.related, [Source::rust("custom pane")]);
+    let mut duplicate = body;
+    duplicate.id = help;
+    assert!(PaneCatalog::with_utilities(help, commands, [duplicate]).is_err());
+    assert!(PaneCatalog::with_utilities(help, help, []).is_err());
+    for spec in [
+        PaneSpec::new(PaneId("Screen"), Kind::Rows, Size::new(1, 1)),
+        PaneSpec::new(A, Kind::Rows, Size::new(0, 1)),
+    ] {
+        assert!(PaneCatalog::with_utilities(help, commands, [spec]).is_err());
+    }
 }
 fn app() -> ScreenSpec {
     ScreenSpec {

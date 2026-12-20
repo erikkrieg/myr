@@ -1,6 +1,6 @@
 use myr::{
     focus::{Kind, PaneId},
-    layout::{self, PaneCatalog, PanePatch, PaneSpec, WidgetSettings},
+    layout::{self, PaneCatalog, PaneSpec, WidgetSettings},
     render::{Size, Surface},
     selection::Rows,
     table::{Column, Direction, Table},
@@ -30,14 +30,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .map(|i| format!("screen view{i} {{title:'View {i}'}} [records] cols < 80 [records]\n"))
             .collect::<String>()
     );
-    let catalog = PaneCatalog::new(vec![PaneSpec {
-        name: "records".to_owned().into(),
-        id: PaneId("records"),
-        kind: Kind::Rows,
-        minimum: Size::new(20, 5),
-        widget: WidgetSettings::new(layout::Options::default(), |values| Ok(values.clone())),
-        defaults: PanePatch::default(),
-    }])?;
+    let catalog = PaneCatalog::new(vec![
+        PaneSpec::new(PaneId("records"), Kind::Rows, Size::new(20, 5))
+            .with_settings(WidgetSettings::open(layout::Options::default())),
+    ])?;
     let app = layout::parse("measure.myr", &text)?.application(&catalog)?;
     let document = layout::parse("measure.myr", &text)?;
     let parse = samples(|| {

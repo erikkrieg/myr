@@ -25,6 +25,18 @@ impl Default for TextSettings {
         Self { wrap: true }
     }
 }
+impl TextSettings {
+    /// Expose `wrap` as a boolean pane setting, using this value as its default.
+    pub fn layout_settings(self) -> crate::layout::WidgetSettings {
+        use crate::layout::{Options, WidgetSettings};
+        WidgetSettings::new(Options::object([("wrap", self.wrap.into())]), |values| {
+            values.only(&["wrap"])?;
+            Ok(Self {
+                wrap: values.get("wrap")?.boolean()?.value,
+            })
+        })
+    }
+}
 
 /// Scrollable, searchable text with pane-scoped bindings for keyboard and help.
 ///

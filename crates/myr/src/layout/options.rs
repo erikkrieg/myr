@@ -96,11 +96,10 @@ impl SettingsContract {
     /// }
     /// let id = PaneId("list");
     /// let defaults = Options::object([("compact", false.into())]);
-    /// let panes = PaneCatalog::new(vec![PaneSpec {
-    ///     name: "list".to_owned().into(), id, kind: Kind::List,
-    ///     minimum: Size::new(1, 1), defaults: Default::default(),
-    ///     widget: SettingsContract::for_widget::<List>(defaults),
-    /// }])?;
+    /// let panes = PaneCatalog::new(vec![
+    ///     PaneSpec::new(id, Kind::List, Size::new(1, 1))
+    ///         .with_settings(SettingsContract::for_widget::<List>(defaults)),
+    /// ])?;
     /// let app = layout::parse("base.myr", "screen home [list]")?.application(&panes)?;
     /// let document = layout::parse("compact.myr", "pane list { compact: true }")?;
     /// let config = app.resolve(&document.overrides)?;

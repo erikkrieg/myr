@@ -315,11 +315,10 @@ impl ConfigSession {
     /// }
     ///
     /// fn main() -> Result<(), Box<dyn std::error::Error>> {
-    ///     let catalog = PaneCatalog::new(vec![PaneSpec {
-    ///         name: "edit".to_owned().into(), id: EDIT, kind: Kind::Display,
-    ///         minimum: Size::new(20, 8), defaults: Default::default(),
-    ///         widget: FormSettings::layout_settings(),
-    ///     }])?;
+    ///     let catalog = PaneCatalog::new(vec![
+    ///         PaneSpec::new(EDIT, Kind::Display, Size::new(20, 8))
+    ///             .with_settings(FormSettings::layout_settings()),
+    ///     ])?;
     ///     let base = layout::parse("base.myr", "screen home [edit]")?;
     ///     let definition = base.application(&catalog)?;
     ///     let config = definition.resolve(&Default::default())?;

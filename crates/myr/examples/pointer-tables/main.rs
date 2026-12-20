@@ -93,15 +93,11 @@ struct App {
 
 impl App {
     fn new(color: bool) -> Result<Self, Box<dyn Error>> {
-        let spec = |id: PaneId| PaneSpec {
-            name: id.0.to_owned().into(),
-            id,
-            kind: Kind::Rows,
-            minimum: Size::new(30, 10),
-            widget: Default::default(),
-            defaults: Default::default(),
-        };
-        let catalog = PaneCatalog::new(vec![spec(INSPECT), spec(QUICK)])?;
+        let minimum = Size::new(30, 10);
+        let catalog = PaneCatalog::new(vec![
+            PaneSpec::new(INSPECT, Kind::Rows, minimum),
+            PaneSpec::new(QUICK, Kind::Rows, minimum),
+        ])?;
         let source = "app { theme: 'slate', floatingOverlay: false }
             pane inspect { title: 'Inspect · click selects' }
             pane quick { title: 'Quick · hover and open' }

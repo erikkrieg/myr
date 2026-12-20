@@ -6,6 +6,48 @@ use myr::{
 use serde::Deserialize;
 
 const CUSTOM: PaneId = PaneId("custom");
+
+#[test]
+fn pane_declarations_bind_text_options_and_keep_plain_panes_closed() {
+    use myr::text::TextSettings;
+
+    let notes = PaneId("notes");
+    let plain = PaneId("plain");
+    let panes = PaneCatalog::with_utilities(
+        PaneId("help"),
+        PaneId("commands"),
+        [
+            PaneSpec::new(notes, Kind::Display, Size::new(20, 4))
+                .with_settings(TextSettings::default().layout_settings()),
+            PaneSpec::new(plain, Kind::Display, Size::new(20, 4)),
+        ],
+    )
+    .unwrap();
+    let app = parse(
+        "base.myr",
+        "screen home { floating: ['help', 'commands'] } [notes plain]",
+    )
+    .unwrap()
+    .application(&panes)
+    .unwrap();
+    let resolve = |source| app.resolve(&parse("user.myr", source).unwrap().overrides);
+    for (source, wrap) in [("", true), ("pane notes { wrap: false }", false)] {
+        let config = resolve(source).unwrap();
+        let screen = config.screen("home").unwrap();
+        let settings = &screen.pane(notes).unwrap().widget;
+        assert_eq!(settings.get::<TextSettings>().unwrap().wrap, wrap);
+        assert!(screen.pane(plain).unwrap().widget.get::<()>().is_some());
+    }
+    for source in [
+        "pane notes { wrap: 'no' }",
+        "pane notes { wrapLines: true }",
+        "pane plain { wrap: true }",
+    ] {
+        let error = resolve(source).unwrap_err();
+        assert_eq!(error.source.name, "user.myr");
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CustomSettings {

@@ -8,7 +8,7 @@ use myr::{
     form::{Field, Form, FormSession, SelectInput, SelectOption, SubmissionMode},
     interaction::{CommandDialog, CommandResult, InputDispatcher, InputResult},
     keys::{Action, Keymap},
-    layout::{self, Overrides, PaneCatalog, PanePatch, PaneSpec, ResolvedScreen, WidgetSettings},
+    layout::{self, Overrides, PaneCatalog, PaneSpec, ResolvedScreen},
     logs::{LogEntry, LogPane},
     pane::{Footer, Pane, PaneHost},
     render::{Constraint, Frame, Layout, Line, Paragraph, Position, Rect, Size},
@@ -121,24 +121,14 @@ struct App {
 }
 impl App {
     fn new(user: &Overrides, path: Option<std::path::PathBuf>) -> Result<Self, Box<dyn Error>> {
-        let mut panes = vec![];
-        for (id, kind) in [
-            (REQUESTS, Kind::Rows),
-            (RESPONSE, Kind::Preview),
-            (LATENCY, Kind::Display),
-            (SETTINGS, Kind::Display),
-        ] {
-            panes.push(PaneSpec {
-                name: id.0.to_owned().into(),
-                id,
-                kind,
-                minimum: Size::new(24, 6),
-                widget: WidgetSettings::default(),
-                defaults: PanePatch::default(),
-            });
-        }
-        panes.push(LogPane::spec("diagnostics", DIAGNOSTICS));
-        let catalog = PaneCatalog::new(panes)?;
+        let minimum = Size::new(24, 6);
+        let catalog = PaneCatalog::new(vec![
+            PaneSpec::new(REQUESTS, Kind::Rows, minimum),
+            PaneSpec::new(RESPONSE, Kind::Preview, minimum),
+            PaneSpec::new(LATENCY, Kind::Display, minimum),
+            PaneSpec::new(SETTINGS, Kind::Display, minimum),
+            LogPane::spec("diagnostics", DIAGNOSTICS),
+        ])?;
         let definition =
             layout::parse("showcase/app.myr", include_str!("app.myr"))?.application(&catalog)?;
         let config = definition.resolve(user)?;

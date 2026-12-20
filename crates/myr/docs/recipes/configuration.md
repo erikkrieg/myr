@@ -68,7 +68,39 @@ uses `myr-demo.myr` in the current working directory. `--config` aliases `--user
 
 ## Register the available panes
 
-A `PaneCatalog` connects a stable name to a real widget contract:
+Use `PaneSpec::new` to register each pane under its ID. For example, a
+document list and a text preview can share the same minimum size but
+accept different settings.
+
+```rust
+use myr::{
+    focus::{Kind, PaneId},
+    layout::{PaneCatalog, PaneSpec},
+    render::Size,
+    table::TableOptions,
+    text::TextSettings,
+};
+
+fn main() -> Result<(), myr::layout::Error> {
+    let minimum = Size::new(24, 6);
+    let panes = PaneCatalog::with_utilities(
+        PaneId("help"),
+        PaneId("commands"),
+        [
+            PaneSpec::new(PaneId("documents"), Kind::Rows, minimum)
+                .with_settings(TableOptions::default().filter_sort_settings()),
+            PaneSpec::new(PaneId("preview"), Kind::Display, minimum)
+                .with_settings(TextSettings::default().layout_settings()),
+        ],
+    )?;
+    assert_eq!(panes.iter().count(), 4);
+    Ok(())
+}
+```
+
+Use `PaneCatalog::new(vec![...])` when you only need your own panes.
+To give a pane a different layout name, set `spec.name` before registering
+it. The catalog checks names and IDs for duplicates across all the panes.
 
 | Field | Purpose |
 | --- | --- |
@@ -89,21 +121,23 @@ size or widget contract and identifies both registrations.
 Register hidden and floating panes too. Widget validators are pure/thread-safe and
 run for resolved settings even when a pane is absent from the current grid.
 
-The starter's `widget: Default::default()` accepts no widget-specific keys.
-Register a decoder before adding one. With `layout-config`, you can decode
+By default, `PaneSpec::new` accepts no widget-specific keys and leaves
+presentation defaults unchanged. Pass a decoder to `with_settings` to
+expose options. With `layout-config`, you can decode
 a separate Serde type using `WidgetSettings::typed::<T>(defaults)`.
 `WidgetSettings::new` accepts a custom decoder.
 
-For a table, `TableOptions::default().filter_sort_settings()` registers just
-`filtering` and `sorting`. Set fields such as `activate` on the Rust options
-before calling it. Overrides can change the two booleans, and any other key
-fails validation.
+In the example, `documents` accepts `filtering` and `sorting`. Set fields such
+as `activate` in Rust before calling `filter_sort_settings()`. The `preview`
+pane accepts only a boolean `wrap`, which defaults to `true`. Use
+`TextSettings { wrap: false }.layout_settings()` to start with wrapping off.
 
 ## Bind typed widget settings
 
-Give a text pane a boolean `wrap` preference. This example reads the user file
-once and prints the result without opening a terminal UI. Create a new project
-with Rust 1.90 or later.
+Use `WidgetSettings::for_widget` when you want to decode a widget's settings
+with Serde. This example uses the same `wrap` preference as the text helper
+above. It reads the user file once and prints the result without opening a
+terminal UI. Create a new project with Rust 1.90 or later.
 
 ```sh
 cargo new --bin profile-settings
@@ -147,14 +181,9 @@ use myr::{
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let id = PaneId("profile");
     let defaults = Options::object([("wrap", true.into())]);
-    let panes = PaneCatalog::new(vec![PaneSpec {
-        name: id.0.to_owned().into(),
-        id,
-        kind: Kind::Display,
-        minimum: Size::new(20, 3),
-        widget: WidgetSettings::for_widget::<TextView<'_>>(defaults),
-        defaults: Default::default(),
-    }])?;
+    let profile = PaneSpec::new(id, Kind::Display, Size::new(20, 3))
+        .with_settings(WidgetSettings::for_widget::<TextView<'_>>(defaults));
+    let panes = PaneCatalog::new(vec![profile])?;
     let definition = layout::parse("app.myr", include_str!("../app.myr"))?
         .application(&panes)?;
     let user = layout::read("ui.myr")?;
@@ -451,8 +480,8 @@ shows an empty state.
 | `bottom` | Full width, configured height |
 | `fill` | Full available area |
 
-Use `panes.extend(UtilityPanes::specs(HELP, COMMANDS))` before building your
-catalog to register both utilities using their pane IDs as layout names.
+Use [`PaneCatalog::with_utilities`](#register-the-available-panes) to register
+both utilities using their pane IDs as layout names.
 Use individual `spec` helpers for other names or just one utility.
 `render_content` avoids a second border when the host draws the frame.
 

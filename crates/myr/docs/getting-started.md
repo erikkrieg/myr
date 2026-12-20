@@ -115,14 +115,8 @@ struct App {
 
 impl App {
     fn definition() -> Result<layout::ApplicationDefinition, Box<dyn Error>> {
-        let catalog = PaneCatalog::new(vec![PaneSpec {
-            name: "profile".to_owned().into(),
-            id: PROFILE,
-            kind: Kind::Display,
-            minimum: Size::new(28, 12),
-            widget: Default::default(),
-            defaults: Default::default(),
-        }])?;
+        let profile = PaneSpec::new(PROFILE, Kind::Display, Size::new(28, 12));
+        let catalog = PaneCatalog::new(vec![profile])?;
         Ok(layout::parse("app.myr", include_str!("app.myr"))?.application(&catalog)?)
     }
 
@@ -255,8 +249,9 @@ The border text changes even in monochrome. Keep the pane name `profile`.
 
 1. `include_str!` embeds `app.myr` at compile time. Cargo rebuilds the app
    when you edit the file and run it again.
-2. `PaneCatalog` connects `profile` to its Rust ID and minimum size. The app
-   parses the file and resolves the screen and theme at startup.
+2. `PaneSpec::new` takes the name `profile` from the Rust ID. The catalog
+   registers the pane and its minimum size. The app parses the file and
+   resolves the screen and theme at startup.
 3. `Program::theme` gives the terminal runner the background color.
    `draw` uses that same theme for the pane and its form.
 

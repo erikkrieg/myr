@@ -61,32 +61,15 @@ pub fn definitions() -> (PaneCatalog, Vec<ScreenSpec>) {
     let table = table(Theme::new(true));
     let catalog = PaneCatalog::new(vec![
         PaneSpec {
-            name: "table".to_string().into(),
-            id: TABLE,
-            kind: Kind::Rows,
-            minimum: Size::new(30, 6),
             widget: table.layout_settings(true),
             defaults: PanePatch {
                 widget: Options::object([("filter", Options::object([("enable", true.into())]))]),
                 ..Default::default()
             },
+            ..PaneSpec::new(TABLE, Kind::Rows, Size::new(30, 6))
         },
-        PaneSpec {
-            name: "notes".to_string().into(),
-            id: NOTES,
-            kind: Kind::Input,
-            minimum: Size::new(24, 5),
-            widget: WidgetSettings::default(),
-            defaults: PanePatch::default(),
-        },
-        PaneSpec {
-            name: "summary".to_string().into(),
-            id: SUMMARY,
-            kind: Kind::Display,
-            minimum: Size::new(24, 5),
-            widget: WidgetSettings::default(),
-            defaults: PanePatch::default(),
-        },
+        PaneSpec::new(NOTES, Kind::Input, Size::new(24, 5)),
+        PaneSpec::new(SUMMARY, Kind::Display, Size::new(24, 5)),
     ])
     .unwrap();
     let mut layout = LayoutSpec::new(GridSpec::rows(&[
