@@ -367,6 +367,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn function_key_hints_use_keyboard_labels() {
+        let actions = ActionCatalog::new(vec![
+            ActionDefinition::new(Action::Help, "Help")
+                .shortcut(Shortcut::new(vec![Key::code(KeyCode::F(1))])),
+        ]);
+        assert_eq!(actions.hint_key(Action::Help).as_deref(), Some("F1"));
+        assert_eq!(Key::code(KeyCode::F(12)).label(), "F12");
+    }
+
+    #[test]
     fn hints_group_available_keys_and_respect_the_action() {
         let mark = Action::Custom("mark");
         let prev = Action::Custom("previous");

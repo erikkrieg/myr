@@ -182,6 +182,7 @@ impl Key {
             KeyCode::BackTab => "Shift-Tab".into(),
             KeyCode::PageUp => "PgUp".into(),
             KeyCode::PageDown => "PgDn".into(),
+            KeyCode::F(number) => format!("F{number}"),
             key => format!("{key:?}"),
         };
         if self.modifiers.contains(KeyModifiers::CONTROL) {
