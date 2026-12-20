@@ -216,6 +216,8 @@ impl<W: Widget + ?Sized> Widget for &mut W {
 /// Rendering, input context, bindings and configuration all use the same selection.
 pub struct WidgetRef<'a, M> {
     inner: Box<dyn Widget<Settings = (), Message = M> + 'a>,
+    #[cfg(feature = "layout-config")]
+    configure_on_draw: bool,
 }
 impl<'a, M: 'a> WidgetRef<'a, M> {
     /// Maps widget messages to `M`, including messages from `editor_finished`.
@@ -229,7 +231,26 @@ impl<'a, M: 'a> WidgetRef<'a, M> {
     {
         Self {
             inner: Box::new(Mapped { widget, map }),
+            #[cfg(feature = "layout-config")]
+            configure_on_draw: false,
         }
+    }
+
+    /// Apply the pane's resolved settings before each automatic draw. Use this
+    /// for a view constructed inside the selector that cannot retain settings
+    /// between draws. Retained widgets get their settings at setup and reload.
+    #[cfg(feature = "layout-config")]
+    pub fn configure_on_draw(mut self) -> Self {
+        self.configure_on_draw = true;
+        self
+    }
+
+    #[cfg(feature = "layout-config")]
+    pub(crate) fn prepare_draw(&mut self, settings: &ResolvedWidgetSettings) -> Result<(), Error> {
+        if self.configure_on_draw {
+            settings.configure(self)?;
+        }
+        Ok(())
     }
 }
 struct Mapped<W, F> {

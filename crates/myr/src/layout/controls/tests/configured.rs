@@ -156,6 +156,92 @@ fn configured_drawing_handles_utility_floats_and_screen_mode() {
 }
 
 #[test]
+fn automatic_drawing_uses_the_selector_and_preserves_retained_settings() {
+    let mut demo = Demo::new();
+    let changes = parse(
+        "custom.myr",
+        "pane list {border: false} pane preview {title: 'overview'}",
+    )
+    .unwrap();
+    let config = App::definition().resolve(&changes.overrides).unwrap();
+    demo.apply_config(config).unwrap();
+    let panes = crate::pane_set![(LIST, "list"), (PREVIEW, "preview", 'w')];
+    demo.state.actions.add_panes(&demo.state.screen, &panes);
+    let mut surface = Surface::new(100, 30);
+    for mode in [Mode::Normal, Mode::Pane] {
+        demo.state.focus.set_mode(mode);
+        surface.draw(|frame| {
+            let panes = demo.controls().prepare(frame.area());
+            assert_eq!(demo.draw_widgets(frame, panes).mode, mode);
+        });
+        let list = demo.widgets.list.view.unwrap();
+        assert_eq!(list.focused, mode == Mode::Normal);
+        assert!(!list.bordered);
+        let preview = demo.widgets.preview.view.unwrap();
+        assert!(!preview.focused);
+        assert!(preview.bordered);
+        let text = surface.text();
+        assert!(text.contains("overview"));
+        assert!(text.contains("Preview status"));
+        assert!(text.contains("Preview footer"));
+        let shortcut = &surface.buffer()[(preview.outer.x + 9, preview.outer.y)];
+        assert_eq!(shortcut.symbol(), "w");
+        assert!(shortcut.modifier.contains(crate::render::Modifier::BOLD));
+        assert!(demo.widgets.draft.view.is_none());
+    }
+    assert_eq!(demo.widgets.list.configured, 1);
+    assert_eq!(demo.widgets.preview.configured, 3);
+    assert_eq!(demo.error, None);
+}
+
+fn mismatched_preview() -> crate::layout::ApplicationDefinition {
+    let mut definition = App::definition();
+    let mut specs = definition.panes.iter().cloned().collect::<Vec<_>>();
+    specs.iter_mut().find(|p| p.id == PREVIEW).unwrap().widget =
+        WidgetSettings::open(Options::default());
+    definition.panes = PaneCatalog::new(specs).unwrap();
+    definition
+}
+
+#[test]
+fn a_view_settings_error_does_not_prevent_the_active_float_from_drawing() {
+    let mut demo = Demo::new();
+    let config = mismatched_preview().resolve(&Default::default()).unwrap();
+    demo.state.screen = config.screen("home").unwrap().clone();
+    assert!(demo.controls().open(DRAFT).unwrap());
+    Surface::new(100, 30).draw(|frame| {
+        let panes = demo.controls().prepare(frame.area());
+        demo.draw_widgets(frame, panes);
+    });
+    assert!(demo.error.unwrap().contains("different Rust type"));
+    assert!(demo.widgets.preview.view.is_none());
+    assert!(demo.widgets.draft.view.unwrap().focused);
+}
+
+#[test]
+fn automatic_drawing_handles_both_app_and_framework_floats() {
+    let mut demo = Demo::new();
+    let mut surface = Surface::new(100, 30);
+    for id in [DRAFT, HELP] {
+        assert!(demo.controls().open(id).unwrap());
+        demo.current_actions();
+        surface.draw(|frame| {
+            let panes = demo.controls().prepare(frame.area());
+            assert_eq!(demo.draw_widgets(frame, panes).pane, id);
+        });
+        assert!(!demo.widgets.list.view.unwrap().focused);
+        if id == DRAFT {
+            assert!(demo.widgets.draft.view.take().unwrap().focused);
+        } else {
+            assert!(demo.widgets.draft.view.is_none());
+            assert!(surface.text().contains("Contextual help"));
+        }
+        demo.focus_pane(LIST);
+    }
+    assert_eq!(demo.error, None);
+}
+
+#[test]
 fn standard_setup_uses_screen_titles_and_only_offers_available_commands() {
     let mut demo = Demo::new();
     let user = parse(
@@ -369,13 +455,8 @@ fn rejected_widget_settings_preserve_capture_and_published_state() {
     demo.widgets.list.capture = true;
     assert!(demo.input(press(10, MouseButton::Left)));
     let before = demo.theme();
-    let mut def = App::definition();
-    let mut specs = def.panes.iter().cloned().collect::<Vec<_>>();
-    specs.iter_mut().find(|p| p.id == PREVIEW).unwrap().widget =
-        WidgetSettings::open(Options::default());
-    def.panes = PaneCatalog::new(specs).unwrap();
     let changes = parse("change.myr", "app {theme:'paper'}\nscreen home [preview]").unwrap();
-    let bad = def.resolve(&changes.overrides).unwrap();
+    let bad = mismatched_preview().resolve(&changes.overrides).unwrap();
     assert!(
         demo.apply_config(bad)
             .unwrap_err()

@@ -2,12 +2,12 @@ use super::{ConfigRuntime, ConfigView, ResolvedScreen};
 use crate::{
     actions::ActionCatalog,
     event::MouseEvent,
-    focus::{Context, Focus, PaneId},
+    focus::{Context, Focus, Mode, PaneId},
     interaction::{
         ActiveInput, InputDispatcher, InputResult, UtilityIntent, UtilityMessage, UtilityPanes,
     },
     keys::Action,
-    pane::{PaneFrame, PaneHost, PaneRender},
+    pane::{Pane, PaneFrame, PaneHost, PaneRender},
     render::{Frame, Rect},
     widget::{Event, WidgetRef},
 };
@@ -23,8 +23,16 @@ pub trait PaneWidgets {
     /// Intent emitted by a content widget.
     type Message;
 
-    /// Borrow the retained widget for this pane, mapping its messages to app intent.
+    /// Select the widget for this pane, mapping its messages to app intent.
+    /// For a view built here afresh, use [`WidgetRef::configure_on_draw`] to
+    /// apply its settings during automatic rendering.
     fn select(&mut self, id: PaneId) -> WidgetRef<'_, Self::Message>;
+
+    /// Add app-specific titles, controls or footers before selecting the widget
+    /// for drawing. Myr has already applied the configured title, border and focus.
+    fn decorate<'a>(&mut self, _render: PaneRender, pane: Pane<'a>) -> Pane<'a> {
+        pane
+    }
 
     /// Customize discovery for the current state, for example when a list is empty.
     /// Check the action again when handling it since the state may have changed.
@@ -36,6 +44,10 @@ impl<W: PaneWidgets + ?Sized> PaneWidgets for &mut W {
 
     fn select(&mut self, id: PaneId) -> WidgetRef<'_, Self::Message> {
         (**self).select(id)
+    }
+
+    fn decorate<'a>(&mut self, render: PaneRender, pane: Pane<'a>) -> Pane<'a> {
+        (**self).decorate(render, pane)
     }
 
     fn filter_actions(&self, context: Context, actions: &mut ActionCatalog) {
@@ -136,6 +148,51 @@ impl<'a, W: PaneWidgets> PaneControls<'a, W> {
             self.runtime.session_mut(),
             Some(self.utilities),
         )
+    }
+
+    pub(crate) fn draw_widgets(
+        &mut self,
+        frame: &mut Frame,
+        panes: PaneFrame,
+    ) -> (Context, Option<super::Error>) {
+        let context = self.context();
+        let mut error = None;
+        panes.draw(
+            frame,
+            self.runtime.session().theme(),
+            context.mode != Mode::Pane,
+            |frame, render| {
+                let result = self
+                    .draw_builtin(frame, render)
+                    .unwrap_or_else(|| self.draw_widget(frame, render));
+                if let Err(failure) = result {
+                    error.get_or_insert(failure);
+                }
+            },
+        );
+        (context, error)
+    }
+
+    /// Draw one application pane with its configured presentation and selected
+    /// widget. Use this inside a custom drawing callback for ordinary panes.
+    pub fn draw_widget(
+        &mut self,
+        frame: &mut Frame,
+        render: PaneRender,
+    ) -> Result<(), super::Error> {
+        let PaneRender { id, presentation } = render;
+        let Some(settings) = self.screen.pane(id) else {
+            return Ok(());
+        };
+        let pane = presentation
+            .pane(settings)
+            .with_shortcut(self.actions.pane_shortcut(id));
+        let pane = self.widgets.decorate(render, pane);
+        let mut widget = self.widgets.select(id);
+        widget.prepare_draw(&settings.widget)?;
+        pane.with_widget(widget)
+            .draw(frame, presentation.area, presentation.theme);
+        Ok(())
     }
 
     /// Current pane, including any floating pane.

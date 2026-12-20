@@ -201,8 +201,11 @@ impl<'a> Pane<'a> {
         let key = self
             .shortcut_index
             .and_then(|index| self.title.as_bytes().get(index).copied().map(char::from));
-        self.shortcut_index = key.and_then(|key| title.find(key));
         self.title = title;
+        self.with_shortcut(key)
+    }
+    pub(crate) fn with_shortcut(mut self, key: Option<char>) -> Self {
+        self.shortcut_index = key.and_then(|key| self.title.find(key));
         self
     }
     /// Sets whether the pane appears selected. A selected pane accepts widget input

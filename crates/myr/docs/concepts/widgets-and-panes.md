@@ -315,10 +315,15 @@ screen did not happen to place it there.
 In a [configured app](../recipes/input-routing.md#use-the-configured-defaults),
 call `self.controls().prepare(content)` with the rectangle left after your
 header and footer. Use `prepare_anchored(content, Some(BOARD))` to bound the
-active float to a fixed pane. `self.draw_panes(frame, panes, Self::draw_content)`
-draws the built-in panes, routes errors to `set_error` and passes just your
-panes to the callback. The returned focus context determines which controls
-to show. The app can still draw a resize message before the active float.
+active float to a fixed pane. `self.draw_widgets(frame, panes)` draws built-in
+panes and uses the same `PaneWidgets::select` as input for your content.
+Myr sends drawing errors to `set_error` and returns the focus context for
+status hints. The app can still draw a resize message before the active float.
+
+Use `PaneWidgets::decorate` for controls, titles and footers. For a custom
+drawing pass, `self.draw_panes(frame, panes, Self::draw_content)` calls your
+function for each content pane. Inside that function, you can delegate
+ordinary panes to `self.controls().draw_widget(frame, render)`.
 
 For a custom rendering loop, `PaneHost::prepare` registers fixed and floating focus areas and returns an owned
 `PaneFrame`. Its `draw` method renders fixed panes first, then clears and draws the

@@ -315,7 +315,7 @@ For [configured panes](input-routing.md#use-the-configured-defaults), keep a
 `ScreenSession` and implement `terminal::Reloadable`. For one screen, start
 with `ScreenSession::standalone(screen, setup)?`. Use
 `ui.configure_widgets(&screens.screen, &mut widgets)?` once at startup.
-Pass the same selector to `ui.visit` for input and to `reload_screen` below.
+Pass the same selector to `ui.visit` for input and drawing and to `reload_screen` below.
 
 ```rust,ignore
 use myr::{layout::Configuration, terminal::Reloadable};

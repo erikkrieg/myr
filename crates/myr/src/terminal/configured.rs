@@ -137,9 +137,21 @@ pub trait ConfiguredApplication: Sized {
         })
     }
 
+    /// Draw each configured pane with its selected widget, including framework
+    /// panes and the active float. Customize content panes in [`PaneWidgets::decorate`].
+    /// Returns the active context for status hints.
+    fn draw_widgets(&mut self, frame: &mut Frame, panes: PaneFrame) -> Context {
+        let (context, error) = self.controls().draw_widgets(frame, panes);
+        if let Some(error) = error {
+            self.set_error(Some(error.to_string()));
+        }
+        context
+    }
+
     /// Draw fixed panes then the active float. Myr draws its pickers, Help and
     /// Commands, and passes only content panes to `draw`. The active widget's
     /// context determines screen-mode styling and is returned for status hints.
+    /// Use [`PaneControls::draw_widget`] as a fallback for ordinary panes.
     fn draw_panes(
         &mut self,
         frame: &mut Frame,

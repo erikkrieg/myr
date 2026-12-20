@@ -101,7 +101,7 @@ impl ConfiguredApplication for App {
             frame.render_widget(Paragraph::new(error.to_string()), body);
         }
         let actions = self.current_actions();
-        let context = self.draw_panes(frame, panes, Self::draw_content);
+        let context = self.draw_widgets(frame, panes);
         let mode = self.screens.input.mode_label(context);
         let hints = actions.hint_line(self.theme(), footer.width, mode, &[
             (Action::Accept, "open"), (Action::Filter, "filter"), (Action::Help, "help"),
@@ -127,9 +127,32 @@ impl ConfiguredApplication for App {
 }
 ```
 
-*Implementation fragment. The app supplies its widgets, regions, content
-drawing, draft state and confirmation dialog. Start `screens` with
+*Implementation fragment. The app supplies its widgets, regions, draft
+state and confirmation dialog. Start `screens` with
 `ScreenSession::standalone` for one screen. On confirmation, call `self.ui.finish()`.*
+
+Use the same selector for [setup and reload](configuration.md#reload-a-configured-application),
+input and drawing. `draw_widgets` draws the selected widget in each visible pane,
+then draws the active float. Myr applies the configured title, border and focus.
+If `select` constructs a fresh view each time, return
+`WidgetRef::new(view, map).configure_on_draw()` to apply its settings on each
+draw. Retained widgets keep their settings between frames.
+
+To add a status or footer, implement `decorate` on your `PaneWidgets` type.
+For example, this method adds a hint only to the editor.
+
+```rust,ignore
+fn decorate<'a>(&mut self, render: PaneRender, pane: Pane<'a>) -> Pane<'a> {
+    if render.id == EDITOR {
+        pane.footer(Footer::new("Ctrl-s to save"))
+    } else {
+        pane
+    }
+}
+```
+
+*Method fragment. Import `Footer`, `Pane` and `PaneRender` from `myr::pane`.
+Use a hint that matches your editor's bindings.*
 
 Pass the app to `terminal::run(&mut app)`. Myr supplies `Application`, including
 the active theme, terminal size, widget input and editor completion.

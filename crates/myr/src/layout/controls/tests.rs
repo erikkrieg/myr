@@ -35,12 +35,15 @@ struct Probe {
     edit: bool,
     capture: bool,
     configured: usize,
+    view: Option<View>,
 }
 
 impl Widget for Probe {
     type Message = usize;
     type Settings = ();
-    fn render(&mut self, _: &mut Frame, _: View) {}
+    fn render(&mut self, _: &mut Frame, view: View) {
+        self.view = Some(view);
+    }
     fn configure(&mut self, _: &()) {
         self.configured += 1;
     }
@@ -95,7 +98,20 @@ impl PaneWidgets for Widgets {
             DRAFT => &mut self.draft,
             _ => panic!("Unexpected app selector for {id:?}"),
         };
-        WidgetRef::new(widget, move |count| (id, count))
+        let selected = WidgetRef::new(widget, move |count| (id, count));
+        if id == PREVIEW {
+            selected.configure_on_draw()
+        } else {
+            selected
+        }
+    }
+    fn decorate<'a>(&mut self, render: PaneRender, pane: Pane<'a>) -> Pane<'a> {
+        if render.id == PREVIEW {
+            pane.title_right("Preview status")
+                .footer(crate::pane::Footer::new("Preview footer"))
+        } else {
+            pane
+        }
     }
     fn filter_actions(&self, context: Context, actions: &mut ActionCatalog) {
         if context.pane == PREVIEW {

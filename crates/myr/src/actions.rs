@@ -222,6 +222,26 @@ impl ActionCatalog {
             }));
     }
 
+    #[cfg(feature = "layout-config")]
+    pub(crate) fn pane_shortcut(&self, id: PaneId) -> Option<char> {
+        self.entries
+            .iter()
+            .filter(|entry| entry.action == Action::FocusPane(id))
+            .flat_map(|entry| &entry.shortcuts)
+            .find_map(|shortcut| {
+                let [key] = shortcut.keys.as_slice() else {
+                    return None;
+                };
+                let KeyCode::Char(c) = key.code else {
+                    return None;
+                };
+                (key.modifiers.is_empty()
+                    && c.is_ascii_alphanumeric()
+                    && shortcut.modes.contains(&Mode::Normal))
+                .then_some(c)
+            })
+    }
+
     /// Replace an action's metadata, retaining shortcuts imported from an existing keymap.
     pub fn define(&mut self, mut definition: ActionDefinition) {
         self.entries.retain(|previous| {
@@ -365,6 +385,26 @@ impl ActionCatalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "layout-config")]
+    #[test]
+    fn pane_shortcuts_only_highlight_single_normal_mode_characters() {
+        let pane = PaneId("draft");
+        let mut actions = ActionCatalog::new(vec![
+            ActionDefinition::new(Action::FocusPane(pane), "Draft")
+                .shortcut(Shortcut::new(vec![Key::ctrl('d')]))
+                .shortcut(Shortcut::new(vec![Key::char('g'), Key::char('d')]))
+                .shortcut(Shortcut {
+                    modes: vec![Mode::Insert],
+                    ..Shortcut::new(vec![Key::char('r')])
+                }),
+        ]);
+        assert_eq!(actions.pane_shortcut(pane), None);
+        actions.entries[0]
+            .shortcuts
+            .push(Shortcut::new(vec![Key::char('a')]));
+        assert_eq!(actions.pane_shortcut(pane), Some('a'));
+    }
 
     #[test]
     fn function_key_hints_use_keyboard_labels() {

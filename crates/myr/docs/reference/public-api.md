@@ -73,8 +73,13 @@ filtering clears the query. Disabling multi-selection clears marks.
   runs only for a visible target on an enabled graphics frame. Clones of
   `Image` share immutable RGB8 bytes. Use `Image::size` for source dimensions.
 - Use `PaneControls::prepare` or `prepare_anchored` with
-  `ConfiguredApplication::draw_panes`. Myr draws its utility panes and
-  passes content panes to the app's callback.
+  [`ConfiguredApplication::draw_widgets`](../recipes/input-routing.md#use-the-configured-defaults).
+  Myr draws utility panes and the widgets selected by `PaneWidgets::select`.
+  The first plain ASCII letter or digit bound to `FocusPane` in Normal mode
+  is highlighted when it occurs in the title with matching case.
+- `PaneWidgets::decorate` customizes the pane before drawing. For a custom
+  callback, `ConfiguredApplication::draw_panes` passes only content panes
+  to the app. `PaneControls::draw_widget` draws one such pane.
 - `PaneHost::prepare_anchored` positions the active float inside a visible
   fixed pane. A missing anchor uses the same content area as `prepare`.
 - `Application::next_tick` requests an earlier wake-up. The runner can still

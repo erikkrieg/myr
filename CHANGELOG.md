@@ -26,8 +26,9 @@ and roll back. The changes below apply to the development line.
 ### Configured applications
 
 - [`ConfiguredApplication`](crates/myr/docs/recipes/input-routing.md#use-the-configured-defaults)
-  connects the terminal runner to `PaneControls`. Use `draw_panes` to let
-  Myr draw built-in panes while the app draws its content.
+  connects the terminal runner to `PaneControls`. Use `draw_widgets` to draw
+  the widgets you already select for input. Add controls and footers with
+  `PaneWidgets::decorate` or keep a custom callback with `draw_panes`.
 - [`Reloadable`](crates/myr/docs/recipes/configuration.md#reload-a-configured-application)
   coordinates validation and publication. A failed reload leaves the
   last good configuration active. Valid changes wait during text input
