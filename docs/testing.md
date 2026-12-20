@@ -32,6 +32,7 @@ just test-ui layout editors
 | --- | --- |
 | `driver` | Detect a failed child, unrestored terminal state and interrupted drawing |
 | `docs` | Showcase, playground, help and starter views |
+| `text` | Search the showcase response, jump between matches and clear highlights in color and monochrome |
 | `layout` | Screen history, compact spans, floating panes, resizing and invalid reloads |
 | `editors` | Retained drafts, Neovim highlighting and simulated Rex and Zellij sessions |
 | `themes` | Built-in colors, monochrome output, preview, persistence and palette recovery |

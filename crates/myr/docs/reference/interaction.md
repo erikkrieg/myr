@@ -17,6 +17,7 @@
   - [Copy original content](#copy-original-content)
   - [Captured drags](#captured-drags)
   - [Rows and scrolling](#rows-and-scrolling)
+  - [Search a text view](#search-a-text-view)
   - [Selection notifications](#selection-notifications)
 - [Forms](#forms)
   - [Edit forms as JSON](#edit-forms-as-json)
@@ -447,16 +448,41 @@ wheel routing, use `host.focus(&focus).target_at(position)` to respect the activ
 floating scope. `Rows::scroll` keeps its cursor visible. Textarea scrolling
 preserves the caret and draft. `Form::scroll_at` scrolls a nested control first.
 
-`TextView` contributes pane-scoped scrolling bindings through `Widget`: `j`/`k`
-and arrows, `gg`/`G`, and `Ctrl-u`/`Ctrl-d`. Use `InputDispatcher` to share those
-bindings between input, contextual help, and commands. Counted scrolling works
-when enabled in the host keymap; Pane mode retains navigation precedence. The app
-supplies content and retained `ScrollState`, without borrowing table bindings.
-Custom text wrappers can reuse `myr::text::bindings(pane)`.
+`TextView` supplies `j`/`k`, arrows, `gg`/`G`, and `Ctrl-u`/`Ctrl-d` through
+`Widget`. Counted scrolling works when enabled in the host keymap. Pane mode
+retains navigation precedence.
 
 `ScrollState` / `ScrollMetrics` reserve a gutter for a non-draggable overflow marker.
 Use `render_text` for wrapped text. Footers remain fixed, and the marker disappears
 when all content fits.
+
+### Search a text view
+
+`TextView::new` and `TextView::semantic` include search by default. Pass the
+view to `PaneControls` or `InputDispatcher` and keep one `ScrollState` per
+document. The same state keeps the search across redraws. Start with a fresh
+`ScrollState` when switching documents.
+
+| Key | Effect in a searchable text view |
+| --- | --- |
+| `/` or `?` | Start a forward or backward search. Matches update as you type. |
+| `Enter` | Keep the query. An empty prompt repeats the previous query in the chosen direction. |
+| `n` or `N` | Jump in the search direction or the opposite direction. Both wrap around. |
+| `Esc` | While typing, restore the previous query and scroll position. After accepting, clear the highlights. |
+| `F1` | Request contextual Help. |
+
+Search matches literal text within a line, including across styled spans.
+Lowercase queries ignore case. An uppercase letter makes the whole query
+case-sensitive. Jumps center the match when space allows. With counted
+motions enabled, `3n` advances three matches. The [search display](../ui-styling.md#text-help-and-diagnostics)
+leaves the copied text unchanged.
+
+Use `SemanticLine::without_search()` on generated notices. Empty views and
+views with all lines excluded leave the search keys available to the host.
+For custom wrappers, delegate `bindings`, `context`, `event` and `render`
+to the view. The standalone `myr::text::bindings(pane)` helper supplies
+scrolling only. The constants in `myr::text::search` identify the four
+search actions for custom hints.
 
 ### Selection notifications
 

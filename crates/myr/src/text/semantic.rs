@@ -10,6 +10,7 @@ pub struct SemanticLine {
     line: Line<'static>,
     roles: Vec<Option<Role>>,
     override_style: Style,
+    skip_search: bool,
 }
 impl From<Line<'static>> for SemanticLine {
     fn from(line: Line<'static>) -> Self {
@@ -17,6 +18,7 @@ impl From<Line<'static>> for SemanticLine {
             roles: vec![None; line.spans.len()],
             line,
             override_style: Style::default(),
+            skip_search: false,
         }
     }
 }
@@ -35,7 +37,13 @@ impl SemanticLine {
             line: Line::from(spans),
             roles,
             override_style: Style::default(),
+            skip_search: false,
         }
+    }
+    /// Display this line without matching its text, for example a generated truncation notice.
+    pub fn without_search(mut self) -> Self {
+        self.skip_search = true;
+        self
     }
     /// Append a span without resolving its role to a fixed palette.
     pub fn push(&mut self, span: Span<'static>, role: Role) {
@@ -82,10 +90,17 @@ impl std::fmt::Display for SemanticLine {
 
 /// Borrowed text that can be drawn with the current palette without reformatting data.
 pub trait TextLine: std::fmt::Display {
+    /// Whether a text search includes this line. Copying still includes all lines.
+    fn searchable(&self) -> bool {
+        true
+    }
     /// Returns a line ready to draw with `theme`. Fixed-style lines can return a clone.
     fn resolve(&self, theme: Theme) -> Line<'static>;
 }
 impl TextLine for SemanticLine {
+    fn searchable(&self) -> bool {
+        !self.skip_search
+    }
     fn resolve(&self, theme: Theme) -> Line<'static> {
         self.resolve(theme)
     }

@@ -16,7 +16,7 @@ pub enum Mode {
     Insert,
     /// Extend a row selection as the cursor moves.
     Visual,
-    /// Edit the query that filters a list or table.
+    /// Edit a filter or a text search query.
     Filter,
     /// Type a command.
     Command,

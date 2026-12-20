@@ -19,6 +19,7 @@ pub fn run(bin: &Path, output: Option<&Path>, mut cases: Vec<String>) -> Result<
     let examples = bin.join("examples");
     let available = [
         "docs",
+        "text",
         "pointer",
         "flow",
         "kitty",
@@ -39,6 +40,7 @@ pub fn run(bin: &Path, output: Option<&Path>, mut cases: Vec<String>) -> Result<
         let start = Instant::now();
         match case.as_str() {
             "docs" => docs(&examples, output),
+            "text" => interaction::text(&examples.join("showcase"), output),
             "pointer" => interaction::pointer(),
             "flow" => interaction::flow(&examples.join("flow"), output),
             "kitty" => interaction::kitty(&examples.join("kitty")),

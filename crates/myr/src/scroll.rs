@@ -76,6 +76,8 @@ impl ScrollMetrics {
 pub struct ScrollState {
     metrics: ScrollMetrics,
     text_area: Option<Rect>,
+    pub(crate) text_wrap: bool,
+    pub(crate) search: Option<Box<crate::text::search::Search>>,
 }
 impl ScrollState {
     /// Last rendered text viewport, excluding its scrollbar; absent before rendering.
@@ -166,6 +168,7 @@ impl ScrollState {
         wrap: bool,
     ) {
         self.text_area = None;
+        self.text_wrap = wrap;
         if area.is_empty() {
             self.metrics.visible = 0;
             return;

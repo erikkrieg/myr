@@ -7,6 +7,9 @@ and roll back. The changes below apply to the development line.
 
 ### Terminal input
 
+- [Text views](crates/myr/docs/reference/interaction.md#search-a-text-view)
+  now search with `/` and `?` and jump with `n` and `N`. In searchable text
+  panes, `F1` requests Help.
 - Use [delegated yank](crates/myr/docs/reference/interaction.md#copy-original-content)
   to copy original content from selected panes. The optional `native-clipboard`
   feature supports writing text and encoded images on macOS.

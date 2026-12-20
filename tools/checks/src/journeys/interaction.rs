@@ -37,6 +37,27 @@ pub(super) fn pointer() -> Result<()> {
     ui.quit("\x03", Mouse::Drag)
 }
 
+pub(super) fn text(binary: &Path, output: Option<&Path>) -> Result<()> {
+    for (cols, plain) in [(80, true), (120, false)] {
+        let mut program = command(binary);
+        if plain {
+            program.env("NO_COLOR", "1");
+        }
+        let mut ui = Session::start(&mut program, cols, 38)?;
+        ui.wait("response body")?;
+        ui.step("o/re", "[1/3]")?;
+        ui.step("\rn", "/re [2/3]")?;
+        ensure!(ui.cell("region:")?.inverse(), "missing current match");
+        ensure!(ui.cell("res: [")?.underline(), "missing secondary match");
+        capture::save(&ui, output, &format!("text-search-{cols}"))?;
+        ui.step("N", "/re [1/3]")?;
+        ui.send("\x1b")?;
+        ui.absent("/re [1/3]")?;
+        ui.quit("\x03", Mouse::Click)?;
+    }
+    Ok(())
+}
+
 pub(super) fn flow(binary: &Path, output: Option<&Path>) -> Result<()> {
     for (cols, plain) in [(80, true), (120, false), (80, false), (120, true)] {
         let mut program = command(binary);

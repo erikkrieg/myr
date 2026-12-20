@@ -1,3 +1,4 @@
+pub mod search;
 mod semantic;
 pub use semantic::{SemanticLine, TextLine};
 
@@ -25,8 +26,10 @@ impl Default for TextSettings {
     }
 }
 
-/// Scrollable text with pane-scoped navigation bindings for keyboard and help.
-/// Content and scroll state remain borrowed from the application.
+/// Scrollable, searchable text with pane-scoped bindings for keyboard and help.
+///
+/// Rebuild the view as needed. The borrowed [`ScrollState`] keeps the query,
+/// current match and viewport across draws. Use fresh state for a new document.
 pub struct TextView<'a, L = Line<'static>> {
     /// Source lines in display order. Copying includes lines outside the viewport.
     pub lines: &'a [L],
@@ -71,18 +74,32 @@ impl<L: TextLine> Widget for TextView<'_, L> {
         )
     }
     fn render(&mut self, frame: &mut Frame, view: View) {
-        self.scroll.render_text_with_wrap(
-            frame,
-            view.area,
-            self.lines
-                .iter()
-                .map(|line| line.resolve(view.theme))
-                .collect::<Vec<_>>(),
-            view.theme,
-            self.settings.wrap,
-        );
+        let mut lines = self
+            .lines
+            .iter()
+            .map(|line| line.resolve(view.theme))
+            .collect::<Vec<_>>();
+        let mut area = view.area;
+        if let Some(mut search) = self.scroll.search.take()
+            && self.lines.iter().any(TextLine::searchable)
+        {
+            area = search.paint(
+                frame,
+                view,
+                self.lines,
+                &mut lines,
+                self.scroll,
+                self.settings.wrap,
+            );
+            self.scroll.search = Some(search);
+        }
+        self.scroll
+            .render_text_with_wrap(frame, area, lines, view.theme, self.settings.wrap);
     }
     fn event(&mut self, event: Event, _: Instant) -> Outcome<Infallible> {
+        if search::handle(&event, self.lines, self.scroll) {
+            return Outcome::Handled;
+        }
         match event {
             Event::Action(action, count) => {
                 let Some(motion) = crate::widget::motion(action, count, self.scroll.visible())
@@ -105,18 +122,33 @@ impl<L: TextLine> Widget for TextView<'_, L> {
         Some(Context {
             pane,
             kind: Kind::Display,
-            mode: Mode::Normal,
+            mode: if self
+                .scroll
+                .search
+                .as_deref()
+                .is_some_and(search::Search::editing)
+                && self.lines.iter().any(TextLine::searchable)
+            {
+                Mode::Filter
+            } else {
+                Mode::Normal
+            },
         })
     }
     fn bindings(&self, pane: PaneId) -> Vec<Binding> {
-        bindings(pane)
+        let mut keys = bindings(pane);
+        if self.lines.iter().any(TextLine::searchable) {
+            keys.extend(search::bindings(pane, self.scroll.search.is_some()));
+        }
+        keys
     }
     fn configure(&mut self, settings: &TextSettings) {
         self.settings = *settings;
     }
 }
 
-/// Scrolling bindings for custom text widgets that compose `TextView`.
+/// Scrolling only. Delegate [`Widget::bindings`] and [`Widget::context`] to
+/// the [`TextView`] itself to include its search controls and input mode.
 pub fn bindings(pane: PaneId) -> Vec<Binding> {
     use crossterm::event::KeyCode;
     [

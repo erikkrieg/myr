@@ -189,6 +189,11 @@ right-edge gutter for the dim track/accent thumb; hide it when content fits.
 Help aligns task/key/description columns. History aligns title/context/current
 status, omitting empty context and hiding it at narrow widths.
 
+During [text search](reference/interaction.md#search-a-text-view), `TextView`
+uses reverse video and bold for the current match and underlines other
+matches. Both cues work in monochrome. The prompt and match count use
+the last row of the widget body, leaving the pane title and footer intact.
+
 Logs use bold timestamp/operation, negative-colored errors, normal trace/details, and dim source
 context. They use the same filter controls and scroll marker as other views.
 The [utility pane reference](reference/utility-panes.md) covers fixed/floating composition.

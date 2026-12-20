@@ -118,7 +118,7 @@ pub mod selection;
 pub mod table;
 /// Run the terminal event loop, draw frames and hand off to external commands.
 pub mod terminal;
-/// Display scrollable text using lines and scroll state borrowed from the application.
+/// Display and search text using lines and scroll state borrowed from the application.
 pub mod text;
 pub mod theme;
 
