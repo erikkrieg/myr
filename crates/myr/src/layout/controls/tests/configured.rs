@@ -293,6 +293,65 @@ fn configured_drawing_handles_utility_floats_and_screen_mode() {
 }
 
 #[test]
+fn shared_hints_follow_live_help_filter_and_command_bindings() {
+    let mut demo = Demo::new();
+    let hints = |app: &mut Demo| {
+        let actions = app.current_actions();
+        let context = app.controls().context();
+        let hints = app.ui.standard_hints(context)?;
+        Some(actions.hint_line(app.theme(), 80, "", hints).to_string())
+    };
+    assert_eq!(hints(&mut demo), None);
+    assert!(demo.action(Action::Help, 1));
+    assert_eq!(hints(&mut demo).as_deref(), Some("/ filter · Esc close"));
+    demo.input(Event::Key(KeyCode::Char('/').into()));
+    assert_eq!(
+        hints(&mut demo).as_deref(),
+        Some("Enter apply filter · Esc cancel")
+    );
+    demo.input(Event::Key(KeyCode::Esc.into()));
+    assert_eq!(hints(&mut demo).as_deref(), Some("/ filter · Esc close"));
+    demo.input(Event::Key(KeyCode::Esc.into()));
+    demo.input(Event::Key(KeyCode::Char(':').into()));
+    assert_eq!(hints(&mut demo).as_deref(), Some("Enter run · Esc cancel"));
+    demo.input(Event::Key(KeyCode::Esc.into()));
+    assert_eq!(hints(&mut demo), None);
+}
+
+#[test]
+fn shared_hints_distinguish_text_search_screen_controls_and_custom_ids() {
+    use crate::actions::hints;
+    let mut demo = Demo::new();
+    let guide = PaneId("guide");
+    demo.ui.utilities = UtilityPanes::new(guide, PaneId("prompt"), LIST, demo.theme()).unwrap();
+    let resolve = |pane, kind, mode| demo.ui.standard_hints(Context { pane, kind, mode });
+    assert_eq!(
+        resolve(guide, Kind::List, Mode::Normal),
+        Some(&[hints::FILTER, hints::CLOSE][..])
+    );
+    assert_eq!(resolve(HELP, Kind::List, Mode::Normal), None);
+    assert_eq!(
+        resolve(guide, Kind::List, Mode::Pane).unwrap()[0].0,
+        Action::NormalMode
+    );
+    assert_eq!(
+        resolve(PANE_CHOOSER, Kind::List, Mode::Normal),
+        Some(hints::CHOOSE)
+    );
+    assert_eq!(
+        resolve(PANE_CHOOSER, Kind::List, Mode::Filter).unwrap()[0].1,
+        "apply filter"
+    );
+    assert_eq!(
+        resolve(PREVIEW, Kind::Display, Mode::Filter).unwrap()[0].1,
+        "keep search"
+    );
+    for mode in [Mode::Normal, Mode::Insert, Mode::Visual] {
+        assert_eq!(resolve(LIST, Kind::Rows, mode), None);
+    }
+}
+
+#[test]
 fn standard_screen_resolves_focus_before_building_the_footer() {
     let mut demo = Demo::new();
     demo.focus_pane(PREVIEW);

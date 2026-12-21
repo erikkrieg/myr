@@ -10,6 +10,11 @@ use crate::{
 };
 use std::borrow::Cow;
 
+pub mod hints;
+
+/// An action and its short description in a shortcut row. An empty label shows only the key.
+pub type Hint<'a> = (Action, &'a str);
+
 /// One key sequence and the focus conditions under which it triggers an action.
 #[derive(Clone, Debug)]
 pub struct Shortcut {
@@ -321,11 +326,38 @@ impl ActionCatalog {
         theme: Theme,
         width: u16,
         prefix: &str,
-        hints: &[(Action, &str)],
+        hints: &[Hint<'_>],
+    ) -> Line<'static> {
+        self.hint_groups(theme, width, prefix, &[hints])
+    }
+
+    /// Combine ordered sets of hints under one prefix and width budget.
+    /// Each set groups its own adjacent labels as in [`Self::hint_line`].
+    /// Sets can borrow application labels without allocating a combined list.
+    ///
+    /// ```
+    /// use myr::{actions::{ActionCatalog, hints}, keys::Action, render::Line, theme::Theme};
+    ///
+    /// fn preview(actions: &ActionCatalog, theme: Theme, width: u16, copy: &str) -> Line<'static> {
+    ///     actions.hint_groups(theme, width, "Preview", &[
+    ///         hints::TEXT_SEARCH,
+    ///         &[hints::HELP, (Action::Yank, copy)],
+    ///     ])
+    /// }
+    /// ```
+    pub fn hint_groups(
+        &self,
+        theme: Theme,
+        width: u16,
+        prefix: &str,
+        groups: &[&[Hint<'_>]],
     ) -> Line<'static> {
         let mut line = theme.line(prefix, Role::Muted);
         let mut used = line.width();
-        for group in hints.chunk_by(|a, b| !a.1.is_empty() && a.1 == b.1) {
+        for group in groups
+            .iter()
+            .flat_map(|hints| hints.chunk_by(|a, b| !a.1.is_empty() && a.1 == b.1))
+        {
             let label = group[0].1;
             let mut keys = group
                 .iter()
@@ -404,6 +436,64 @@ mod tests {
             .shortcuts
             .push(Shortcut::new(vec![Key::char('a')]));
         assert_eq!(actions.pane_shortcut(pane), Some('a'));
+    }
+
+    #[test]
+    fn shared_hints_follow_effective_shortcuts_and_fit_whole_keys_across_groups() {
+        use crate::text::search;
+
+        let actions = ActionCatalog::new(vec![
+            ActionDefinition::new(search::FORWARD, "Find")
+                .shortcut(Shortcut::new(vec![Key::char('g'), Key::char('s')])),
+            ActionDefinition::new(search::NEXT, "Next")
+                .shortcut(Shortcut::new(vec![Key::char(']')])),
+            ActionDefinition::new(Action::Commands, "Prompt")
+                .shortcut(Shortcut::new(vec![Key::char(';')])),
+            ActionDefinition::new(Action::Help, "Show help").command("guide"),
+            ActionDefinition::new(Action::Yank, "Copy")
+                .shortcut(Shortcut::new(vec![Key::char('y')])),
+        ]);
+        let label = String::from("copy");
+        let local = [hints::HELP, (Action::Yank, label.as_str())];
+        let theme = Theme::new(true);
+        let line =
+            |width| actions.hint_groups(theme, width, "界", &[hints::TEXT_SEARCH, &[], &local]);
+        let full = line(100);
+        assert_eq!(
+            full.to_string(),
+            "界 · g s find · ] next · ;guide help · y copy"
+        );
+        for key in ["g s", "]", ";guide", "y"] {
+            assert!(
+                full.spans
+                    .iter()
+                    .any(|span| span.content == key && span.style == theme.style(Role::Keybind))
+            );
+        }
+        assert_eq!(line(11).to_string(), "界 · ] next");
+        assert_eq!(line(10).to_string(), "界");
+        assert_eq!(line(31).to_string(), "界 · g s find · ] next · y copy");
+        assert_eq!(actions.hint_groups(theme, 0, "界", &[]).to_string(), "界");
+    }
+
+    #[test]
+    fn shared_hints_keep_group_boundaries_and_skip_unavailable_entries() {
+        let actions = ActionCatalog::new(vec![
+            ActionDefinition::new(Action::Left, "Previous")
+                .shortcut(Shortcut::new(vec![Key::char('h')])),
+            ActionDefinition::new(Action::Right, "Next")
+                .shortcut(Shortcut::new(vec![Key::char('l')])),
+        ]);
+        let left = [(Action::Left, "move")];
+        let right = [(Action::Right, "move")];
+        let theme = Theme::new(false);
+        let line = actions.hint_groups(theme, 15, "", &[&[hints::HELP], &left, &right]);
+        assert_eq!(line.to_string(), "h move · l move");
+        let combined = [left[0], right[0]];
+        assert_eq!(
+            actions.hint_line(theme, 8, "", &combined).to_string(),
+            "h/l move"
+        );
     }
 
     #[test]

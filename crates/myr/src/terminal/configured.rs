@@ -1,7 +1,7 @@
 use super::{Application, FrameStats, MouseTracking, ScreenFrame};
 use crate::{
     Widget,
-    actions::ActionCatalog,
+    actions::{ActionCatalog, Hint, hints},
     event::{MouseButton, WidgetEvent},
     focus::{Context, Focus, Mode, PaneId},
     interaction::{InputDispatcher, UtilityPanes},
@@ -51,6 +51,31 @@ impl AppSession {
     /// Current terminal size, updated before drawing and on resize.
     pub fn size(&self) -> Size {
         self.terminal.get()
+    }
+
+    /// Return the usual shortcuts for screen navigation, prompts and built-in panes.
+    /// An active filter or search takes priority over the pane underneath it.
+    /// Other contexts return `None` so the app can choose its own actions.
+    /// Pass the result to [`ActionCatalog::hint_line`] using the current catalog.
+    pub fn standard_hints(&self, context: Context) -> Option<&'static [Hint<'static>]> {
+        match context.mode {
+            Mode::Pane => Some(&[
+                (Action::NormalMode, "use pane"),
+                (Action::FocusNext, "next pane"),
+                hints::HELP,
+                hints::NAVIGATION_KEYS,
+            ]),
+            Mode::Command => Some(&[(Action::Accept, "run"), hints::CANCEL]),
+            Mode::Filter if context.is_text_search() => {
+                Some(&[(Action::Accept, "keep search"), hints::CANCEL])
+            }
+            Mode::Filter => Some(&[(Action::Accept, "apply filter"), hints::CANCEL]),
+            Mode::Normal if self.utilities.destination(Action::Help) == Some(context.pane) => {
+                Some(&[hints::FILTER, hints::CLOSE])
+            }
+            Mode::Normal if ConfigSession::owns_pane(context.pane) => Some(hints::CHOOSE),
+            _ => None,
+        }
     }
 
     /// Request exit after any confirmation or save has completed.
@@ -148,14 +173,17 @@ pub trait ConfiguredApplication: Sized {
     ///
     /// ```
     /// use myr::{
-    ///     keys::Action, render::Frame, terminal::{Application, ConfiguredApplication},
+    ///     actions::hints, keys::Action, render::Frame,
+    ///     terminal::{Application, ConfiguredApplication},
     ///     theme::Role,
     /// };
     ///
     /// fn draw(app: &mut impl ConfiguredApplication, frame: &mut Frame) {
     ///     let header = [app.theme().line("Library", Role::Strong)];
     ///     app.draw_screen(frame, &header, |app, context, actions, width| {
-    ///         actions.hint_line(app.theme(), width, context.pane.0, &[(Action::Help, "help")])
+    ///         let local = [(Action::Accept, "open"), hints::FILTER, hints::HELP];
+    ///         let row = app.session().standard_hints(context).unwrap_or(&local);
+    ///         actions.hint_line(app.theme(), width, context.pane.0, row)
     ///     });
     /// }
     /// ```

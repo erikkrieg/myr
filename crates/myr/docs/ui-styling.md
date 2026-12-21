@@ -122,9 +122,10 @@ Do not underline or change mnemonic case. A displayed `T` means uppercase T.
 must reject a title without that exact character. Myr preserves the host's
 supplied case.
 
-Use `theme.span(keys, Role::Keybind)` with separate label/value spans, or
-`theme.hint_line` for a conventional shortcut row. Do not parse arbitrary prose
-to guess which characters are keys. The active keymap decides availability.
+For actions, use [`ActionCatalog::hint_line` or `hint_groups`](reference/interaction.md#shortcut-hints)
+so the active keymap decides which keys to show. For literal key labels,
+use `theme.hint_line` or `theme.span(keys, Role::Keybind)` with separate
+label and value spans. Do not infer keys from prose.
 
 The playground puts hints in useful existing UI and `?` help, without a permanent
 shortcut footer. Hosts can still compose their own headers and footers.

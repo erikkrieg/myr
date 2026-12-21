@@ -78,6 +78,11 @@ pub struct Context {
     /// Input mode in which to look up actions.
     pub mode: Mode,
 }
+impl Context {
+    pub(crate) fn is_text_search(self) -> bool {
+        self.kind == Kind::Display && self.mode == Mode::Filter
+    }
+}
 
 /// A pane's identity, input capabilities, and bounds within a focus scope.
 #[derive(Clone, Copy, Debug)]

@@ -25,6 +25,9 @@ and roll back. The changes below apply to the development line.
 
 ### Configured applications
 
+- Use [`AppSession::standard_hints`](crates/myr/docs/reference/interaction.md#shortcut-hints)
+  for screen navigation, Help, Commands, pickers and prompts. Combine
+  `actions::hints::TEXT_SEARCH` with app actions using `ActionCatalog::hint_groups`.
 - [`AppSession::start`](crates/myr/docs/recipes/configuration.md#start-a-configured-screen)
   sets up a watched configuration, the initial screen, focus, Help and Commands.
   Use `start_with_runtime` for custom loading and `Reloadable::apply_initial_config`

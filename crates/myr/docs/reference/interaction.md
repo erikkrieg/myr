@@ -10,6 +10,7 @@
 - [Know which mode receives the key](#know-which-mode-receives-the-key)
 - [Choose navigation keys](#choose-navigation-keys)
 - [Describe actions once](#describe-actions-once)
+  - [Shortcut hints](#shortcut-hints)
   - [Override a default in one context](#override-a-default-in-one-context)
 - [Place input where it belongs](#place-input-where-it-belongs)
 - [Mouse and scrolling](#mouse-and-scrolling)
@@ -221,6 +222,8 @@ controls where help appears. Validate derived bindings with `Keymap::new` and
 commands with `commands()`. Destinations remain in `ScreenCatalog` and `:go`
 completion; they need no individual action definitions.
 
+### Shortcut hints
+
 Use `hint_key(action)` on the effective catalog returned by
 [`current_actions()`](../recipes/input-routing.md#use-the-configured-defaults).
 It prefers Enter for acceptance and entering a pane, or Space for other
@@ -233,6 +236,44 @@ pairs. It preserves the prefix and skips unavailable or oversized hints.
 Later hints can still fit. Give adjacent actions the same nonempty label
 to group their active keys, as in `PgUp/PgDn pages`. Width is measured in
 terminal columns.
+
+With `layout-config`, pass the context from [`draw_screen`](../recipes/input-routing.md#use-the-configured-defaults)
+to `AppSession::standard_hints`. It returns a slice for screen navigation,
+Commands, Help, the pane and theme pickers, and active filters and searches.
+A prompt takes priority over its pane. Other contexts return `None`, so
+you can supply actions for the current task.
+
+The `actions::hints` module works with any `ActionCatalog`. Use single
+entries such as `HELP`, `COMMANDS`, `FILTER` and `SORT` alongside your own
+labels. Use `hint_groups` for several slices in one row. Each slice groups
+its own adjacent labels and all slices share the available width.
+
+This example uses a catalog with two shortcuts to show how remapping
+changes the row. In a configured app, use the catalog from `draw_screen`.
+
+```rust
+use myr::{
+    actions::{ActionCatalog, ActionDefinition, Shortcut, hints},
+    keys::{Action, Key},
+    text::search,
+    theme::Theme,
+};
+
+let actions = ActionCatalog::new(vec![
+    ActionDefinition::new(search::NEXT, "Next match")
+        .shortcut(Shortcut::new(vec![Key::char(']')])),
+    ActionDefinition::new(Action::Yank, "Copy contents")
+        .shortcut(Shortcut::new(vec![Key::char('y')])),
+]);
+let local = [hints::HELP, (Action::Yank, "copy contents")];
+let groups = [hints::TEXT_SEARCH, &local];
+let row = actions.hint_groups(Theme::new(false), 60, "Preview", &groups);
+assert_eq!(row.to_string(), "Preview · ] next · y copy contents");
+```
+
+On a [searchable text view](#search-a-text-view), the default hints include
+`? backward` and `F1 help` when space permits. The catalog resolves both
+keys. Adding a hint never registers a shortcut.
 
 ### Override a default in one context
 

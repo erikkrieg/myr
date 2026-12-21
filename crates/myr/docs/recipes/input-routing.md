@@ -99,9 +99,9 @@ impl ConfiguredApplication for App {
         let header = [self.theme().line("Tasks", Role::Strong)];
         self.draw_screen(frame, &header, |app, context, actions, width| {
             let mode = app.screens.input.mode_label(context);
-            actions.hint_line(app.theme(), width, mode, &[
-                (Action::Accept, "open"), (Action::Filter, "filter"), (Action::Help, "help"),
-            ])
+            let local = [(Action::Accept, "open"), hints::FILTER, hints::HELP];
+            let row = app.ui.standard_hints(context).unwrap_or(&local);
+            actions.hint_line(app.theme(), width, mode, row)
         });
     }
 
@@ -123,9 +123,16 @@ impl ConfiguredApplication for App {
 }
 ```
 
-*Implementation fragment. The app supplies its widgets, draft
-state and confirmation dialog. Start `screens` with
-`ScreenSession::standalone` for one screen. On confirmation, call `self.ui.finish()`.*
+*Implementation fragment. Import `myr::actions::hints` and `myr::keys::Action`.
+The app supplies its widgets, draft state and confirmation dialog.
+[Start a configured screen](configuration.md#start-a-configured-screen)
+to get `ui` and `screens`. On confirmation, call `self.ui.finish()`.*
+
+Open Help, then start filtering it. `standard_hints` switches from
+`/ filter · Esc close` to `Enter apply filter · Esc cancel` with the default
+bindings. Close Help to return to your local actions. Put the most useful
+ones first so they fit on a narrow screen. See [shortcut hints](../reference/interaction.md#shortcut-hints)
+to combine text search with your own actions.
 
 `draw_screen` takes one row per header line and reserves the last row for
 the footer. Pass `&[]` for no header. Resize the terminal until a pane no

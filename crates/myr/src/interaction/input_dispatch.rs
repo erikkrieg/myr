@@ -1,7 +1,7 @@
 use crate::{
     Widget,
     actions::ActionCatalog,
-    focus::{Context, Focus, Kind, Mode, NavigationKeys, PaneId},
+    focus::{Context, Focus, Mode, NavigationKeys, PaneId},
     keys::{Action, Binding, Dispatch, Keymap, Keys},
     pane::PaneHost,
     widget::{Event, Outcome},
@@ -174,7 +174,7 @@ impl InputDispatcher {
     }
     /// Status text for the effective controls, including screen versus widget scope.
     pub fn mode_label(&self, context: Context) -> &'static str {
-        if context.kind == Kind::Display && context.mode == Mode::Filter {
+        if context.is_text_search() {
             return if self.navigation_keys == NavigationKeys::Hl {
                 "SEARCH"
             } else {

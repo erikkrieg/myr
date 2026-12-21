@@ -86,6 +86,9 @@ filtering clears the query. Disabling multi-selection clears marks.
   screens the header shrinks first, then the footer. A pane spanning the
   entire grid gets a terminal size hint including the requested header and
   footer. Other panes report their own minimum and available cells.
+- [`AppSession::standard_hints`](interaction.md#shortcut-hints) selects
+  shortcuts for common modes and built-in panes. `ActionCatalog::hint_line`
+  and `hint_groups` resolve the active keys and fit whole hints into the row.
 - `ConfiguredApplication::prepare_screen` returns a [`terminal::ScreenFrame`](../concepts/widgets-and-panes.md#share-the-rendering-loop)
   for custom drawing with the same resize guidance and an optional float anchor.
 - For custom geometry, use `PaneControls::prepare` or `prepare_anchored` with
