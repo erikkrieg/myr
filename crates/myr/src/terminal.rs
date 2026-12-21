@@ -35,6 +35,8 @@ pub use configured::{AppSession, ConfiguredApplication};
 #[cfg(feature = "layout-config")]
 mod screen_frame;
 #[cfg(feature = "layout-config")]
+mod startup;
+#[cfg(feature = "layout-config")]
 pub use screen_frame::ScreenFrame;
 #[cfg(feature = "layout-config")]
 mod reload;

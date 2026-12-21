@@ -59,9 +59,10 @@ to return every set. Repeating or reordering sets does not duplicate bindings.
 ## Route a configured screen
 
 Enable `layout-config` and implement `terminal::ConfiguredApplication` for
-a screen with Help and Commands. Create one `terminal::AppSession` with
-`AppSession::new(runtime, HELP, COMMANDS, initial_pane)?`. It owns the
-configuration runtime, pane host and both utilities across visits.
+a screen with Help and Commands. [Start the screen](configuration.md#start-a-configured-screen)
+with `AppSession::start`. With a router, use `AppSession::new` and supply
+the initial return target yourself. Keep one session for the configuration
+runtime, pane host and both utilities across visits.
 
 Implement `layout::PaneWidgets::select` for your content. Return a `WidgetRef`
 that maps each widget's messages into your app's message type. Myr selects

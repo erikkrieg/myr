@@ -39,21 +39,26 @@ impl Demo {
         let app = App::new();
         let mut ui = AppSession::new(app.runtime, HELP, COMMANDS, LIST).unwrap();
         ui.host = app.host;
-        let mut demo = Self {
+        let state = ScreenSession::standalone(
+            &app.screen,
+            ScreenSetup::new(app.actions, demo_keys()).focus(LIST),
+        )
+        .unwrap();
+        let mut demo = Self::from_sessions(ui, state, app.widgets);
+        Surface::new(100, 30).draw(|frame| terminal::draw(&mut demo, frame));
+        demo
+    }
+
+    fn from_sessions(ui: AppSession, state: ScreenSession, widgets: Widgets) -> Self {
+        Self {
             ui,
-            state: ScreenSession::standalone(
-                &app.screen,
-                ScreenSetup::new(app.actions, demo_keys()).focus(LIST),
-            )
-            .unwrap(),
-            widgets: app.widgets,
+            state,
+            widgets,
             message: None,
             action: None,
             invocation: None,
             error: None,
-        };
-        Surface::new(100, 30).draw(|frame| terminal::draw(&mut demo, frame));
-        demo
+        }
     }
 }
 
@@ -93,6 +98,137 @@ impl ConfiguredApplication for Demo {
     fn on_command(&mut self, action: Action, argument: String) {
         self.invocation = Some((action, argument));
     }
+}
+
+#[test]
+fn startup_uses_the_override_once_and_keeps_the_visit_on_reload() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ui.myr");
+    std::fs::write(&path, "app { startScreen: 'other' }").unwrap();
+    let (ui, state) = AppSession::start(
+        App::definition(),
+        Some(path.clone()),
+        HELP,
+        COMMANDS,
+        |screen, has_path| {
+            assert!(has_path);
+            assert_eq!(screen.name(), "other");
+            Ok(ScreenSetup::standard(ActionCatalog::configured(has_path))?.focus(PREVIEW))
+        },
+    )
+    .unwrap();
+    assert_eq!(ui.runtime.path(), Some(path.as_path()));
+    assert_eq!(ui.utilities.origin(), PREVIEW);
+    assert_eq!(state.focus.context().pane, PREVIEW);
+    let mut demo = Demo::from_sessions(ui, state, Widgets::default());
+    demo.error = Some("Content unavailable".into());
+    demo.apply_initial_config().unwrap();
+    assert_eq!(demo.error.as_deref(), Some("Content unavailable"));
+    let next = parse("change.myr", "app { startScreen: 'home' }").unwrap();
+    demo.apply_config(App::definition().resolve(&next.overrides).unwrap())
+        .unwrap();
+    assert_eq!(
+        demo.ui
+            .runtime
+            .configuration()
+            .start_screen()
+            .unwrap()
+            .name(),
+        "home"
+    );
+    assert_eq!(demo.state.screen.name(), "other");
+    assert_eq!(demo.state.focus.context().pane, PREVIEW);
+}
+
+#[test]
+fn startup_uses_the_only_screen_and_the_actual_fallback_focus() {
+    let mut definition = App::definition();
+    definition.screens.truncate(1);
+    let (ui, state) = AppSession::start(definition, None, HELP, COMMANDS, |screen, has_path| {
+        assert!(!has_path);
+        assert_eq!(screen.name(), "home");
+        Ok(ScreenSetup::standard(ActionCatalog::default())?.focus(PaneId("missing")))
+    })
+    .unwrap();
+    assert_eq!(state.focus.context().pane, LIST);
+    assert_eq!(ui.utilities.origin(), LIST);
+    assert!(!ui.runtime.request_reload());
+}
+
+#[test]
+fn startup_reports_a_bad_override_once_after_configuring_closed_panes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("invalid.myr");
+    std::fs::write(&path, "app { startScreen: 'missing' }").unwrap();
+    let mut definition = App::definition();
+    definition.screens.truncate(1);
+    let runtime = ConfigRuntime::load(definition, Some(path), None, false).unwrap();
+    let (ui, state) = AppSession::start_with_runtime(runtime, HELP, COMMANDS, |_, has_path| {
+        assert!(has_path);
+        ScreenSetup::standard(ActionCatalog::configured(has_path))
+    })
+    .unwrap();
+    assert!(!ui.runtime.request_reload());
+    let mut demo = Demo::from_sessions(ui, state, Widgets::default());
+    demo.apply_initial_config().unwrap();
+    let error = demo.error.take().unwrap();
+    assert!(
+        error.contains("invalid.myr") && error.contains("missing"),
+        "{error}"
+    );
+    assert_eq!(demo.widgets.list.configured, 1);
+    assert_eq!(demo.widgets.draft.configured, 1);
+    assert!(!demo.poll_config());
+    assert!(demo.error.is_none());
+}
+
+#[test]
+fn startup_checks_all_widget_types_before_configuring_any() {
+    let mut definition = mismatched_preview();
+    definition.screens.truncate(1);
+    let (ui, state) = AppSession::start(definition, None, HELP, COMMANDS, |_, _| {
+        ScreenSetup::standard(ActionCatalog::default())
+    })
+    .unwrap();
+    let mut demo = Demo::from_sessions(ui, state, Widgets::default());
+    let error = demo.apply_initial_config().unwrap_err();
+    assert!(error.message.contains("different Rust type"));
+    assert_eq!(demo.widgets.list.configured, 0);
+    assert_eq!(demo.widgets.draft.configured, 0);
+}
+
+#[test]
+fn startup_rejects_ambiguous_screens_and_propagates_setup_errors() {
+    let ambiguous = AppSession::start(App::definition(), None, HELP, COMMANDS, |_, _| {
+        panic!("Resolve the initial screen before setup")
+    });
+    assert!(ambiguous.err().unwrap().message.contains("startScreen"));
+    let mut definition = App::definition();
+    definition.screens.truncate(1);
+    let failed = AppSession::start(definition, None, HELP, COMMANDS, |_, _| {
+        Err("Conflicting shortcuts".to_owned())
+    });
+    let error = failed.err().unwrap();
+    assert_eq!(error.message, "Conflicting shortcuts");
+    assert_eq!(error.source.name, "test.myr");
+}
+
+#[test]
+fn startup_requires_a_screen_and_distinct_utilities() {
+    let mut definition = App::definition();
+    definition.screens.clear();
+    let empty = AppSession::start(definition, None, HELP, COMMANDS, |_, _| {
+        panic!("Cannot set up an empty screen catalog")
+    });
+    assert!(empty.err().unwrap().message.contains("screen"));
+
+    let mut definition = App::definition();
+    definition.screens.truncate(1);
+    let conflict = AppSession::start(definition, None, HELP, HELP, |_, _| {
+        ScreenSetup::standard(ActionCatalog::default())
+    });
+    let error = conflict.err().unwrap();
+    assert!(error.message.contains("distinct pane IDs"));
 }
 
 #[test]

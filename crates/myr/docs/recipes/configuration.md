@@ -12,6 +12,7 @@
 - [Resolve before rendering](#resolve-before-rendering)
 - [Route user-defined screens](#route-user-defined-screens)
 - [Coordinate the config lifecycle](#coordinate-the-config-lifecycle)
+  - [Start a configured screen](#start-a-configured-screen)
   - [Reload a configured application](#reload-a-configured-application)
   - [Manage updates yourself](#manage-updates-yourself)
 - [Reload without losing a draft](#reload-without-losing-a-draft)
@@ -312,8 +313,23 @@ are an app integration choice.
 With `layout-config`, `ConfigRuntime` combines startup loading, a watcher, scoped
 editing and a `ConfigSession`. App models and retained widgets stay in your host.
 
+### Start a configured screen
+
+Use `AppSession::start` for a [configured app](input-routing.md#use-the-configured-defaults)
+without a router. Pass your embedded definition, the optional user file and
+the same Help and Commands IDs you [registered](#register-the-available-panes).
+
 ```rust,ignore
-use myr::layout::{ConfigArgs, ConfigRuntime};
+use myr::{
+    actions::ActionCatalog,
+    layout::{ConfigArgs, ResolvedScreen, ScreenSetup},
+    terminal::{self, AppSession, Reloadable},
+};
+
+fn screen_setup(_: &ResolvedScreen, has_path: bool) -> Result<ScreenSetup, String> {
+    let actions = ActionCatalog::configured(has_path);
+    Ok(ScreenSetup::standard(actions)?.focus(DOCUMENTS))
+}
 
 let mut config = ConfigArgs::new("notes");
 let mut args = std::env::args_os().skip(1);
@@ -322,29 +338,47 @@ while let Some(arg) = args.next() {
         return Err(format!("Unknown argument {arg:?}").into());
     }
 }
-let mut runtime = ConfigRuntime::watched(definition, config.path)?;
-if let Some(error) = runtime.take_error() {
-    show_startup_error(error);
-}
+let (ui, screens) = AppSession::start(
+    definition, config.path, HELP, COMMANDS, screen_setup,
+)?;
+let mut app = App { ui, screens, widgets, error: None };
+app.apply_initial_config()?;
+terminal::run(&mut app)?;
 ```
 
-*Startup fragment. Supply your embedded `definition`, report startup errors
-and handle your app's flags in the loop.*
+*Startup fragment for an app that implements `ConfiguredApplication` and
+`Reloadable`. Supply your pane IDs, definition, widgets and any extra flags.*
+
+Myr opens `app.startScreen`. With a single screen you can omit this setting.
+With multiple screens, set it explicitly. If the preferred pane cannot take
+focus, Myr picks the first focusable pane and uses it as the return target
+for Help and Commands.
+
+Call `apply_initial_config()` once before the first draw. Myr uses your
+`controls()` selector to validate every widget before applying settings,
+including closed floats. If the user file is invalid, the app starts with
+the embedded defaults and receives the diagnostic through `config_result`.
+Its default implementation calls `set_error`.
 
 `ConfigArgs` looks for `notes/ui.myr` under `$XDG_CONFIG_HOME` or
 `$HOME/.config`. The last `--config PATH` or `--no-config` wins. File paths
 stay as OS strings. Your app decides whether to read unrelated files.
-`watched` honors `NO_COLOR` and watches an initially missing file for creation.
+`AppSession::start` uses `ConfigRuntime::watched`, which honors `NO_COLOR`
+and watches an initially missing file for creation.
 Without a path it uses embedded defaults and starts no watcher.
-Use `ConfigRuntime::load` for manual reloads, custom timing or explicit color.
+For manual reloads, custom timing or explicit color, pass a runtime from
+`ConfigRuntime::load` to `AppSession::start_with_runtime`.
+
+With a router, choose the first route in your app. Use `ScreenSession::new`
+for the current visit and `AppSession::new` for the shared session. If you
+configure only the widgets in that visit, take the initial diagnostic with
+`runtime.take_error()` and apply your visit's settings directly.
 
 ### Reload a configured application
 
-For [configured panes](input-routing.md#use-the-configured-defaults), keep a
-`ScreenSession` and implement `terminal::Reloadable`. For one screen, start
-with `ScreenSession::standalone(screen, setup)?`. Use
-`ui.configure_widgets(&screens.screen, &mut widgets)?` once at startup.
-Pass the same selector to `ui.visit` for input and drawing and to `reload_screen` below.
+Keep the same `ScreenSession` and reuse `screen_setup` from startup. Pass
+the same selector to `ui.visit` for input and drawing and to `reload_screen`
+below. Reloading keeps the current screen even if `startScreen` changes.
 
 ```rust,ignore
 use myr::{layout::Configuration, terminal::Reloadable};

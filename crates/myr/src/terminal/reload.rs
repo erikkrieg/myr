@@ -1,7 +1,35 @@
 use super::{AppSession, Application, ConfiguredApplication};
+use crate::interaction::UtilityPanes;
 use crate::layout::{
     self, ConfigSession, Configuration, PaneWidgets, ResolvedScreen, ScreenSession, ScreenSetup,
 };
+
+fn configure_widgets(
+    utilities: &mut UtilityPanes,
+    screen: &ResolvedScreen,
+    mut widgets: impl PaneWidgets,
+) -> Result<(), layout::Error> {
+    let panes = || {
+        screen
+            .panes()
+            .filter(|(id, _)| !ConfigSession::owns_pane(*id))
+    };
+    for (id, pane) in panes() {
+        if let Some(widget) = utilities.widget(id) {
+            pane.widget.validate(&widget)?;
+        } else {
+            pane.widget.validate(&widgets.select(id))?;
+        }
+    }
+    for (id, pane) in panes() {
+        if let Some(mut widget) = utilities.widget(id) {
+            pane.widget.configure(&mut widget)?;
+        } else {
+            pane.widget.configure(&mut widgets.select(id))?;
+        }
+    }
+    Ok(())
+}
 
 impl AppSession {
     /// Validate the settings of every registered pane before applying any.
@@ -11,28 +39,9 @@ impl AppSession {
     pub fn configure_widgets(
         &mut self,
         screen: &ResolvedScreen,
-        mut widgets: impl PaneWidgets,
+        widgets: impl PaneWidgets,
     ) -> Result<(), layout::Error> {
-        let panes = || {
-            screen
-                .panes()
-                .filter(|(id, _)| !ConfigSession::owns_pane(*id))
-        };
-        for (id, pane) in panes() {
-            if let Some(widget) = self.utilities.widget(id) {
-                pane.widget.validate(&widget)?;
-            } else {
-                pane.widget.validate(&widgets.select(id))?;
-            }
-        }
-        for (id, pane) in panes() {
-            if let Some(mut widget) = self.utilities.widget(id) {
-                pane.widget.configure(&mut widget)?;
-            } else {
-                pane.widget.configure(&mut widgets.select(id))?;
-            }
-        }
-        Ok(())
+        configure_widgets(&mut self.utilities, screen, widgets)
     }
 
     /// Rebuild the active screen without a router. Check focus, key bindings
@@ -63,6 +72,25 @@ impl AppSession {
 /// polling, pointer cancellation and publication. Keep the same widget
 /// owners through publication so active gestures can finish.
 pub trait Reloadable: ConfiguredApplication {
+    /// Call once after constructing the app and before its first draw. Uses the
+    /// same widget selector as input and rendering, including closed floats.
+    /// A widget mismatch returns an error before any widget is configured.
+    ///
+    /// Deliver any pending startup diagnostic to [`Self::config_result`].
+    /// [`AppSession::start`] already installed the initial screen and bindings,
+    /// so this does not run [`Self::reconfigure`].
+    fn apply_initial_config(&mut self) -> Result<(), layout::Error> {
+        let error = {
+            let controls = self.controls();
+            configure_widgets(controls.utilities, controls.screen, controls.widgets)?;
+            controls.runtime.take_error()
+        };
+        if let Some(error) = error {
+            self.config_result(Err(error));
+        }
+        Ok(())
+    }
+
     /// Check application constraints before committing changes. On failure
     /// leave active settings and retained views untouched. Use
     /// [`AppSession::reload_screen`] or [`ScreenSession::refresh_visits`]

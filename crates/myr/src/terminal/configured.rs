@@ -30,7 +30,8 @@ pub struct AppSession {
 }
 
 impl AppSession {
-    /// Start with the configured theme and the initial content pane as the utility origin.
+    /// Use the configured theme and an explicit initial return target for Help and Commands.
+    /// For an app without a router, [`Self::start`] also creates the screen session.
     pub fn new(
         runtime: ConfigRuntime,
         help: PaneId,

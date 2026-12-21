@@ -25,6 +25,10 @@ and roll back. The changes below apply to the development line.
 
 ### Configured applications
 
+- [`AppSession::start`](crates/myr/docs/recipes/configuration.md#start-a-configured-screen)
+  sets up a watched configuration, the initial screen, focus, Help and Commands.
+  Use `start_with_runtime` for custom loading and `Reloadable::apply_initial_config`
+  to configure widgets and report startup diagnostics.
 - [`PaneSpec::new`](crates/myr/docs/recipes/configuration.md#register-the-available-panes)
   uses the pane ID as its layout name. Use `with_settings` to supply a widget
   contract, including `TextSettings::layout_settings` for wrapping.

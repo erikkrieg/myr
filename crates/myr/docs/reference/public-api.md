@@ -59,6 +59,11 @@ host and setup closure so layout and focus are validated before navigation.
 - `ConfigArgs` selects the user layout path. Pass it to
   [`ConfigRuntime::watched`](../recipes/configuration.md#coordinate-the-config-lifecycle)
   to watch for edits and file creation. Passing `None` skips file access.
+- [`AppSession::start`](../recipes/configuration.md#start-a-configured-screen)
+  returns an `AppSession` and `ScreenSession` for the selected screen.
+  `start_with_runtime` accepts a preloaded `ConfigRuntime`. Both take the
+  same setup function as `reload_screen`. Call `Reloadable::apply_initial_config`
+  once the app owns its widgets to apply settings and report startup diagnostics.
 - `ConfigRuntime::load` fails at startup if the embedded defaults are invalid.
   A bad override at startup reports an error and falls back to the defaults.
   Failed reloads leave the active configuration in place.
