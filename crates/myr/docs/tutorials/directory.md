@@ -151,7 +151,7 @@ open the Myr code that supports each interaction.
 | --- | --- |
 | Files | `apps/files/src/main.rs` · Open a directory and go back using [retained visits](../../src/screen.rs). |
 | Todo | `apps/todo/src/main.rs` · Follow [row selection](../../src/selection.rs) when opening one task or editing marked tasks. |
-| Monitor | `src/views.rs` · Follow a sample into a refreshed table and inspect [retained table state](../../src/table/session.rs). |
+| Monitor | `apps/monitor/src/views.rs` · Follow a sample into a refreshed table and inspect [retained table state](../../src/table/session.rs). |
 | Myread | `apps/read/src/main.rs` · Follow a document link through [route and history handling](../../src/screen.rs). |
 | Paint | `apps/paint/src/views.rs` · Trace [pointer capture](../../src/interaction/input_dispatch.rs) as a stroke leaves the canvas. |
 | Sweeper | `apps/sweeper/src/main.rs` · Follow a key through [key bindings](../../src/keys.rs) to a board action. |
