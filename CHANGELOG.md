@@ -25,6 +25,9 @@ and roll back. The changes below apply to the development line.
 
 ### Configured applications
 
+- [Select widgets](crates/myr/docs/recipes/input-routing.md#route-a-configured-screen)
+  with `WidgetRef::direct` when messages already match the app or
+  `WidgetRef::without_messages` when the widget emits none.
 - Use [`AppSession::standard_hints`](crates/myr/docs/reference/interaction.md#shortcut-hints)
   for screen navigation, Help, Commands, pickers and prompts. Combine
   `actions::hints::TEXT_SEARCH` with app actions using `ActionCatalog::hint_groups`.

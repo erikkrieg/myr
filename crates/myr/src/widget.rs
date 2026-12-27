@@ -7,7 +7,7 @@ use crate::{
     theme::Theme,
 };
 use ratatui::{Frame, layout::Rect};
-use std::time::Instant;
+use std::{convert::Infallible, time::Instant};
 
 /// One input delivered to a widget, either directly or through the keymap.
 #[derive(Clone, Debug)]
@@ -236,6 +236,25 @@ impl<'a, M: 'a> WidgetRef<'a, M> {
         }
     }
 
+    /// Forwards messages unchanged when the widget already emits `M`.
+    pub fn direct<W>(widget: W) -> Self
+    where
+        W: Widget<Message = M> + 'a,
+        W::Settings: 'static,
+    {
+        Self::new(widget, std::convert::identity)
+    }
+
+    /// Selects a widget whose message type is [`Infallible`].
+    /// It can still handle input, such as scrolling or searching a text view.
+    pub fn without_messages<W>(widget: W) -> Self
+    where
+        W: Widget<Message = Infallible> + 'a,
+        W::Settings: 'static,
+    {
+        Self::new(widget, |never| match never {})
+    }
+
     /// Apply the pane's resolved settings before each automatic draw. Use this
     /// for a view constructed inside the selector that cannot retain settings
     /// between draws. Retained widgets get their settings at setup and reload.
@@ -367,7 +386,7 @@ impl<M> Widget for WidgetRef<'_, M> {
 pub struct Draw<F>(pub F);
 impl<F: FnMut(&mut Frame, View)> Widget for Draw<F> {
     type Settings = ();
-    type Message = std::convert::Infallible;
+    type Message = Infallible;
     fn render(&mut self, frame: &mut Frame, view: View) {
         (self.0)(frame, view);
     }

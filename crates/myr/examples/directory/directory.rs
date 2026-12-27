@@ -53,12 +53,9 @@ impl Views {
             PEOPLE => WidgetRef::new(&mut self.directory.table, |_| Message::OpenDetails),
             DETAILS => match self.directory.current_note() {
                 Some(note) => WidgetRef::new(note, Message::Form),
-                None => WidgetRef::new(
-                    Draw(|frame: &mut Frame, view: View| {
-                        frame.render_widget(Paragraph::new("No matching person"), view.area);
-                    }),
-                    |never| match never {},
-                ),
+                None => WidgetRef::without_messages(Draw(|frame: &mut Frame, view: View| {
+                    frame.render_widget(Paragraph::new("No matching person"), view.area);
+                })),
             },
             _ => WidgetRef::new(self.utilities.widget(id).unwrap(), Message::Utility),
         }

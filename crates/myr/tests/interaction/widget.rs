@@ -436,7 +436,7 @@ fn mapped_widget_ref_borrows_state_and_preserves_typed_configuration() {
 }
 
 #[test]
-fn mapped_widget_ref_keeps_discovery_and_dispatch_on_the_selected_widget() {
+fn widget_ref_keeps_discovery_and_dispatch_on_the_selected_widget() {
     use myr::{
         crossterm::event::KeyCode,
         focus::{Focus, Kind, PaneId, Target},
@@ -461,9 +461,9 @@ fn mapped_widget_ref_keeps_discovery_and_dispatch_on_the_selected_widget() {
         InputDispatcher::new(Keymap::new(Keymap::defaults([DefaultBindings::Common])).unwrap());
     for use_text in [false, true] {
         let mut selected = if use_text {
-            WidgetRef::new(TextView::new(&[], &mut scroll), |never| match never {})
+            WidgetRef::without_messages(TextView::new(&[], &mut scroll))
         } else {
-            WidgetRef::new(&mut counter, |count| count)
+            WidgetRef::direct(&mut counter)
         };
         let active = input.active_for(focus.context(), &selected).unwrap();
         assert_eq!(
@@ -543,7 +543,7 @@ fn mapped_settings_reject_the_wrong_contract_without_mutating_borrowed_state() {
         last_area: Rect::default(),
     };
     {
-        let inner = WidgetRef::new(&mut counter, |n| n);
+        let inner = WidgetRef::direct(&mut counter);
         let mut outer = WidgetRef::new(inner, |n| n.to_string());
         let validation = wrong.validate(&outer).unwrap_err();
         let application = wrong.configure(&mut outer).unwrap_err();
@@ -569,9 +569,9 @@ fn action_panel_forwards_settings_through_nested_borrowed_views() {
         last_area: Rect::default(),
     };
     {
-        let inner = WidgetRef::new(&mut counter, |n| n);
+        let inner = WidgetRef::direct(&mut counter);
         let mut panel = ActionPanel::new(inner, vec![]);
-        let mut outer = WidgetRef::new(&mut panel, |m| m);
+        let mut outer = WidgetRef::direct(&mut panel);
         settings.validate(&outer).unwrap();
         settings.configure(&mut outer).unwrap();
     }
@@ -593,7 +593,7 @@ fn derived_widget_forwards_resolved_settings_to_its_erased_delegate() {
         last_area: Rect::default(),
     };
     {
-        let mut wrapper = Wrapper(WidgetRef::new(&mut counter, |n| n));
+        let mut wrapper = Wrapper(WidgetRef::direct(&mut counter));
         settings.validate(&wrapper).unwrap();
         settings.configure(&mut wrapper).unwrap();
     }

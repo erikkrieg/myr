@@ -64,9 +64,15 @@ with `AppSession::start`. With a router, use `AppSession::new` and supply
 the initial return target yourself. Keep one session for the configuration
 runtime, pane host and both utilities across visits.
 
-Implement `layout::PaneWidgets::select` for your content. Return a `WidgetRef`
-that maps each widget's messages into your app's message type. Myr selects
-its own pickers and the two utilities.
+Implement `layout::PaneWidgets::select` for your content. Myr selects its own
+pickers and the two utilities. Choose the constructor for each app widget
+by the messages it emits.
+
+- Return `WidgetRef::direct(widget)` if the widget already emits your app's message type.
+- Return `WidgetRef::without_messages(widget)` if its message type is
+  `std::convert::Infallible`. A text view can still scroll and search.
+- Use `WidgetRef::new(widget, map)` to [convert messages](../concepts/widgets-and-panes.md#compose-different-widget-types),
+  for example to wrap a selected row ID in an app action.
 
 ### Use the configured defaults
 
@@ -145,8 +151,8 @@ Use the same selector for [setup and reload](configuration.md#reload-a-configure
 input and drawing. Myr calls `draw_widgets` to draw the selected widget in each
 visible pane, then the active float. It applies the configured title, border and focus.
 If `select` constructs a fresh view each time, return
-`WidgetRef::new(view, map).configure_on_draw()` to apply its settings on each
-draw. Retained widgets keep their settings between frames.
+the `WidgetRef` with `.configure_on_draw()` to apply its settings on each draw.
+Retained widgets keep their settings between frames.
 
 To add a status or footer, implement `decorate` on your `PaneWidgets` type.
 For example, this method adds a hint only to the editor.

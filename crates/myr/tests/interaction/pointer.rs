@@ -150,7 +150,7 @@ impl App {
             .session
             .input(&mut self.input, &mut self.host, &mut self.focus)
             .event(event, Instant::now(), |id| {
-                WidgetRef::new(&mut self.widgets[Self::index(id)], |m| m)
+                WidgetRef::direct(&mut self.widgets[Self::index(id)])
             })
             .unwrap();
         #[cfg(not(feature = "layout-config"))]
@@ -159,7 +159,7 @@ impl App {
             .event(
                 &mut self.host,
                 &mut self.focus,
-                &mut WidgetRef::new(&mut self.widgets[Self::index(pane)], |m| m),
+                &mut WidgetRef::direct(&mut self.widgets[Self::index(pane)]),
                 event,
                 Instant::now(),
             )

@@ -350,17 +350,11 @@ impl App {
         (input, |pane| match pane {
             REQUESTS => WidgetRef::new(self.table.view(&mut self.rows), |_| None),
             RESPONSE => {
-                WidgetRef::new(
-                    TextView::new(&self.response, &mut self.scroll),
-                    |never| match never {},
-                )
+                WidgetRef::without_messages(TextView::new(&self.response, &mut self.scroll))
             }
             SETTINGS => WidgetRef::new(&mut self.form, Some),
             DIAGNOSTICS => WidgetRef::new(&mut self.logs, Some),
-            _ => WidgetRef::new(
-                Draw(|_: &mut Frame, _: myr::widget::View| {}),
-                |never| match never {},
-            ),
+            _ => WidgetRef::without_messages(Draw(|_: &mut Frame, _: myr::widget::View| {})),
         })
     }
 

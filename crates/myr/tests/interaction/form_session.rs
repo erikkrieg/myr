@@ -59,7 +59,7 @@ fn unresolved_json_blocks_every_submit_route_until_one_corrected_accept() {
     let finish = |input: &mut InputDispatcher, form: &mut FormSession| {
         let status = Ok(ExitStatus::from_raw(0));
         assert_eq!(
-            input.editor_finished(status, |_| WidgetRef::new(form, |a| a)),
+            input.editor_finished(status, |_| WidgetRef::direct(form)),
             Some(myr::widget::Outcome::Handled)
         );
     };
@@ -243,7 +243,7 @@ fn composed_forms_keep_field_input_and_discover_own_commands() {
         InputResult::Message(Action::SaveClose)
     );
     assert!(form.form.is_dirty());
-    let view = WidgetRef::new(&mut form, |a| a);
+    let view = WidgetRef::direct(&mut form);
     let active = input.active_for(focus.context(), &view).unwrap();
     assert!(active.bindings().all(|b| b.pane == Some(HOST)));
     let mut app = myr::actions::ActionCatalog::default();
