@@ -114,17 +114,12 @@ impl Program for App {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let mut args = std::env::args().skip(1);
-    if let Some(flag) = args.next() {
-        if flag != "--export-catalog" {
-            return Err("Expected --export-catalog PATH".into());
-        }
-        let path = args.next().ok_or("Expected catalog path")?;
-        if args.next().is_some() {
-            return Err("Unexpected argument".into());
-        }
-        std::fs::write(path, App::catalog()?.to_json()?)?;
+    let mut args = std::env::args_os().skip(1).peekable();
+    if layout::ConfigArgs::export_catalog(&mut args, App::catalog)? {
         return Ok(());
+    }
+    if args.next().is_some() {
+        return Err("Expected --export-catalog PATH".into());
     }
     App::new()?.run()?;
     Ok(())

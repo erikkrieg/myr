@@ -103,6 +103,7 @@ fn pair(text: &str) -> Result<[&str; 2]> {
 pub(super) fn catalog(bin: &Path) -> Result<()> {
     let guide = fs::read_to_string("docs/catalogs.md")?;
     let export = section(&guide, "Export from your app")?;
+    let settings = section(&guide, "Describe application settings")?;
     let explain = section(&guide, "Explain an override")?;
     ensure!(block(export, "toml")? == LAYOUT);
     let name = "banner-catalog";
@@ -111,28 +112,24 @@ pub(super) fn catalog(bin: &Path) -> Result<()> {
     let ui = project.root().join("ui.myr");
     fs::write(&embedded, block(export, "text")?)?;
     fs::write(&ui, "")?;
-    let source = block(section(&guide, "Describe application settings")?, "rust")?;
-    project.build(source)?;
-    project.output(name, &[])?;
-    let commands = blocks(explain, "sh")
+    project.build(block(settings, "rust")?)?;
+    let commands = blocks(settings, "sh")
         .into_iter()
+        .chain(blocks(explain, "sh"))
         .flat_map(str::lines)
-        .map(|line| {
-            let words = line.split_whitespace().collect::<Vec<_>>();
-            ensure!(
-                words.first() == Some(&"myr-config"),
-                "unexpected command {line}"
-            );
-            Ok(words[1..].to_vec())
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let [check, banner, title] = commands.as_slice() else {
-        anyhow::bail!("expected three catalog commands")
+        .map(|line| line.split_whitespace().collect::<Vec<_>>())
+        .collect::<Vec<_>>();
+    let [first, check, banner, title, second, events] = commands.as_slice() else {
+        anyhow::bail!("expected six catalog commands")
     };
-    let describe = |args: &[&str]| -> Result<Value> {
-        Ok(serde_json::from_str(&project.output("myr-config", args)?)?)
+    let run = |words: &[&str]| match words {
+        ["cargo", "run", "--quiet", "--", args @ ..] => project.output(name, args),
+        ["myr-config", args @ ..] => project.output("myr-config", args),
+        _ => anyhow::bail!("unexpected catalog command {words:?}"),
     };
-    project.output("myr-config", check)?;
+    let describe = |args: &[&str]| -> Result<Value> { Ok(serde_json::from_str(&run(args)?)?) };
+    run(first)?;
+    run(check)?;
     let default = describe(banner)?;
     ensure!(
         default["value"] == "\"Activity\""
@@ -142,7 +139,7 @@ pub(super) fn catalog(bin: &Path) -> Result<()> {
         "{default}"
     );
     fs::write(&ui, block(explain, "text")?)?;
-    project.output("myr-config", check)?;
+    run(check)?;
     ensure!(describe(banner)? == serde_json::from_str::<Value>(block(explain, "json")?)?);
     ensure!(describe(title)?["value"] == "\"Logs\"");
     let layout = fs::read_to_string("crates/myr/docs/layout.md")?;
@@ -198,8 +195,9 @@ pub(super) fn catalog(bin: &Path) -> Result<()> {
     )?;
     ensure!(describe(banner)? == default);
     project.cargo("build", &["--locked"])?;
-    project.output(name, &[])?;
-    ensure!(describe(banner)?["value"] == "\"Events\"");
+    run(second)?;
+    ensure!(describe(banner)? == default);
+    ensure!(describe(events)?["value"] == "\"Events\"");
     println!("PASS catalog snapshots and CLI overrides");
     Ok(())
 }

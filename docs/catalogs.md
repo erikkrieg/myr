@@ -18,9 +18,16 @@ and source locations. Keep personal data out of the defaults you export.
 
 ## Export from your app
 
-In an existing app, use its `ApplicationDefinition` in an explicit export
-command. To try the complete example separately, create a project with
-Rust 1.90 or later.
+To offer `--export-catalog PATH`, call `ConfigArgs::export_catalog` before
+parsing other arguments, loading user settings or starting the terminal.
+Pass a function that builds a catalog from your compiled `ApplicationDefinition`.
+If the first argument is different, the helper returns `false`, leaves the
+arguments intact and skips the build. On `true`, exit the app.
+
+Use the flag alone with a new file path in an existing directory. The path
+need not be UTF-8. If a filename starts with a hyphen, write `./-name.json`.
+
+To try the exporter separately, create a project with Rust 1.90 or later.
 
 ```sh
 cargo new --bin banner-catalog
@@ -58,12 +65,12 @@ serializing the catalog.
 ```rust
 use myr::{
     focus::PaneId,
-    layout::{self, PaneCatalog},
-    layout::catalog::{Kind, Setting},
+    layout::{self, ConfigArgs, PaneCatalog},
+    layout::catalog::{Catalog, Kind, Setting},
     logs::LogPane,
 };
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn catalog() -> Result<Catalog, Box<dyn std::error::Error>> {
     let panes = PaneCatalog::new(vec![LogPane::spec("logs", PaneId("logs"))])?;
     let definition = layout::parse("app.myr", include_str!("../app.myr"))?
         .application(&panes)?;
@@ -74,13 +81,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         kind: Some(Kind::String),
         choices: vec![],
     });
-    std::fs::write("my-app.catalog.json", catalog.to_json()?)?;
-    Ok(())
+    Ok(catalog)
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut args = std::env::args_os().skip(1).peekable();
+    if ConfigArgs::export_catalog(&mut args, catalog)? {
+        return Ok(());
+    }
+    Err("Usage: banner-catalog --export-catalog PATH".into())
 }
 ```
 
-Run `cargo run --quiet` to write or replace `my-app.catalog.json` in the
-project directory. Only the compiled definition goes into the snapshot.
+Run the exporter in the project directory.
+
+```sh
+cargo run --quiet -- --export-catalog my-app.catalog.json
+```
+
+It creates `my-app.catalog.json` from the compiled defaults. If that file
+already exists, the command fails and leaves it unchanged.
 
 ## Explain an override
 
@@ -132,9 +152,16 @@ choices. They leave undescribed custom keys open. The CLI cannot run your
 [runtime app and widget decoders](../crates/myr/docs/recipes/configuration.md#expose-application-settings).
 
 To try a new default, empty `ui.myr` again and change `Activity` to `Events`
-in `app.myr`. The CLI still sees `Activity` until you rerun `cargo run --quiet`
-to rebuild and export. Repeat the `--app` command to confirm `Events` from
-`app.myr`. Re-export after changing the compiled screens, panes or descriptors too.
+in `app.myr`. The CLI still sees `Activity` in the old catalog. Rebuild and
+export to a new path, then check that the new catalog reports `Events` from
+`app.myr`.
+
+```sh
+cargo run --quiet -- --export-catalog events.catalog.json
+myr-config explain ui.myr --catalog events.catalog.json --app --setting /banner
+```
+
+Re-export after changing the compiled screens, panes or descriptors too.
 
 ## Connect an editor
 

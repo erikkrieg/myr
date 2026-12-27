@@ -1,5 +1,10 @@
+use super::catalog::Catalog;
 use std::{
+    error::Error,
     ffi::{OsStr, OsString},
+    fs::File,
+    io::Write,
+    iter::Peekable,
     path::PathBuf,
 };
 
@@ -36,6 +41,34 @@ impl ConfigArgs {
         Self { path }
     }
 
+    /// Handle a standalone `--export-catalog PATH` before parsing other arguments.
+    /// Pass `std::env::args_os().skip(1).peekable()` by mutable reference.
+    ///
+    /// If the first argument is different, returns `Ok(false)` without consuming
+    /// arguments or building the catalog. Otherwise, validates the arguments and
+    /// the app's [catalog](Catalog::to_json) before creating a new file. Paths
+    /// need not be UTF-8. Prefix a leading hyphen with `./` to distinguish it
+    /// from a flag. Existing files are never overwritten.
+    /// On `Ok(true)`, exit before starting the TUI.
+    pub fn export_catalog(
+        args: &mut Peekable<impl Iterator<Item = OsString>>,
+        build_catalog: impl FnOnce() -> Result<Catalog, Box<dyn Error>>,
+    ) -> Result<bool, Box<dyn Error>> {
+        if args.next_if(|arg| arg == "--export-catalog").is_none() {
+            return Ok(false);
+        }
+        let path = args
+            .next()
+            .filter(|path| !path.is_empty())
+            .ok_or("--export-catalog requires a path")?;
+        if path.as_encoded_bytes().starts_with(b"-") || args.next().is_some() {
+            return Err("Expected --export-catalog PATH alone".into());
+        }
+        let json = build_catalog()?.to_json()?;
+        File::create_new(path)?.write_all(json.as_bytes())?;
+        Ok(true)
+    }
+
     /// Handle `--config PATH` or `--no-config` in the caller's argument loop.
     /// The last flag wins. Return false without touching `rest` for any other
     /// argument. A missing path is an error. Paths need not be UTF-8.
@@ -58,6 +91,71 @@ impl ConfigArgs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn catalog() -> Result<Catalog, Box<dyn Error>> {
+        use crate::{focus::PaneId, layout, logs::LogPane};
+
+        let panes = layout::PaneCatalog::new(vec![LogPane::spec("logs", PaneId("logs"))])?;
+        let app = layout::parse("app.myr", "screen home [logs]")?.application(&panes)?;
+        Ok(app.tooling_catalog("Log viewer")?)
+    }
+
+    #[test]
+    fn ordinary_startup_leaves_arguments_and_catalog_alone() {
+        for input in [&[][..], &["--config", "my settings.myr"], &["--demo"]] {
+            let mut args = input.iter().map(OsString::from).peekable();
+            assert!(!ConfigArgs::export_catalog(&mut args, || panic!()).unwrap());
+            assert!(args.eq(input.iter().map(OsString::from)));
+        }
+    }
+
+    #[test]
+    fn export_requires_one_path_before_building_a_catalog() {
+        for input in [
+            &["--export-catalog"][..],
+            &["--export-catalog", ""],
+            &["--export-catalog", "--demo"],
+            &["--export-catalog", "catalog.json", "--no-config"],
+        ] {
+            let mut args = input.iter().map(OsString::from).peekable();
+            assert!(ConfigArgs::export_catalog(&mut args, || panic!()).is_err());
+        }
+    }
+
+    #[test]
+    fn export_validates_before_creating_and_never_replaces_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        #[cfg(target_os = "linux")]
+        let name = {
+            use std::os::unix::ffi::OsStrExt;
+            OsStr::from_bytes(b"app catalog\xff.json")
+        };
+        #[cfg(not(target_os = "linux"))]
+        let name = "app catalog.json";
+        let path = dir.path().join(name);
+        let args = || {
+            [
+                OsString::from("--export-catalog"),
+                path.as_os_str().to_owned(),
+            ]
+            .into_iter()
+            .peekable()
+        };
+        let mut invalid = catalog().unwrap();
+        invalid.application.clear();
+        assert!(ConfigArgs::export_catalog(&mut args(), || Ok(invalid)).is_err());
+        assert!(!path.exists());
+
+        assert!(ConfigArgs::export_catalog(&mut args(), catalog).unwrap());
+        assert_eq!(Catalog::read(&path).unwrap().application, "Log viewer");
+        std::fs::write(&path, "keep").unwrap();
+        let error = ConfigArgs::export_catalog(&mut args(), catalog).unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<std::io::Error>().unwrap().kind(),
+            std::io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "keep");
+    }
 
     #[test]
     fn user_layout_uses_the_first_available_config_directory() {

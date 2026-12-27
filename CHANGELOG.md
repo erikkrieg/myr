@@ -25,6 +25,9 @@ and roll back. The changes below apply to the development line.
 
 ### Configured applications
 
+- [`ConfigArgs::export_catalog`](docs/catalogs.md#export-from-your-app) lets apps
+  offer `--export-catalog PATH` without starting the TUI. The starter example
+  now requires a new destination and leaves existing files untouched.
 - [Select widgets](crates/myr/docs/recipes/input-routing.md#route-a-configured-screen)
   with `WidgetRef::direct` when messages already match the app or
   `WidgetRef::without_messages` when the widget emits none.

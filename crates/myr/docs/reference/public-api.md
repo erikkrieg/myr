@@ -59,6 +59,9 @@ host and setup closure so layout and focus are validated before navigation.
 - `ConfigArgs` selects the user layout path. Pass it to
   [`ConfigRuntime::watched`](../recipes/configuration.md#coordinate-the-config-lifecycle)
   to watch for edits and file creation. Passing `None` skips file access.
+- [`ConfigArgs::export_catalog`](../../../../docs/catalogs.md#export-from-your-app)
+  optionally handles `--export-catalog PATH` before startup. Return early on
+  `true` or continue parsing the original arguments on `false`.
 - [`AppSession::start`](../recipes/configuration.md#start-a-configured-screen)
   returns an `AppSession` and `ScreenSession` for the selected screen.
   `start_with_runtime` accepts a preloaded `ConfigRuntime`. Both take the
