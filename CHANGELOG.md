@@ -24,10 +24,25 @@ and roll back. The changes below apply to the development line.
   for keyboard and mouse types. `Application::input` receives widget input
   with key releases filtered out. Resize and terminal focus have separate
   callbacks. Existing `Application::event` overrides still receive raw events.
-- `myr::terminal::window_size()` exposes cell counts and reported pixel dimensions.
+- [`terminal::cell_size()`](crates/myr/docs/reference/interaction.md#terminal-input)
+  reports fractional pixel dimensions and the height-to-width ratio of one
+  cell. It returns `None` when the terminal omits a measurement.
+  `terminal::window_size()` still exposes the raw window dimensions.
 
 ### Configured applications
 
+- [`AppSession::switch_screen`](crates/myr/docs/recipes/configuration.md#start-a-configured-screen)
+  switches layouts without creating a history entry. A failed setup leaves
+  the active screen in place. Routers can now omit `ScreenCatalog::complete`
+  if they have no suggestions.
+- [`ScreenSetup::standard_with`](crates/myr/docs/recipes/input-routing.md#route-a-configured-screen)
+  keeps the standard bindings while adding counted motions or extra groups.
+  Use `Outcome::map` to translate just the messages from a child widget.
+- [`TableWidget::from_items`](crates/myr/docs/reference/tables.md#retain-table-interaction)
+  builds a searchable table. Access its selection with `rows()` and
+  `rows_mut()`. Use `replace_search_items` to keep the cells or `refresh`
+  to follow both ends of a selection as live readings change. Escape restores
+  the previous search in the latest sort order.
 - [Application errors](crates/myr/docs/recipes/input-routing.md#show-an-application-error)
   now use session storage by default. `AppSession::error_line` formats the
   message for a header or footer. Existing `set_error` overrides still work.
@@ -79,6 +94,11 @@ and roll back. The changes below apply to the development line.
 
 ### Migration notes
 
+- **Catalog exports.** `TableOptions::filter_sort_settings()` now describes
+  `filtering` and `sorting`. `TextSettings::layout_settings()` describes
+  `wrap`. Remove manual exports of these keys to avoid duplicate paths.
+  Register [custom settings](docs/catalogs.md#describe-application-settings)
+  on the corresponding contract with `with_catalog_settings`.
 - **Command metadata.** If you construct `Command`, `CommandName` or `Binding`
   with a struct literal, add `requires_exact_name: false` to keep fuzzy
   activation. The existing constructors supply this default.
