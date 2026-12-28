@@ -5,7 +5,7 @@ use crate::{
     input::TextInput,
     interaction::FilterSession,
     keys::Action,
-    picker::Picker,
+    picker::{Item, Picker},
     selection::{Motion, Rows},
     widget::{Event, Outcome, View},
 };
@@ -172,7 +172,7 @@ impl<Id: Ord + Clone> TableSession<Id> {
                 snapshot.set_visible(ids).expect("retained IDs stay unique");
             });
         }
-        self.install(table, picker);
+        self.install(Some(table), picker);
         Ok(())
     }
     fn prepare_rows(
@@ -181,14 +181,7 @@ impl<Id: Ord + Clone> TableSession<Id> {
         picker: &mut Picker<Id>,
         visible: Vec<Id>,
     ) -> Result<(), &'static str> {
-        if let Some(sort) = self.sort
-            && table
-                .sort_ranks
-                .get(sort.column)
-                .is_none_or(|ranks| ranks.is_none())
-        {
-            return Err("Retained sort is not available in the replacement table");
-        }
+        self.validate_sort(table)?;
         let mut rows = self.picker.rows.projected(visible)?;
         rows.retain_marks(|id| picker.item(id).is_some());
         if table.sorting_enabled() {
@@ -199,6 +192,17 @@ impl<Id: Ord + Clone> TableSession<Id> {
         }
         picker.query = self.picker.query.clone();
         picker.rows = rows;
+        Ok(())
+    }
+    fn validate_sort(&self, table: &Table<Id>) -> Result<(), &'static str> {
+        if let Some(sort) = self.sort
+            && table
+                .sort_ranks
+                .get(sort.column)
+                .is_none_or(Option::is_none)
+        {
+            return Err("Retained sort is not available in the replacement table");
+        }
         Ok(())
     }
     fn retain_cells(
@@ -251,9 +255,11 @@ impl<Id: Ord + Clone> TableSession<Id> {
         }
         Ok(())
     }
-    fn install(&mut self, table: Table<Id>, picker: Picker<Id>) {
-        self.sort = self.sort.or(table.default_sort());
-        self.table = table;
+    fn install(&mut self, replacement: Option<Table<Id>>, picker: Picker<Id>) {
+        if let Some(table) = replacement {
+            self.table = table;
+        }
+        self.sort = self.sort.or(self.table.default_sort());
         self.picker = picker;
     }
     /// Replace locally filtered items, preserving the query, cursor and cancel snapshot.
@@ -261,12 +267,14 @@ impl<Id: Ord + Clone> TableSession<Id> {
     pub fn replace_items(
         &mut self,
         table: Table<Id>,
-        items: Vec<crate::picker::Item<Id>>,
+        items: Vec<Item<Id>>,
     ) -> Result<(), &'static str> {
+        self.update_items(Some(table), items)
+    }
+    fn validate_index(&self, table: &Table<Id>, picker: &Picker<Id>) -> Result<(), &'static str> {
         if self.filtering != Filtering::Picker {
             return Err("Application filtering requires an explicit visible projection");
         }
-        let mut picker = Picker::indexed(items)?;
         if picker
             .items()
             .iter()
@@ -274,8 +282,18 @@ impl<Id: Ord + Clone> TableSession<Id> {
         {
             return Err("Picker rows must belong to the table");
         }
+        Ok(())
+    }
+    pub(super) fn update_items(
+        &mut self,
+        replacement: Option<Table<Id>>,
+        items: Vec<Item<Id>>,
+    ) -> Result<(), &'static str> {
+        let table = replacement.as_ref().unwrap_or(&self.table);
+        let mut picker = Picker::indexed(items)?;
+        self.validate_index(table, &picker)?;
         let visible = picker.matching_ids(self.picker.query.value());
-        self.prepare_rows(&table, &mut picker, visible)?;
+        self.prepare_rows(table, &mut picker, visible)?;
         if let Some(filter) = &mut self.filter {
             filter.update_snapshot(|query, rows| {
                 rows.retain_marks(|id| picker.item(id).is_some());
@@ -291,7 +309,28 @@ impl<Id: Ord + Clone> TableSession<Id> {
                 }
             });
         }
-        self.install(table, picker);
+        self.install(replacement, picker);
+        Ok(())
+    }
+    pub(super) fn refresh_cells(&mut self, table: Table<Id>) -> Result<(), &'static str> {
+        self.validate_index(&table, &self.picker)?;
+        self.validate_sort(&table)?;
+        let sort = self.sort.or(table.default_sort());
+        if table.sorting_enabled()
+            && let Some(choice) = sort
+            && (!self.table.sorting_enabled()
+                || self.sort.is_none()
+                || table.sort_ranks.get(choice.column) != self.table.sort_ranks.get(choice.column))
+        {
+            table.sort(&mut self.picker.rows, choice)?;
+            if let Some(filter) = &mut self.filter {
+                filter.update_snapshot(|_, rows| {
+                    table.sort(rows, choice).expect("Validated index and sort");
+                });
+            }
+        }
+        self.sort = sort;
+        self.table = table;
         Ok(())
     }
     pub(super) fn clear_selection(&mut self) {

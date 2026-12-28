@@ -92,10 +92,30 @@ row when an empty view receives data; hosts do not need to reset the cursor.
 
 ## Retain table interaction
 
-`TableWidget::new(session)` puts clickable filter and sort controls above
-the columns. Use `TableWidget::new(session).with_controls_on_bottom_border()`
-to move them to the bottom border. A borderless pane uses the last content
-row. While you edit a filter, the query editor replaces the controls.
+Use `TableWidget::from_items(table, items)?` for a locally searchable table.
+The items supply stable IDs and search text. Each ID needs a formatted row.
+Myr applies the initial sort and focuses the first visible row. Read the
+selection with `widget.rows().current()` or move it with
+`widget.rows_mut().select(&id)`.
+
+If you already have a picker or use application filtering, pass your prepared
+session to `TableWidget::new(session)`. Both constructors place clickable filter
+and sort controls above the columns. Use `.with_controls_on_bottom_border()`
+to move them to the bottom border. A borderless pane uses the last content row.
+While you edit a filter, the query editor replaces the controls.
+
+| When the data changes | Widget method |
+| --- | --- |
+| A setting hides some records or changes search terms | `replace_search_items(items)` keeps the formatted cells and sort ranks |
+| Both records and search terms change | `replace_items(table, items)` rebuilds the index and ends any visual range |
+| Readings change but searchable IDs and terms stay the same | `refresh(table, None)` reuses the index and updates the sort order |
+| A live feed gains or loses records | `refresh(table, Some(items))` rebuilds the index and follows a visual range by ID |
+
+Both forms of `refresh` keep a visual range while both endpoints remain visible.
+If an endpoint disappears, surviving explicit marks remain. Choosing a sort
+manually ends the range. All four updates keep the active query and update
+the results Escape restores. If validation fails the old data stays in place.
+These methods require local filtering. Use `TableSession::replace` for a host projection.
 
 Use `TableSession::new(table, picker)` for filtering, selection and sorting together.
 It implements `Widget`; forward dispatched actions, text keys and paste events, then

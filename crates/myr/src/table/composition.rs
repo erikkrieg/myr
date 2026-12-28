@@ -7,6 +7,7 @@ use crate::{
     keys::{Action, Binding, CommandScope, Dispatch, Key, Keymap, KeymapOptions, Keys},
     pane::{self, Placement},
     picker::{Item, Picker},
+    selection::Rows,
     theme::Role,
     widget::{Event, Outcome, View},
 };
@@ -261,6 +262,32 @@ pub struct TableWidget<Id: Ord> {
     empty: String,
 }
 impl<Id: Ord + Clone> TableWidget<Id> {
+    /// Builds a searchable table, applies its default sort and focuses the first row.
+    /// Items may cover a subset of the formatted rows. Use [`Self::new`] for a
+    /// preconfigured picker or application filtering.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for duplicate item IDs, missing cells or an invalid initial sort.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use myr::{picker::Item, table::{Column, Table, TableWidget}};
+    ///
+    /// let table = Table::new(
+    ///     vec![Column::text("City", |city: &&str| city.to_string().into()).unsortable()],
+    ///     vec![(1, "Oslo"), (2, "Lima")], None,
+    /// )?;
+    /// let items = vec![Item::new(1, "Oslo", "Norway"), Item::new(2, "Lima", "Peru")];
+    /// let mut cities = TableWidget::from_items(table, items)?;
+    /// cities.rows_mut().select(&2);
+    /// assert_eq!(cities.rows().current(), Some(&2));
+    /// # Ok::<(), &'static str>(())
+    /// ```
+    pub fn from_items(table: Table<Id>, items: Vec<Item<Id>>) -> Result<Self, &'static str> {
+        Ok(Self::new(TableSession::new(table, Picker::new(items)?)?))
+    }
     /// Takes ownership of the session and adds controls using `TableOptions::default`.
     pub fn new(session: TableSession<Id>) -> Self {
         Self {
@@ -275,6 +302,14 @@ impl<Id: Ord + Clone> TableWidget<Id> {
             sort_area: Rect::default(),
             empty: "No rows".into(),
         }
+    }
+    /// The visible IDs, cursor, marks and visual selection.
+    pub fn rows(&self) -> &Rows<Id> {
+        &self.session.picker.rows
+    }
+    /// Access the retained rows to move the cursor or change the selection.
+    pub fn rows_mut(&mut self) -> &mut Rows<Id> {
+        &mut self.session.picker.rows
     }
     /// Sets the message for an empty table with no query. Defaults to `No rows`.
     pub fn with_empty_message(mut self, text: impl Into<String>) -> Self {
@@ -315,6 +350,36 @@ impl<Id: Ord + Clone> TableWidget<Id> {
         items: Vec<Item<Id>>,
     ) -> Result<(), &'static str> {
         self.session.replace_items(table, items)?;
+        self.cancel_stale_sort();
+        Ok(())
+    }
+    /// Rebuilds only the search index. Keep the same formatted cells and ranks
+    /// when changing which rows are searchable or updating their search text.
+    /// The current query and the query restored by Escape both use the new items.
+    ///
+    /// Fails without changing the widget under the same conditions as [`Self::replace_items`].
+    pub fn replace_search_items(&mut self, items: Vec<Item<Id>>) -> Result<(), &'static str> {
+        self.session.update_items(None, items)
+    }
+    /// Refreshes live readings. Pass `None` to reuse the current search index if
+    /// IDs and search text are unchanged, or `Some(items)` to rebuild it.
+    /// A visual range follows its endpoints by ID while both remain visible.
+    /// If either disappears the range ends and surviving explicit marks remain.
+    ///
+    /// Fails without changing the widget under the same conditions as [`Self::replace_items`].
+    pub fn refresh(
+        &mut self,
+        table: Table<Id>,
+        items: Option<Vec<Item<Id>>>,
+    ) -> Result<(), &'static str> {
+        let endpoints = self.rows().visual_endpoints();
+        match items {
+            Some(items) => self.session.replace_items(table, items)?,
+            None => self.session.refresh_cells(table)?,
+        }
+        if let Some((anchor, cursor)) = endpoints {
+            self.rows_mut().restore_visual(&anchor, &cursor);
+        }
         self.cancel_stale_sort();
         Ok(())
     }

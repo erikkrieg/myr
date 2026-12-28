@@ -17,7 +17,10 @@ use myr::{
 use std::time::Instant;
 const PANE: PaneId = PaneId("devices");
 fn data(extra: bool) -> (Table<u8>, Vec<Item<u8>>) {
-    let mut records = vec![(1, ("Alpha", 2)), (2, ("Alpine", 100)), (3, ("Beta", 10))];
+    readings(extra, [2, 100, 10])
+}
+fn readings(extra: bool, [a, b, c]: [u32; 3]) -> (Table<u8>, Vec<Item<u8>>) {
+    let mut records = vec![(1, ("Alpha", a)), (2, ("Alpine", b)), (3, ("Beta", c))];
     if extra {
         records.push((4, ("Bravo", 20)));
     }
@@ -40,7 +43,100 @@ fn data(extra: bool) -> (Table<u8>, Vec<Item<u8>>) {
 }
 pub(super) fn widget() -> TableWidget<u8> {
     let (table, items) = data(false);
-    TableWidget::new(TableSession::new(table, Picker::new(items).unwrap()).unwrap())
+    TableWidget::from_items(table, items).unwrap()
+}
+#[test]
+fn from_items_validates_ids_and_selects_in_default_sort_order() {
+    let mut w = widget();
+    assert_eq!(w.rows().ids(), &[1, 3, 2]);
+    assert_eq!(w.rows().current(), Some(&1));
+    assert!(w.rows_mut().select(&3));
+    assert_eq!(w.session.picker.current().unwrap().id, 3);
+
+    let (table, mut items) = data(false);
+    items.remove(0);
+    let subset = TableWidget::from_items(table, items).unwrap();
+    assert_eq!(subset.rows().current(), Some(&3));
+    for invalid in [1, 4] {
+        let (table, mut items) = data(false);
+        items.push(Item::new(invalid, "Invalid", ""));
+        assert!(TableWidget::from_items(table, items).is_err());
+    }
+}
+#[test]
+fn a_new_search_index_reuses_the_cells_and_refreshes_both_queries_atomically() {
+    let (table, items) = data(true);
+    let mut w = TableWidget::from_items(table, items).unwrap();
+    w.rows_mut().select(&3);
+    w.rows_mut().mark(4);
+    w.session.begin_filter();
+    w.event(Event::Paste("Al".into()), Instant::now());
+    w.rows_mut().select(&2);
+    for invalid in [1, 5] {
+        let mut items = data(false).1;
+        items.push(Item::new(invalid, "Other", ""));
+        assert!(w.replace_search_items(items).is_err());
+        assert_eq!(w.rows().current(), Some(&2));
+        assert_eq!(w.rows().action_targets(), [4]);
+    }
+    w.replace_search_items(data(false).1).unwrap();
+    assert_eq!(w.rows().ids(), &[1, 2]);
+    assert_eq!(w.rows().current(), Some(&2));
+    assert!(w.rows().marked().is_empty());
+    w.session.cancel_filter();
+    assert_eq!(w.rows().ids(), &[1, 3, 2]);
+    assert_eq!(w.rows().current(), Some(&3));
+    assert!(w.rows().marked().is_empty());
+    w.replace_search_items(data(true).1).unwrap();
+    assert_eq!(w.rows().ids(), &[1, 3, 4, 2]);
+}
+#[test]
+fn live_updates_resort_the_filter_and_its_cancel_snapshot_without_reindexing() {
+    let mut w = widget();
+    let index = w.session.picker.items().as_ptr();
+    w.rows_mut().select(&3);
+    w.session.begin_filter();
+    w.event(Event::Paste("Al".into()), Instant::now());
+    w.refresh(readings(false, [3, 1, 2]).0, None).unwrap();
+    assert_eq!(w.session.picker.items().as_ptr(), index);
+    assert_eq!(w.rows().ids(), &[2, 1]);
+    w.session.cancel_filter();
+    assert_eq!(w.rows().ids(), &[2, 3, 1]);
+    assert_eq!(w.rows().current(), Some(&3));
+}
+#[test]
+fn live_ranges_follow_both_ids_until_an_endpoint_disappears_or_the_user_sorts() {
+    for removed in [1, 3] {
+        let mut w = widget();
+        w.rows_mut().begin_visual();
+        w.rows_mut().select(&3);
+        w.refresh(readings(false, [3, 2, 1]).0, None).unwrap();
+        assert_eq!(w.rows().current(), Some(&3));
+        assert_eq!(w.rows().action_targets(), [1, 2, 3]);
+        let (table, items) = data(true);
+        w.refresh(table, Some(items)).unwrap();
+        assert_eq!(w.rows().action_targets(), [1, 3]);
+        w.rows_mut().mark(4);
+        assert!(w.refresh(data(false).0, None).is_err());
+        assert_eq!(w.rows().action_targets(), [1, 3, 4]);
+        let (table, mut items) = data(true);
+        items.retain(|item| item.id != removed);
+        w.refresh(table, Some(items)).unwrap();
+        assert!(!w.rows().is_visual());
+        assert_eq!(w.rows().action_targets(), [4]);
+        w.rows_mut().begin_visual();
+        w.session.set_sort(w.session.sort.unwrap()).unwrap();
+        assert!(!w.rows().is_visual());
+    }
+}
+#[test]
+fn local_refresh_cannot_replace_an_application_projection() {
+    let mut w = widget();
+    w.session.filtering = myr::table::Filtering::Application;
+    let (table, items) = data(true);
+    assert!(w.refresh(table, None).is_err());
+    assert!(w.replace_search_items(items).is_err());
+    assert_eq!(w.rows().ids(), &[1, 3, 2]);
 }
 fn key(widget: &mut TableWidget<u8>, code: KeyCode) -> Outcome<u8> {
     widget.event(

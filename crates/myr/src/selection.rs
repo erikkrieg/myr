@@ -87,6 +87,16 @@ impl<Id: Ord + Clone> Rows<Id> {
         rows.marked = self.marked.clone();
         Ok(rows)
     }
+    pub(crate) fn visual_endpoints(&self) -> Option<(Id, Id)> {
+        Some((self.ids.get(self.anchor?)?.clone(), self.current()?.clone()))
+    }
+    pub(crate) fn restore_visual(&mut self, anchor: &Id, cursor: &Id) {
+        self.anchor = self
+            .indices
+            .get(anchor)
+            .copied()
+            .filter(|_| self.current() == Some(cursor));
+    }
     /// The last rendered body rows only; headers, padding, totals and scrollbars are excluded.
     pub fn row_at(&self, position: Position) -> Option<&Id> {
         self.rendered_rows
