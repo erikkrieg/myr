@@ -98,8 +98,9 @@ decides when a pane is available and what to do with a widget message.
 `terminal::ConfiguredApplication` uses those same borrows to implement
 `Application`. One `AppSession` keeps configuration, utilities and pane
 placement across visits. [`AppSession::start`](recipes/configuration.md#start-a-configured-screen)
-can create that session and the first `ScreenSession` together for an app
-without a router. The app supplies its header and footer content.
+creates that session and the first `ScreenSession` together.
+[`AppSession::start_with_router`](recipes/configuration.md#start-with-a-router)
+uses the current visit in the app's history. The app supplies its header and footer content.
 [`draw_screen`](concepts/widgets-and-panes.md#share-the-rendering-loop) fits the panes
 between them and shows resize guidance when needed. The app retains its
 screen state, history and data.

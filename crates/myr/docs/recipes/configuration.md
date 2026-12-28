@@ -13,6 +13,7 @@
 - [Route user-defined screens](#route-user-defined-screens)
 - [Coordinate the config lifecycle](#coordinate-the-config-lifecycle)
   - [Start a configured screen](#start-a-configured-screen)
+  - [Start with a router](#start-with-a-router)
   - [Reload a configured application](#reload-a-configured-application)
   - [Manage updates yourself](#manage-updates-yourself)
 - [Reload without losing a draft](#reload-without-losing-a-draft)
@@ -369,10 +370,33 @@ Without a path it uses embedded defaults and starts no watcher.
 For manual reloads, custom timing or explicit color, pass a runtime from
 `ConfigRuntime::load` to `AppSession::start_with_runtime`.
 
-With a router, choose the first route in your app. Use `ScreenSession::new`
-for the current visit and `AppSession::new` for the shared session. If you
-configure only the widgets in that visit, take the initial diagnostic with
-`runtime.take_error()` and apply your visit's settings directly.
+### Start with a router
+
+Choose the first [destination](../concepts/navigation.md#give-destinations-stable-identities)
+in your app. For example, a document path on the command line can take
+precedence over `runtime.configuration().start_screen()`. Pass the runtime
+and a reference to your router to `AppSession::start_with_router`.
+
+```rust,ignore
+use myr::{layout::ConfigRuntime, screen::Router, terminal::AppSession};
+
+let runtime = ConfigRuntime::watched(definition, config.path)?;
+let router = Router::new(first_route, &catalog)?;
+let (ui, screens) = AppSession::start_with_router(
+    runtime, &router, HELP, COMMANDS,
+    |_, screen, has_path| screen_setup(screen, has_path),
+)?;
+```
+
+This fragment reuses the setup function above. Use the closure's first
+argument if the route determines the actions or preferred pane. Myr uses
+the current visit, keeps Back and Forward history intact, and sends Help
+and Commands back to the pane that received focus.
+
+Keep `ui`, `screens` and `router` in your app. Use `apply_initial_config()`
+when the app owns all registered widgets. If each visit owns only its own
+widgets, configure them from `screens.screen` and use
+`ui.runtime.take_error()` to report any rejected overrides.
 
 ### Reload a configured application
 

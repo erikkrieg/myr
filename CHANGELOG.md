@@ -25,6 +25,9 @@ and roll back. The changes below apply to the development line.
 
 ### Configured applications
 
+- [`AppSession::start_with_router`](crates/myr/docs/recipes/configuration.md#start-with-a-router)
+  starts the UI on the current visit and preserves navigation history.
+  Help and Commands return to the initially focused pane.
 - [`ConfigArgs::export_catalog`](docs/catalogs.md#export-from-your-app) lets apps
   offer `--export-catalog PATH` without starting the TUI. The starter example
   now requires a new destination and leaves existing files untouched.

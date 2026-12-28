@@ -31,7 +31,8 @@ pub struct AppSession {
 
 impl AppSession {
     /// Use the configured theme and an explicit initial return target for Help and Commands.
-    /// For an app without a router, [`Self::start`] also creates the screen session.
+    /// [`Self::start`] and [`Self::start_with_router`] also create the screen
+    /// session and derive the return target from its focus.
     pub fn new(
         runtime: ConfigRuntime,
         help: PaneId,

@@ -50,7 +50,7 @@ impl ScreenCatalog for Catalog {
         vec![]
     }
 }
-fn configuration(details: bool) -> Configuration {
+fn definition(details: bool) -> ApplicationDefinition {
     let panes = PaneCatalog::new(
         ["body", "details"]
             .map(|name| PaneSpec {
@@ -75,8 +75,9 @@ fn configuration(details: bool) -> Configuration {
             .map(|name| ScreenSpec::new(name, LayoutSpec::new(GridSpec::rows(&[cells]))))
             .to_vec(),
     )
-    .resolve(&Overrides::default())
-    .unwrap()
+}
+fn configuration(details: bool) -> Configuration {
+    definition(details).resolve(&Overrides::default()).unwrap()
 }
 fn setup(_: &Location, _: &ResolvedScreen) -> Result<ScreenSetup, String> {
     Ok(ScreenSetup::new(
@@ -84,6 +85,120 @@ fn setup(_: &Location, _: &ResolvedScreen) -> Result<ScreenSetup, String> {
         Keymap::new(vec![])?,
     ))
 }
+
+#[cfg(feature = "layout-config")]
+mod startup {
+    use super::*;
+    use crate::terminal::AppSession;
+
+    const HELP: PaneId = PaneId("help");
+    const COMMANDS: PaneId = PaneId("commands");
+    const DETAILS: PaneId = PaneId("details");
+
+    #[test]
+    fn current_visit_wins_over_start_screen_and_keeps_its_state_and_focus() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ui.myr");
+        std::fs::write(&path, "app { startScreen: 'library' }").unwrap();
+        let runtime = ConfigRuntime::load(definition(true), Some(path), None, false).unwrap();
+        assert_eq!(
+            runtime.configuration().start_screen().unwrap().name(),
+            "library"
+        );
+        let mut router = Router::new(Location(0), &Catalog).unwrap();
+        router.visit(Location(1), &Catalog).unwrap();
+        router.current_mut().state = "unsaved".into();
+        let id = router.current_id();
+        router.visit(Location(1), &Catalog).unwrap();
+        assert!(router.back());
+
+        let (ui, mut screens) = AppSession::start_with_router(
+            runtime,
+            &router,
+            HELP,
+            COMMANDS,
+            |route, screen, has_path| {
+                assert_eq!(route, &Location(1));
+                assert_eq!(screen.name(), "reader");
+                assert!(has_path);
+                Ok(setup(route, screen)?.focus(DETAILS))
+            },
+        )
+        .unwrap();
+        assert_eq!(ui.utilities.origin(), DETAILS);
+        assert_eq!(screens.focus.context().pane, DETAILS);
+        assert!(router.can_go_back());
+        for (direction, expected) in [
+            (ScreenNavigation::Forward, PaneId("body")),
+            (ScreenNavigation::Back, DETAILS),
+        ] {
+            assert!(
+                screens
+                    .navigate(
+                        &mut router,
+                        direction,
+                        &Catalog,
+                        ui.runtime.configuration(),
+                        &ui.host,
+                        setup
+                    )
+                    .unwrap()
+            );
+            assert_eq!(screens.focus.context().pane, expected);
+        }
+        assert_eq!(router.current_id(), id);
+        assert_eq!(router.current().state, "unsaved");
+    }
+
+    #[test]
+    fn utilities_return_to_the_first_available_pane_when_the_preferred_one_is_missing() {
+        let runtime = ConfigRuntime::load(definition(false), None, None, false).unwrap();
+        let router = Router::new(Location(0), &Catalog).unwrap();
+        let (ui, screens) = AppSession::start_with_router(
+            runtime,
+            &router,
+            HELP,
+            COMMANDS,
+            |route, screen, has_path| {
+                assert!(!has_path);
+                Ok(setup(route, screen)?.focus(DETAILS))
+            },
+        )
+        .unwrap();
+        assert_eq!(screens.focus.context().pane, PaneId("body"));
+        assert_eq!(ui.utilities.origin(), PaneId("body"));
+    }
+
+    #[test]
+    fn startup_errors_identify_the_layout_or_missing_route() {
+        let router = Router::new(Location(1), &Catalog).unwrap();
+        let mut definition = definition(true);
+        let runtime = ConfigRuntime::load(definition.clone(), None, None, false).unwrap();
+        let source = runtime
+            .configuration()
+            .screen("reader")
+            .unwrap()
+            .layout_source()
+            .clone();
+        let failed = AppSession::start_with_router(runtime, &router, HELP, COMMANDS, |_, _, _| {
+            Err("Conflicting shortcuts".into())
+        });
+        assert_eq!(
+            failed.err().unwrap(),
+            Error::new(&source, "Conflicting shortcuts")
+        );
+
+        definition.screens.truncate(1);
+        let runtime = ConfigRuntime::load(definition, None, None, false).unwrap();
+        let missing = AppSession::start_with_router(runtime, &router, HELP, COMMANDS, |_, _, _| {
+            panic!("Resolve the route before setup")
+        });
+        let error = missing.err().unwrap();
+        assert_eq!(error.source.name, "reader");
+        assert!(error.message.contains("reader"));
+    }
+}
+
 #[test]
 fn refreshing_visits_checks_forward_history_before_changing_the_current_screen() {
     let mut router = Router::new(Location(0), &Catalog).unwrap();

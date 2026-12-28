@@ -67,6 +67,10 @@ host and setup closure so layout and focus are validated before navigation.
   `start_with_runtime` accepts a preloaded `ConfigRuntime`. Both take the
   same setup function as `reload_screen`. Call `Reloadable::apply_initial_config`
   once the app owns its widgets to apply settings and report startup diagnostics.
+- [`AppSession::start_with_router`](../recipes/configuration.md#start-with-a-router)
+  builds both sessions from a preloaded runtime and the router's current visit.
+  Its setup function receives the route, resolved screen and whether a
+  configuration path is set.
 - `ConfigRuntime::load` fails at startup if the embedded defaults are invalid.
   A bad override at startup reports an error and falls back to the defaults.
   Failed reloads leave the active configuration in place.

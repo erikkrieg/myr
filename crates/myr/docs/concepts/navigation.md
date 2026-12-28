@@ -145,6 +145,7 @@ callback that builds the actions and bindings for a route; optionally use
 
 | Call | Effect |
 | --- | --- |
+| [`AppSession::start_with_router`](../recipes/configuration.md#start-with-a-router) | Create the shared app session and initialize the current visit's UI together |
 | `ScreenSession::new` | Prepare UI state for the router's current visit |
 | `navigate` with `ScreenNavigation::{Goto, Back, Forward, Jump}` | Validate UI setup, navigate, then restore that visit's focus and mode |
 | `refresh` | Apply candidate settings to the current visit without adding history |
