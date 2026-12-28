@@ -85,6 +85,7 @@ impl Widget for Probe {
 
 #[derive(Default)]
 struct Widgets {
+    scope: WidgetScope,
     temporary: bool,
     list: Probe,
     preview: Probe,
@@ -92,6 +93,9 @@ struct Widgets {
 }
 impl PaneWidgets for Widgets {
     type Message = (PaneId, usize);
+    fn settings_scope(&self) -> WidgetScope {
+        self.scope
+    }
     fn select(&mut self, id: PaneId) -> WidgetRef<'_, Self::Message> {
         if self.temporary && id == LIST {
             return WidgetRef::new(configured::Temporary(false), move |enabled| {

@@ -265,6 +265,42 @@ fn startup_uses_the_override_once_and_keeps_the_visit_on_reload() {
 }
 
 #[test]
+fn shared_widgets_receive_settings_when_the_layout_omits_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ui.myr");
+    std::fs::write(&path, "app { startScreen: 'other' }").unwrap();
+    let (ui, state) = AppSession::start(App::definition(), Some(path), HELP, COMMANDS, |_, _| {
+        ScreenSetup::standard(ActionCatalog::default())
+    })
+    .unwrap();
+    let mut demo = Demo::from_sessions(
+        ui,
+        state,
+        Widgets {
+            scope: WidgetScope::Catalog,
+            ..Widgets::default()
+        },
+    );
+    demo.apply_initial_config().unwrap();
+    assert_eq!(demo.widgets.draft.configured, 1);
+    demo.apply_config(App::definition().resolve(&Default::default()).unwrap())
+        .unwrap();
+    assert_eq!(demo.state.screen.name(), "other");
+    assert_eq!(demo.widgets.draft.configured, 2);
+    for screen in ["home", "other"] {
+        demo.ui
+            .switch_screen(
+                &mut demo.state,
+                screen,
+                |_, _| ScreenSetup::standard(ActionCatalog::default()),
+                &mut demo.widgets,
+            )
+            .unwrap();
+    }
+    assert_eq!(demo.widgets.draft.configured, 4);
+}
+
+#[test]
 fn standalone_switch_replaces_the_float_and_keeps_input_policy() {
     let mut demo = Demo::new();
     demo.state.input.delegate_yank([LIST]);

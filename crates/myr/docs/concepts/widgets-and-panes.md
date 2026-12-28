@@ -495,10 +495,14 @@ Choose the appropriate scope when managing your own widgets.
 | `screen.screen_settings()` | This screen's fixed panes, all size variants and closed floats |
 | `screen.layout().select(size).panes()` | Fixed pane targets on the current grid |
 
-Configuration decoding still checks the entire catalog. Use
-`AppSession::configure_widgets` if a single selector owns that whole catalog.
-For a custom reload loop, check each widget on the screen before applying
-any settings.
+Configuration decoding checks the entire catalog. By default Myr configures
+only the widgets that belong to this screen. If one selector owns every
+widget and even omitted forms must retain current settings, override
+`PaneWidgets::settings_scope` to return `myr::layout::WidgetScope::Catalog`.
+Myr honors that choice at startup, on navigation and on reload.
+
+For a manual catalog-wide update use `AppSession::configure_widgets`.
+In a custom reload loop, check each widget before applying any settings.
 
 ```rust,ignore
 for (id, settings) in screen.screen_settings() {

@@ -17,6 +17,16 @@ use std::time::Instant;
 #[cfg(test)]
 mod tests;
 
+/// The widgets a selector can configure together.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WidgetScope {
+    /// The destination screen, including all responsive layouts and closed floats.
+    #[default]
+    Screen,
+    /// All registered panes, including widgets retained outside the active screen.
+    Catalog,
+}
+
 /// The application widgets on one screen. Myr selects its own pickers, Help
 /// and Commands separately. A widget may borrow the current visit's state.
 pub trait PaneWidgets {
@@ -27,6 +37,13 @@ pub trait PaneWidgets {
     /// For a view built here afresh, use [`WidgetRef::configure_on_select`] so
     /// discovery, input and drawing all see the same settings.
     fn select(&mut self, id: PaneId) -> WidgetRef<'_, Self::Message>;
+
+    /// Choose which widgets receive settings at startup, reload and navigation.
+    /// Return [`WidgetScope::Catalog`] if this selector owns shared widgets
+    /// that must stay configured even while omitted from the layout.
+    fn settings_scope(&self) -> WidgetScope {
+        WidgetScope::Screen
+    }
 
     /// Add app-specific titles, controls or footers before selecting the widget
     /// for drawing. Myr has already applied the configured title, border and focus.
@@ -44,6 +61,10 @@ impl<W: PaneWidgets + ?Sized> PaneWidgets for &mut W {
 
     fn select(&mut self, id: PaneId) -> WidgetRef<'_, Self::Message> {
         (**self).select(id)
+    }
+
+    fn settings_scope(&self) -> WidgetScope {
+        (**self).settings_scope()
     }
 
     fn decorate<'a>(&mut self, render: PaneRender, pane: Pane<'a>) -> Pane<'a> {

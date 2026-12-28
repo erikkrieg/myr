@@ -52,9 +52,10 @@ and roll back. The changes below apply to the development line.
 - [Routed apps](crates/myr/docs/recipes/configuration.md#start-with-a-router)
   can use `AppSession::navigate` and `open_visit` to check destination widgets
   before changing focus or history. Startup, standalone switches and screen
-  reloads now configure only the screen's grids and floats. Use
-  `ResolvedScreen::screen_settings` for those members or `registered_settings`
-  and `AppSession::configure_widgets` for the whole catalog.
+  reloads now configure the screen's grids and floats by default. To keep
+  shared widgets configured when omitted, return `WidgetScope::Catalog` from
+  `PaneWidgets::settings_scope`. Use `ResolvedScreen::screen_settings` for
+  screen members or `registered_settings` for the whole catalog.
 
 - [`AppSession::switch_screen`](crates/myr/docs/recipes/configuration.md#start-a-configured-screen)
   switches layouts without creating a history entry. A failed setup leaves

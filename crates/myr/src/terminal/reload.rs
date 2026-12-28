@@ -3,7 +3,7 @@ use crate::focus::PaneId;
 use crate::interaction::UtilityPanes;
 use crate::layout::{
     self, ConfigSession, Configuration, PaneSettings, PaneWidgets, ResolvedScreen, ScreenSession,
-    ScreenSetup,
+    ScreenSetup, WidgetScope,
 };
 use std::{io, time::Instant};
 
@@ -19,16 +19,19 @@ impl<'a> VisitWidgets<'a> {
         Self { utilities, screen }
     }
 
-    /// Check all widgets on this screen before applying any settings.
-    /// Include responsive variants and closed floats. Myr supplies its own
-    /// utility widgets. Return the same widget type for both passes.
+    /// Validate the selector's [scope](PaneWidgets::settings_scope) before
+    /// applying any settings. Myr supplies its own utility widgets.
+    /// Return the same widget type for both passes.
     pub fn configure(self, widgets: impl PaneWidgets) -> Result<(), layout::Error> {
-        configure_widgets(
-            self.utilities,
-            self.screen,
-            self.screen.screen_settings(),
-            widgets,
-        )
+        let Self { utilities, screen } = self;
+        match widgets.settings_scope() {
+            WidgetScope::Screen => {
+                configure_widgets(utilities, screen, screen.screen_settings(), widgets)
+            }
+            WidgetScope::Catalog => {
+                configure_widgets(utilities, screen, screen.registered_settings(), widgets)
+            }
+        }
     }
 }
 
@@ -60,8 +63,8 @@ fn configure_widgets<'a>(
 
 impl AppSession {
     /// Validate the settings of every registered pane before applying any.
-    /// Use this explicit catalog-wide path for widgets shared across screens.
-    /// Normal startup, navigation and reload use only the screen's members.
+    /// This explicitly configures the entire catalog. For automatic startup,
+    /// navigation and reload, choose [`PaneWidgets::settings_scope`] instead.
     /// Use the same selector as for input. A selector must return a consistent
     /// widget type across both passes. Myr supplies its own utility panes.
     pub fn configure_widgets(
