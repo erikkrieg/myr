@@ -1216,6 +1216,9 @@ impl Application for Playground {
     fn capture_mouse(&self) -> bool {
         self.mouse
     }
+    fn focus_reporting(&self) -> bool {
+        self.mouse
+    }
     fn tick(&mut self, now: Instant) -> bool {
         if let Some((pane, id)) = self.row_activation.take_due(now)
             && self.context().pane == pane

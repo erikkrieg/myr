@@ -81,9 +81,22 @@ Import `WidgetEvent`, `KeyCode`, `KeyModifiers` and mouse types from
 | Resize | `resized` receives a `myr::render::Size` in cells. Myr requests a redraw. |
 | Focus gained or lost | `terminal_focus_changed` receives `true` or `false` respectively. Return `true` to redraw. |
 
-The runner requests focus reports with `MouseTracking::Drag` and
-`MouseTracking::Motion`. Terminal support varies. For layout, use
-`frame.area()` during drawing. For pixel graphics, `terminal::window_size()`
+Terminal focus tells an app when the user switches away from its tab or
+window, if the terminal supports it. Moving between panes inside the app
+doesn't trigger these callbacks.
+
+| Trait | Request focus reports | Handle a change |
+| --- | --- | --- |
+| `Application` | `focus_reporting` | `terminal_focus_changed` |
+| `ConfiguredApplication` | `report_terminal_focus` | `on_terminal_focus` |
+
+Return `true` from the request method to receive focus changes with any
+mouse mode, including `Disabled`. For example, a reader can pause animation
+when its tab loses focus and keep the default click and wheel controls.
+By default, only `Drag` and `Motion` request focus reports so Myr can cancel
+pointer capture on focus loss. Return `false` to opt out.
+
+For layout, use `frame.area()` during drawing. For pixel graphics, `terminal::window_size()`
 returns columns, rows and a pixel width and height. Use a fallback when
 the query fails or the terminal reports zero dimensions.
 
@@ -342,12 +355,13 @@ to send. The dispatcher routes those events and the widget interprets them.
 | --- | --- |
 | `Disabled` | No mouse events by default |
 | `Buttons` | Button press/release and wheel events |
-| `Drag` | `Buttons` plus motion with a button held and terminal focus changes |
+| `Drag` | `Buttons` plus motion with a button held |
 | `Motion` | `Drag` plus movement with no button held, needed for hover |
 
 `Application::capture_mouse() -> true` selects `Buttons` unless
-`mouse_tracking` is overridden. Terminal cleanup disables reporting on normal,
-signal and panic exits; suspend/resume restores the selected mode.
+`mouse_tracking` is overridden. Myr requests mouse and [terminal focus](#terminal-input)
+reports on startup and again after a suspended command returns. Cleanup
+disables both on normal, signal and panic exits.
 
 With no captured gesture or widget overlay, `InputDispatcher::event` checks
 the active focus scope. The following table assumes Normal mode.

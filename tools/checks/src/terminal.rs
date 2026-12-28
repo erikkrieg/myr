@@ -90,6 +90,7 @@ fi
 pub enum Mouse {
     Disabled,
     Click,
+    ClickWithFocus,
     Drag,
     Editor,
 }
@@ -360,6 +361,7 @@ impl Session {
             let enabled = match mouse {
                 Mouse::Disabled | Mouse::Editor => false,
                 Mouse::Click => matches!(mode, 1000 | 1006),
+                Mouse::ClickWithFocus => matches!(mode, 1000 | 1004 | 1006),
                 Mouse::Drag => matches!(mode, 1002 | 1004 | 1006),
             };
             let start = raw.rfind(&format!("\x1b[?{mode}h"));

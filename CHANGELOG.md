@@ -7,6 +7,9 @@ and roll back. The changes below apply to the development line.
 
 ### Terminal input
 
+- Request [terminal focus changes](crates/myr/docs/reference/interaction.md#terminal-input)
+  independently of mouse tracking with `ConfiguredApplication::report_terminal_focus`
+  or `Application::focus_reporting`. Existing defaults are unchanged.
 - [Text views](crates/myr/docs/reference/interaction.md#search-a-text-view)
   now search with `/` and `?` and jump with `n` and `N`. In searchable text
   panes, `F1` requests Help.

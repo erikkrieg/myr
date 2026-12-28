@@ -335,10 +335,17 @@ pub trait ConfiguredApplication: Sized {
         MouseTracking::Buttons
     }
 
+    /// Request [`Self::on_terminal_focus`] reports with any mouse mode.
+    /// Defaults to true for drag and hover tracking. Return `true` to keep
+    /// the default click and wheel controls while observing tab changes.
+    fn report_terminal_focus(&self) -> bool {
+        self.tracking().default_focus_reporting()
+    }
+
     /// React to a terminal resize after the session size changes.
     fn on_resize(&mut self, _size: Size) {}
 
-    /// React to terminal focus reports and return whether to redraw.
+    /// React to [`Self::report_terminal_focus`] events and return whether to redraw.
     fn on_terminal_focus(&mut self, _focused: bool) -> bool {
         false
     }
@@ -471,6 +478,10 @@ impl<A: ConfiguredApplication> Application for A {
 
     fn mouse_tracking(&self) -> MouseTracking {
         self.tracking()
+    }
+
+    fn focus_reporting(&self) -> bool {
+        self.report_terminal_focus()
     }
 
     fn pointer_cancelled(&mut self, pane: PaneId, button: MouseButton) -> bool {

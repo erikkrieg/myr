@@ -638,6 +638,7 @@ fn runner_uses_session_theme_size_and_mode_aware_quit() {
     let mut demo = Demo::new();
     assert_eq!(demo.theme(), demo.ui.runtime.session().theme());
     assert_eq!(demo.mouse_tracking(), terminal::MouseTracking::Buttons);
+    assert!(!demo.focus_reporting());
     terminal::dispatch(&mut demo, TerminalEvent::Resize(80, 24));
     assert_eq!(demo.configuration().unwrap().terminal, Size::new(80, 24));
 

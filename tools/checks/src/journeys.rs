@@ -101,7 +101,7 @@ fn docs(examples: &Path, output: Option<&Path>) -> Result<()> {
     ui.wait("Contextual help")?;
     ui.wait("/ Filter:")?;
     capture::save(&ui, output, "help")?;
-    ui.quit("\x03", Mouse::Click)?;
+    ui.quit("\x03", Mouse::ClickWithFocus)?;
     starter(&examples.join("starter"), output)
 }
 
@@ -191,7 +191,13 @@ pub fn demos(bin: &Path) -> Result<()> {
             "201 · 87 ms",
             Mouse::Click,
         ),
-        ("playground", "500 visible", " j ", "2 marked", Mouse::Click),
+        (
+            "playground",
+            "500 visible",
+            " j ",
+            "2 marked",
+            Mouse::ClickWithFocus,
+        ),
         (
             "layout",
             "Layout playground / Overview",

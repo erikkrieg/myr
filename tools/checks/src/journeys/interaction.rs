@@ -30,7 +30,13 @@ pub(super) fn pointer() -> Result<()> {
     ui.send(start)?;
     ui.step("s", "cancels 3")?;
     let raw = String::from_utf8_lossy(&ui.raw);
-    ensure!(raw.contains("POINTER_SUSPEND") && raw.matches("\x1b[?1002h").count() == 2);
+    ensure!(raw.contains("POINTER_SUSPEND"));
+    for mode in [1002, 1004] {
+        ensure!(
+            raw.matches(&format!("\x1b[?{mode}h")).count() == 2,
+            "terminal mode {mode} did not resume"
+        );
+    }
     ui.send("\x1b[<2;3;3M")?;
     ui.step("\x1b[<34;71;4M", "moves 2 releases 1 cancels 3")?;
     ui.step("\x1b[<2;71;4m", "moves 2 releases 2 cancels 3")?;

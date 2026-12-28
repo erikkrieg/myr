@@ -49,7 +49,7 @@ pub(super) fn run(binary: &Path, output: Option<&Path>) -> Result<()> {
             if width == 80 {
                 Mouse::Disabled
             } else {
-                Mouse::Click
+                Mouse::ClickWithFocus
             },
         )?;
         let mut ui = Session::start(command(binary).args(["--rows", "24"]), width, 34)?;
@@ -66,7 +66,7 @@ pub(super) fn run(binary: &Path, output: Option<&Path>) -> Result<()> {
         ui.send("\x1b")?;
         ui.step(":wq\r", "Start is after end")?;
         ui.send("\x1b")?;
-        ui.quit("\x03", Mouse::Click)?;
+        ui.quit("\x03", Mouse::ClickWithFocus)?;
     }
     let mut ui = Session::start(command(binary).args(["--rows", "10000"]), 120, 34)?;
     ui.wait("10000 visible")?;
@@ -80,6 +80,16 @@ pub(super) fn run(binary: &Path, output: Option<&Path>) -> Result<()> {
         !ui.text().contains("Birch field guide")
     })?;
     ui.step("gg", "Birch field guide")?;
+    ui.click("Cedar patterns")?;
+    ui.send("\x1b[O")?;
+    ui.wait("Row 3/10000")?;
+    // Let the 200 ms row activation deadline pass while the terminal lacks focus.
+    ui.drain(Duration::from_millis(350))?;
+    ensure!(
+        ui.text().contains("Row 3/10000"),
+        "focus loss opened a pending row"
+    );
+    ui.send("\x1b[I")?;
     ui.click("Birch field guide")?;
     ui.wait("UI playground / Screen Mode / Birch field guide")?;
     ui.step("h", "10000 visible")?;
@@ -90,7 +100,7 @@ pub(super) fn run(binary: &Path, output: Option<&Path>) -> Result<()> {
     ui.step("?", "Contextual help")?;
     ui.send("\x1b")?;
     ui.absent("Contextual help")?;
-    ui.quit("q", Mouse::Click)
+    ui.quit("q", Mouse::ClickWithFocus)
 }
 
 pub(super) fn driver() -> Result<()> {

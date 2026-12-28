@@ -9,7 +9,7 @@ use crossterm::{
         self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
         EnableFocusChange,
     },
-    execute,
+    execute, queue,
     style::Print,
     terminal::{
         EndSynchronizedUpdate, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode,
@@ -65,6 +65,12 @@ pub enum MouseTracking {
     Motion,
 }
 
+impl MouseTracking {
+    fn default_focus_reporting(self) -> bool {
+        matches!(self, Self::Drag | Self::Motion)
+    }
+}
+
 /// A successful synchronized frame, measured by [`run`] through the output flush.
 /// These times describe application work and terminal I/O. The terminal may
 /// composite the frame later or combine it with a subsequent update.
@@ -117,7 +123,7 @@ pub trait Application {
     /// The default event handler requests a redraw even without this hook.
     fn resized(&mut self, _size: Size) {}
     /// Handle terminal focus reports when available. Return `true` to redraw.
-    /// [`MouseTracking::Drag`] and [`MouseTracking::Motion`] enable these reports.
+    /// Use [`Self::focus_reporting`] to request these reports.
     fn terminal_focus_changed(&mut self, _focused: bool) -> bool {
         false
     }
@@ -188,6 +194,14 @@ pub trait Application {
         } else {
             MouseTracking::Disabled
         }
+    }
+    /// Request terminal focus changes independently of mouse input. The default
+    /// enables reports for [`MouseTracking::Drag`] and [`MouseTracking::Motion`]
+    /// so losing focus can cancel pointer capture. Override with `true` to
+    /// receive [`Self::terminal_focus_changed`] even with mouse input disabled.
+    /// The runner checks this on entry and after a suspended command returns.
+    fn focus_reporting(&self) -> bool {
+        self.mouse_tracking().default_focus_reporting()
     }
     /// Forward `widget::Event::PointerCancelled(button)` to this retained widget.
     /// Required when a configured app uses widgets that opt into pointer capture.
@@ -332,7 +346,7 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
             .signals
             .push(signal_hook::flag::register(signal, flag)?);
     }
-    enter(app.mouse_tracking())?;
+    enter(app)?;
     #[cfg(feature = "kitty")]
     let writer = if session.graphics_available && app.background_output() {
         let output = output::Output::start(io::stdout())?;
@@ -389,7 +403,7 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
             if terminate.load(Ordering::Relaxed) {
                 break;
             }
-            enter(app.mouse_tracking())?;
+            enter(app)?;
             terminal.clear()?;
             if is_editor {
                 app.editor_finished(result);
@@ -627,18 +641,24 @@ fn cancel_pointer(app: &mut impl Application, invalid_only: bool) -> bool {
     false
 }
 
-fn mouse_reporting(writer: &mut impl io::Write, mouse: MouseTracking) -> io::Result<()> {
+fn input_reporting(
+    writer: &mut impl io::Write,
+    mouse: MouseTracking,
+    focus: bool,
+) -> io::Result<()> {
     match mouse {
-        MouseTracking::Disabled => Ok(()),
-        MouseTracking::Buttons => execute!(writer, Print("\x1b[?1000h\x1b[?1006h")),
-        MouseTracking::Drag => execute!(writer, Print("\x1b[?1002h\x1b[?1006h"), EnableFocusChange),
-        MouseTracking::Motion => {
-            execute!(writer, Print("\x1b[?1003h\x1b[?1006h"), EnableFocusChange)
-        }
+        MouseTracking::Disabled => (),
+        MouseTracking::Buttons => queue!(writer, Print("\x1b[?1000h\x1b[?1006h"))?,
+        MouseTracking::Drag => queue!(writer, Print("\x1b[?1002h\x1b[?1006h"))?,
+        MouseTracking::Motion => queue!(writer, Print("\x1b[?1003h\x1b[?1006h"))?,
     }
+    if focus {
+        queue!(writer, EnableFocusChange)?;
+    }
+    writer.flush()
 }
 
-fn enter(mouse: MouseTracking) -> io::Result<()> {
+fn enter(app: &impl Application) -> io::Result<()> {
     ACTIVE.store(true, Ordering::Relaxed);
     // Alternate-scroll key synthesis would turn touchpad movements into navigation.
     execute!(
@@ -651,7 +671,11 @@ fn enter(mouse: MouseTracking) -> io::Result<()> {
         EnableBracketedPaste,
         Hide
     )?;
-    mouse_reporting(&mut io::stdout(), mouse)?;
+    input_reporting(
+        &mut io::stdout(),
+        app.mouse_tracking(),
+        app.focus_reporting(),
+    )?;
     enable_raw_mode()
 }
 
@@ -691,17 +715,34 @@ mod mouse_tests {
     }
 
     #[test]
-    fn reporting_modes_request_only_the_expected_events_and_restore_all_modes() {
-        for (mode, expected) in [
-            (MouseTracking::Disabled, ""),
-            (MouseTracking::Buttons, "\x1b[?1000h\x1b[?1006h"),
-            (MouseTracking::Drag, "\x1b[?1002h\x1b[?1006h\x1b[?1004h"),
-            (MouseTracking::Motion, "\x1b[?1003h\x1b[?1006h\x1b[?1004h"),
-        ] {
-            let mut bytes = Vec::new();
-            mouse_reporting(&mut bytes, mode).unwrap();
-            assert_eq!(bytes, expected.as_bytes());
+    fn focus_reporting_is_independent_of_mouse_mode_and_preserves_defaults() {
+        struct App(MouseTracking);
+        impl Application for App {
+            fn draw(&mut self, _: &mut Frame) {}
+            fn finished(&self) -> bool {
+                false
+            }
+            fn mouse_tracking(&self) -> MouseTracking {
+                self.0
+            }
         }
+        for (mode, mouse, default_focus) in [
+            (MouseTracking::Disabled, "", false),
+            (MouseTracking::Buttons, "\x1b[?1000h\x1b[?1006h", false),
+            (MouseTracking::Drag, "\x1b[?1002h\x1b[?1006h", true),
+            (MouseTracking::Motion, "\x1b[?1003h\x1b[?1006h", true),
+        ] {
+            assert_eq!(App(mode).focus_reporting(), default_focus);
+            for (focus, report) in [(false, ""), (true, "\x1b[?1004h")] {
+                let mut bytes = Vec::new();
+                input_reporting(&mut bytes, mode, focus).unwrap();
+                assert_eq!(bytes, format!("{mouse}{report}").as_bytes());
+            }
+        }
+    }
+
+    #[test]
+    fn cleanup_disables_all_mouse_and_focus_reports() {
         let mut bytes = Vec::new();
         execute!(&mut bytes, DisableMouseCapture, DisableFocusChange).unwrap();
         let output = String::from_utf8(bytes).unwrap();
