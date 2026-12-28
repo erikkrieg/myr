@@ -13,7 +13,6 @@ struct Demo {
     message: Option<(PaneId, usize)>,
     action: Option<(Action, usize)>,
     invocation: Option<(Action, String)>,
-    error: Option<String>,
 }
 
 fn demo_keys() -> Keymap {
@@ -57,7 +56,6 @@ impl Demo {
             message: None,
             action: None,
             invocation: None,
-            error: None,
         }
     }
 }
@@ -81,10 +79,6 @@ impl ConfiguredApplication for Demo {
 
     fn message(&mut self, message: Self::Message) {
         self.message = Some(message);
-    }
-
-    fn set_error(&mut self, error: Option<String>) {
-        self.error = error;
     }
 
     fn on_action(&mut self, action: Action, count: usize) -> bool {
@@ -121,9 +115,9 @@ fn startup_uses_the_override_once_and_keeps_the_visit_on_reload() {
     assert_eq!(ui.utilities.origin(), PREVIEW);
     assert_eq!(state.focus.context().pane, PREVIEW);
     let mut demo = Demo::from_sessions(ui, state, Widgets::default());
-    demo.error = Some("Content unavailable".into());
+    demo.set_error(Some("Content unavailable".into()));
     demo.apply_initial_config().unwrap();
-    assert_eq!(demo.error.as_deref(), Some("Content unavailable"));
+    assert_eq!(demo.ui.error().as_deref(), Some("Content unavailable"));
     let next = parse("change.myr", "app { startScreen: 'home' }").unwrap();
     demo.apply_config(App::definition().resolve(&next.overrides).unwrap())
         .unwrap();
@@ -171,15 +165,16 @@ fn startup_reports_a_bad_override_once_after_configuring_closed_panes() {
     assert!(!ui.runtime.request_reload());
     let mut demo = Demo::from_sessions(ui, state, Widgets::default());
     demo.apply_initial_config().unwrap();
-    let error = demo.error.take().unwrap();
+    let error = demo.ui.error().unwrap();
     assert!(
         error.contains("invalid.myr") && error.contains("missing"),
         "{error}"
     );
     assert_eq!(demo.widgets.list.configured, 1);
     assert_eq!(demo.widgets.draft.configured, 1);
+    demo.set_error(None);
     assert!(!demo.poll_config());
-    assert!(demo.error.is_none());
+    assert!(demo.ui.error().is_none());
 }
 
 #[test]
@@ -289,7 +284,7 @@ fn configured_drawing_handles_utility_floats_and_screen_mode() {
     let text = surface.text();
     assert!(text.contains("Contextual help"));
     assert!(text.contains("Enter focused pane"));
-    assert_eq!(demo.error, None);
+    assert_eq!(demo.ui.error(), None);
 }
 
 #[test]
@@ -349,6 +344,37 @@ fn shared_hints_distinguish_text_search_screen_controls_and_custom_ids() {
     for mode in [Mode::Normal, Mode::Insert, Mode::Visual] {
         assert_eq!(resolve(LIST, Kind::Rows, mode), None);
     }
+}
+
+#[test]
+fn the_session_error_can_replace_footer_hints_until_cleared() {
+    use crate::theme::Role;
+
+    let mut demo = Demo::new();
+    let mut surface = Surface::new(100, 10);
+    let draw = |demo: &mut Demo, surface: &mut Surface| {
+        surface.draw(|frame| {
+            demo.draw_screen(frame, &[], |app, _, _, _| {
+                app.ui
+                    .error_line(Some("NORMAL"))
+                    .unwrap_or_else(|| "Hints".into())
+            });
+        });
+        surface.text()
+    };
+    assert!(draw(&mut demo, &mut surface).ends_with("Hints"));
+    demo.editor_notice("Draft retained");
+    assert!(draw(&mut demo, &mut surface).ends_with("NORMAL · Draft retained"));
+    assert_eq!(
+        demo.ui.error_line(None),
+        Some(demo.theme().line("Draft retained", Role::Negative))
+    );
+    demo.focus_pane(PREVIEW);
+    assert_eq!(demo.ui.error().as_deref(), Some("Draft retained"));
+    demo.set_error(Some("Save failed".into()));
+    assert!(draw(&mut demo, &mut surface).ends_with("NORMAL · Save failed"));
+    demo.set_error(None);
+    assert!(draw(&mut demo, &mut surface).ends_with("Hints"));
 }
 
 #[test]
@@ -490,7 +516,7 @@ fn automatic_drawing_uses_the_selector_and_preserves_retained_settings() {
     }
     assert_eq!(demo.widgets.list.configured, 1);
     assert_eq!(demo.widgets.preview.configured, 3);
-    assert_eq!(demo.error, None);
+    assert_eq!(demo.ui.error(), None);
 }
 
 fn mismatched_preview() -> crate::layout::ApplicationDefinition {
@@ -512,7 +538,7 @@ fn a_view_settings_error_does_not_prevent_the_active_float_from_drawing() {
         let panes = demo.controls().prepare(frame.area());
         demo.draw_widgets(frame, panes);
     });
-    assert!(demo.error.unwrap().contains("different Rust type"));
+    assert!(demo.ui.error().unwrap().contains("different Rust type"));
     assert!(demo.widgets.preview.view.is_none());
     assert!(demo.widgets.draft.view.unwrap().focused);
 }
@@ -537,7 +563,7 @@ fn automatic_drawing_handles_both_app_and_framework_floats() {
         }
         demo.focus_pane(LIST);
     }
-    assert_eq!(demo.error, None);
+    assert_eq!(demo.ui.error(), None);
 }
 
 #[test]
@@ -695,9 +721,9 @@ fn click_palette_and_framework_actions_share_one_dispatcher() {
     demo.input(Event::Key(KeyCode::Enter.into()));
     assert_eq!(demo.invocation, Some((OPEN, "folder with spaces".into())));
     assert_eq!(demo.controls().active(), LIST);
-    assert!(demo.error.is_none());
+    assert!(demo.ui.error().is_none());
     assert!(demo.action(Action::Custom("editPaneConfig"), 1));
-    assert!(demo.error.is_some());
+    assert!(demo.ui.error().is_some());
 }
 
 #[test]
@@ -725,7 +751,7 @@ fn editing_defers_publication_but_reports_config_errors_immediately() {
     std::fs::write(&path, "screen home [missing]").unwrap();
     demo.ui.runtime = ConfigRuntime::load(App::definition(), Some(path), None, true).unwrap();
     assert!(demo.poll_config());
-    assert!(demo.error.as_ref().unwrap().contains("invalid.myr"));
+    assert!(demo.ui.error().unwrap().contains("invalid.myr"));
 
     demo.ui.runtime = ConfigRuntime::load(App::definition(), None, None, true).unwrap();
     demo.ui.runtime.navigation_command("escapeEnter").unwrap();
@@ -739,7 +765,7 @@ fn editing_defers_publication_but_reports_config_errors_immediately() {
     demo.widgets.list.text = false;
     demo.state.focus.set_mode(Mode::Normal);
     assert!(demo.poll_config());
-    assert!(demo.error.is_none());
+    assert!(demo.ui.error().is_none());
     assert_eq!(
         demo.ui.runtime.configuration().app().navigation_keys.value,
         NavigationKeys::EscapeEnter
@@ -779,21 +805,24 @@ fn rejected_widget_settings_preserve_capture_and_published_state() {
     assert_eq!(demo.widgets.list.configured, 1);
 }
 
-struct Guarded(Demo);
+struct Guarded {
+    demo: Demo,
+    diagnostic: Option<String>,
+}
 
 impl ConfiguredApplication for Guarded {
     type Message = (PaneId, usize);
 
     fn session(&self) -> &AppSession {
-        &self.0.ui
+        &self.demo.ui
     }
 
     fn controls(&mut self) -> PaneControls<'_, impl PaneWidgets<Message = Self::Message>> {
-        self.0.controls()
+        self.demo.controls()
     }
 
     fn render(&mut self, frame: &mut Frame) {
-        self.0.render(frame);
+        self.demo.render(frame);
     }
 
     fn message(&mut self, _: Self::Message) {
@@ -801,7 +830,7 @@ impl ConfiguredApplication for Guarded {
     }
 
     fn set_error(&mut self, error: Option<String>) {
-        self.0.error = error;
+        self.diagnostic = error;
     }
 
     fn on_quit(&mut self) {
@@ -809,34 +838,38 @@ impl ConfiguredApplication for Guarded {
     }
 
     fn focus_pane(&mut self, id: PaneId) {
-        if self.0.error.is_none() {
+        if self.diagnostic.is_none() {
             return;
         }
-        self.0.state.screen = self
-            .0
+        self.demo.state.screen = self
+            .demo
             .ui
             .runtime
             .configuration()
             .screen("other")
             .unwrap()
             .clone();
-        self.0.focus_pane(id);
+        self.demo.focus_pane(id);
     }
 }
 
 #[test]
 fn rejected_and_redirected_presses_stop_even_when_the_new_screen_reuses_the_pane_id() {
-    let mut app = Guarded(Demo::new());
+    let mut app = Guarded {
+        demo: Demo::new(),
+        diagnostic: None,
+    };
     assert!(app.input(press(74, MouseButton::Left)));
     assert_eq!(app.controls().active(), LIST);
     assert!(app.input(Event::Key(KeyCode::Char('q').into())));
     assert!(!app.finished());
-    assert_eq!(app.0.error.as_deref(), Some("Save first"));
+    assert_eq!(app.diagnostic.as_deref(), Some("Save first"));
+    assert!(app.session().error_line(None).is_none());
     assert!(app.input(press(74, MouseButton::Left)));
-    assert_eq!(app.0.state.screen.name(), "other");
+    assert_eq!(app.demo.state.screen.name(), "other");
     assert_eq!(app.controls().active(), PREVIEW);
-    assert!(app.0.widgets.list.presses.is_empty());
-    assert!(app.0.widgets.preview.presses.is_empty());
+    assert!(app.demo.widgets.list.presses.is_empty());
+    assert!(app.demo.widgets.preview.presses.is_empty());
     app.session().finish();
     assert!(app.finished());
 }

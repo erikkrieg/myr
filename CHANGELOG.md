@@ -28,6 +28,9 @@ and roll back. The changes below apply to the development line.
 
 ### Configured applications
 
+- [Application errors](crates/myr/docs/recipes/input-routing.md#show-an-application-error)
+  now use session storage by default. `AppSession::error_line` formats the
+  message for a header or footer. Existing `set_error` overrides still work.
 - [`AppSession::start_with_router`](crates/myr/docs/recipes/configuration.md#start-with-a-router)
   starts the UI on the current visit and preserves navigation history.
   Help and Commands return to the initially focused pane.

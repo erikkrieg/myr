@@ -96,8 +96,9 @@ floating focus scope; presentation changes do not create models or history visit
 current screen and its widgets for drawing, focus, Help and command routing. The app
 decides when a pane is available and what to do with a widget message.
 `terminal::ConfiguredApplication` uses those same borrows to implement
-`Application`. One `AppSession` keeps configuration, utilities and pane
-placement across visits. [`AppSession::start`](recipes/configuration.md#start-a-configured-screen)
+`Application`. One `AppSession` keeps configuration, utilities, pane placement
+and the latest [application error](recipes/input-routing.md#show-an-application-error)
+across visits. [`AppSession::start`](recipes/configuration.md#start-a-configured-screen)
 creates that session and the first `ScreenSession` together.
 [`AppSession::start_with_router`](recipes/configuration.md#start-with-a-router)
 uses the current visit in the app's history. The app supplies its header and footer content.

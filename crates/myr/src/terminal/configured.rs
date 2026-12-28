@@ -12,9 +12,14 @@ use crate::{
     },
     pane::{PaneFrame, PaneHost, PaneRender},
     render::{Frame, Line, Size},
-    theme::Theme,
+    theme::{Role, Theme},
 };
-use std::{cell::Cell, io, process::ExitStatus, time::Instant};
+use std::{
+    cell::{Cell, RefCell},
+    io,
+    process::ExitStatus,
+    time::Instant,
+};
 
 /// State shared across screens of a [`ConfiguredApplication`]. Keep one for the
 /// lifetime of the application, even when replacing a screen or changing routes.
@@ -27,6 +32,7 @@ pub struct AppSession {
     pub utilities: UtilityPanes,
     terminal: Cell<Size>,
     finished: Cell<bool>,
+    error: RefCell<Option<String>>,
 }
 
 impl AppSession {
@@ -46,12 +52,33 @@ impl AppSession {
             utilities,
             terminal: Cell::default(),
             finished: Cell::default(),
+            error: RefCell::default(),
         })
     }
 
     /// Current terminal size, updated before drawing and on resize.
     pub fn size(&self) -> Size {
         self.terminal.get()
+    }
+
+    /// Copy the current application error for a custom header or other display.
+    /// Reading the message leaves it available across redraws and screen changes.
+    /// Use [`ConfiguredApplication::set_error`] with `None` to clear it.
+    pub fn error(&self) -> Option<String> {
+        self.error.borrow().clone()
+    }
+
+    /// Format the current error in the active theme's [`Role::Negative`] style.
+    /// Pass a mode label for `NORMAL · message` or `None` for just the message.
+    /// When there is no error, return `None` so the caller can show its usual hints.
+    pub fn error_line(&self, mode: Option<&str>) -> Option<Line<'static>> {
+        let error = self.error.borrow();
+        let message = error.as_ref()?;
+        let text = match mode {
+            Some(mode) => format!("{mode} · {message}"),
+            None => message.clone(),
+        };
+        Some(self.runtime.session().theme().line(text, Role::Negative))
     }
 
     /// Return the usual shortcuts for screen navigation, prompts and built-in panes.
@@ -150,8 +177,16 @@ pub trait ConfiguredApplication: Sized {
     /// Apply a content widget's intent.
     fn message(&mut self, message: Self::Message);
 
-    /// Show a routing or editor error. A successful configuration edit clears it.
-    fn set_error(&mut self, error: Option<String>);
+    /// Replace the session's error or clear it with `None`. Routing, drawing,
+    /// configuration and editor failures use this hook. Override it to route
+    /// errors to your own diagnostics instead of [`AppSession::error`].
+    ///
+    /// Display [`AppSession::error_line`] wherever appropriate. Successful
+    /// configuration edits and reloads clear the message. To dismiss it on
+    /// the next handled input, call `self.set_error(None)` in [`Self::input_handled`].
+    fn set_error(&mut self, error: Option<String>) {
+        self.session().error.replace(error);
+    }
 
     /// Refresh Help and Commands and return the same catalog for hints.
     /// A binding error is reported through [`Self::set_error`] and leaves the
@@ -182,6 +217,9 @@ pub trait ConfiguredApplication: Sized {
     /// fn draw(app: &mut impl ConfiguredApplication, frame: &mut Frame) {
     ///     let header = [app.theme().line("Library", Role::Strong)];
     ///     app.draw_screen(frame, &header, |app, context, actions, width| {
+    ///         if let Some(line) = app.session().error_line(None) {
+    ///             return line;
+    ///         }
     ///         let local = [(Action::Accept, "open"), hints::FILTER, hints::HELP];
     ///         let row = app.session().standard_hints(context).unwrap_or(&local);
     ///         actions.hint_line(app.theme(), width, context.pane.0, row)

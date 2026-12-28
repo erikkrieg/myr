@@ -342,7 +342,7 @@ while let Some(arg) = args.next() {
 let (ui, screens) = AppSession::start(
     definition, config.path, HELP, COMMANDS, screen_setup,
 )?;
-let mut app = App { ui, screens, widgets, error: None };
+let mut app = App { ui, screens, widgets };
 app.apply_initial_config()?;
 terminal::run(&mut app)?;
 ```
@@ -359,7 +359,9 @@ Call `apply_initial_config()` once before the first draw. Myr uses your
 `controls()` selector to validate every widget before applying settings,
 including closed floats. If the user file is invalid, the app starts with
 the embedded defaults and receives the diagnostic through `config_result`.
-Its default implementation calls `set_error`.
+Its default implementation stores the message in `AppSession`. You can
+[show the error](input-routing.md#show-an-application-error) in your header
+or footer.
 
 `ConfigArgs` looks for `notes/ui.myr` under `$XDG_CONFIG_HOME` or
 `$HOME/.config`. The last `--config PATH` or `--no-config` wins. File paths

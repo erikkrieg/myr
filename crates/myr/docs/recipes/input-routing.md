@@ -12,6 +12,7 @@ can handle quitting for you.
 - [Set up once](#set-up-once)
 - [Route a configured screen](#route-a-configured-screen)
   - [Use the configured defaults](#use-the-configured-defaults)
+  - [Show an application error](#show-an-application-error)
   - [Route events yourself](#route-events-yourself)
 - [Dispatch to the retained widget](#dispatch-to-the-retained-widget)
 - [Use the same bindings for help](#use-the-same-bindings-for-help)
@@ -107,6 +108,9 @@ impl ConfiguredApplication for App {
         let header = [self.theme().line("Tasks", Role::Strong)];
         self.draw_screen(frame, &header, |app, context, actions, width| {
             let mode = app.screens.input.mode_label(context);
+            if let Some(line) = app.ui.error_line(Some(mode)) {
+                return line;
+            }
             let local = [(Action::Accept, "open"), hints::FILTER, hints::HELP];
             let row = app.ui.standard_hints(context).unwrap_or(&local);
             actions.hint_line(app.theme(), width, mode, row)
@@ -115,10 +119,6 @@ impl ConfiguredApplication for App {
 
     fn message(&mut self, message: Message) {
         self.apply(message);
-    }
-
-    fn set_error(&mut self, error: Option<String>) {
-        self.error = error;
     }
 
     fn on_quit(&mut self) {
@@ -185,6 +185,27 @@ For [visit history](../concepts/navigation.md#coordinate-configured-screens), re
 `self.ui.visit(&mut self.screens, "Directory", widgets)` from `controls`.
 Here `screens` is a `ScreenSession` and `widgets` can borrow the current visit.
 Keep the owning visit alive until any external editor returns.
+
+### Show an application error
+
+The footer above shows the latest error in place of shortcuts. Call
+`self.set_error(Some("Draft retained".into()))` to report a problem and
+`self.set_error(None)` to restore the hints. A new message replaces the old
+one. Reading it, redrawing or changing panes leaves it in place.
+
+- Use `self.ui.error_line(Some(mode))` for `NORMAL · Draft retained`.
+- Use `self.ui.error_line(None)` for just the message. Both forms use
+  `Role::Negative` from the current theme.
+- Use `self.ui.error()` to get a copy of the message for a custom header.
+
+Myr calls `set_error` for routing, drawing and configuration editor failures.
+The default [reload handler](configuration.md#reload-a-configured-application)
+reports rejected changes and clears the message on success. For a transient
+message, clear it in `input_handled` before the next intent runs.
+
+Override `ConfiguredApplication::set_error` to send messages to a diagnostics
+pane instead. The override replaces session storage. Keep field validation
+and per-pane load errors beside the content they describe.
 
 ### Route events yourself
 
