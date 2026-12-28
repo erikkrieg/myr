@@ -61,7 +61,7 @@ impl FormSession {
     /// assert_eq!(session.focus.context().pane, title);
     /// session.form.set_value(title, "Outline")?;
     /// session.focus.focus(save);
-    /// assert_eq!(session.action(Action::Accept, 1), Outcome::Message(Action::Custom("submit")));
+    /// assert_eq!(session.action(Action::Accept, 1), Outcome::Message(myr::form::SUBMIT));
     /// assert!(session.is_dirty());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
@@ -116,7 +116,7 @@ impl FormSession {
             bindings.push(
                 Binding::new(
                     vec![Key::char(hotkey)],
-                    Action::Custom("submit"),
+                    crate::form::SUBMIT,
                     "Review and save",
                 )
                 .pane(target.id)
@@ -304,7 +304,7 @@ impl FormSession {
     }
     fn field_activation(&mut self, intent: Action) -> crate::widget::Outcome<Action> {
         match intent {
-            Action::Custom("submit") => self.action(intent, 1),
+            crate::form::SUBMIT => self.action(intent, 1),
             _ => crate::widget::Outcome::Message(intent),
         }
     }
@@ -316,16 +316,16 @@ impl FormSession {
         }
         if matches!(
             action,
-            Action::Save | Action::SaveClose | Action::Custom("submit")
+            Action::Save | Action::SaveClose | crate::form::SUBMIT
         ) && self.submission_readiness().is_err()
         {
             return Outcome::Handled;
         }
-        if action == Action::Custom("editForm") && self.editor.settings.editor_enabled {
+        if action == crate::form::EDIT && self.editor.settings.editor_enabled {
             self.edit();
             return Outcome::Handled;
         }
-        if action == Action::Custom("discardFormEdit") && self.editor.has_draft() {
+        if action == crate::form::DISCARD_EDIT && self.editor.has_draft() {
             self.editor.discard();
             return Outcome::Handled;
         }
@@ -364,15 +364,15 @@ impl FormSession {
             return Outcome::Handled;
         }
         match action {
-            Action::Custom("clearFormField") if self.form.can_clear(context.pane) => {
+            crate::form::CLEAR_FIELD if self.form.can_clear(context.pane) => {
                 let _ = self.form.set_value(context.pane, "");
             }
-            Action::Custom("resetFormField") => {
+            crate::form::RESET_FIELD => {
                 self.form.reset_field(context.pane);
             }
             Action::Accept | Action::Insert => {
                 if context.pane == self.submit {
-                    return self.action(Action::Custom("submit"), 1);
+                    return self.action(crate::form::SUBMIT, 1);
                 }
                 if action == Action::Accept
                     && let Some((intent, _)) = self.form.activation(context.pane)
@@ -407,7 +407,7 @@ impl FormSession {
                     crate::Widget::commands(self),
                 )));
             }
-            Action::Save | Action::SaveClose | Action::Custom("submit") => {
+            Action::Save | Action::SaveClose | crate::form::SUBMIT => {
                 return Outcome::Message(action);
             }
             _ => return Outcome::Ignored,
@@ -462,7 +462,7 @@ impl FormSession {
                         self.focus.set_mode(Mode::Insert);
                     }
                     if target == self.submit {
-                        return self.action(Action::Custom("submit"), 1).message();
+                        return self.action(crate::form::SUBMIT, 1).message();
                     }
                 }
             }
@@ -575,14 +575,10 @@ impl crate::Widget for FormSession {
             .collect();
         if self.editor.settings.editor_enabled && self.mode() == Mode::Normal {
             bindings.push(
-                Binding::new(
-                    vec![Key::char('e')],
-                    Action::Custom("editForm"),
-                    "Edit form as JSON",
-                )
-                .command("edit")
-                .pane(pane)
-                .command_scope(CommandScope::Pane),
+                Binding::new(vec![Key::char('e')], crate::form::EDIT, "Edit form as JSON")
+                    .command("edit")
+                    .pane(pane)
+                    .command_scope(CommandScope::Pane),
             );
         }
         bindings
@@ -594,20 +590,20 @@ impl crate::Widget for FormSession {
                 commands.push(crate::commands::Command::new(
                     "clear",
                     "Clear this field",
-                    Action::Custom("clearFormField"),
+                    crate::form::CLEAR_FIELD,
                 ));
             }
             commands.push(crate::commands::Command::new(
                 "resetField",
                 "Restore this field's opening value",
-                Action::Custom("resetFormField"),
+                crate::form::RESET_FIELD,
             ));
         }
         if self.editor.settings.editor_enabled {
             commands.push(crate::commands::Command::new(
                 "edit",
                 "Edit form as JSON",
-                Action::Custom("editForm"),
+                crate::form::EDIT,
             ));
         }
         if self.editor.has_draft() {
@@ -615,7 +611,7 @@ impl crate::Widget for FormSession {
                 crate::commands::Command::new(
                     "discardEdit",
                     "Discard editor draft",
-                    Action::Custom("discardFormEdit"),
+                    crate::form::DISCARD_EDIT,
                 )
                 .require_exact_name(),
             );
@@ -687,10 +683,7 @@ mod tests {
         assert_eq!(session.form.value(kind), Some("a"));
         key(&mut session, KeyCode::Char('j'));
         assert_eq!(session.focus.context().pane, save);
-        assert_eq!(
-            key(&mut session, KeyCode::Enter),
-            Some(Action::Custom("submit"))
-        );
+        assert_eq!(key(&mut session, KeyCode::Enter), Some(crate::form::SUBMIT));
         assert!(session.form.is_dirty());
         key(&mut session, KeyCode::Char(':'));
         assert_eq!(session.mode(), Mode::Command);

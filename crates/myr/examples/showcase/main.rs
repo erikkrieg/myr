@@ -413,7 +413,7 @@ impl Application for App {
     fn action(&mut self, action: Action, _: usize) -> bool {
         match action {
             Action::Commands => self.commands(),
-            Action::Save | Action::SaveClose | Action::Custom("submit") => self.save(),
+            Action::Save | Action::SaveClose | myr::form::SUBMIT => self.save(),
             Action::QUIT => self.quit = true,
             Action::FocusPane(id) => {
                 self.access.open(

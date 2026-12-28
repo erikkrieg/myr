@@ -10,7 +10,19 @@ pub use select::{SelectInput, SelectOption};
 pub use session::FormSession;
 pub use submission::{Submission, SubmissionError, SubmissionMode};
 
-/// Default form commands emit intent; hosts validate, persist and close after success.
+/// Request submission using the form's submit button or shortcut.
+/// The host validates and persists the draft.
+pub const SUBMIT: Action = Action::Custom("submit");
+/// Edit the form's fields as JSON in an external editor.
+pub const EDIT: Action = Action::Custom("editForm");
+/// Discard the retained external editor draft.
+pub const DISCARD_EDIT: Action = Action::Custom("discardFormEdit");
+/// Clear the focused field when its contract allows it.
+pub const CLEAR_FIELD: Action = Action::Custom("clearFormField");
+/// Restore the focused field's initial value.
+pub const RESET_FIELD: Action = Action::Custom("resetFormField");
+
+/// Default form commands ask the host to validate, persist and close after success.
 pub fn commands() -> [crate::commands::Command; 2] {
     [
         crate::commands::Command::new("w", "Save changes", Action::Save),

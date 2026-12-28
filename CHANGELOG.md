@@ -7,6 +7,9 @@ and roll back. The changes below apply to the development line.
 
 ### Terminal input
 
+- [Form actions](crates/myr/docs/reference/public-api.md#state-and-validation)
+  have public constants such as `form::SUBMIT`. Existing action values and
+  command names stay the same.
 - Mark [temporary views](crates/myr/docs/recipes/input-routing.md) with
   `WidgetRef::configure_on_select()` to use the same settings for discovery,
   input and drawing. `configure_on_draw()` remains available as an alias.

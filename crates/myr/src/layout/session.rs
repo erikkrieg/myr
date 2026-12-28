@@ -308,7 +308,7 @@ impl ConfigSession {
     ///         let result = self.session.input(&mut self.input, &mut self.panes, &mut self.focus)
     ///             .event(event, Instant::now(), |_| form)
     ///             .expect("valid form bindings");
-    ///         self.done = matches!(result, InputResult::Message(Action::Custom("submit")));
+    ///         self.done = matches!(result, InputResult::Message(myr::form::SUBMIT));
     ///         !matches!(result, InputResult::Ignored)
     ///     }
     ///     fn finished(&self) -> bool { self.done }

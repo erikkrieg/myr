@@ -17,7 +17,7 @@ impl PeriodPicker {
     fn form_outcome(&self, result: WidgetOutcome<Action>) -> WidgetOutcome<Outcome> {
         match result {
             WidgetOutcome::Message(Action::Save) => Self::widget_outcome(self.apply(false)),
-            WidgetOutcome::Message(Action::SaveClose | Action::Custom("submit")) => {
+            WidgetOutcome::Message(Action::SaveClose | crate::form::SUBMIT) => {
                 Self::widget_outcome(self.apply(true))
             }
             WidgetOutcome::Handled => WidgetOutcome::Handled,
@@ -131,7 +131,7 @@ impl Widget for PeriodPicker {
             );
         }
         for binding in &mut bindings {
-            if binding.action == Action::Custom("submit")
+            if binding.action == crate::form::SUBMIT
                 || (binding.action == Action::Accept
                     && self.form.focus.context().pane == EXPRESSION
                     && self.mode() == Mode::Insert)

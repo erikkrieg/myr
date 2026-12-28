@@ -170,10 +170,7 @@ impl Program for App {
 
     fn update(&mut self, event: Event, now: Instant) -> Option<Action> {
         let action = self.form.event(event, now).message()?;
-        if matches!(
-            action,
-            Action::Custom("submit") | Action::Save | Action::SaveClose
-        ) {
+        if matches!(action, myr::form::SUBMIT | Action::Save | Action::SaveClose) {
             self.saved = format!(
                 "Saved: {} · {}",
                 self.form.form.value(NAME).unwrap(),

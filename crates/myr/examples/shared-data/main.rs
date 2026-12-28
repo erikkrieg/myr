@@ -334,7 +334,7 @@ impl Application for App {
             }
             let draft = self.router.current_mut().state.draft.as_mut().unwrap();
             if draft.pending.is_none()
-                && let Some(action @ (Action::Save | Action::SaveClose | Action::Custom("submit"))) =
+                && let Some(action @ (Action::Save | Action::SaveClose | myr::form::SUBMIT)) =
                     draft.form.key(key, Instant::now())
             {
                 self.save(action == Action::SaveClose);

@@ -44,8 +44,11 @@ host and setup closure so layout and focus are validated before navigation.
 
 ## State and validation
 
-- `FormSession::new` takes the submit button's ID and shortcut. The host
-  validates and saves the draft, then marks it saved only after success.
+- `FormSession::new` takes the submit button's ID and shortcut. Handle
+  `form::SUBMIT` alongside `Action::Save` and `Action::SaveClose`. Validate
+  and save the draft, then mark it saved only after success. Use
+  `form::EDIT`, `form::DISCARD_EDIT`, `form::CLEAR_FIELD` and
+  `form::RESET_FIELD` for the other built-in form actions.
 - `TableSession::new` requires matching picker and cell IDs. Initial focus
   goes to the first row after sorting. Use `replace_items` or `replace` to
   refresh the data and retain state.

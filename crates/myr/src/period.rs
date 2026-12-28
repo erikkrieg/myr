@@ -223,7 +223,7 @@ impl PeriodPicker {
         self.update(&expression, &preset);
         match action {
             Some(Action::Save) => self.apply(false),
-            Some(Action::SaveClose | Action::Custom("submit")) => self.apply(true),
+            Some(Action::SaveClose | crate::form::SUBMIT) => self.apply(true),
             _ => Outcome::Pending,
         }
     }
@@ -264,7 +264,7 @@ impl PeriodPicker {
         self.update(&expression, &preset);
         match action {
             Some(Action::Save) => self.apply(false),
-            Some(Action::SaveClose | Action::Custom("submit")) => self.apply(true),
+            Some(Action::SaveClose | crate::form::SUBMIT) => self.apply(true),
             _ => Outcome::Pending,
         }
     }
@@ -340,13 +340,13 @@ impl PeriodPicker {
                         | Action::FocusPrevious
                         | Action::NextField
                         | Action::PreviousField
-                        | Action::Custom("submit")
+                        | crate::form::SUBMIT
                 )
             })
             .cloned()
             .collect();
         for binding in &mut bindings {
-            if binding.action == Action::Custom("submit") {
+            if binding.action == crate::form::SUBMIT {
                 binding.label = "Apply period".into();
             } else if binding.action == Action::Commands {
                 binding.label = "Form commands: w save, wq save and close".into();
