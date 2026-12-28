@@ -104,7 +104,9 @@ creates that session and the first `ScreenSession` together.
 An app without history can use [`AppSession::switch_screen`](recipes/configuration.md#start-a-configured-screen)
 to change layouts while keeping the same runtime and input policies.
 [`AppSession::start_with_router`](recipes/configuration.md#start-with-a-router)
-uses the current visit in the app's history. The app supplies its header and footer content.
+uses the current visit in the app's history. `AppSession::navigate` prepares
+the destination's widgets before the router commits a change. The app supplies
+its header and footer content.
 [`draw_screen`](concepts/widgets-and-panes.md#share-the-rendering-loop) fits the panes
 between them and shows resize guidance when needed. The app retains its
 screen state, history and data.

@@ -485,17 +485,28 @@ own the app's data. Configuration reaches the underlying widget's typed
 `#[derive(Widget)]` wrappers. A mismatched settings registration returns a
 source-located error before calling that method.
 
-For a live configuration change, check every selected widget before applying
-settings. `ResolvedScreen::panes()` includes omitted panes, so their retained
-widgets receive settings too:
+For [configured applications](../recipes/configuration.md#start-a-configured-screen),
+Myr checks every widget on the destination screen before configuring any of them.
+Choose the appropriate scope when managing your own widgets.
+
+| Settings or targets | Scope |
+| --- | --- |
+| `screen.registered_settings()` or `screen.panes()` | All registered panes, including panes on other screens |
+| `screen.screen_settings()` | This screen's fixed panes, all size variants and closed floats |
+| `screen.layout().select(size).panes()` | Fixed pane targets on the current grid |
+
+Configuration decoding still checks the entire catalog. Use
+`AppSession::configure_widgets` if a single selector owns that whole catalog.
+For a custom reload loop, check each widget on the screen before applying
+any settings.
 
 ```rust,ignore
-for (id, settings) in screen.panes() {
+for (id, settings) in screen.screen_settings() {
     if !ConfigSession::owns_pane(id) {
         settings.widget.validate(&widgets.select(id, &model))?;
     }
 }
-for (id, settings) in screen.panes() {
+for (id, settings) in screen.screen_settings() {
     if !ConfigSession::owns_pane(id) {
         settings.widget.configure(&mut widgets.select(id, &model))?;
     }

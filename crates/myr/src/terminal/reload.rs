@@ -1,47 +1,66 @@
 use super::{AppSession, Application, ConfiguredApplication};
+use crate::focus::PaneId;
 use crate::interaction::UtilityPanes;
 use crate::layout::{
-    self, ConfigSession, Configuration, PaneWidgets, ResolvedScreen, ScreenSession, ScreenSetup,
+    self, ConfigSession, Configuration, PaneSettings, PaneWidgets, ResolvedScreen, ScreenSession,
+    ScreenSetup,
 };
 
-fn configure_widgets(
+/// The destination's widget settings, available before history changes.
+/// Use [`Self::configure`] with the same selector as for drawing and input.
+pub struct VisitWidgets<'a> {
+    utilities: &'a mut UtilityPanes,
+    screen: &'a ResolvedScreen,
+}
+
+impl<'a> VisitWidgets<'a> {
+    pub(super) fn new(utilities: &'a mut UtilityPanes, screen: &'a ResolvedScreen) -> Self {
+        Self { utilities, screen }
+    }
+
+    /// Check all widgets on this screen before applying any settings.
+    /// Include responsive variants and closed floats. Myr supplies its own
+    /// utility widgets. Return the same widget type for both passes.
+    pub fn configure(self, widgets: impl PaneWidgets) -> Result<(), layout::Error> {
+        configure_widgets(
+            self.utilities,
+            self.screen,
+            self.screen.screen_settings(),
+            widgets,
+        )
+    }
+}
+
+fn configure_widgets<'a>(
     utilities: &mut UtilityPanes,
-    screen: &ResolvedScreen,
+    screen: &'a ResolvedScreen,
+    settings: impl Iterator<Item = (PaneId, &'a PaneSettings)> + Clone,
     mut widgets: impl PaneWidgets,
 ) -> Result<(), layout::Error> {
-    let panes = || {
-        screen
-            .panes()
-            .filter(|(id, _)| !ConfigSession::owns_pane(*id))
-    };
-    for (id, pane) in panes() {
+    let panes = settings.filter(|(id, _)| !ConfigSession::owns_pane(*id));
+    for (id, pane) in panes.clone() {
         if let Some(widget) = utilities.widget(id) {
-            pane.widget
-                .validate(&widget)
-                .map_err(|error| screen.widget_error(id, error))?;
+            pane.widget.validate(&widget)
         } else {
-            pane.widget
-                .validate(&widgets.select(id))
-                .map_err(|error| screen.widget_error(id, error))?;
+            pane.widget.validate(&widgets.select(id))
         }
+        .map_err(|error| screen.widget_error(id, error))?;
     }
-    for (id, pane) in panes() {
+    for (id, pane) in panes {
         if let Some(mut widget) = utilities.widget(id) {
-            pane.widget
-                .configure(&mut widget)
-                .map_err(|error| screen.widget_error(id, error))?;
+            pane.widget.configure(&mut widget)
         } else {
-            pane.widget
-                .configure(&mut widgets.select(id))
-                .map_err(|error| screen.widget_error(id, error))?;
+            pane.widget.configure(&mut widgets.select(id))
         }
+        .map_err(|error| screen.widget_error(id, error))?;
     }
     Ok(())
 }
 
 impl AppSession {
     /// Validate the settings of every registered pane before applying any.
-    /// This includes closed floats and panes omitted from the active grid.
+    /// Use this explicit catalog-wide path for widgets shared across screens.
+    /// Normal startup, navigation and reload use only the screen's members.
     /// Use the same selector as for input. A selector must return a consistent
     /// widget type across both passes. Myr supplies its own utility panes.
     pub fn configure_widgets(
@@ -49,7 +68,12 @@ impl AppSession {
         screen: &ResolvedScreen,
         widgets: impl PaneWidgets,
     ) -> Result<(), layout::Error> {
-        configure_widgets(&mut self.utilities, screen, widgets)
+        configure_widgets(
+            &mut self.utilities,
+            screen,
+            screen.registered_settings(),
+            widgets,
+        )
     }
 
     /// Switch a standalone session to a named screen in the active configuration.
@@ -58,7 +82,7 @@ impl AppSession {
     ///
     /// A missing screen, setup or widget error, active pointer capture, outstanding
     /// editor request or routed session leaves the current screen and float intact.
-    /// Use [`ScreenSession::navigate`] for a session with history.
+    /// Use [`Self::navigate`] for a session with history.
     pub fn switch_screen(
         &mut self,
         state: &mut ScreenSession,
@@ -74,7 +98,7 @@ impl AppSession {
         state.switch_screen(
             screen,
             || setup(screen, self.runtime.path().is_some()),
-            || configure_widgets(&mut self.utilities, screen, widgets),
+            || VisitWidgets::new(&mut self.utilities, screen).configure(widgets),
         )?;
         let initial = state.focus.context().pane;
         self.host = Default::default();
@@ -99,7 +123,7 @@ impl AppSession {
         state.refresh_screen(
             candidate,
             |screen| setup(screen, has_path),
-            |screen| self.configure_widgets(screen, widgets),
+            |screen| VisitWidgets::new(&mut self.utilities, screen).configure(widgets),
         )
     }
 }
@@ -122,7 +146,7 @@ pub trait Reloadable: ConfiguredApplication {
     fn apply_initial_config(&mut self) -> Result<(), layout::Error> {
         let error = {
             let controls = self.controls();
-            configure_widgets(controls.utilities, controls.screen, controls.widgets)?;
+            VisitWidgets::new(controls.utilities, controls.screen).configure(controls.widgets)?;
             controls.runtime.take_error()
         };
         if let Some(error) = error {

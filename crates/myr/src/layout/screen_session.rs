@@ -6,7 +6,7 @@ use crate::{
     keys::{DefaultBindings, Keymap, KeymapOptions},
     navigation::HistoryEntryId,
     pane::PaneHost,
-    screen::{Route, Router, ScreenCatalog},
+    screen::{Route, Router, Screen, ScreenCatalog},
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -188,9 +188,21 @@ impl ScreenSession {
         host: &PaneHost<()>,
         setup: impl FnOnce(&R, &ResolvedScreen) -> Result<ScreenSetup, String>,
     ) -> Result<(), String> {
+        self.visit_with(router, route, catalog, (config, host), setup, |_, _| Ok(()))
+    }
+
+    pub(crate) fn visit_with<R: Route, S>(
+        &mut self,
+        router: &mut Router<R, S>,
+        route: R,
+        catalog: &impl ScreenCatalog<Route = R, State = S>,
+        (config, host): (&Configuration, &PaneHost<()>),
+        setup: impl FnOnce(&R, &ResolvedScreen) -> Result<ScreenSetup, String>,
+        bind: impl FnOnce(&mut Screen<R, S>, &ResolvedScreen) -> Result<(), String>,
+    ) -> Result<(), String> {
         self.check_navigation(host)?;
         let prepared = Prepared::new(&route, config, None, setup)?;
-        router.visit(route, catalog)?;
+        router.visit_with(route, catalog, |visit| bind(visit, &prepared.screen))?;
         self.activate(router, prepared);
         Ok(())
     }
@@ -209,13 +221,32 @@ impl ScreenSession {
         host: &PaneHost<()>,
         setup: impl FnOnce(&R, &ResolvedScreen) -> Result<ScreenSetup, String>,
     ) -> Result<bool, String> {
+        self.navigate_with(
+            router,
+            navigation,
+            catalog,
+            (config, host),
+            setup,
+            |_, _| Ok(()),
+        )
+    }
+
+    pub(crate) fn navigate_with<R: Route, S>(
+        &mut self,
+        router: &mut Router<R, S>,
+        navigation: ScreenNavigation<R>,
+        catalog: &impl ScreenCatalog<Route = R, State = S>,
+        (config, host): (&Configuration, &PaneHost<()>),
+        setup: impl FnOnce(&R, &ResolvedScreen) -> Result<ScreenSetup, String>,
+        bind: impl FnOnce(&mut Screen<R, S>, &ResolvedScreen) -> Result<(), String>,
+    ) -> Result<bool, String> {
         let destination = match navigation {
             ScreenNavigation::Goto(route) if &route == router.current().route() => {
                 return Ok(false);
             }
             ScreenNavigation::Goto(route) => {
                 return self
-                    .visit(router, route, catalog, config, host, setup)
+                    .visit_with(router, route, catalog, (config, host), setup, bind)
                     .map(|()| true);
             }
             ScreenNavigation::Back => router
@@ -238,6 +269,8 @@ impl ScreenSession {
         };
         self.check_navigation(host)?;
         let prepared = Prepared::new(route, config, self.saved_focus.get(&id), setup)?;
+        let visit = router.screen_mut(id).expect("Destination is retained");
+        bind(visit, &prepared.screen)?;
         let moved = router.jump(id);
         if moved {
             self.activate(router, prepared);

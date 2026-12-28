@@ -230,6 +230,25 @@ fn startup_uses_the_override_once_and_keeps_the_visit_on_reload() {
     );
     assert_eq!(demo.state.screen.name(), "other");
     assert_eq!(demo.state.focus.context().pane, PREVIEW);
+    assert_eq!(demo.widgets.list.configured, 2);
+    assert_eq!(demo.widgets.draft.configured, 0);
+    assert!(
+        demo.state
+            .screen
+            .registered_settings()
+            .any(|(id, _)| id == DRAFT)
+    );
+    assert!(
+        !demo
+            .state
+            .screen
+            .screen_settings()
+            .any(|(id, _)| id == DRAFT)
+    );
+    demo.ui
+        .configure_widgets(&demo.state.screen, &mut demo.widgets)
+        .unwrap();
+    assert_eq!(demo.widgets.draft.configured, 1);
 }
 
 #[test]
@@ -267,6 +286,8 @@ fn standalone_switch_replaces_the_float_and_keeps_input_policy() {
         )
         .unwrap();
     assert_eq!(demo.ui.host.floating(), Some(PREVIEW));
+    assert_eq!(demo.widgets.preview.configured, 2);
+    assert_eq!(demo.widgets.draft.configured, 1);
     assert_eq!(demo.controls().active(), PREVIEW);
 }
 
@@ -1009,7 +1030,8 @@ fn rejected_widget_settings_preserve_capture_and_published_state() {
     assert_eq!(demo.message, Some((LIST, 17)));
     assert_eq!(demo.controls().active(), PREVIEW);
     assert_ne!(demo.theme(), before);
-    assert_eq!(demo.widgets.list.configured, 1);
+    assert_eq!(demo.widgets.list.configured, 0);
+    assert_eq!(demo.widgets.preview.configured, 1);
 }
 
 struct Guarded {

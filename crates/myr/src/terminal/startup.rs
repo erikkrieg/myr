@@ -80,8 +80,8 @@ impl AppSession {
     ///
     /// `setup` receives the route, its resolved screen and whether the runtime
     /// has a configuration path. The resolved focus becomes the initial return
-    /// target for Help and Commands. Use [`ScreenSession::navigate`] with the
-    /// same router to save and restore focus across visits.
+    /// target for Help and Commands. Use [`Self::navigate`] with the same
+    /// router to bind widgets and restore focus across visits.
     pub fn start_with_router<R: Route, S>(
         runtime: ConfigRuntime,
         router: &Router<R, S>,

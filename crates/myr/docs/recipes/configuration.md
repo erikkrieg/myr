@@ -403,10 +403,26 @@ argument if the route determines the actions or preferred pane. Myr uses
 the current visit, keeps Back and Forward history intact, and sends Help
 and Commands back to the pane that received focus.
 
-Keep `ui`, `screens` and `router` in your app. Use `apply_initial_config()`
-when the app owns all registered widgets. If each visit owns only its own
-widgets, configure them from `screens.screen` and use
-`ui.runtime.take_error()` to report any rejected overrides.
+Keep `ui`, `screens` and `router` in your app. Use the same setup function
+when following a link or moving through history. This fragment assumes each
+visit's state implements [`PaneWidgets`](input-routing.md#route-a-configured-screen).
+
+```rust,ignore
+let moved = self.ui.navigate(
+    &mut self.screens, &mut self.router, navigation, &self.catalog,
+    |_, screen, has_path| screen_setup(screen, has_path),
+    |visit, settings| settings.configure(&mut visit.state),
+)?;
+```
+
+Pass a `ScreenNavigation::Goto(route)`, `Back`, `Forward` or `Jump(id)`.
+If you keep some widgets outside the visit, build your selector from the
+destination and those shared widgets inside the last closure. Return
+`settings.configure(selector)` as the final step. Wait until `moved` is
+true before releasing resources or requesting new data. A failed load,
+setup or settings check leaves focus and both directions of history intact.
+Use `ui.open_visit` with a route to create a new visit even to the same
+destination, for example to follow a link back to the top of a document.
 
 ### Reload a configured application
 

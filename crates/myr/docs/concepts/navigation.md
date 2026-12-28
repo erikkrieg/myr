@@ -147,12 +147,15 @@ callback that builds the actions and bindings for a route; optionally use
 | --- | --- |
 | [`AppSession::start_with_router`](../recipes/configuration.md#start-with-a-router) | Create the shared app session and initialize the current visit's UI together |
 | `ScreenSession::new` | Prepare UI state for the router's current visit |
-| `navigate` with `ScreenNavigation::{Goto, Back, Forward, Jump}` | Validate UI setup, navigate, then restore that visit's focus and mode |
-| `refresh` | Apply candidate settings to the current visit without adding history |
+| `AppSession::navigate` | Check the destination's widgets and UI before following a route, going Back or Forward, or jumping to a visit |
+| `AppSession::open_visit` | Run the same checks for a fresh visit, even to the current route |
+| `ScreenSession::navigate` and `visit` | Manage focus, bindings and history when the app handles widget setup itself |
+| `ScreenSession::refresh_visits` | Stage updates for every retained visit before applying any of them |
 
-A failed setup or catalog load leaves the current route and UI intact. Publish a
-configuration candidate only after `refresh` succeeds. Close or guard a floating
-task and finish or cancel captured pointer input before navigating.
+A failed setup or catalog load leaves the current route and UI intact.
+Close floating tasks, finish or cancel captured pointer input and complete
+any pending widget edit before navigating. See the [routed startup and
+navigation example](../recipes/configuration.md#start-with-a-router).
 
 The session's public `screen`, `focus`, `input` and `actions` fields work with
 `ConfigView` and configured input composition. Your app still owns the router,

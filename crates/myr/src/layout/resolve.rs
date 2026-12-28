@@ -278,9 +278,23 @@ impl ResolvedScreen {
     pub fn layout_source(&self) -> &Source {
         &self.layout_source
     }
-    /// Settings for every registered pane, including panes omitted from the grid.
-    pub fn panes(&self) -> impl Iterator<Item = (PaneId, &PaneSettings)> {
+    /// Settings for every pane in the catalog, even if only another screen uses it.
+    pub fn registered_settings(&self) -> impl Iterator<Item = (PaneId, &PaneSettings)> + Clone {
         self.panes.iter().map(|(id, settings)| (*id, settings))
+    }
+
+    /// Settings for this screen's grids, responsive variants and closed floats.
+    /// For the fixed panes visible at one size use `screen.layout().select(size).panes()`.
+    pub fn screen_settings(&self) -> impl Iterator<Item = (PaneId, &PaneSettings)> + Clone {
+        self.layout
+            .panes()
+            .into_iter()
+            .map(|target| (target.id, &self.panes[&target.id]))
+    }
+
+    /// Alias for [`Self::registered_settings`]. Includes panes outside this screen.
+    pub fn panes(&self) -> impl Iterator<Item = (PaneId, &PaneSettings)> {
+        self.registered_settings()
     }
     /// Borrow settings by pane ID, including for panes absent from the layout.
     /// Returns `None` for an unregistered ID.

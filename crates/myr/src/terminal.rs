@@ -41,7 +41,9 @@ pub use screen_frame::ScreenFrame;
 #[cfg(feature = "layout-config")]
 mod reload;
 #[cfg(feature = "layout-config")]
-pub use reload::Reloadable;
+pub use reload::{Reloadable, VisitWidgets};
+#[cfg(feature = "layout-config")]
+mod navigation;
 #[cfg(feature = "kitty")]
 mod output;
 mod panic;

@@ -144,6 +144,117 @@ mod startup {
     const DETAILS: PaneId = PaneId("details");
 
     #[test]
+    fn failed_destination_binding_preserves_focus_and_the_forward_branch() {
+        use crate::{
+            Widget,
+            render::Frame,
+            widget::{View, WidgetRef},
+        };
+
+        struct Wrong;
+        impl Widget for Wrong {
+            type Message = ();
+            type Settings = bool;
+            fn render(&mut self, _: &mut Frame, _: View) {}
+            fn configure(&mut self, _: &bool) {}
+        }
+        struct Selector(bool);
+        impl PaneWidgets for Selector {
+            type Message = ();
+            fn select(&mut self, id: PaneId) -> WidgetRef<'_, ()> {
+                if id == DETAILS && self.0 {
+                    WidgetRef::direct(Wrong)
+                } else {
+                    WidgetRef::without_messages(crate::widget::Draw(|_: &mut Frame, _: View| {}))
+                }
+            }
+        }
+
+        let mut router = Router::new(Location(0), &Catalog).unwrap();
+        let runtime = ConfigRuntime::load(definition(true), None, None, false).unwrap();
+        let setup = |route: &Location, screen: &ResolvedScreen, _| setup(route, screen);
+        let (mut ui, mut screens) =
+            AppSession::start_with_router(runtime, &router, HELP, COMMANDS, setup).unwrap();
+        let first = router.current_id();
+        screens.focus.focus(DETAILS);
+        ui.open_visit(
+            &mut screens,
+            &mut router,
+            Location(1),
+            &Catalog,
+            setup,
+            |_, settings| settings.configure(Selector(false)),
+        )
+        .unwrap();
+        let second = router.current_id();
+        router.current_mut().state = "saved".into();
+        assert!(
+            ui.navigate(
+                &mut screens,
+                &mut router,
+                ScreenNavigation::Back,
+                &Catalog,
+                setup,
+                |_, settings| settings.configure(Selector(false))
+            )
+            .unwrap()
+        );
+        for target in [
+            ScreenNavigation::Goto(Location(2)),
+            ScreenNavigation::Forward,
+            ScreenNavigation::Jump(second),
+        ] {
+            let error = ui
+                .navigate(
+                    &mut screens,
+                    &mut router,
+                    target,
+                    &Catalog,
+                    setup,
+                    |_, settings| settings.configure(Selector(true)),
+                )
+                .unwrap_err();
+            assert!(
+                error.contains("reader")
+                    && error.contains("details")
+                    && error.contains("expected bool"),
+                "{error}"
+            );
+            assert_eq!(router.current_id(), first);
+            assert_eq!(router.history().count(), 2);
+            assert!(router.can_go_forward());
+            assert_eq!(screens.screen.name(), "library");
+            assert_eq!(screens.focus.context().pane, DETAILS);
+        }
+        assert!(
+            ui.open_visit(
+                &mut screens,
+                &mut router,
+                Location(0),
+                &Catalog,
+                setup,
+                |_, settings| settings.configure(Selector(true))
+            )
+            .is_err()
+        );
+        assert!(
+            ui.navigate(
+                &mut screens,
+                &mut router,
+                ScreenNavigation::Forward,
+                &Catalog,
+                setup,
+                |visit, settings| {
+                    assert_eq!(visit.state, "saved");
+                    settings.configure(Selector(false))
+                }
+            )
+            .unwrap()
+        );
+        assert_eq!(router.current_id(), second);
+    }
+
+    #[test]
     fn standalone_switch_cannot_bypass_history() {
         let router = Router::new(Location(0), &Catalog).unwrap();
         let config = configuration(true);

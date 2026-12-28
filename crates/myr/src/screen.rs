@@ -203,8 +203,18 @@ impl<R: Route, State> Router<R, State> {
         route: R,
         catalog: &impl ScreenCatalog<Route = R, State = State>,
     ) -> Result<(), String> {
+        self.visit_with(route, catalog, |_| Ok(()))
+    }
+
+    pub(crate) fn visit_with(
+        &mut self,
+        route: R,
+        catalog: &impl ScreenCatalog<Route = R, State = State>,
+        prepare: impl FnOnce(&mut Screen<R, State>) -> Result<(), String>,
+    ) -> Result<(), String> {
         self.check_retention()?;
-        let screen = Self::load(route, catalog)?;
+        let mut screen = Self::load(route, catalog)?;
+        prepare(&mut screen)?;
         self.history.visit(screen);
         if let Some(limit) = self.history_limit {
             self.history
