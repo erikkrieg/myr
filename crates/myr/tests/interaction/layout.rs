@@ -224,10 +224,13 @@ fn prepare_widget_checks_each_retained_instance_before_configuration() {
             .prepare_widget(PaneId("missing"), &visits[0])
             .is_err()
     );
+    let error = apply(&mut visits).unwrap_err();
     assert_eq!(
-        apply(&mut visits).unwrap_err().message,
-        "Limit exceeds visit capacity"
+        error.message,
+        r#"Screen "Overview", pane "b": Limit exceeds visit capacity"#
     );
+    assert_eq!(error.source, screen.pane(B).unwrap().widget.values.source);
+    assert!(error.related.contains(screen.layout_source()));
     assert_eq!((visits[0].limit, visits[1].limit), (1, 2));
     visits[1].capacity = 10;
     apply(&mut visits).unwrap();
