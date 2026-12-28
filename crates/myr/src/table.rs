@@ -387,17 +387,15 @@ impl<Id: Ord + Clone> Table<Id> {
         state: &mut Rows<Id>,
         sort: impl Into<Option<Sort>>,
     ) -> Result<(), &'static str> {
-        let requested = sort.into();
-        if !self.sorting_enabled {
-            return if requested.is_some() {
-                Err("Sorting is disabled")
-            } else {
-                Ok(())
-            };
-        }
-        let Some(sort) = requested.or(self.default_sort) else {
+        let Some(sort) = sort.into().or(self.default_sort()) else {
             return Ok(());
         };
+        state.set_visible(self.sorted_ids(state, sort)?)
+    }
+    fn sorted_ids(&self, state: &Rows<Id>, sort: Sort) -> Result<Vec<Id>, &'static str> {
+        if !self.sorting_enabled {
+            return Err("Sorting is disabled");
+        }
         let ranks = self
             .sort_ranks
             .get(sort.column)
@@ -418,8 +416,7 @@ impl<Id: Ord + Clone> Table<Id> {
             Direction::Ascending => ordered.sort_by_key(|&(rank, _)| rank),
             Direction::Descending => ordered.sort_by_key(|&(rank, _)| std::cmp::Reverse(rank)),
         }
-        let ids = ordered.into_iter().map(|(_, id)| id.clone()).collect();
-        state.set_visible(ids)
+        Ok(ordered.into_iter().map(|(_, id)| id.clone()).collect())
     }
     /// Returns the focused row's bounds for optional decorations owned by the host pane.
     pub fn render(

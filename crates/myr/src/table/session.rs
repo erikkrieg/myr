@@ -112,14 +112,31 @@ impl<Id: Ord + Clone> TableSession<Id> {
             Mode::Normal
         }
     }
-    /// Sorts visible rows and saves the choice. The cursor follows its ID, explicit marks
-    /// survive and any visual range ends. Returns an error if sorting is disabled,
-    /// the column is unknown or unsortable, or a visible ID is missing from the table.
+    /// Sorts visible rows and saves the choice, including the rows restored by Escape
+    /// during local filtering. The cursor follows its ID, explicit marks survive and
+    /// any visual range ends. Returns an error if sorting is disabled, the column is
+    /// unknown or unsortable, or a required ID is missing from the table.
     pub fn set_sort(&mut self, sort: Sort) -> Result<(), &'static str> {
-        self.table.sort(&mut self.picker.rows, sort)?;
+        let filter = self
+            .filter
+            .as_mut()
+            .filter(|_| self.filtering == Filtering::Picker);
+        Self::sort_views(&self.table, &mut self.picker.rows, filter, sort)?;
         self.sort = Some(sort);
-        self.picker.rows.cancel_visual();
         Ok(())
+    }
+    fn sort_views(
+        table: &Table<Id>,
+        rows: &mut Rows<Id>,
+        filter: Option<&mut FilterSession<Rows<Id>>>,
+        sort: Sort,
+    ) -> Result<(), &'static str> {
+        // Validate both orders before publishing either. Reordering unique IDs preserves uniqueness.
+        let ids = table.sorted_ids(rows, sort)?;
+        if let Some(filter) = filter {
+            filter.update_snapshot(|_, saved| table.sort(saved, sort))?;
+        }
+        rows.set_visible(ids)
     }
     /// Disabling sorting preserves the row order and sort choice. Enabling it reapplies
     /// the saved choice or default. If a sortable table lacks a default or the sort
@@ -127,7 +144,9 @@ impl<Id: Ord + Clone> TableSession<Id> {
     pub fn set_sorting_enabled(&mut self, enabled: bool) -> Result<(), &'static str> {
         let previous = self.table.sorting_enabled;
         self.table.set_sorting_enabled(enabled)?;
-        if let Err(error) = self.apply_sort() {
+        if let Some(default) = self.table.default_sort()
+            && let Err(error) = self.set_sort(self.sort.unwrap_or(default))
+        {
             self.table.sorting_enabled = previous;
             return Err(error);
         }
@@ -322,12 +341,7 @@ impl<Id: Ord + Clone> TableSession<Id> {
                 || self.sort.is_none()
                 || table.sort_ranks.get(choice.column) != self.table.sort_ranks.get(choice.column))
         {
-            table.sort(&mut self.picker.rows, choice)?;
-            if let Some(filter) = &mut self.filter {
-                filter.update_snapshot(|_, rows| {
-                    table.sort(rows, choice).expect("Validated index and sort");
-                });
-            }
+            Self::sort_views(&table, &mut self.picker.rows, self.filter.as_mut(), choice)?;
         }
         self.sort = sort;
         self.table = table;

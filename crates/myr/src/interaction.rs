@@ -224,8 +224,8 @@ impl<S> FilterSession<S> {
             state,
         }
     }
-    pub(crate) fn update_snapshot(&mut self, update: impl FnOnce(&str, &mut S)) {
-        update(&self.original, &mut self.state);
+    pub(crate) fn update_snapshot<R>(&mut self, update: impl FnOnce(&str, &mut S) -> R) -> R {
+        update(&self.original, &mut self.state)
     }
     /// Consumes the session and returns the original query and saved state for restoration.
     pub fn cancel(self) -> (String, S) {

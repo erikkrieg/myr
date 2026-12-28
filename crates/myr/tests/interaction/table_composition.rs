@@ -10,7 +10,7 @@ use myr::{
         backend::TestBackend,
         layout::{Position, Rect},
     },
-    table::{Column, Direction, Table, TableOptions, TableSession, TableWidget},
+    table::{Column, Direction, Sort, Table, TableOptions, TableSession, TableWidget},
     theme::Theme,
     widget::{Event, Outcome, View},
 };
@@ -103,6 +103,37 @@ fn live_updates_resort_the_filter_and_its_cancel_snapshot_without_reindexing() {
     w.session.cancel_filter();
     assert_eq!(w.rows().ids(), &[2, 3, 1]);
     assert_eq!(w.rows().current(), Some(&3));
+}
+#[test]
+fn a_host_sort_during_filtering_survives_a_live_refresh_and_escape() {
+    let mut w = widget();
+    w.rows_mut().select(&3);
+    w.session.begin_filter();
+    w.event(Event::Paste("Al".into()), Instant::now());
+    w.session
+        .set_sort(Sort {
+            column: 1,
+            direction: Direction::Descending,
+        })
+        .unwrap();
+    w.refresh(readings(false, [4, 200, 20]).0, None).unwrap();
+    assert_eq!(w.rows().ids(), &[2, 1]);
+    w.session.cancel_filter();
+    assert_eq!(w.rows().ids(), &[2, 3, 1]);
+    assert_eq!(w.rows().current(), Some(&3));
+}
+#[test]
+fn enabling_sort_reorders_the_saved_query_as_well_as_the_draft() {
+    let mut w = widget();
+    w.session.begin_filter();
+    w.event(Event::Paste("Al".into()), Instant::now());
+    let (table, _) = readings(false, [3, 1, 2]);
+    w.refresh(table.without_sorting(), None).unwrap();
+    assert_eq!(w.rows().ids(), &[1, 2]);
+    w.session.set_sorting_enabled(true).unwrap();
+    assert_eq!(w.rows().ids(), &[2, 1]);
+    w.session.cancel_filter();
+    assert_eq!(w.rows().ids(), &[2, 3, 1]);
 }
 #[test]
 fn live_ranges_follow_both_ids_until_an_endpoint_disappears_or_the_user_sorts() {

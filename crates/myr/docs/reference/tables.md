@@ -128,7 +128,8 @@ input and opens its preferred sort picker.
 - `replace_items(table, items)` builds one new search index and uses it to
   refresh both the current query and the query saved when filtering began.
 - `set_sort(choice.sort)` sorts visible rows and preserves the current ID
-  and marks.
+  and marks. If the host changes the order while editing a local filter,
+  Escape restores the previous query with that new order.
 - `set_sorting_enabled(false)` hides sorting controls and keeps the sort
   choice and typed values for when you re-enable sorting.
 - `replace(table, picker, visible_ids)` applies fresh data or a
