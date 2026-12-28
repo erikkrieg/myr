@@ -286,11 +286,7 @@ where
         self.widget.render(frame, view);
     }
     fn event(&mut self, event: Event, now: Instant) -> Outcome<M> {
-        match self.widget.event(event, now) {
-            Outcome::Ignored => Outcome::Ignored,
-            Outcome::Handled => Outcome::Handled,
-            Outcome::Message(message) => Outcome::Message((self.map)(message)),
-        }
+        self.widget.event(event, now).map(&mut self.map)
     }
     fn copy_text(&self) -> Option<String> {
         self.widget.copy_text()
@@ -320,11 +316,7 @@ where
         &mut self,
         result: std::io::Result<std::process::ExitStatus>,
     ) -> Outcome<Self::Message> {
-        match self.widget.editor_finished(result) {
-            Outcome::Message(message) => Outcome::Message((self.map)(message)),
-            Outcome::Handled => Outcome::Handled,
-            Outcome::Ignored => Outcome::Ignored,
-        }
+        self.widget.editor_finished(result).map(&mut self.map)
     }
     fn configure(&mut self, _: &()) {}
     fn validate_settings(&self, settings: &ResolvedWidgetSettings) -> Result<(), Error> {
@@ -409,6 +401,15 @@ pub fn motion(action: Action, count: usize, visible: usize) -> Option<crate::sel
     })
 }
 impl<M> Outcome<M> {
+    /// Converts a message while preserving [`Self::Handled`] and [`Self::Ignored`].
+    pub fn map<N>(self, map: impl FnOnce(M) -> N) -> Outcome<N> {
+        match self {
+            Self::Message(message) => Outcome::Message(map(message)),
+            Self::Handled => Outcome::Handled,
+            Self::Ignored => Outcome::Ignored,
+        }
+    }
+
     /// Consumes the outcome and returns its message, or `None` for both `Handled` and `Ignored`.
     pub fn message(self) -> Option<M> {
         if let Self::Message(message) = self {

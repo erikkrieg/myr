@@ -158,11 +158,9 @@ impl<W: Widget> Widget for ActionPanel<W> {
         &mut self,
         result: std::io::Result<std::process::ExitStatus>,
     ) -> Outcome<Self::Message> {
-        match self.content.editor_finished(result) {
-            Outcome::Message(message) => Outcome::Message(ActionPanelMessage::Content(message)),
-            Outcome::Handled => Outcome::Handled,
-            Outcome::Ignored => Outcome::Ignored,
-        }
+        self.content
+            .editor_finished(result)
+            .map(ActionPanelMessage::Content)
     }
     fn copy_text(&self) -> Option<String> {
         self.content.copy_text()
@@ -290,11 +288,10 @@ impl<W: Widget> Widget for ActionPanel<W> {
     }
     fn event(&mut self, event: Event, now: Instant) -> Outcome<Self::Message> {
         if self.content.overlay_active() {
-            return match self.content.event(event, now) {
-                Outcome::Message(message) => Outcome::Message(ActionPanelMessage::Content(message)),
-                Outcome::Handled => Outcome::Handled,
-                Outcome::Ignored => Outcome::Ignored,
-            };
+            return self
+                .content
+                .event(event, now)
+                .map(ActionPanelMessage::Content);
         }
         if let Event::Mouse(mouse) = &event
             && mouse.kind == MouseEventKind::Down(MouseButton::Left)
@@ -346,10 +343,8 @@ impl<W: Widget> Widget for ActionPanel<W> {
         if self.buttons_focused {
             return Outcome::Ignored;
         }
-        match self.content.event(event, now) {
-            Outcome::Message(message) => Outcome::Message(ActionPanelMessage::Content(message)),
-            Outcome::Handled => Outcome::Handled,
-            Outcome::Ignored => Outcome::Ignored,
-        }
+        self.content
+            .event(event, now)
+            .map(ActionPanelMessage::Content)
     }
 }

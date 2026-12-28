@@ -70,7 +70,10 @@ pub trait ScreenCatalog {
     /// if the name or arguments are invalid.
     fn resolve(&self, input: &str, current: &Self::Route) -> Result<Self::Route, String>;
     /// Suggests templates and concrete routes for partial input relative to `current`.
-    fn complete(&self, input: &str, current: &Self::Route) -> Vec<Destination<Self::Route>>;
+    /// Defaults to no suggestions.
+    fn complete(&self, _input: &str, _current: &Self::Route) -> Vec<Destination<Self::Route>> {
+        Vec::new()
+    }
 }
 
 /// A single visit pairing a route with its own retained view state.

@@ -10,6 +10,18 @@ use myr::{
 };
 use std::time::Instant;
 
+#[test]
+fn mapping_an_outcome_only_calls_the_converter_for_a_message() {
+    let prefix = String::from("row");
+    assert_eq!(
+        Outcome::Message(3).map(|id| (prefix, id)),
+        Outcome::Message(("row".into(), 3))
+    );
+    for outcome in [Outcome::<()>::Handled, Outcome::Ignored] {
+        assert_eq!(outcome.clone().map(|_| panic!("no message")), outcome);
+    }
+}
+
 struct Counter {
     count: usize,
     label: String,

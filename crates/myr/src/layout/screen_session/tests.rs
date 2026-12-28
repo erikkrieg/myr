@@ -3,7 +3,7 @@ use crate::{
     focus::{Kind, Mode},
     keys::Action,
     layout::*,
-    screen::{Destination, ScreenDefinition, ScreenId},
+    screen::{ScreenDefinition, ScreenId},
 };
 use ratatui::layout::Size;
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,9 +45,6 @@ impl ScreenCatalog for Catalog {
     }
     fn resolve(&self, _: &str, _: &Location) -> Result<Location, String> {
         Err("unused".into())
-    }
-    fn complete(&self, _: &str, _: &Location) -> Vec<Destination<Location>> {
-        vec![]
     }
 }
 fn definition(details: bool) -> ApplicationDefinition {
