@@ -7,6 +7,11 @@ and roll back. The changes below apply to the development line.
 
 ### Terminal input
 
+- [Widget editors](crates/myr/docs/recipes/external-editors.md) keep their
+  original visit during an edit. `ScreenSession` now rejects navigation to
+  another visit while a widget edit is pending. Apps that allow concurrent
+  navigation can own editor requests and track the originating visit themselves.
+
 - Request [terminal focus changes](crates/myr/docs/reference/interaction.md#terminal-input)
   independently of mouse tracking with `ConfiguredApplication::report_terminal_focus`
   or `Application::focus_reporting`. Existing defaults are unchanged.

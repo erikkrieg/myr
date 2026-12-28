@@ -435,6 +435,84 @@ fn failed_navigation_and_failed_configuration_leave_the_active_ui_intact() {
     assert_eq!(router.current_id(), id);
 }
 #[test]
+fn widget_edit_holds_the_visit_but_allows_local_focus_and_no_op_navigation() {
+    struct Editor;
+    impl crate::Widget for Editor {
+        type Settings = ();
+        type Message = ();
+        fn render(&mut self, _: &mut crate::render::Frame, _: crate::widget::View) {}
+        fn configure(&mut self, _: &()) {}
+        fn take_editor_request(&mut self) -> Option<crate::editor::Request> {
+            Some(crate::editor::Request::new(std::process::Command::new(
+                "test-editor",
+            )))
+        }
+    }
+
+    let config = configuration(true);
+    let host = PaneHost::default();
+    let body = PaneId("body");
+    let mut router = Router::new(Location(1), &Catalog).unwrap();
+    let first = router.current_id();
+    router.visit(Location(1), &Catalog).unwrap();
+    let owner = router.current_id();
+    router.visit(Location(2), &Catalog).unwrap();
+    assert!(router.back());
+    let mut session = ScreenSession::new(&router, &config, setup).unwrap();
+    let navigate = |s: &mut ScreenSession, r: &mut Router<_, _>, to| {
+        s.navigate(r, to, &Catalog, &config, &host, setup)
+    };
+    session
+        .input
+        .take_editor_request(body, &mut Editor)
+        .unwrap();
+    session.focus.focus(PaneId("details"));
+    for to in [
+        ScreenNavigation::Goto(Location(1)),
+        ScreenNavigation::Jump(owner),
+    ] {
+        assert!(!navigate(&mut session, &mut router, to).unwrap());
+    }
+    for to in [
+        ScreenNavigation::Back,
+        ScreenNavigation::Forward,
+        ScreenNavigation::Jump(first),
+        ScreenNavigation::Goto(Location(3)),
+    ] {
+        assert!(
+            navigate(&mut session, &mut router, to)
+                .unwrap_err()
+                .contains("edit")
+        );
+    }
+    assert!(
+        session
+            .visit(&mut router, Location(1), &Catalog, &config, &host, setup)
+            .is_err()
+    );
+    assert_eq!(router.current_id(), owner);
+    assert_eq!(session.focus.context().pane, PaneId("details"));
+    session
+        .input
+        .editor_finished(Err(std::io::Error::other("test")), |pane| {
+            assert_eq!(pane, body);
+            Editor
+        })
+        .unwrap();
+    for to in [
+        ScreenNavigation::Forward,
+        ScreenNavigation::Back,
+        ScreenNavigation::Jump(first),
+        ScreenNavigation::Goto(Location(3)),
+    ] {
+        assert!(navigate(&mut session, &mut router, to).unwrap());
+    }
+    session
+        .visit(&mut router, Location(3), &Catalog, &config, &host, setup)
+        .unwrap();
+}
+
+#[test]
 fn navigation_requires_the_host_to_finish_its_floating_task() {
     let config = configuration(true);
     let mut router = Router::new(Location(0), &Catalog).unwrap();

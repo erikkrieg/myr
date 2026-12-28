@@ -167,6 +167,9 @@ impl ScreenSession {
         if self.input.captured_pointer().is_some() {
             return Err("Finish or cancel the pointer gesture before navigating".into());
         }
+        if self.input.editor_owner().is_some() {
+            return Err("Finish the widget edit before navigating".into());
+        }
         Ok(())
     }
 
@@ -194,7 +197,9 @@ impl ScreenSession {
 
     /// Prepare layout, focus and bindings before changing history. A failed setup
     /// or catalog load leaves the current visit and UI state intact. The host must
-    /// close or guard a floating task and cancel captured pointer input first.
+    /// close a floating task and finish captured pointer input first. While a
+    /// widget owns an editor request, the visit stays active so its pane gets
+    /// the result even if another visit reuses the pane ID.
     pub fn navigate<R: Route, S>(
         &mut self,
         router: &mut Router<R, S>,

@@ -84,10 +84,15 @@ Implement the editor hooks on `Application`.
 | `editor_notice` | Show a fallback notice in the UI |
 | `take_terminal_command` | Run a command via the legacy path, which always suspends the TUI |
 
-During a floating edit, Myr continues drawing and ticking. Retain the originating
-view independently of current focus, and permit only one editor session at a time.
-Input dispatch stores the requesting pane ID. If views reuse that ID, return
-the widget from the original visit when `editor_finished` asks for it.
+During a floating edit, Myr continues drawing and ticking. Keep the widget alive.
+With the standard widget editor, `ScreenSession` blocks changes of visit until
+the result returns. Focus can move between panes within that visit.
+
+To allow navigation during an app-owned edit, override `editor_request` and
+`on_editor_finished` together. Track the requesting visit ID and pane ID, protect
+that visit from eviction and deliver the result to its widget. Pane IDs can
+repeat across visits. Permit only one editor session at a time.
+
 `Editor::prepare` protects dirty state. Shutdown closes only the editor pane
 or block owned by this request.
 
