@@ -84,8 +84,8 @@ keyboard input, mouse input, and contextual bindings together:
 ```rust
 use myr::{
     Widget,
-    picker::{Item, Picker},
-    table::{Column, Direction, Table, TableOptions, TableSession, TableWidget},
+    picker::Item,
+    table::{Column, Direction, Table, TableOptions, TableWidget},
 };
 
 let records = vec![(1, ("System", 42_u64)), (2, ("Archive", 128))];
@@ -95,7 +95,8 @@ let table = Table::new(vec![
     Column::value("Used", |r: &(&str, u64)| format!("{} GiB", r.1).into())
         .sort_by(|r| r.1).default_sort(Direction::Descending),
 ], records, None).unwrap();
-let mut disks = TableWidget::new(TableSession::new(table, Picker::new(items).unwrap()).unwrap());
+let mut disks = TableWidget::from_items(table, items).unwrap();
+assert_eq!(disks.rows().current(), Some(&2));
 disks.configure(&TableOptions { activate: true, ..Default::default() });
 ```
 
@@ -119,8 +120,9 @@ Disabling sorting hides its interaction; it preserves the current order and sort
 choice. Disabling filtering clears the query. Applying unchanged options preserves
 an in-progress interaction. `replace_items(table, items)` updates a locally
 filtered table while retaining its query, sort, cursor and scroll state; a filter
-cancel uses the latest records. App-filtered projections use
-`session.replace(table, picker, visible_ids)` instead.
+cancel uses the latest records. For [live readings](../reference/tables.md#retain-table-interaction),
+`refresh(table, None)` keeps the search index and tracks a visual range by ID.
+App-filtered projections use `session.replace(table, picker, visible_ids)`.
 
 These Rust options do not register a `.myr` schema or expose column configuration.
 The app decides which settings to decode and forwards them through `configure`.

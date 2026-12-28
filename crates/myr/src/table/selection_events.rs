@@ -87,7 +87,7 @@ impl<Id: Ord + Clone> Widget for SelectionTable<Id> {
         self.table.render(frame, view);
     }
     fn event(&mut self, event: Event, now: Instant) -> Outcome<Self::Message> {
-        let before = self.table.session.picker.rows.current().cloned();
+        let before = self.table.rows().current().cloned();
         if !self.table.is_editing()
             && self.table.session.mode() == Mode::Normal
             && let Event::Mouse(mouse) = &event
@@ -97,9 +97,9 @@ impl<Id: Ord + Clone> Widget for SelectionTable<Id> {
                 || (self.click
                     && self.table.options().activate
                     && mouse.kind == MouseEventKind::Down(MouseButton::Left)))
-                && let Some(id) = self.table.session.picker.rows.row_at(position).cloned()
+                && let Some(id) = self.table.rows().row_at(position).cloned()
             {
-                self.table.session.picker.rows.select(&id);
+                self.table.rows_mut().select(&id);
                 if mouse.kind == MouseEventKind::Down(MouseButton::Left) {
                     return Outcome::Message(SelectionEvent::Activated(id));
                 }
@@ -111,7 +111,7 @@ impl<Id: Ord + Clone> Widget for SelectionTable<Id> {
             }
         }
         let outcome = self.table.event(event, now);
-        let after = self.table.session.picker.rows.current().cloned();
+        let after = self.table.rows().current().cloned();
         match outcome {
             Outcome::Message(id) => Outcome::Message(SelectionEvent::Activated(id)),
             _ if before != after => Outcome::Message(SelectionEvent::Changed(after)),

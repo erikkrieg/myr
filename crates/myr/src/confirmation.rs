@@ -3,10 +3,8 @@ use crate::{
     Widget,
     focus::{Context, PaneId},
     keys::{Action, Binding},
-    picker::{Item, Picker},
-    table::{
-        Column, SelectionEvent, SelectionTable, Table, TableOptions, TableSession, TableWidget,
-    },
+    picker::Item,
+    table::{Column, SelectionEvent, SelectionTable, Table, TableOptions, TableWidget},
     theme::Role,
     widget::{Event, Outcome, View},
 };
@@ -159,19 +157,17 @@ impl<Id: Ord + Clone> Confirmation<Id> {
         if !choices.iter().any(|(id, _)| id == &cancel) {
             return Err("Confirmation needs its cancellation choice".into());
         }
-        let picker = Picker::new(
-            choices
-                .iter()
-                .map(|(id, label)| Item::new(id.clone(), label, ""))
-                .collect(),
-        )?;
+        let items = choices
+            .iter()
+            .map(|(id, label)| Item::new(id.clone(), label, ""))
+            .collect();
         let table = Table::new(
             vec![Column::text("", |s: &String| s.clone().into()).unsortable()],
             choices,
             None,
         )?
         .without_header();
-        let mut table = TableWidget::new(TableSession::new(table, picker)?)
+        let mut table = TableWidget::from_items(table, items)?
             .with_selection_events()
             .with_click_activation(true);
         table.configure(&TableOptions {
@@ -181,7 +177,7 @@ impl<Id: Ord + Clone> Confirmation<Id> {
             activate: true,
             ..Default::default()
         });
-        table.session.picker.rows.select(&cancel);
+        table.rows_mut().select(&cancel);
         Ok(Self {
             table,
             message: message.into(),
@@ -190,14 +186,13 @@ impl<Id: Ord + Clone> Confirmation<Id> {
     }
     /// Choose a different initial action explicitly, without changing Escape's result.
     pub fn with_initial(mut self, id: &Id) -> Result<Self, String> {
-        if !self.table.session.picker.rows.ids().contains(id) {
+        if !self.select(id) {
             return Err("Unknown confirmation choice".into());
         }
-        self.select(id);
         Ok(self)
     }
-    fn select(&mut self, id: &Id) {
-        self.table.session.picker.rows.select(id);
+    fn select(&mut self, id: &Id) -> bool {
+        self.table.rows_mut().select(id)
     }
 }
 impl<Id: Ord + Clone> Widget for Confirmation<Id> {

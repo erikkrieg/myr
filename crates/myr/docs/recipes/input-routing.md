@@ -95,13 +95,12 @@ use myr::{
     layout::ScreenSetup,
 };
 
-pub fn screen_setup(actions: ActionCatalog) -> Result<ScreenSetup, String> {
-    ScreenSetup::standard_with(
-        actions,
-        KeymapOptions { counted_motions: true },
-        [DefaultBindings::ScreenNavigation],
-    )
-}
+let setup = ScreenSetup::standard_with(
+    ActionCatalog::configured(false),
+    KeymapOptions { counted_motions: true },
+    [DefaultBindings::ScreenNavigation],
+);
+assert!(setup.is_ok());
 ```
 
 Pass `[]` for no additional groups or `KeymapOptions::default()` for no counts.
@@ -443,9 +442,9 @@ use myr::{
     keys::{Action, DefaultBindings, Keymap},
     layout::{self, PaneCatalog, PaneSpec},
     pane::PaneHost,
-    picker::{Item, Picker},
+    picker::Item,
     render::{Rect, Size},
-    table::{Column, Table, TableOptions, TableSession, TableWidget},
+    table::{Column, Table, TableOptions, TableWidget},
     widget::Event,
 };
 use std::{collections::BTreeMap, time::Instant};
@@ -458,8 +457,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         specs.push(PaneSpec::new(id, Kind::Rows, Size::new(16, 4)));
         let column = Column::text("Name", |s: &String| s.clone().into()).unsortable();
         let table = Table::new(vec![column], vec![(1, name.to_owned())], None)?;
-        let picker = Picker::new(vec![Item::new(1, name, "")])?;
-        let mut widget = TableWidget::new(TableSession::new(table, picker)?);
+        let mut widget = TableWidget::from_items(table, vec![Item::new(1, name, "")])?;
         widget.configure(&TableOptions {
             activate: true,
             ..Default::default()

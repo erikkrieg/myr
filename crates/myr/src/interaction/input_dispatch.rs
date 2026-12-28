@@ -367,7 +367,7 @@ impl InputDispatcher {
     /// ```
     /// use myr::{event::KeyCode, focus::{Focus, Kind, PaneId, Target},
     ///     interaction::{InputDispatcher, InputResult}, keys::{Action, DefaultBindings, Keymap},
-    ///     pane::PaneHost, picker::{Item, Picker}, table::{Column, Table, TableSession, TableWidget},
+    ///     pane::PaneHost, picker::Item, table::{Column, Table, TableWidget},
     ///     widget::Event};
     /// use std::time::Instant;
     ///
@@ -378,13 +378,13 @@ impl InputDispatcher {
     /// let mut input = InputDispatcher::new(map);
     /// let column = Column::text("Item", |s: &&'static str| (*s).into()).unsortable();
     /// let table = Table::new(vec![column], vec![(3, "A"), (8, "B")], None)?;
-    /// let picker = Picker::new(vec![Item::new(3, "A", ""), Item::new(8, "B", "")])?;
-    /// let mut items = TableWidget::new(TableSession::new(table, picker)?);
+    /// let rows = vec![Item::new(3, "A", ""), Item::new(8, "B", "")];
+    /// let mut items = TableWidget::from_items(table, rows)?;
     /// let key = |c| Event::Key(KeyCode::Char(c).into());
     /// let now = Instant::now();
     /// assert_eq!(input.event(&mut panes, &mut focus, &mut items, key('j'), now)?,
     ///            InputResult::Handled);
-    /// assert_eq!(items.session.picker.rows.current(), Some(&8));
+    /// assert_eq!(items.rows().current(), Some(&8));
     /// assert_eq!(input.event(&mut panes, &mut focus, &mut items, key('?'), now)?,
     ///            InputResult::Action(Action::Help, 1));
     /// # Ok::<(), Box<dyn std::error::Error>>(())

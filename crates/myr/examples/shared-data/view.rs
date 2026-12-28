@@ -4,7 +4,7 @@ use myr::{
     pane::{self, Footer, Pane, Placement},
     picker::{Item, Picker},
     render::{Constraint, Frame, Layout, Line, Paragraph},
-    screen::{Destination, Route, ScreenCatalog, ScreenDefinition, ScreenId},
+    screen::{Route, ScreenCatalog, ScreenDefinition, ScreenId},
     scroll::ScrollState,
     table::{Column, Table, TableSession},
     text::TextView,
@@ -99,9 +99,6 @@ impl ScreenCatalog for Catalog {
             "priority" => Ok(Query::Priority),
             _ => Err("Unknown screen".into()),
         }
-    }
-    fn complete(&self, _: &str, _: &Query) -> Vec<Destination<Query>> {
-        vec![]
     }
 }
 
