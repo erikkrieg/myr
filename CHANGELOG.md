@@ -7,6 +7,10 @@ and roll back. The changes below apply to the development line.
 
 ### Terminal input
 
+- Mark [temporary views](crates/myr/docs/recipes/input-routing.md) with
+  `WidgetRef::configure_on_select()` to use the same settings for discovery,
+  input and drawing. `configure_on_draw()` remains available as an alias.
+  Widget type errors now identify the screen, pane and expected Rust type.
 - [Widget editors](crates/myr/docs/recipes/external-editors.md) keep their
   original visit during an edit. `ScreenSession` now rejects navigation to
   another visit while a widget edit is pending. Apps that allow concurrent

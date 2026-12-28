@@ -175,8 +175,10 @@ impl ResolvedSettings {
     }
     pub(crate) fn require<T: Any>(&self) -> Result<&T, Error> {
         self.get::<T>().ok_or_else(|| {
-            self.values
-                .error("Widget settings registration has a different Rust type")
+            self.values.error(format!(
+                "Widget settings registration has a different Rust type, expected {}",
+                std::any::type_name::<T>()
+            ))
         })
     }
     /// Check the selected widget's settings type without applying changes.
@@ -198,6 +200,32 @@ impl ResolvedSettings {
 }
 
 impl super::ResolvedScreen {
+    pub(super) fn widget_settings(
+        &self,
+        id: crate::focus::PaneId,
+    ) -> Result<&ResolvedSettings, Error> {
+        let pane = self.pane(id).ok_or_else(|| {
+            Error::new(
+                self.layout_source(),
+                format!(
+                    "Missing registered pane {:?} on screen {:?}",
+                    id.0,
+                    self.name()
+                ),
+            )
+        })?;
+        Ok(&pane.widget)
+    }
+
+    pub(crate) fn widget_error(&self, id: crate::focus::PaneId, mut error: Error) -> Error {
+        error.message = format!(
+            "Screen {:?}, pane {:?}: {}",
+            self.name(),
+            id.0,
+            error.message
+        );
+        error.related(self.layout_source())
+    }
     /// Validate a concrete retained widget and borrow its typed settings from this screen.
     /// Prepare every visit before refreshing focus or bindings, then apply the returned
     /// values with infallible [`crate::Widget::configure`] on the same widgets.
@@ -210,18 +238,11 @@ impl super::ResolvedScreen {
     where
         W::Settings: 'static,
     {
-        let pane = self.pane(id).ok_or_else(|| {
-            Error::new(
-                self.layout_source(),
-                format!(
-                    "Missing registered pane {:?} on screen {:?}",
-                    id.0,
-                    self.name()
-                ),
-            )
-        })?;
-        pane.widget.validate(widget)?;
-        pane.widget.require::<W::Settings>()
+        let settings = self.widget_settings(id)?;
+        settings
+            .validate(widget)
+            .and_then(|()| settings.require::<W::Settings>())
+            .map_err(|error| self.widget_error(id, error))
     }
 }
 

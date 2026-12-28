@@ -559,10 +559,8 @@ fn mapped_settings_reject_the_wrong_contract_without_mutating_borrowed_state() {
         let mut outer = WidgetRef::new(inner, |n| n.to_string());
         let validation = wrong.validate(&outer).unwrap_err();
         let application = wrong.configure(&mut outer).unwrap_err();
-        assert_eq!(
-            validation.message,
-            "Widget settings registration has a different Rust type"
-        );
+        assert!(validation.message.contains("different Rust type"));
+        assert!(validation.message.contains(std::any::type_name::<String>()));
         assert_eq!(application.message, validation.message);
         assert_eq!(application.source, wrong.values.source);
     }
@@ -589,6 +587,119 @@ fn action_panel_forwards_settings_through_nested_borrowed_views() {
     }
     assert_eq!(counter.count, 7);
     assert_eq!(counter.label, "Configured");
+}
+
+#[test]
+fn widget_adapters_preserve_the_full_interaction_contract() {
+    use myr::{
+        commands::Command,
+        editor::Request,
+        event::MouseButton,
+        focus::{Context, Kind, Mode, PaneId},
+        keys::{Binding, Key},
+        render::Surface,
+        widget::WidgetRef,
+    };
+
+    #[derive(Default)]
+    struct Probe(String);
+    impl Widget for Probe {
+        type Message = usize;
+        type Settings = String;
+
+        fn configure(&mut self, value: &String) {
+            self.0.clone_from(value);
+        }
+        fn render(&mut self, frame: &mut Frame, view: View) {
+            frame.render_widget(Paragraph::new(self.0.as_str()), view.area);
+        }
+        fn copy_text(&self) -> Option<String> {
+            Some(self.0.clone())
+        }
+        fn copy_regions(&self) -> Option<Vec<Rect>> {
+            Some(vec![Rect::new(1, 0, 2, 1)])
+        }
+        fn overlay_active(&self) -> bool {
+            true
+        }
+        fn captures_pointer(&self, button: MouseButton) -> bool {
+            button == MouseButton::Right
+        }
+        fn context(&self, pane: PaneId) -> Option<Context> {
+            Some(Context {
+                pane,
+                kind: Kind::Input,
+                mode: Mode::Insert,
+            })
+        }
+        fn bindings(&self, _: PaneId) -> Vec<Binding> {
+            vec![Binding::new(vec![Key::char('a')], Action::Accept, "Accept")]
+        }
+        fn commands(&self) -> Vec<Command> {
+            vec![Command::new("accept", "Accept", Action::Accept)]
+        }
+        fn event(&mut self, event: Event, _: Instant) -> Outcome<usize> {
+            match event {
+                Event::Action(Action::Accept, n) => Outcome::Message(n),
+                _ => Outcome::Ignored,
+            }
+        }
+        fn take_editor_request(&mut self) -> Option<Request> {
+            Some(Request::new(std::process::Command::new("test-editor")))
+        }
+        fn editor_finished(
+            &mut self,
+            _: std::io::Result<std::process::ExitStatus>,
+        ) -> Outcome<usize> {
+            Outcome::Message(3)
+        }
+    }
+
+    fn check<W: Widget<Message = usize>>(mut widget: W, offset: usize)
+    where
+        W::Settings: 'static,
+    {
+        let screen = counter_settings_screen();
+        let pane = PaneId("counter");
+        let settings = &screen.pane(pane).unwrap().widget;
+        settings.validate(&widget).unwrap();
+        settings.configure(&mut widget).unwrap();
+        let mut surface = Surface::new(16, 3);
+        surface.draw(|frame| {
+            Pane::new("counter")
+                .borderless()
+                .with_widget(&mut widget)
+                .draw(frame, frame.area(), Theme::new(false))
+        });
+        assert!(surface.text().contains("Configured"));
+        assert_eq!(widget.copy_text().as_deref(), Some("Configured"));
+        assert_eq!(widget.copy_regions(), Some(vec![Rect::new(1, 0, 2, 1)]));
+        assert!(widget.overlay_active());
+        assert!(widget.captures_pointer(MouseButton::Right));
+        assert!(!widget.captures_pointer(MouseButton::Left));
+        assert_eq!(widget.context(pane).unwrap().mode, Mode::Insert);
+        assert_eq!(widget.bindings(pane)[0].action, Action::Accept);
+        assert_eq!(widget.commands()[0].name, "accept");
+        assert_eq!(
+            widget.event(Event::Action(Action::Accept, 7), Instant::now()),
+            Outcome::Message(7 + offset)
+        );
+        assert!(widget.take_editor_request().is_some());
+        assert_eq!(
+            widget.editor_finished(Err(std::io::Error::other("test"))),
+            Outcome::Message(3 + offset)
+        );
+    }
+
+    check(&mut Probe::default(), 0);
+    check(WidgetRef::direct(Probe::default()), 0);
+    check(WidgetRef::new(Probe::default(), |n| n + 10), 10);
+    #[cfg(feature = "derive")]
+    {
+        #[derive(myr::Widget)]
+        struct Wrapper(#[widget] Probe);
+        check(Wrapper(Probe::default()), 0);
+    }
 }
 
 #[test]

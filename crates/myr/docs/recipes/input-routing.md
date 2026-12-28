@@ -172,9 +172,11 @@ to position a dialog or draw your own header.
 Use the same selector for [setup and reload](configuration.md#reload-a-configured-application),
 input and drawing. Myr calls `draw_widgets` to draw the selected widget in each
 visible pane, then the active float. It applies the configured title, border and focus.
-If `select` constructs a fresh view each time, return
-the `WidgetRef` with `.configure_on_draw()` to apply its settings on each draw.
-Retained widgets keep their settings between frames.
+If `select` constructs a fresh view each time, return the `WidgetRef` with
+`.configure_on_select()`. Myr applies that pane's settings each time it needs
+the view, including for shortcut hints, input and drawing. Store selection,
+scroll position and other mutable state in the app or visit so each view can
+borrow them. Retained widgets keep their settings between frames.
 
 To add a status or footer, implement `decorate` on your `PaneWidgets` type.
 For example, this method adds a hint only to the editor.

@@ -94,6 +94,104 @@ impl ConfiguredApplication for Demo {
     }
 }
 
+pub(super) struct Temporary(pub(super) bool);
+impl Widget for Temporary {
+    type Settings = bool;
+    type Message = bool;
+    fn configure(&mut self, enabled: &bool) {
+        self.0 = *enabled;
+    }
+    fn render(&mut self, frame: &mut Frame, view: View) {
+        let label = if self.0 { "enabled" } else { "disabled" };
+        frame.render_widget(crate::render::Paragraph::new(label), view.area);
+    }
+    fn context(&self, pane: PaneId) -> Option<Context> {
+        self.0.then_some(Context {
+            pane,
+            kind: Kind::Rows,
+            mode: Mode::Normal,
+        })
+    }
+    fn bindings(&self, _: PaneId) -> Vec<crate::keys::Binding> {
+        use crate::keys::{Binding, Key};
+        let key = if self.0 { 'x' } else { 'z' };
+        vec![Binding::new(vec![Key::char(key)], MARK, "Mark item")]
+    }
+    fn event(&mut self, event: Event, _: Instant) -> Outcome<bool> {
+        match event {
+            Event::Action(MARK, _) | Event::PointerCancelled(_) => Outcome::Message(self.0),
+            _ => Outcome::Ignored,
+        }
+    }
+    fn take_editor_request(&mut self) -> Option<crate::editor::Request> {
+        self.0
+            .then(|| crate::editor::Request::new(std::process::Command::new("test-editor")))
+    }
+    fn editor_finished(&mut self, _: std::io::Result<std::process::ExitStatus>) -> Outcome<bool> {
+        Outcome::Message(self.0)
+    }
+}
+
+#[test]
+fn a_fresh_view_uses_one_setting_for_rendering_discovery_and_input() {
+    let mut definition = App::definition();
+    let mut specs = definition.panes.iter().cloned().collect::<Vec<_>>();
+    specs.iter_mut().find(|p| p.id == LIST).unwrap().widget =
+        WidgetSettings::new(Options::object([("enabled", true.into())]), |options| {
+            Ok(options.get("enabled")?.boolean()?.value)
+        });
+    definition.panes = PaneCatalog::new(specs).unwrap();
+    definition.screens.truncate(1);
+    let (ui, state) = AppSession::start(definition.clone(), None, HELP, COMMANDS, |_, _| {
+        ScreenSetup::standard(ActionCatalog::default())
+    })
+    .unwrap();
+    let mut demo = Demo::from_sessions(
+        ui,
+        state,
+        Widgets {
+            temporary: true,
+            ..Widgets::default()
+        },
+    );
+    demo.apply_initial_config().unwrap();
+    let verify = |demo: &mut Demo, enabled: bool| {
+        let mut surface = Surface::new(100, 30);
+        surface.draw(|frame| demo.draw_screen(frame, &[], |_, _, _, _| "Status".into()));
+        assert!(
+            surface
+                .text()
+                .contains(if enabled { "enabled" } else { "disabled" })
+        );
+        assert_eq!(
+            demo.controls().context().kind,
+            if enabled { Kind::Rows } else { Kind::Display }
+        );
+        let key = if enabled { 'x' } else { 'z' };
+        assert_eq!(demo.current_actions().hint_key(MARK), Some(key.to_string()));
+        demo.message = None;
+        terminal::dispatch(demo, TerminalEvent::Key(KeyCode::Char(key).into()));
+        assert_eq!(demo.message, Some((LIST, usize::from(enabled))));
+    };
+    verify(&mut demo, true);
+    assert!(demo.take_editor_request().is_some());
+    demo.message = None;
+    demo.editor_finished(Err(std::io::Error::other("test")));
+    assert_eq!(demo.message.take(), Some((LIST, 1)));
+    demo.pointer_cancelled(LIST, MouseButton::Left);
+    assert_eq!(demo.message.take(), Some((LIST, 1)));
+    assert!(
+        demo.apply_config(App::definition().resolve(&Default::default()).unwrap())
+            .is_err()
+    );
+    verify(&mut demo, true);
+    let change = parse("change.myr", "pane list { enabled: false }").unwrap();
+    demo.apply_config(definition.resolve(&change.overrides).unwrap())
+        .unwrap();
+    verify(&mut demo, false);
+    assert!(demo.take_editor_request().is_none());
+}
+
 #[test]
 fn startup_uses_the_override_once_and_keeps_the_visit_on_reload() {
     let dir = tempfile::tempdir().unwrap();
@@ -294,6 +392,9 @@ fn startup_checks_all_widget_types_before_configuring_any() {
     let mut demo = Demo::from_sessions(ui, state, Widgets::default());
     let error = demo.apply_initial_config().unwrap_err();
     assert!(error.message.contains("different Rust type"));
+    assert!(error.message.contains("home") && error.message.contains("preview"));
+    assert!(error.message.contains("expected ()"));
+    assert!(error.related.iter().any(|source| source.name == "test.myr"));
     assert_eq!(demo.widgets.list.configured, 0);
     assert_eq!(demo.widgets.draft.configured, 0);
 }

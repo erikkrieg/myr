@@ -85,6 +85,7 @@ impl Widget for Probe {
 
 #[derive(Default)]
 struct Widgets {
+    temporary: bool,
     list: Probe,
     preview: Probe,
     draft: Probe,
@@ -92,6 +93,12 @@ struct Widgets {
 impl PaneWidgets for Widgets {
     type Message = (PaneId, usize);
     fn select(&mut self, id: PaneId) -> WidgetRef<'_, Self::Message> {
+        if self.temporary && id == LIST {
+            return WidgetRef::new(configured::Temporary(false), move |enabled| {
+                (id, usize::from(enabled))
+            })
+            .configure_on_select();
+        }
         let widget = match id {
             LIST => &mut self.list,
             PREVIEW => &mut self.preview,

@@ -217,7 +217,7 @@ impl<W: Widget + ?Sized> Widget for &mut W {
 pub struct WidgetRef<'a, M> {
     inner: Box<dyn Widget<Settings = (), Message = M> + 'a>,
     #[cfg(feature = "layout-config")]
-    configure_on_draw: bool,
+    configure_on_select: bool,
 }
 impl<'a, M: 'a> WidgetRef<'a, M> {
     /// Maps widget messages to `M`, including messages from `editor_finished`.
@@ -232,7 +232,7 @@ impl<'a, M: 'a> WidgetRef<'a, M> {
         Self {
             inner: Box::new(Mapped { widget, map }),
             #[cfg(feature = "layout-config")]
-            configure_on_draw: false,
+            configure_on_select: false,
         }
     }
 
@@ -255,18 +255,25 @@ impl<'a, M: 'a> WidgetRef<'a, M> {
         Self::new(widget, |never| match never {})
     }
 
-    /// Apply the pane's resolved settings before each automatic draw. Use this
-    /// for a view constructed inside the selector that cannot retain settings
-    /// between draws. Retained widgets get their settings at setup and reload.
+    /// For a temporary view built by a pane selector, apply its resolved
+    /// settings every time Myr selects it for drawing, input or discovery.
+    /// Keep interaction state outside the temporary view. Retained widgets
+    /// already receive settings at startup and on accepted changes.
     #[cfg(feature = "layout-config")]
-    pub fn configure_on_draw(mut self) -> Self {
-        self.configure_on_draw = true;
+    pub fn configure_on_select(mut self) -> Self {
+        self.configure_on_select = true;
         self
     }
 
+    /// Compatibility alias for [`Self::configure_on_select`].
     #[cfg(feature = "layout-config")]
-    pub(crate) fn prepare_draw(&mut self, settings: &ResolvedWidgetSettings) -> Result<(), Error> {
-        if self.configure_on_draw {
+    pub fn configure_on_draw(self) -> Self {
+        self.configure_on_select()
+    }
+
+    #[cfg(feature = "layout-config")]
+    pub(crate) fn prepare(&mut self, settings: &ResolvedWidgetSettings) -> Result<(), Error> {
+        if self.configure_on_select {
             settings.configure(self)?;
         }
         Ok(())

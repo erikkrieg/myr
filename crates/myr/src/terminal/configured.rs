@@ -403,26 +403,37 @@ pub trait ConfiguredApplication: Sized {
         if let Some(request) = controls.runtime.take_editor_request() {
             return Some(request);
         }
-        if controls.utilities.owns(controls.active()) {
+        let id = controls.active();
+        if controls.utilities.owns(id)
+            || ConfigSession::owns_pane(id)
+            || controls.input.editor_owner().is_some()
+        {
             return None;
         }
-        controls
-            .runtime
-            .session_mut()
-            .input(controls.input, controls.host, controls.focus)
-            .take_editor_request(|id| controls.widgets.select(id))
+        let request = controls
+            .screen
+            .select_widget(id, &mut controls.widgets)
+            .map(|mut widget| controls.input.take_editor_request(id, &mut widget));
+        drop(controls);
+        request.unwrap_or_else(|error| {
+            self.set_error(Some(error.to_string()));
+            None
+        })
     }
 
     /// Return the edit to its original pane. Retain that visit while editing.
     fn on_editor_finished(&mut self, result: io::Result<ExitStatus>) {
         let mut controls = self.controls();
-        if controls.input.editor_owner().is_some() {
+        if let Some(id) = controls.input.take_editor_owner() {
             let outcome = controls
-                .input
-                .editor_finished(result, |id| controls.widgets.select(id));
+                .screen
+                .select_widget(id, &mut controls.widgets)
+                .map(|mut widget| widget.editor_finished(result).message());
             drop(controls);
-            if let Some(message) = outcome.and_then(|o| o.message()) {
-                self.message(message);
+            match outcome {
+                Ok(Some(message)) => self.message(message),
+                Ok(None) => (),
+                Err(error) => self.set_error(Some(error.to_string())),
             }
         } else {
             let error = controls
@@ -529,12 +540,18 @@ impl<A: ConfiguredApplication> Application for A {
                 return false;
             }
             controls
-                .widgets
-                .select(pane)
-                .event(WidgetEvent::PointerCancelled(button), Instant::now())
+                .screen
+                .select_widget(pane, &mut controls.widgets)
+                .map(|mut widget| {
+                    widget
+                        .event(WidgetEvent::PointerCancelled(button), Instant::now())
+                        .message()
+                })
         };
-        if let Some(message) = outcome.message() {
-            self.message(message);
+        match outcome {
+            Ok(Some(message)) => self.message(message),
+            Ok(None) => (),
+            Err(error) => self.set_error(Some(error.to_string())),
         }
         true
     }

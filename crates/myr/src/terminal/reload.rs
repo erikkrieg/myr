@@ -16,16 +16,24 @@ fn configure_widgets(
     };
     for (id, pane) in panes() {
         if let Some(widget) = utilities.widget(id) {
-            pane.widget.validate(&widget)?;
+            pane.widget
+                .validate(&widget)
+                .map_err(|error| screen.widget_error(id, error))?;
         } else {
-            pane.widget.validate(&widgets.select(id))?;
+            pane.widget
+                .validate(&widgets.select(id))
+                .map_err(|error| screen.widget_error(id, error))?;
         }
     }
     for (id, pane) in panes() {
         if let Some(mut widget) = utilities.widget(id) {
-            pane.widget.configure(&mut widget)?;
+            pane.widget
+                .configure(&mut widget)
+                .map_err(|error| screen.widget_error(id, error))?;
         } else {
-            pane.widget.configure(&mut widgets.select(id))?;
+            pane.widget
+                .configure(&mut widgets.select(id))
+                .map_err(|error| screen.widget_error(id, error))?;
         }
     }
     Ok(())

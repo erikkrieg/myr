@@ -24,8 +24,8 @@ pub trait PaneWidgets {
     type Message;
 
     /// Select the widget for this pane, mapping its messages to app intent.
-    /// For a view built here afresh, use [`WidgetRef::configure_on_draw`] to
-    /// apply its settings during automatic rendering.
+    /// For a view built here afresh, use [`WidgetRef::configure_on_select`] so
+    /// discovery, input and drawing all see the same settings.
     fn select(&mut self, id: PaneId) -> WidgetRef<'_, Self::Message>;
 
     /// Add app-specific titles, controls or footers before selecting the widget
@@ -52,6 +52,21 @@ impl<W: PaneWidgets + ?Sized> PaneWidgets for &mut W {
 
     fn filter_actions(&self, context: Context, actions: &mut ActionCatalog) {
         (**self).filter_actions(context, actions);
+    }
+}
+
+impl ResolvedScreen {
+    pub(crate) fn select_widget<'w, W: PaneWidgets>(
+        &self,
+        id: PaneId,
+        widgets: &'w mut W,
+    ) -> Result<WidgetRef<'w, W::Message>, super::Error> {
+        let settings = self.widget_settings(id)?;
+        let mut widget = widgets.select(id);
+        widget
+            .prepare(settings)
+            .map_err(|error| self.widget_error(id, error))?;
+        Ok(widget)
     }
 }
 
@@ -188,8 +203,7 @@ impl<'a, W: PaneWidgets> PaneControls<'a, W> {
             .pane(settings)
             .with_shortcut(self.actions.pane_shortcut(id));
         let pane = self.widgets.decorate(render, pane);
-        let mut widget = self.widgets.select(id);
-        widget.prepare_draw(&settings.widget)?;
+        let widget = self.screen.select_widget(id, &mut self.widgets)?;
         pane.with_widget(widget)
             .draw(frame, presentation.area, presentation.theme);
         Ok(())
@@ -214,7 +228,9 @@ impl<'a, W: PaneWidgets> PaneControls<'a, W> {
         if let Some(widget) = self.utilities.widget(id) {
             input.context(|_| widget)
         } else {
-            input.context(|id| self.widgets.select(id))
+            // Drawing and binding discovery report a mismatch. Until then,
+            // preserve the host mode instead of consulting an unconfigured view.
+            input.context_if(|id| self.screen.select_widget(id, &mut self.widgets).ok())
         }
     }
 
@@ -235,7 +251,11 @@ impl<'a, W: PaneWidgets> PaneControls<'a, W> {
         let active = if let Some(widget) = self.utilities.widget(id) {
             input.active(|_| widget)?
         } else {
-            input.active(|id| self.widgets.select(id))?
+            input.try_active(|id| {
+                self.screen
+                    .select_widget(id, &mut self.widgets)
+                    .map_err(|e| e.to_string())
+            })?
         };
         let mut actions = active.actions(self.actions);
         self.widgets.filter_actions(active.context, &mut actions);
@@ -318,7 +338,11 @@ impl<'a, W: PaneWidgets> PaneControls<'a, W> {
                 .map(|result| result.map_message(Message::Utility))
         } else {
             input
-                .event(event, now, |id| self.widgets.select(id))
+                .try_event(event, now, |id| {
+                    self.screen
+                        .select_widget(id, &mut self.widgets)
+                        .map_err(|e| e.to_string())
+                })
                 .map(|result| result.map_message(Message::Widget))
         }
     }

@@ -216,6 +216,9 @@ impl InputDispatcher {
     pub fn editor_owner(&self) -> Option<PaneId> {
         self.editor_owner
     }
+    pub(crate) fn take_editor_owner(&mut self) -> Option<PaneId> {
+        self.editor_owner.take()
+    }
     /// Takes the widget's external editor request and records `pane` as its owner.
     /// Returns `None` if no request is pending or an editor is already active.
     pub fn take_editor_request<W: Widget>(
@@ -241,7 +244,7 @@ impl InputDispatcher {
         result: std::io::Result<std::process::ExitStatus>,
         select: impl FnOnce(PaneId) -> W,
     ) -> Option<Outcome<W::Message>> {
-        let owner = self.editor_owner.take()?;
+        let owner = self.take_editor_owner()?;
         Some(select(owner).editor_finished(result))
     }
     /// Replaces the host keymap and clears any pending key sequence and repeat count.

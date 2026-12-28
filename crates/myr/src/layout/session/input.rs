@@ -89,13 +89,22 @@ impl ConfiguredInput<'_> {
 
     /// Return the focused widget's mode and kind, preserving host Pane mode.
     pub fn context<W: Widget>(&mut self, select: impl FnOnce(PaneId) -> W) -> Context {
+        self.context_if(|id| Some(select(id)))
+    }
+
+    pub(crate) fn context_if<W: Widget>(
+        &mut self,
+        select: impl FnOnce(PaneId) -> Option<W>,
+    ) -> Context {
         let host = self.panes.focus(self.focus).context();
         if ConfigSession::owns_pane(host.pane) {
             self.session
                 .prepare_input(self.dispatcher, self.panes, self.focus);
             self.session.context(self.panes.focus(self.focus).context())
         } else {
-            let widget = select(host.pane);
+            let Some(widget) = select(host.pane) else {
+                return host;
+            };
             self.dispatcher.prepare(self.panes, self.focus, &widget);
             InputDispatcher::context_for(self.panes.focus(self.focus).context(), &widget)
         }
@@ -107,13 +116,20 @@ impl ConfiguredInput<'_> {
         &mut self,
         select: impl FnOnce(PaneId) -> W,
     ) -> Result<ActiveInput, String> {
+        self.try_active(|id| Ok(select(id)))
+    }
+
+    pub(crate) fn try_active<W: Widget>(
+        &mut self,
+        select: impl FnOnce(PaneId) -> Result<W, String>,
+    ) -> Result<ActiveInput, String> {
         self.session
             .prepare_input(self.dispatcher, self.panes, self.focus);
         let host = self.panes.focus(self.focus).context();
         if let Some(active) = self.session.active_input(self.dispatcher, host) {
             return active;
         }
-        let widget = select(host.pane);
+        let widget = select(host.pane)?;
         self.dispatcher.prepare(self.panes, self.focus, &widget);
         self.dispatcher
             .active_for(self.panes.focus(self.focus).context(), &widget)
@@ -163,6 +179,15 @@ impl ConfiguredInput<'_> {
         now: Instant,
         select: impl FnOnce(PaneId) -> W,
     ) -> Result<InputResult<W::Message>, String> {
+        self.try_event(event, now, |id| Ok(select(id)))
+    }
+
+    pub(crate) fn try_event<W: Widget>(
+        &mut self,
+        event: Event,
+        now: Instant,
+        select: impl FnOnce(PaneId) -> Result<W, String>,
+    ) -> Result<InputResult<W::Message>, String> {
         let pane = self.panes.focus(self.focus).context().pane;
         if ConfigSession::owns_pane(pane) {
             return self
@@ -172,6 +197,6 @@ impl ConfiguredInput<'_> {
                 .map(|result| result.map_message(|never| match never {}));
         }
         self.dispatcher
-            .event(self.panes, self.focus, &mut select(pane), event, now)
+            .event(self.panes, self.focus, &mut select(pane)?, event, now)
     }
 }
