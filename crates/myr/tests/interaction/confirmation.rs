@@ -1,9 +1,69 @@
 use super::*;
 use myr::{
     Widget,
-    confirmation::Confirmation,
+    confirmation::{Confirmation, UnsavedChanges, UnsavedDecision},
     widget::{Event, Outcome},
 };
+
+#[test]
+fn unsaved_changes_delivers_the_requested_action_once_and_resets_to_save() {
+    #[derive(Debug, PartialEq, Eq)]
+    struct Open(String);
+    let mut prompt = UnsavedChanges::new("Save this draft?");
+    let now = Instant::now();
+    let accept = || Event::Action(Action::Accept, 1);
+    assert_eq!(prompt.event(accept(), now), Outcome::Ignored);
+    prompt.request(Open("old".into()));
+    assert!(prompt.is_pending());
+    prompt.event(Event::Action(Action::Down, 1), now);
+    assert_eq!(
+        prompt.event(accept(), now),
+        Outcome::Message(UnsavedDecision::Discard(Open("old".into())))
+    );
+    assert!(!prompt.is_pending());
+    assert_eq!(prompt.event(accept(), now), Outcome::Ignored);
+
+    prompt.request(Open("next".into()));
+    assert_eq!(
+        prompt.event(accept(), now),
+        Outcome::Message(UnsavedDecision::Save(Open("next".into())))
+    );
+    prompt.request(Open("replaced".into()));
+    prompt.event(Event::Action(Action::Down, 1), now);
+    prompt.request(Open("last".into()));
+    assert_eq!(
+        prompt.event(accept(), now),
+        Outcome::Message(UnsavedDecision::Save(Open("last".into())))
+    );
+}
+
+#[test]
+fn cancelling_unsaved_changes_drops_the_request_without_dispatching_it() {
+    let mut prompt = UnsavedChanges::with_labels("Save?", "Write", "Discard", "Keep editing");
+    let now = Instant::now();
+    for event in [
+        Event::Action(Action::Parent, 1),
+        Event::Action(Action::Escape, 1),
+        Event::Key(KeyCode::Esc.into()),
+        Event::Action(Action::Accept, 1),
+    ] {
+        prompt.request(Action::QUIT);
+        prompt.event(Event::Action(Action::Down, 2), now);
+        assert_eq!(
+            prompt.event(event, now),
+            Outcome::Message(UnsavedDecision::Cancel)
+        );
+        assert!(!prompt.is_pending());
+    }
+    prompt.request(Action::QUIT);
+    prompt.cancel();
+    assert!(!prompt.is_pending());
+    assert_eq!(
+        prompt.event(Event::Action(Action::Accept, 1), now),
+        Outcome::Ignored
+    );
+}
+
 #[test]
 fn confirmation_requires_cancel_and_keeps_decisions_in_the_host() {
     let choices = vec![

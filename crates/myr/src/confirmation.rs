@@ -18,6 +18,130 @@ use ratatui::{
 };
 use std::time::Instant;
 
+/// The user's response to an [`UnsavedChanges`] prompt.
+#[derive(Debug, PartialEq, Eq)]
+pub enum UnsavedDecision<T> {
+    /// Save the draft first. Continue with the action only after the save succeeds.
+    Save(T),
+    /// Continue with the action without saving.
+    Discard(T),
+    /// Drop the action and keep the draft.
+    Cancel,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Choice {
+    Save,
+    Discard,
+    Cancel,
+}
+
+/// A Save, Discard or Cancel prompt for an action that would leave a dirty draft.
+///
+/// The host checks for changes, calls [`Self::request`] and opens the pane.
+/// The widget returns the action once, without cloning it. The host owns the
+/// draft, validation, writes and where to return on cancellation.
+///
+/// ```
+/// use myr::{Widget, confirmation::{UnsavedChanges, UnsavedDecision},
+///     keys::Action, widget::{Event, Outcome}};
+/// use std::time::Instant;
+///
+/// let mut prompt = UnsavedChanges::new("Save your changes?");
+/// prompt.request(String::from("notes.txt"));
+/// let answer = prompt.event(Event::Action(Action::Accept, 1), Instant::now());
+/// assert_eq!(answer, Outcome::Message(UnsavedDecision::Save("notes.txt".into())));
+/// assert!(!prompt.is_pending());
+/// ```
+pub struct UnsavedChanges<T> {
+    prompt: Confirmation<Choice>,
+    pending: Option<T>,
+}
+
+impl<T> UnsavedChanges<T> {
+    /// Use the labels “Save changes”, “Discard changes” and “Cancel”.
+    pub fn new(message: impl Into<String>) -> Self {
+        Self::with_labels(message, "Save changes", "Discard changes", "Cancel")
+    }
+
+    /// Supply labels in Save, Discard, Cancel order.
+    pub fn with_labels(
+        message: impl Into<String>,
+        save: &str,
+        discard: &str,
+        cancel: &str,
+    ) -> Self {
+        let prompt = Confirmation::new(
+            message,
+            vec![
+                (Choice::Save, save.into()),
+                (Choice::Discard, discard.into()),
+                (Choice::Cancel, cancel.into()),
+            ],
+            Choice::Cancel,
+        )
+        .expect("The three choices are distinct and include Cancel");
+        Self {
+            prompt,
+            pending: None,
+        }
+    }
+
+    /// Replace any previous request and select Save, even after a previous Discard.
+    pub fn request(&mut self, action: T) {
+        self.pending = Some(action);
+        self.prompt.select(&Choice::Save);
+    }
+
+    /// Use this to make the prompt pane available only while awaiting a choice.
+    pub fn is_pending(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    /// Abandon the request without emitting a message, for example on a focus change.
+    pub fn cancel(&mut self) {
+        self.pending = None;
+    }
+}
+
+impl<T> Widget for UnsavedChanges<T> {
+    type Settings = ();
+    type Message = UnsavedDecision<T>;
+
+    fn configure(&mut self, _: &()) {}
+
+    fn context(&self, pane: PaneId) -> Option<Context> {
+        self.prompt.context(pane)
+    }
+
+    fn bindings(&self, pane: PaneId) -> Vec<Binding> {
+        self.prompt.bindings(pane)
+    }
+
+    fn render(&mut self, frame: &mut Frame, view: View) {
+        if self.is_pending() {
+            self.prompt.render(frame, view);
+        }
+    }
+
+    fn event(&mut self, event: Event, now: Instant) -> Outcome<Self::Message> {
+        if !self.is_pending() {
+            return Outcome::Ignored;
+        }
+        let choice = match self.prompt.event(event, now) {
+            Outcome::Message(choice) => choice,
+            Outcome::Handled => return Outcome::Handled,
+            Outcome::Ignored => return Outcome::Ignored,
+        };
+        let action = self.pending.take().expect("A request is pending");
+        Outcome::Message(match choice {
+            Choice::Save => UnsavedDecision::Save(action),
+            Choice::Discard => UnsavedDecision::Discard(action),
+            Choice::Cancel => UnsavedDecision::Cancel,
+        })
+    }
+}
+
 /// A single-choice prompt that emits the activated ID for the host to handle.
 /// `Escape` and `Parent` always return the cancellation ID, regardless of focus.
 pub struct Confirmation<Id: Ord> {
@@ -69,8 +193,11 @@ impl<Id: Ord + Clone> Confirmation<Id> {
         if !self.table.session.picker.rows.ids().contains(id) {
             return Err("Unknown confirmation choice".into());
         }
-        self.table.session.picker.rows.select(id);
+        self.select(id);
         Ok(self)
+    }
+    fn select(&mut self, id: &Id) {
+        self.table.session.picker.rows.select(id);
     }
 }
 impl<Id: Ord + Clone> Widget for Confirmation<Id> {

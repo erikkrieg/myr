@@ -19,6 +19,8 @@ pub struct Command {
     pub action: Action,
     /// Whether an exact name or alias can introduce arguments for the host to validate.
     pub accepts_arguments: bool,
+    /// Require the full command name or an alias before the palette can run it.
+    pub requires_exact_name: bool,
 }
 impl Command {
     /// Creates a command with no aliases or arguments. `Commands::new` validates the name.
@@ -33,6 +35,7 @@ impl Command {
             aliases: &[],
             action,
             accepts_arguments: false,
+            requires_exact_name: false,
         }
     }
     /// Creates `go` with alias `goto` and action `Action::Custom("goto")`.
@@ -44,6 +47,17 @@ impl Command {
     /// to close. No alias forces a discard.
     pub fn quit() -> Self {
         Self::new("quit", "Quit", Action::QUIT).aliases(&["q"])
+    }
+    /// Opt in to `:forceQuit` and `:q!`. Only an exact spelling activates the
+    /// command. The host must explicitly handle [`Action::FORCE_QUIT`].
+    pub fn force_quit() -> Self {
+        Self::new(
+            "forceQuit",
+            "Discard unsaved changes and quit",
+            Action::FORCE_QUIT,
+        )
+        .aliases(&["q!"])
+        .require_exact_name()
     }
     pub(crate) fn arguments<'a>(&self, input: &'a str) -> Option<&'a str> {
         std::iter::once(self.name)
@@ -66,6 +80,19 @@ impl Command {
     pub fn with_arguments(mut self) -> Self {
         self.accepts_arguments = true;
         self
+    }
+    /// Keep search results visible but require an exact name or alias for activation.
+    /// Tab can complete a result. This does not restrict keyboard shortcuts.
+    pub fn require_exact_name(mut self) -> Self {
+        self.requires_exact_name = true;
+        self
+    }
+    /// Match the case-sensitive name or alias and any explicitly allowed arguments.
+    pub fn matches_exactly(&self, input: &str) -> bool {
+        let name = input.trim();
+        self.name == name
+            || self.aliases.contains(&name)
+            || (self.accepts_arguments && self.arguments(input).is_some())
     }
     /// Replaces all aliases. `Commands::new` checks their spelling and uniqueness.
     pub fn aliases(mut self, aliases: &'static [&'static str]) -> Self {
@@ -117,7 +144,7 @@ impl Commands {
     /// name or alias conflicts return an error. Aliases may end in a single `!`.
     ///
     /// A repeated name is allowed only when its spelling, action, aliases, and
-    /// argument policy match the first entry. The first description wins.
+    /// argument and activation policies match the first entry. The first description wins.
     pub fn new(entries: Vec<Command>) -> Result<Self, String> {
         let mut names = BTreeMap::<String, usize>::new();
         let mut unique: Vec<Command> = vec![];
@@ -130,6 +157,7 @@ impl Commands {
                     || previous.action != command.action
                     || previous.aliases != command.aliases
                     || previous.accepts_arguments != command.accepts_arguments
+                    || previous.requires_exact_name != command.requires_exact_name
                 {
                     return Err(format!(
                         "Conflicting command names: {} and {}",
@@ -191,13 +219,10 @@ impl Commands {
                 command.arguments(input).map(|args| (index, args))
             })
     }
-    pub(crate) fn exact_index(&self, input: &str) -> Option<usize> {
-        self.invocation(input).map(|(index, _)| index).or_else(|| {
-            let name = input.trim();
-            self.entries
-                .iter()
-                .position(|command| command.name == name || command.aliases.contains(&name))
-        })
+    fn exact_index(&self, input: &str) -> Option<usize> {
+        self.entries
+            .iter()
+            .position(|command| command.matches_exactly(input))
     }
     /// Copies the input into a picker. An exact name, alias, or invocation selects
     /// that command alone. Other input uses fuzzy search.

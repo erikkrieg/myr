@@ -31,7 +31,8 @@ Imagine a document browser with a list on the left and a preview on the right.
 1. You press <kbd>j</kbd>. The list widget moves its current row.
 2. The app uses that row's stable document ID to update the preview.
 3. You press <kbd>Enter</kbd>. The app asks the router to visit that document's screen.
-4. You open an edit form. The form holds a draft; the app decides how to save it.
+4. You open an edit form. The form holds a draft. An [unsaved changes prompt](reference/interaction.md#confirm-an-application-decision)
+   can hold the action that would leave it. The app decides how to save and when to continue.
 
 The list, preview, and editor can share one document model. Moving a widget into a
 floating pane changes its placement, not who owns that model.

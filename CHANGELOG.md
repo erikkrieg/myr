@@ -79,6 +79,9 @@ and roll back. The changes below apply to the development line.
 
 ### Migration notes
 
+- **Command metadata.** If you construct `Command`, `CommandName` or `Binding`
+  with a struct literal, add `requires_exact_name: false` to keep fuzzy
+  activation. The existing constructors supply this default.
 - **Graphics.** `app.graphics` is now a framework setting. Move any custom
   setting with that name under an app-specific key. When constructing
   `myr::layout::AppSettings` or `myr_layout::AppSettings` directly, initialize
@@ -128,6 +131,13 @@ and roll back. The changes below apply to the development line.
 
 ### Interaction changes
 
+- [`UnsavedChanges<T>`](crates/myr/docs/reference/interaction.md#confirm-an-application-decision)
+  holds an action until the user chooses Save, Discard or Cancel. The app
+  still owns its draft and writes.
+- [`Command::require_exact_name`](crates/myr/docs/recipes/input-routing.md#keep-risky-commands-searchable)
+  keeps commands searchable and prevents activation from a partial match.
+  The opt-in `Command::force_quit()` (`:forceQuit` or `:q!`), `:discardEdit`
+  and `:discardConfig` use this check.
 - [Tables](crates/myr/docs/reference/tables.md#retain-table-interaction) can
   place filter and sort controls on the bottom border with
   `TableWidget::with_controls_on_bottom_border()`. The default stays above

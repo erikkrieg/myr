@@ -24,6 +24,7 @@ fn commands_validate_names_and_reject_conflicts_without_duplicating_key_aliases(
         assert!(Commands::new(vec![Command::new(name, "", Action::Sort)]).is_ok());
     }
     let command = Command::new("sort", "Sort by column", Action::Sort);
+    assert!(Commands::new(vec![command.clone(), command.clone().require_exact_name()]).is_err());
     assert_eq!(
         Commands::new(vec![command.clone(), command.clone()])
             .unwrap()
@@ -96,6 +97,7 @@ fn keymap_catalog_preserves_scope_and_separates_names_from_help_labels() {
         "Form in screen pane",
     )
     .command("editScreen")
+    .require_exact_name()
     .command_scope(CommandScope::Pane)
     .pane(TABLE);
     let mut bindings = Keymap::standard();
@@ -109,6 +111,7 @@ fn keymap_catalog_preserves_scope_and_separates_names_from_help_labels() {
         .find(|c| c.name == "editScreen")
         .unwrap();
     assert_eq!(edit.description, "Form in screen pane");
+    assert!(edit.requires_exact_name);
     assert_eq!(
         commands
             .entries()

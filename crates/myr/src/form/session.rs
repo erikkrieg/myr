@@ -611,11 +611,14 @@ impl crate::Widget for FormSession {
             ));
         }
         if self.editor.has_draft() {
-            commands.push(crate::commands::Command::new(
-                "discardEdit",
-                "Discard editor draft",
-                Action::Custom("discardFormEdit"),
-            ));
+            commands.push(
+                crate::commands::Command::new(
+                    "discardEdit",
+                    "Discard editor draft",
+                    Action::Custom("discardFormEdit"),
+                )
+                .require_exact_name(),
+            );
         }
         commands
     }

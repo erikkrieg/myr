@@ -96,7 +96,8 @@ impl<R: Clone + PartialEq> CommandDialog<R> {
     }
     /// Require an exact name or alias in the command field before Enter can run
     /// any of these actions. Tab still completes a search result. Declared arguments
-    /// are allowed. Replaces the previous list, which starts empty.
+    /// are allowed. Replaces the previous list, which starts empty. This can only
+    /// add to the protections declared by [`crate::commands::Command::require_exact_name`].
     ///
     /// This only guards palette search. Hosts still own confirmation for actions
     /// dispatched by shortcuts, help or other controls.
@@ -151,12 +152,8 @@ impl<R: Clone + PartialEq> CommandDialog<R> {
         if key.kind == KeyEventKind::Release {
             return CommandResult::None;
         }
-        let choice = self
-            .picker
-            .rows
-            .current()
-            .and_then(|i| self.menu.choices.get(*i))
-            .cloned();
+        let selected = self.selected();
+        let choice = selected.and_then(|i| self.menu.choices.get(i)).cloned();
         match key.code {
             KeyCode::Esc => {
                 self.reset_input();
@@ -175,9 +172,18 @@ impl<R: Clone + PartialEq> CommandDialog<R> {
                     self.input.set(format!("{} ", self.menu.destination_name()));
                     self.refresh(destinations, theme);
                 }
-                Some(CommandChoice::Action(a)) if key.code == KeyCode::Enter => {
-                    if self.exact_name_actions.contains(&a)
-                        && self.menu.catalog.exact_index(self.input.value()) != self.selected()
+                Some(CommandChoice::Action(a)) => {
+                    let Some(command) = selected.and_then(|i| self.menu.catalog.entries().get(i))
+                    else {
+                        return CommandResult::None;
+                    };
+                    if key.code == KeyCode::Tab {
+                        self.input.set(command.name);
+                        self.refresh(destinations, theme);
+                        return CommandResult::None;
+                    }
+                    if (command.requires_exact_name || self.exact_name_actions.contains(&a))
+                        && !command.matches_exactly(self.input.value())
                     {
                         self.set_error("Type the command name or press Tab to complete it");
                         return CommandResult::None;
@@ -186,15 +192,6 @@ impl<R: Clone + PartialEq> CommandDialog<R> {
                         Some(arguments) => CommandResult::Invocation(a, arguments),
                         None => CommandResult::Action(a),
                     };
-                }
-                Some(CommandChoice::Action(_)) if key.code == KeyCode::Tab => {
-                    if let Some(command) = self
-                        .selected()
-                        .and_then(|i| self.menu.catalog.entries().get(i))
-                    {
-                        self.input.set(command.name);
-                        self.refresh(destinations, theme);
-                    }
                 }
                 Some(CommandChoice::Destination(d)) => {
                     if key.code == KeyCode::Enter
@@ -726,16 +723,53 @@ mod tests {
     }
 
     #[test]
+    fn force_quit_needs_an_exact_name_even_after_the_palette_is_rebuilt() {
+        use crate::actions::ActionCatalog;
+        let theme = Theme::new(false);
+        let mut actions = ActionCatalog::new(vec![Command::quit().into()]);
+        let mut dialog = CommandDialog::from_commands(actions.commands().unwrap(), theme);
+        actions.define(Command::force_quit().into());
+        dialog.update_actions(actions.commands().unwrap(), theme);
+        dialog.set_exact_name_actions(&[]);
+        for query in ["force", "unsaved", "forcequit"] {
+            dialog.reset_input();
+            dialog.paste_with(query, None, theme);
+            assert!(matches!(
+                key(&mut dialog, KeyCode::Enter),
+                CommandResult::None
+            ));
+            assert!(dialog.error.is_some());
+            key(&mut dialog, KeyCode::Tab);
+            assert_eq!(dialog.input.value(), "forceQuit");
+            assert!(matches!(
+                key(&mut dialog, KeyCode::Enter),
+                CommandResult::Action(Action::FORCE_QUIT)
+            ));
+        }
+        for (query, expected) in [
+            ("q", Action::QUIT),
+            ("q!", Action::FORCE_QUIT),
+            ("forceQuit", Action::FORCE_QUIT),
+        ] {
+            dialog.reset_input();
+            dialog.paste_with(query, None, theme);
+            assert!(
+                matches!(key(&mut dialog, KeyCode::Enter), CommandResult::Action(a) if a == expected)
+            );
+        }
+    }
+
+    #[test]
     fn exact_name_policy_survives_catalog_changes_and_allows_declared_arguments() {
         let theme = Theme::new(false);
         let remove = Action::Custom("remove");
         let mut dialog = CommandDialog::from_commands(Commands::new(vec![]).unwrap(), theme);
-        dialog.set_exact_name_actions(&[remove]);
         dialog.update_actions(
             Commands::new(vec![
                 Command::new("remove", "Delete entry", remove)
                     .aliases(&["drop"])
-                    .with_arguments(),
+                    .with_arguments()
+                    .require_exact_name(),
             ])
             .unwrap(),
             theme,

@@ -225,6 +225,7 @@ Use `ActionDefinition::from(binding)` to reuse an existing keybinding.
 | Goal | API |
 | --- | --- |
 | Aliases or arguments | Convert a `Command` built with `aliases` or `with_arguments` |
+| Require the full name or alias in the palette | [`Command::require_exact_name` or `Binding::require_exact_name`](../recipes/input-routing.md#keep-risky-commands-searchable) |
 | Change a label or scope at runtime | `ActionCatalog::define` replaces metadata and keeps existing shortcuts |
 | Keys only | Leave `command` as `None` |
 | Command only | Leave `shortcuts` empty |
@@ -575,7 +576,27 @@ not an additional pane or layout entity.
 
 ### Confirm an application decision
 
-`Confirmation::new(message, choices, cancel_id)` displays typed, labeled choices.
+Use `myr::confirmation::UnsavedChanges<T>` to ask about an action that would
+leave a changed draft. `T` is the app's action, such as opening a file by path
+or quitting. It need not implement `Clone`.
+
+1. Create the widget with `UnsavedChanges::new("Save your changes?")` or use
+   `with_labels(message, save, discard, cancel)` for custom labels.
+2. When the app detects changes, call `request(action)` and focus the prompt.
+   Each request replaces the previous one and selects Save. Use `is_pending()`
+   to control pane availability.
+3. Handle the single `UnsavedDecision<T>` returned by the widget.
+
+| Decision | App responsibility |
+| --- | --- |
+| `Save(action)` | Validate and save. Keep the action if the write needs a filename or runs in the background. Continue only after success. |
+| `Discard(action)` | Carry out the action without saving. |
+| `Cancel` | Keep the draft and return to editing. Escape and Parent also send this decision. |
+
+If another route closes the prompt, call `cancel()` to drop the request
+silently. This does not cancel a write the app has already started.
+
+For other choices, `Confirmation::new(message, choices, cancel_id)` displays typed, labeled choices.
 The cancellation ID must be present and is selected by default. Use
 `.with_initial(&id)` to explicitly choose a different initial action. Enter/click
 returns that choice; Escape or Parent returns the cancellation ID. Filtering,

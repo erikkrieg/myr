@@ -85,6 +85,8 @@ pub enum Action {
 impl Action {
     /// Request a normal quit. Existing hosts can keep matching `Custom("quit")`.
     pub const QUIT: Self = Self::Custom("quit");
+    /// Explicit request to quit without saving. Only registered by the host.
+    pub const FORCE_QUIT: Self = Self::Custom("forceQuit");
 
     fn command_name(self) -> Option<&'static str> {
         Some(match self {
@@ -295,6 +297,8 @@ pub struct Binding {
     pub label: std::borrow::Cow<'static, str>,
     /// The command name. `None` omits this binding from [`Keymap::command_catalog`].
     pub command_name: Option<&'static str>,
+    /// Require the full command name for palette activation. This does not affect the keys.
+    pub requires_exact_name: bool,
     /// One or more input modes in which the shortcut is active.
     pub modes: Vec<Mode>,
     /// The required focused pane, or `None` to match any pane.
@@ -323,6 +327,7 @@ impl Binding {
             action,
             label: label.into(),
             command_name: action.command_name(),
+            requires_exact_name: false,
             modes: vec![Mode::Normal],
             pane: None,
             kind: None,
@@ -335,6 +340,11 @@ impl Binding {
     /// See [`Keymap::command_catalog`] for the special handling of `Action::Refresh`.
     pub fn command(mut self, name: &'static str) -> Self {
         self.command_name = Some(name);
+        self
+    }
+    /// Prevent a partial palette match from invoking this binding's command.
+    pub fn require_exact_name(mut self) -> Self {
+        self.requires_exact_name = true;
         self
     }
     /// Chooses the command and help scope without changing where the keys match.
@@ -740,7 +750,9 @@ impl Keymap {
                     && let (Some(name), Some(other_name)) =
                         (binding.command_name, other.command_name)
                     && name.eq_ignore_ascii_case(other_name)
-                    && (name != other_name || binding.action != other.action)
+                    && (name != other_name
+                        || binding.action != other.action
+                        || binding.requires_exact_name != other.requires_exact_name)
                 {
                     return Err(format!(
                         "Conflicting command names: {name} and {other_name}"
@@ -983,7 +995,7 @@ impl Keymap {
             self.commands(context, scope)
                 .filter_map(|binding| {
                     binding.command_name.map(|name| {
-                        if let Action::Refresh(target) = binding.action {
+                        let mut command = if let Action::Refresh(target) = binding.action {
                             crate::commands::Command::refresh(target)
                         } else {
                             crate::commands::Command::new(
@@ -991,7 +1003,9 @@ impl Keymap {
                                 binding.label.clone(),
                                 binding.action,
                             )
-                        }
+                        };
+                        command.requires_exact_name = binding.requires_exact_name;
+                        command
                     })
                 })
                 .collect(),

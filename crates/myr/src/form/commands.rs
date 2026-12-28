@@ -25,7 +25,7 @@ pub(super) struct FormCommands {
 }
 impl FormCommands {
     pub fn new(mut entries: Vec<Command>) -> Self {
-        entries.push(Command::quit());
+        entries.push(Command::quit().require_exact_name());
         let catalog = Commands::new(entries).unwrap();
         let picker = catalog.picker();
         Self {
@@ -79,8 +79,8 @@ impl FormCommands {
                     if action == Action::FocusNext {
                         self.input.set(command.name);
                         self.refresh();
-                    } else if command.action == Action::QUIT
-                        && self.catalog.exact_index(self.input.value()) != Some(*index)
+                    } else if command.requires_exact_name
+                        && !command.matches_exactly(self.input.value())
                     {
                         self.error = Some("Press Tab to complete");
                     } else {
@@ -99,7 +99,8 @@ impl FormCommands {
             MouseEventKind::Down(MouseButton::Left) => {
                 let position = Position::new(event.column, event.row);
                 let index = *self.picker.rows.row_at(position)?;
-                Some(self.catalog.entries()[index].action)
+                self.picker.rows.select(&index);
+                self.action(Action::Accept).message()
             }
             MouseEventKind::ScrollDown => {
                 self.picker.rows.scroll(1);
@@ -162,5 +163,58 @@ impl FormCommands {
         } else {
             input.render(frame, view.area, &self.input, theme);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::Theme;
+    use ratatui::{Terminal, backend::TestBackend};
+
+    #[test]
+    fn clicking_a_partial_discard_match_requires_completion_just_like_enter() {
+        let discard = Action::Custom("discardFormEdit");
+        let mut menu = FormCommands::new(vec![
+            Command::new("discardEdit", "Discard editor draft", discard).require_exact_name(),
+        ]);
+        menu.paste("draft");
+        let mut terminal = Terminal::new(TestBackend::new(42, 6)).unwrap();
+        terminal
+            .draw(|frame| {
+                let area = frame.area();
+                menu.render(
+                    frame,
+                    View {
+                        area,
+                        outer: area,
+                        bordered: false,
+                        focused: true,
+                        theme: Theme::new(false),
+                    },
+                );
+            })
+            .unwrap();
+        let row = (0..6)
+            .find(|y| {
+                (0..42)
+                    .map(|x| terminal.backend().buffer()[(x, *y)].symbol())
+                    .collect::<String>()
+                    .contains("discardEdit")
+            })
+            .unwrap();
+        assert_eq!(
+            menu.mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: 2,
+                row,
+                modifiers: KeyModifiers::NONE,
+            }),
+            None
+        );
+        assert!(menu.error.is_some());
+        assert_eq!(menu.key(KeyCode::Enter.into()), None);
+        assert_eq!(menu.key(KeyCode::Tab.into()), None);
+        assert_eq!(menu.key(KeyCode::Enter.into()), Some(discard));
     }
 }

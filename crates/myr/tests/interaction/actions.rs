@@ -7,6 +7,20 @@ use myr::{
     theme::Theme,
 };
 use std::time::Instant;
+
+#[test]
+fn command_protection_survives_converting_between_shortcuts_and_catalogs() {
+    let definition =
+        ActionDefinition::from(Command::force_quit()).shortcut(Shortcut::new(vec![Key::char('X')]));
+    let mut bindings = ActionCatalog::new(vec![definition]).bindings();
+    let binding = bindings.pop().unwrap();
+    let actions = ActionCatalog::new(vec![binding.clone().into()]);
+    assert!(actions.commands().unwrap().entries()[0].requires_exact_name);
+    let unguarded =
+        Binding::new(vec![Key::char('x')], Action::FORCE_QUIT, "Quit").command("forceQuit");
+    assert!(Keymap::new(vec![binding, unguarded]).is_err());
+}
+
 #[test]
 fn action_metadata_drives_keys_commands_and_scoped_help() {
     let pane = PaneId("records");

@@ -52,38 +52,42 @@ impl EditScope {
 }
 fn scoped_edit_commands() -> Vec<(crate::keys::CommandScope, crate::commands::Command)> {
     use crate::keys::CommandScope::{Application, Pane, Screen};
-    [
-        (Application, "editConfig", "Edit all configuration scopes"),
-        (Application, "editAppConfig", "Edit application settings"),
+    let command = |name: &'static str, description: &'static str| {
+        crate::commands::Command::new(name, description, crate::keys::Action::Custom(name))
+    };
+    vec![
         (
             Application,
-            "discardConfig",
-            "Discard the retained configuration draft",
+            command("editConfig", "Edit all configuration scopes"),
+        ),
+        (
+            Application,
+            command("editAppConfig", "Edit application settings"),
+        ),
+        (
+            Application,
+            command("discardConfig", "Discard the retained configuration draft")
+                .require_exact_name(),
         ),
         (
             Pane,
-            "editPaneConfig",
-            "Edit focused pane settings everywhere",
+            command("editPaneConfig", "Edit focused pane settings everywhere"),
         ),
         (
             Pane,
-            "editScreenPaneConfig",
-            "Edit focused pane settings on this screen",
+            command(
+                "editScreenPaneConfig",
+                "Edit focused pane settings on this screen",
+            ),
         ),
         (
             Screen,
-            "editScreenConfig",
-            "Edit current screen settings and layout",
+            command(
+                "editScreenConfig",
+                "Edit current screen settings and layout",
+            ),
         ),
     ]
-    .into_iter()
-    .map(|(scope, name, description)| {
-        (
-            scope,
-            crate::commands::Command::new(name, description, crate::keys::Action::Custom(name)),
-        )
-    })
-    .collect()
 }
 
 /// Build edit and discard actions grouped under `Configuration`, each with its

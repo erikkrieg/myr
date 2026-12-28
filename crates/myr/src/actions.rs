@@ -39,7 +39,7 @@ impl Shortcut {
     }
 }
 
-/// Names and argument policy for exposing an action in the command palette.
+/// Names and input policies for exposing an action in the command palette.
 #[derive(Clone, Debug)]
 pub struct CommandName {
     /// Primary command name. Supply it without the `:` prompt.
@@ -48,6 +48,8 @@ pub struct CommandName {
     pub aliases: &'static [&'static str],
     /// Whether the host can receive argument text after the name or an alias.
     pub accepts_arguments: bool,
+    /// Whether the palette must match the full name or alias before activation.
+    pub requires_exact_name: bool,
 }
 
 /// Shared description of an action for shortcuts, command search, and help.
@@ -94,12 +96,13 @@ impl ActionDefinition {
         self.shortcuts.push(shortcut);
         self
     }
-    /// Replaces the command with `name`, clearing aliases and disabling arguments.
+    /// Replaces the command with `name` using the default input policies and no aliases.
     pub fn command(mut self, name: &'static str) -> Self {
         self.command = Some(CommandName {
             name,
             aliases: &[],
             accepts_arguments: false,
+            requires_exact_name: false,
         });
         self
     }
@@ -112,6 +115,7 @@ impl ActionDefinition {
                 action: self.action,
                 label: self.label.clone(),
                 command_name: self.command.as_ref().map(|c| c.name),
+                requires_exact_name: self.command.as_ref().is_some_and(|c| c.requires_exact_name),
                 modes: shortcut.modes.clone(),
                 pane: shortcut.pane,
                 kind: shortcut.kind,
@@ -128,6 +132,7 @@ impl ActionDefinition {
             aliases: command.aliases,
             action: self.action,
             accepts_arguments: command.accepts_arguments,
+            requires_exact_name: command.requires_exact_name,
         })
     }
 }
@@ -148,6 +153,7 @@ impl From<Binding> for ActionDefinition {
                 name,
                 aliases: &[],
                 accepts_arguments: false,
+                requires_exact_name: binding.requires_exact_name,
             }),
         }
     }
@@ -164,6 +170,7 @@ impl From<Command> for ActionDefinition {
                 name: command.name,
                 aliases: command.aliases,
                 accepts_arguments: command.accepts_arguments,
+                requires_exact_name: command.requires_exact_name,
             }),
         }
     }

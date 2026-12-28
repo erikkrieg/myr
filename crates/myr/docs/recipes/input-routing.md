@@ -341,14 +341,33 @@ and `ConfigSession::event` / `active_input` APIs remain available for custom hos
 
 ### Keep risky commands searchable
 
-The command dialog normally runs the selected result on Enter, including a
-description match. For an action that can discard a draft, call
-`utilities.commands.set_exact_name_actions(&[Action::Custom("forceQuit")])`
-once on your retained `UtilityPanes`. Users can still find it by description.
-They must type its full name, use an exact registered alias like `q!`, or
-complete the selection with Tab before pressing Enter. This setting survives
-changes to the active commands. Keep the host's save and confirmation checks
-on every other route to the same action.
+The command dialog normally runs the selected result on Enter, even when the
+query matches only its description. Require an exact name for commands that
+could discard work.
+
+```rust
+use myr::{actions::ActionCatalog, commands::Command, keys::Action};
+
+let mut actions = ActionCatalog::default();
+actions.define(Command::quit().into());
+actions.define(Command::force_quit().into());
+actions.define(
+    Command::new("discardDraft", "Discard this draft", Action::Custom("discardDraft"))
+        .require_exact_name()
+        .into(),
+);
+```
+
+Try `:force` and press Enter. The palette stays open. Press Tab to complete
+`forceQuit`, then Enter to send `Action::FORCE_QUIT`. The exact alias `:q!`
+also works. The app decides how to handle that action. Route ordinary quit
+requests through the [unsaved changes prompt](../reference/interaction.md#confirm-an-application-decision)
+when the draft is dirty.
+
+Exact names are case-sensitive. This check applies to the palette only.
+Keep save checks on keyboard shortcuts and other ways to leave a draft.
+`CommandDialog::set_exact_name_actions` can still protect additional actions
+at runtime.
 
 ## Configure navigation
 
