@@ -152,7 +152,7 @@ impl<Id: Ord + Clone> TableSession<Id> {
         }
         Ok(())
     }
-    pub(super) fn apply_sort(&mut self) -> Result<(), &'static str> {
+    fn apply_sort(&mut self) -> Result<(), &'static str> {
         if self.table.sorting_enabled() {
             self.table.sort(&mut self.picker.rows, self.sort)?;
             self.sort = self.sort.or(self.table.default_sort());
@@ -405,11 +405,23 @@ impl<Id: Ord + Clone> TableSession<Id> {
         }
         self.table.measure_columns();
     }
+    pub(super) fn clear_filter(&mut self) {
+        self.cancel_filter();
+        if !self.picker.query.value().is_empty() {
+            self.picker.query = TextInput::default();
+            self.apply_query();
+        }
+    }
     fn refresh_filter(&mut self) {
         let input = &self.filter.as_ref().unwrap().input;
         let changed = self.picker.query.value() != input.value();
         self.picker.query.clone_from(input);
-        if !changed || self.filtering == Filtering::Application {
+        if changed {
+            self.apply_query();
+        }
+    }
+    fn apply_query(&mut self) {
+        if self.filtering == Filtering::Application {
             return;
         }
         let current = self.picker.rows.current().cloned();

@@ -340,6 +340,33 @@ fn disabling_selection_during_filter_keeps_cancelled_focus_for_both_yanks() {
 }
 
 #[test]
+fn disabling_filtering_keeps_the_selected_id_before_and_after_a_search() {
+    let mut w = widget();
+    let original = w.options();
+    let disabled = TableOptions {
+        filtering: false,
+        ..original
+    };
+    w.rows_mut().select(&3);
+    w.configure(&disabled);
+    assert_eq!(w.rows().current(), Some(&3));
+
+    w.configure(&original);
+    w.session.begin_filter();
+    w.event(Event::Paste("Al".into()), Instant::now());
+    w.rows_mut().select(&2);
+    w.session.accept_filter();
+    w.session.begin_filter();
+    w.event(Event::Paste("ph".into()), Instant::now());
+    assert_eq!(w.rows().current(), Some(&1));
+    w.configure(&disabled);
+    assert!(w.session.filter.is_none());
+    assert!(w.session.picker.query.value().is_empty());
+    assert_eq!(w.rows().ids(), &[1, 3, 2]);
+    assert_eq!(w.rows().current(), Some(&2));
+}
+
+#[test]
 fn disabled_controls_and_actions_agree_with_help_and_rendering() {
     let mut w = widget();
     w.configure(&TableOptions {

@@ -550,12 +550,7 @@ impl<Id: Ord + Clone> Widget for TableWidget<Id> {
             return;
         }
         if self.options.filtering && !options.filtering {
-            self.session.cancel_filter();
-            self.session.picker.query = crate::input::TextInput::default();
-            if self.session.filtering == super::Filtering::Picker {
-                self.session.picker.refresh();
-                self.session.apply_sort().expect("Retained table sort");
-            }
+            self.session.clear_filter();
         }
         if !options.sorting {
             self.sort = None;

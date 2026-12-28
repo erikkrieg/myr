@@ -103,6 +103,8 @@ session to `TableWidget::new(session)`. Both constructors place clickable filter
 and sort controls above the columns. Use `.with_controls_on_bottom_border()`
 to move them to the bottom border. A borderless pane uses the last content row.
 While you edit a filter, the query editor replaces the controls.
+Disabling filtering cancels any draft and clears the query. With local filtering,
+the cursor stays on the selected row when the full list returns.
 
 | When the data changes | Widget method |
 | --- | --- |
