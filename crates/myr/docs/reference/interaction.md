@@ -96,9 +96,12 @@ when its tab loses focus and keep the default click and wheel controls.
 By default, only `Drag` and `Motion` request focus reports so Myr can cancel
 pointer capture on focus loss. Return `false` to opt out.
 
-For layout, use `frame.area()` during drawing. For pixel graphics, `terminal::window_size()`
-returns columns, rows and a pixel width and height. Use a fallback when
-the query fails or the terminal reports zero dimensions.
+For layout, use `frame.area()` during drawing. For pixel graphics, call
+`terminal::cell_size()` at startup and after a resize. It returns fractional
+`width` and `height` in pixels and provides `height_over_width()` for aspect
+correction. Choose an app-specific fallback for `None` when the query fails
+or any dimension is zero. If you already have a `terminal::window_size()`
+measurement, pass it to `terminal::CellSize::from_window`.
 
 Override `Application::event` to receive raw `myr::event::Event` values,
 including key releases. This replaces the callbacks above. A raw handler

@@ -51,6 +51,42 @@ pub use program::Program;
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 
+/// Mean size of a terminal cell in the terminal's reported pixels.
+/// Keep the fractional values until rounding the bounds of a complete image.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CellSize {
+    /// Pixels per column.
+    pub width: f64,
+    /// Pixels per row.
+    pub height: f64,
+}
+
+impl CellSize {
+    /// Compute cell dimensions from one window measurement. A zero pixel
+    /// dimension or grid dimension means the measurement is unavailable.
+    pub fn from_window(window: WindowSize) -> Option<Self> {
+        if [window.width, window.height, window.columns, window.rows].contains(&0) {
+            return None;
+        }
+        Some(Self {
+            width: f64::from(window.width) / f64::from(window.columns),
+            height: f64::from(window.height) / f64::from(window.rows),
+        })
+    }
+
+    /// Cell height divided by cell width. A cell twice as tall as wide returns 2.
+    pub fn height_over_width(self) -> f64 {
+        self.height / self.width
+    }
+}
+
+/// Measure one cell, returning `None` if the terminal does not report a
+/// usable window size. Query again after a resize. Choose a fallback that
+/// suits the drawing or use text when pixel measurements are unavailable.
+pub fn cell_size() -> Option<CellSize> {
+    CellSize::from_window(window_size().ok()?)
+}
+
 /// Terminal mouse reporting, from button presses to opt-in hover events.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MouseTracking {
@@ -694,6 +730,32 @@ fn run_command(command: &mut Command, terminate: &AtomicBool) -> io::Result<Exit
             return child.wait();
         }
         std::thread::sleep(Duration::from_millis(30));
+    }
+}
+
+#[cfg(test)]
+mod cell_tests {
+    use super::*;
+
+    #[test]
+    fn cell_size_keeps_fractional_dimensions_and_requires_all_four_measurements() {
+        let measure = |[width, height, columns, rows]: [u16; 4]| {
+            CellSize::from_window(WindowSize {
+                width,
+                height,
+                columns,
+                rows,
+            })
+        };
+        let dimensions = [855, 615, 90, 30];
+        let cell = measure(dimensions).unwrap();
+        assert_eq!([cell.width, cell.height], [9.5, 20.5]);
+        assert_eq!(cell.height_over_width(), 20.5 / 9.5);
+        for i in 0..4 {
+            let mut missing = dimensions;
+            missing[i] = 0;
+            assert!(measure(missing).is_none());
+        }
     }
 }
 
