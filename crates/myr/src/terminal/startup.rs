@@ -19,10 +19,11 @@ impl AppSession {
     /// file does not exist yet. The resolved focus is the initial Help and
     /// Commands return target.
     ///
-    /// After constructing the app, call [`super::Reloadable::apply_initial_config`]
-    /// to configure the widgets and report any rejected user overrides. Apps
-    /// without live reload can use [`Self::configure_widgets`] and
-    /// [`ConfigRuntime::take_error`] directly.
+    /// Pass the constructed app to [`super::run_configured`] to apply widget
+    /// settings, report rejected overrides and watch for changes. In tests or
+    /// a custom loop, call [`super::Reloadable::apply_initial_config`] once
+    /// before drawing. Hosts without live reload can use [`Self::configure_widgets`]
+    /// and [`ConfigRuntime::take_error`] directly.
     ///
     /// ```
     /// use myr::{
@@ -80,8 +81,9 @@ impl AppSession {
     ///
     /// `setup` receives the route, its resolved screen and whether the runtime
     /// has a configuration path. The resolved focus becomes the initial return
-    /// target for Help and Commands. Use [`Self::navigate`] with the same
-    /// router to bind widgets and restore focus across visits.
+    /// target for Help and Commands. Use [`super::run_configured`] to apply
+    /// the first visit's settings, then [`Self::navigate`] with the same router
+    /// to bind widgets and restore focus across visits.
     pub fn start_with_router<R: Route, S>(
         runtime: ConfigRuntime,
         router: &Router<R, S>,
