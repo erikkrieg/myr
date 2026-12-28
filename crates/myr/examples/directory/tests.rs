@@ -4,7 +4,16 @@ use myr::{
     render::Surface,
     theme::BuiltinTheme,
 };
-use std::{fs, time::Duration};
+use std::{
+    fs,
+    time::{Duration, Instant},
+};
+
+fn ready(path: Option<PathBuf>) -> App {
+    let mut app = App::new(path).unwrap();
+    app.apply_initial_config().unwrap();
+    app
+}
 
 fn draw(app: &mut App) -> String {
     let mut terminal = Surface::new(80, 20);
@@ -24,7 +33,7 @@ fn type_keys(app: &mut App, text: &str) {
 
 #[test]
 fn details_follow_selection_and_empty_results() {
-    let mut app = App::new(None).unwrap();
+    let mut app = ready(None);
     let first = draw(&mut app);
     for label in ["People", "Details", "Note for Ada", "Review the release"] {
         assert!(first.contains(label), "{first}");
@@ -43,51 +52,39 @@ fn designers(app: &mut App) {
     draw(app);
     type_keys(app, "/design");
     key(app, KeyCode::Enter);
-    assert_eq!(
-        app.views.directory.table.session.picker.rows.ids(),
-        &[42, 83]
-    );
+    assert_eq!(app.directory.table.rows().ids(), &[42, 83]);
     assert!(draw(app).contains("Note for Bo"));
 }
 
 #[test]
 fn filter_and_copy_focused_and_marked_rows() {
-    let mut app = App::new(None).unwrap();
+    let mut app = ready(None);
     designers(&mut app);
     type_keys(&mut app, "y");
     assert_eq!(
-        app.input.clipboard().take_copy().as_deref(),
+        app.screens.input.clipboard().take_copy().as_deref(),
         Some("Bo\tdesign")
     );
     type_keys(&mut app, " j ");
     assert!(draw(&mut app).contains("Note for Cy"));
     type_keys(&mut app, ":ya");
-    assert_eq!(app.host.floating(), Some(COMMANDS));
+    assert_eq!(app.ui.host.floating(), Some(COMMANDS));
     key(&mut app, KeyCode::Tab);
     assert!(draw(&mut app).contains(": yank"));
     key(&mut app, KeyCode::Enter);
     draw(&mut app);
-    assert!(app.host.floating().is_none());
-    assert!(app.focus.is_focused(PEOPLE));
+    assert!(app.ui.host.floating().is_none());
+    assert!(app.screens.focus.is_focused(PEOPLE));
     assert_eq!(
-        app.input.clipboard().take_copy().as_deref(),
+        app.screens.input.clipboard().take_copy().as_deref(),
         Some("Bo\tdesign\nCy\tdesign")
     );
     draw(&mut app);
-    assert!(app.input.clipboard().take_copy().is_none());
+    assert!(app.screens.input.clipboard().take_copy().is_none());
     key(&mut app, KeyCode::Esc);
-    assert!(
-        app.views
-            .directory
-            .table
-            .session
-            .picker
-            .rows
-            .marked()
-            .is_empty()
-    );
+    assert!(app.directory.table.rows().marked().is_empty());
     key(&mut app, KeyCode::Tab);
-    assert!(app.focus.is_focused(DETAILS));
+    assert!(app.screens.focus.is_focused(DETAILS));
     assert!(draw(&mut app).contains("Note for Cy"));
 }
 
@@ -95,7 +92,7 @@ fn draft(app: &mut App) {
     designers(app);
     type_keys(app, "j");
     key(app, KeyCode::Tab);
-    assert!(app.focus.is_focused(DETAILS));
+    assert!(app.screens.focus.is_focused(DETAILS));
     type_keys(app, "i");
     let clear = KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL);
     terminal::dispatch(app, Event::Key(clear));
@@ -111,22 +108,22 @@ fn draft(app: &mut App) {
 
 #[test]
 fn focus_and_save_a_note_by_person() {
-    let mut app = App::new(None).unwrap();
+    let mut app = ready(None);
     draft(&mut app);
     type_keys(&mut app, "ph");
     key(&mut app, KeyCode::Enter);
-    assert!(app.focus.is_focused(PEOPLE));
+    assert!(app.screens.focus.is_focused(PEOPLE));
     type_keys(&mut app, "k");
     let bo = draw(&mut app);
     assert!(bo.contains("Check the icons") && !bo.contains("queue prints"));
     type_keys(&mut app, "j");
     key(&mut app, KeyCode::Enter);
-    assert!(app.focus.is_focused(DETAILS));
+    assert!(app.screens.focus.is_focused(DETAILS));
     assert!(draw(&mut app).contains("queue prints"));
     type_keys(&mut app, ":w");
     key(&mut app, KeyCode::Enter);
     assert!(!draw(&mut app).contains("Note for Cy *"));
-    let note = app.views.directory.current_note().unwrap();
+    let note = app.directory.current_note().unwrap();
     assert_eq!(note.form.value(people::NOTE), Some("queue prints"));
     assert!(!note.is_dirty());
     type_keys(&mut app, "q");
@@ -135,7 +132,7 @@ fn focus_and_save_a_note_by_person() {
 
 fn next_reload(app: &mut App) {
     let deadline = Instant::now() + Duration::from_secs(3);
-    while !app.tick(Instant::now()) {
+    while !terminal::tick_configured(app, Instant::now()) {
         assert!(
             Instant::now() < deadline,
             "Missing directory override update"
@@ -148,7 +145,7 @@ fn next_reload(app: &mut App) {
 fn reject_and_recover_with_a_live_draft() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("directory.myr");
-    let mut app = App::new(Some(path.clone())).unwrap();
+    let mut app = ready(Some(path.clone()));
     next_reload(&mut app);
     draft(&mut app);
 
@@ -181,15 +178,12 @@ fn reject_and_recover_with_a_live_draft() {
     let recovered = draw(&mut app);
     assert!(recovered.contains("Ready") && !recovered.contains("Config error:"));
     assert_eq!(app.theme().palette(), BuiltinTheme::Slate.palette());
-    assert!(app.focus.is_focused(DETAILS));
-    assert_eq!(
-        app.views.directory.table.session.picker.query.value(),
-        "design"
-    );
+    assert!(app.screens.focus.is_focused(DETAILS));
+    assert_eq!(app.directory.table.session.picker.query.value(), "design");
     assert!(recovered.contains("Note for Cy *") && recovered.contains("queue prints"));
     type_keys(&mut app, ":w");
     key(&mut app, KeyCode::Enter);
-    assert!(!app.views.directory.current_note().unwrap().is_dirty());
+    assert!(!app.directory.current_note().unwrap().is_dirty());
     type_keys(&mut app, "q");
     assert!(app.finished());
 }

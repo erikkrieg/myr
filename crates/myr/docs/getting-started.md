@@ -258,6 +258,7 @@ The border text changes even in monochrome. Keep the pane name `profile`.
 
 | Add… | Read |
 | --- | --- |
+| A table beside an editable form | [Team directory with live settings](tutorials/directory.md) |
 | Another color scheme | [Choose or create a theme](recipes/themes.md) |
 | More pane settings and layout rules | [Customize the starter pane](recipes/first-layout.md) |
 | A selectable, sortable table | [Tables](reference/tables.md) |

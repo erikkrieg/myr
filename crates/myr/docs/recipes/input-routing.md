@@ -65,7 +65,8 @@ a screen with Help and Commands. Use
 screen or [`AppSession::start_with_router`](configuration.md#start-with-a-router)
 for navigation history. Both use the initial focus as the return target.
 Keep one session for the configuration runtime, pane host and both utilities
-across visits.
+across visits. The [team directory](../tutorials/directory.md) puts the
+following steps together in a runnable example.
 
 Implement `layout::PaneWidgets::select` for your content. Myr selects its own
 pickers and the two utilities. Choose the constructor for each app widget

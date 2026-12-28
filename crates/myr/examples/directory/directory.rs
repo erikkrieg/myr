@@ -1,22 +1,22 @@
 mod people;
 
 use myr::{
-    actions::ActionCatalog,
-    focus::{Focus, Kind, Mode, PaneId},
-    interaction::{InputDispatcher, InputResult, UtilityIntent, UtilityMessage, UtilityPanes},
-    keys::{Action, DefaultBindings, Keymap},
+    Widget,
+    actions::{ActionCatalog, hints},
+    focus::{Kind, PaneId},
+    form::{self, FormSettings},
+    keys::Action,
     layout::{
-        self, ConfigRuntime, ConfigView, Configuration, PaneCatalog, PaneSpec, ResolvedScreen,
-        WatchOptions,
+        self, Configuration, PaneCatalog, PaneControls, PaneSpec, PaneWidgets, ResolvedScreen,
+        ScreenSession, ScreenSetup,
     },
-    pane::PaneHost,
-    render::{Frame, Constraint, Layout, Size, Paragraph},
-    terminal::{self, Application},
-    theme::{Role, Theme},
-    widget::{Draw, Event as Input, View, WidgetRef},
+    render::{Frame, Paragraph, Size},
+    table::TableOptions,
+    terminal::{self, AppSession, Application, ConfiguredApplication, Reloadable},
+    widget::{View, WidgetRef},
 };
 use people::Directory;
-use std::{error::Error, path::PathBuf, time::Instant};
+use std::{error::Error, path::PathBuf};
 
 const PEOPLE: PaneId = PaneId("people");
 const DETAILS: PaneId = PaneId("details");
@@ -25,263 +25,138 @@ const COMMANDS: PaneId = PaneId("commands");
 
 fn definition() -> Result<layout::ApplicationDefinition, layout::Error> {
     let minimum = Size::new(26, 9);
+    let table = TableOptions {
+        activate: true,
+        sorting: false,
+        ..Default::default()
+    };
     let catalog = PaneCatalog::with_utilities(
         HELP,
         COMMANDS,
         [
-            PaneSpec::new(PEOPLE, Kind::Rows, minimum),
-            PaneSpec::new(DETAILS, Kind::Input, minimum),
+            PaneSpec::new(PEOPLE, Kind::Rows, minimum).with_settings(table.filter_sort_settings()),
+            PaneSpec::new(DETAILS, Kind::Input, minimum)
+                .with_settings(FormSettings::layout_settings()),
         ],
     )?;
     layout::parse("app.myr", include_str!("app.myr"))?.application(&catalog)
 }
 
+fn setup(_: &ResolvedScreen, has_path: bool) -> Result<ScreenSetup, String> {
+    ScreenSetup::standard(ActionCatalog::configured(has_path))
+}
+
 enum Message {
     OpenDetails,
     Form(Action),
-    Utility(UtilityMessage),
 }
 
-struct Views {
-    directory: Directory,
-    utilities: UtilityPanes,
-}
+impl PaneWidgets for Directory {
+    type Message = Message;
 
-impl Views {
-    fn widget(&mut self, id: PaneId) -> WidgetRef<'_, Message> {
+    fn select(&mut self, id: PaneId) -> WidgetRef<'_, Message> {
         match id {
-            PEOPLE => WidgetRef::new(&mut self.directory.table, |_| Message::OpenDetails),
-            DETAILS => match self.directory.current_note() {
-                Some(note) => WidgetRef::new(note, Message::Form),
-                None => WidgetRef::without_messages(Draw(|frame: &mut Frame, view: View| {
-                    frame.render_widget(Paragraph::new("No matching person"), view.area);
-                })),
+            PEOPLE => WidgetRef::new(&mut self.table, |_| Message::OpenDetails),
+            DETAILS => match self.current_note() {
+                Some(note) => WidgetRef::new(note, Message::Form).configure_on_select(),
+                None => WidgetRef::direct(NoSelection),
             },
-            _ => WidgetRef::new(self.utilities.widget(id).unwrap(), Message::Utility),
+            _ => unreachable!("Myr owns the utility panes"),
         }
+    }
+}
+
+struct NoSelection;
+
+impl Widget for NoSelection {
+    type Message = Message;
+    type Settings = FormSettings;
+
+    fn configure(&mut self, _: &FormSettings) {}
+
+    fn render(&mut self, frame: &mut Frame, view: View) {
+        frame.render_widget(Paragraph::new("No matching person"), view.area);
     }
 }
 
 struct App {
-    views: Views,
-    config: ConfigRuntime,
-    screen: ResolvedScreen,
-    host: PaneHost,
-    focus: Focus,
-    input: InputDispatcher,
-    size: Size,
-    error: Option<String>,
-    quit: bool,
+    ui: AppSession,
+    screens: ScreenSession,
+    directory: Directory,
 }
 
 impl App {
     fn new(path: Option<PathBuf>) -> Result<Self, Box<dyn Error>> {
-        let watch = WatchOptions {
-            allow_initial_missing: true,
-            ..Default::default()
-        };
-        let color = std::env::var_os("NO_COLOR").is_none();
-        let config = ConfigRuntime::load(definition()?, path, Some(watch), color)?;
-        let screen = config
-            .configuration()
-            .screen("home")
-            .ok_or("Missing home screen")?
-            .clone();
-        let targets = screen.layout().panes();
-        let first = targets.first().ok_or("Empty screen")?.id;
-        let focus = Focus::new(targets, first)?;
-        let keymap = Keymap::default()
-            .with_defaults([DefaultBindings::Common, DefaultBindings::PaneNavigation])?;
+        let (ui, screens) = AppSession::start(definition()?, path, HELP, COMMANDS, setup)?;
         Ok(Self {
-            views: Views {
-                directory: Directory::new()?,
-                utilities: UtilityPanes::new(HELP, COMMANDS, first, config.session().theme())?,
-            },
-            config,
-            screen,
-            host: PaneHost::default(),
-            focus,
-            input: InputDispatcher::new(keymap),
-            size: Size::default(),
-            error: None,
-            quit: false,
+            ui,
+            screens,
+            directory: Directory::new()?,
         })
-    }
-
-    fn open(&mut self, id: PaneId) {
-        self.host
-            .open(id, self.screen.layout(), self.size, &mut self.focus);
-    }
-
-    fn utility(&mut self, id: PaneId) -> Result<(), String> {
-        let active = self
-            .config
-            .session_mut()
-            .input(&mut self.input, &mut self.host, &mut self.focus)
-            .active(|pane| self.views.widget(pane))?;
-        let actions = self
-            .config
-            .session()
-            .actions(active.actions(&ActionCatalog::default()));
-        self.views.utilities.refresh(
-            active.context.pane,
-            &actions,
-            ["Pane", "Screen", "Directory"],
-            self.theme(),
-        )?;
-        self.open(id);
-        Ok(())
-    }
-
-    fn dispatch(&mut self, event: Input) -> Result<(), String> {
-        let mut input =
-            self.config
-                .session_mut()
-                .input(&mut self.input, &mut self.host, &mut self.focus);
-        match input.event(event, Instant::now(), |id| self.views.widget(id))? {
-            InputResult::Message(Message::OpenDetails) => self.open(DETAILS),
-            InputResult::Message(Message::Form(action))
-                if matches!(
-                    action,
-                    Action::Custom("submit") | Action::Save | Action::SaveClose
-                ) =>
-            {
-                let note = self.views.directory.current_note().unwrap();
-                note.form.mark_saved();
-                self.quit = action == Action::SaveClose;
-            }
-            InputResult::Message(Message::Utility(message)) => {
-                let intent = input.complete_utility(
-                    &mut self.views.utilities,
-                    message,
-                    self.screen.layout(),
-                    self.size,
-                )?;
-                if let Some(UtilityIntent::Action(action)) = intent {
-                    self.dispatch(Input::Action(action, 1))?;
-                }
-            }
-            InputResult::Action(action, count) => {
-                self.action(action, count);
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-
-    fn publish(&mut self, candidate: Configuration) -> Result<(), String> {
-        let screen = candidate.screen("home").ok_or("Missing home screen")?;
-        self.focus.replace_targets(screen.layout().panes())?;
-        self.input.reset();
-        self.screen = screen.clone();
-        self.config.publish(candidate);
-        Ok(())
     }
 }
 
-impl Application for App {
-    fn configuration(&mut self) -> Option<ConfigView<'_>> {
-        Some(ConfigView {
-            session: self.config.session_mut(),
-            screen: &self.screen,
-            host: &mut self.host,
-            focus: &mut self.focus,
-            terminal: self.size,
-            input: &mut self.input,
-        })
+impl ConfiguredApplication for App {
+    type Message = Message;
+
+    fn session(&self) -> &AppSession {
+        &self.ui
     }
 
-    fn theme(&self) -> Theme {
-        self.config.session().theme()
+    fn controls(&mut self) -> PaneControls<'_, impl PaneWidgets<Message = Message>> {
+        self.ui
+            .screen_controls(&mut self.screens, "Directory", &mut self.directory)
     }
 
-    fn draw(&mut self, frame: &mut Frame) {
-        let theme = self.theme();
-        self.size = frame.area().as_size();
-        let [area, status] =
-            Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(frame.area());
-        let panes = self
-            .host
-            .prepare(&self.screen, self.size, area, &mut self.focus);
-        if let Some(error) = panes.error() {
-            frame.render_widget(Paragraph::new(format!("Resize: {error}")), area);
-        }
-        let context = self
-            .config
-            .session_mut()
-            .input(&mut self.input, &mut self.host, &mut self.focus)
-            .context(|id| self.views.widget(id));
-        let line = match &self.error {
-            Some(error) => theme.line(error, Role::Negative),
-            None => theme.line(self.input.mode_label(context), Role::Muted),
-        };
-        frame.render_widget(Paragraph::new(line), status);
-        panes.draw(frame, theme, context.mode != Mode::Pane, |frame, pane| {
-            let settings = self.screen.pane(pane.id).unwrap();
-            if let Some(result) = pane.draw_builtin(
-                frame,
-                settings,
-                self.config.session_mut(),
-                Some(&mut self.views.utilities),
-            ) {
-                result.expect("Registered utility settings");
-            } else {
-                pane.presentation
-                    .pane(settings)
-                    .with_widget(self.views.widget(pane.id))
-                    .draw(frame, pane.presentation.area, theme);
+    fn render(&mut self, frame: &mut Frame) {
+        self.draw_screen(frame, &[], |app, context, actions, width| {
+            if let Some(line) = app.ui.error_line(None) {
+                return line;
             }
+            let mode = app.screens.input.mode_label(context);
+            let local = [(Action::Accept, "open"), hints::FILTER, hints::HELP];
+            let row = app.ui.standard_hints(context).unwrap_or(&local);
+            actions.hint_line(app.theme(), width, mode, row)
         });
     }
 
-    fn input(&mut self, input: Input) -> bool {
-        if !matches!(input, Input::Key(_) | Input::Paste(_)) {
-            return false;
-        }
-        if let Err(error) = self.dispatch(input) {
-            self.error = Some(error);
-        }
-        true
-    }
-
-    fn action(&mut self, action: Action, _: usize) -> bool {
-        match action {
-            Action::Commands | Action::Help => {
-                let id = if action == Action::Commands {
-                    COMMANDS
-                } else {
-                    HELP
-                };
-                if let Err(error) = self.utility(id) {
-                    self.error = Some(error);
+    fn message(&mut self, message: Message) {
+        match message {
+            Message::OpenDetails => self.focus_pane(DETAILS),
+            Message::Form(action @ (form::SUBMIT | Action::Save | Action::SaveClose)) => {
+                if let Some(note) = self.directory.current_note() {
+                    note.form.mark_saved();
+                    if action == Action::SaveClose {
+                        self.ui.finish();
+                    }
                 }
             }
-            Action::QUIT => self.quit = true,
-            _ => return self.config.session_mut().action(action),
+            Message::Form(_) => {}
         }
-        true
     }
 
-    fn tick(&mut self, _: Instant) -> bool {
-        let ready = self.host.floating().is_none() && !self.views.directory.table.is_editing();
-        let Some(update) = self.config.poll(ready) else {
-            return false;
-        };
-        self.error = update
+    fn tracking(&self) -> terminal::MouseTracking {
+        terminal::MouseTracking::Disabled
+    }
+}
+
+impl Reloadable for App {
+    fn reconfigure(&mut self, candidate: &Configuration) -> Result<(), String> {
+        self.ui
+            .reload_screen(&mut self.screens, candidate, setup, &mut self.directory)
+    }
+
+    fn config_result(&mut self, result: Result<Configuration, layout::Error>) {
+        let error = result
             .map_err(|e| format!("{}:{}: {}", e.source.line, e.source.column, e.message))
-            .and_then(|candidate| self.publish(candidate))
-            .err()
-            .map(|e| format!("Config error: {e}"));
-        true
-    }
-
-    fn finished(&self) -> bool {
-        self.quit
+            .and_then(|candidate| self.apply_config(candidate))
+            .err();
+        self.set_error(error.map(|message| format!("Config error: {message}")));
     }
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
     let path = std::env::args_os().nth(1).map(PathBuf::from);
-    terminal::run(&mut App::new(path)?)?;
+    terminal::run_configured(&mut App::new(path)?)?;
     Ok(())
 }

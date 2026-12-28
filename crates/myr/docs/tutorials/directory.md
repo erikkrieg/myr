@@ -6,6 +6,11 @@ Turn the profile editor into a directory for a design handoff. You'll find two
 teammates, copy their rows and leave a note for one of them. Then you'll change
 the layout settings while that note is still a draft.
 
+The starter's `Program` routes keys to one form. Here
+[`ConfiguredApplication`](../recipes/input-routing.md#route-a-configured-screen)
+lets Myr route them to the focused pane and run Help and Commands. Your app
+keeps the notes and decides what it means to save one.
+
 <details>
 <summary>Table of contents</summary>
 
@@ -43,8 +48,8 @@ Save the contents of both linked files beside `app.myr`. Use the **Raw** view to
   `83` through the table, the search index and Cy's `FormSession`. That ID
   still identifies Cy when a filter changes the row numbers.
 - [`directory.rs`](../../examples/directory/directory.rs) as **`main.rs`**.
-  The [pane catalog](../../examples/directory/directory.rs#L30-L46) connects
-  the grid to Rust. The [widget selector](../../examples/directory/directory.rs#L60-L74)
+  The [pane catalog](../../examples/directory/directory.rs#L26-L47) connects
+  the grid to Rust. The [widget selector](../../examples/directory/directory.rs#L54-L67)
   lends the same table and current form to drawing and input.
 
 Use an 80 × 20 terminal and a fresh filename for the optional override.
@@ -58,8 +63,12 @@ Look for **People**, **Details** and **Note for Ada**. Press `j` to move to Bo.
 The note changes to **Check the icons**. Type `/zzz` to empty the list.
 **No matching person** replaces the note. Press Esc to get Bo back.
 
-[Draw both panes](../../examples/directory/directory.rs#L210-L247) ·
-[Check how the details follow the cursor](../../examples/directory/tests.rs#L25-L40)
+Find [the four required methods](../../examples/directory/directory.rs#L99-L136)
+in `main.rs`. `session` gives Myr the shared UI state. `controls` borrows the
+screen and directory. `render` calls `draw_screen` with an empty header and
+a footer. `message` handles opening and saving a note.
+
+[Check how the details follow the cursor](../../examples/directory/tests.rs#L34-L49)
 
 ## 2. Copy the design team
 
@@ -82,9 +91,9 @@ Cy	design
 Return to **People** and press Esc to clear the marks. If your terminal blocked
 the clipboard write, you can still finish the exercise.
 
-[Command discovery](../../examples/directory/directory.rs#L128-L146) ·
-[Return to the originating pane](../../examples/directory/directory.rs#L148-L182) ·
-[Check both copies](../../examples/directory/tests.rs#L42-L92)
+The [screen setup](../../examples/directory/directory.rs#L45-L47) supplies
+the standard commands. Myr discovers `yank` on the focused pane and sends it
+back to that pane when you close the palette. [Check both copies](../../examples/directory/tests.rs#L51-L89).
 
 ## 3. Give Cy a draft
 
@@ -95,10 +104,13 @@ the clipboard write, you can still finish the exercise.
    note, then `j` and Enter to return to Cy's form. **queue prints** is still
    there. Leave the star in place.
 
-The [current row ID selects a retained form](../../examples/directory/people.rs#L49-L52).
-Both panes belong to one screen. Moving focus leaves screen history alone.
+The [current row ID selects a retained form](../../examples/directory/people.rs#L44-L46).
+Each person keeps their own draft. The Details pane can show a different form
+after each keystroke, so its [selector](../../examples/directory/directory.rs#L57-L66)
+uses `configure_on_select()` to give the selected form the current settings.
+Moving focus leaves screen history alone.
 
-[Check focus and draft retention](../../examples/directory/tests.rs#L94-L134)
+[Check focus and draft retention](../../examples/directory/tests.rs#L91-L131)
 
 ## 4. Break and repair a live override
 
@@ -133,10 +145,14 @@ The error clears. **Ready** appears above `queue prints` and Cy's star remains.
 Type `:w` and press Enter. The star disappears. Press `q` to quit. Notes live
 in memory for this run. Empty `directory.myr` before repeating the lesson.
 
-[Watch the override](../../examples/directory/directory.rs#L90-L96) ·
-[Poll for changes](../../examples/directory/directory.rs#L279-L290) ·
-[Publish the screen and theme together](../../examples/directory/directory.rs#L184-L191) ·
-[Check rejection and recovery](../../examples/directory/tests.rs#L147-L195)
+[`AppSession::start`](../../examples/directory/directory.rs#L88-L97) opens
+the screen and watches your override. [`run_configured`](../../examples/directory/directory.rs#L158-L162)
+applies the first settings and checks for changes. The [`Reloadable`
+implementation](../../examples/directory/directory.rs#L143-L156) prepares the
+new screen with the same selector, keeping the table and drafts in place.
+It also shortens configuration errors to fit the footer.
+
+[Check rejection and recovery](../../examples/directory/tests.rs#L144-L189)
 
 ## Follow the same ideas into other apps
 

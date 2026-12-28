@@ -1,17 +1,16 @@
 use myr::{
-    Widget,
     button::Button,
     focus::PaneId,
     form::{Field, Form, FormSession},
-    picker::{Item, Picker},
-    table::{Column, Table, TableOptions, TableSession, TableWidget},
+    picker::Item,
+    table::{Column, Table, TableWidget},
 };
 use std::collections::BTreeMap;
 
 pub const NOTE: PaneId = PaneId("note");
 const APPLY: PaneId = PaneId("apply");
 
-pub struct Directory {
+pub(super) struct Directory {
     pub table: TableWidget<u32>,
     notes: BTreeMap<u32, FormSession>,
 }
@@ -38,16 +37,11 @@ impl Directory {
             Column::text("Team", |row: &(&str, &str)| row.1.to_owned().into()).unsortable(),
         ];
         let table = Table::new(columns, rows, None)?;
-        let mut table = TableWidget::new(TableSession::new(table, Picker::new(items)?)?);
-        table.configure(&TableOptions {
-            activate: true,
-            ..Default::default()
-        });
+        let table = TableWidget::from_items(table, items)?;
         Ok(Self { table, notes })
     }
 
     pub fn current_note(&mut self) -> Option<&mut FormSession> {
-        self.notes
-            .get_mut(self.table.session.picker.rows.current()?)
+        self.notes.get_mut(self.table.rows().current()?)
     }
 }
