@@ -7,6 +7,8 @@ and roll back. The changes below apply to the development line.
 
 ### Terminal input
 
+- [History panes](crates/myr/docs/reference/utility-panes.md#history) can
+  `reset` to the current entry after navigation without losing their settings.
 - [Form actions](crates/myr/docs/reference/public-api.md#state-and-validation)
   have public constants such as `form::SUBMIT`. Existing action values and
   command names stay the same.

@@ -78,6 +78,20 @@ impl<Id: Ord + Clone> HistoryPane<Id> {
             },
         }
     }
+    /// Replace the entries and clear the filter, scroll and selection state.
+    /// Start on the current entry, keeping the pane's configured settings.
+    /// Invalid entries leave the pane unchanged.
+    pub fn reset(
+        &mut self,
+        entries: Vec<HistoryEntry<Id>>,
+        theme: Theme,
+    ) -> Result<(), &'static str> {
+        *self = Self {
+            settings: self.settings,
+            ..Self::new(entries, theme)?
+        };
+        Ok(())
+    }
     /// Preserve selection by identity, including when an active filter is cancelled later.
     pub fn update(
         &mut self,

@@ -255,3 +255,27 @@ fn long_history_titles_remain_usable_in_narrow_panes() {
     assert!(text.contains("Current"));
     assert!(!text.contains("Widen pane"));
 }
+
+#[test]
+fn resetting_entries_keeps_settings_and_discards_the_previous_search() {
+    let theme = Theme::new(true);
+    let mut history = HistoryPane::new(vec![entry(1), entry(2)], theme).unwrap();
+    action(&mut history, Action::Filter);
+    history.event(
+        Event::Key(KeyEvent::new(KeyCode::Char('1'), KeyModifiers::NONE)),
+        Instant::now(),
+    );
+    history.configure(&HistorySettings {
+        filter_enabled: false,
+        ..HistorySettings::default()
+    });
+    assert!(history.reset(vec![entry(1), entry(1)], theme).is_err());
+    assert_eq!(history.query(), "1");
+    assert_eq!(history.selected(), Some(&1));
+
+    history.reset(vec![entry(1), entry(2)], theme).unwrap();
+    assert_eq!(history.mode(), Mode::Normal);
+    assert!(history.query().is_empty());
+    assert_eq!(history.selected(), Some(&2));
+    assert_eq!(action(&mut history, Action::Filter), Outcome::Ignored);
+}

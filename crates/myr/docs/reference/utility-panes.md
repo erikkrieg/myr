@@ -137,9 +137,11 @@ The app owns storage, retention, privacy, timestamps, and collection. See
 flag. It initially selects the current entry and emits Jump/Close messages.
 Your app chooses order and performs navigation; a Myr router is optional.
 
-Updates preserve query, selected identity, and cancellation restoration against
-the latest entries. Duplicate IDs are rejected before state changes. Opening,
-filtering, or closing the pane does not itself navigate.
+Use `update` to refresh entries while browsing. It keeps the query and selected
+ID, including the selection restored when a filter is cancelled. Use `reset`
+to open a fresh list on the current entry after navigating. It clears the query
+and keeps the configured settings. Both reject duplicate IDs before changing
+the pane. Opening, filtering, or closing the pane does not itself navigate.
 
 Mouse selection focuses first; use the host's normal delayed activation policy.
 `history_choices` offers the same presentation for apps building a custom choice dialog.
