@@ -29,12 +29,19 @@ impl TextSettings {
     /// Expose `wrap` as a boolean pane setting, using this value as its default.
     pub fn layout_settings(self) -> crate::layout::WidgetSettings {
         use crate::layout::{Options, WidgetSettings};
-        WidgetSettings::new(Options::object([("wrap", self.wrap.into())]), |values| {
-            values.only(&["wrap"])?;
-            Ok(Self {
-                wrap: values.get("wrap")?.boolean()?.value,
-            })
-        })
+        let settings =
+            WidgetSettings::new(Options::object([("wrap", self.wrap.into())]), |values| {
+                values.only(&["wrap"])?;
+                Ok(Self {
+                    wrap: values.get("wrap")?.boolean()?.value,
+                })
+            });
+        #[cfg(feature = "layout-config")]
+        let settings = {
+            use crate::layout::catalog::{Kind, Setting};
+            settings.with_catalog_settings([Setting::new("wrap", Kind::Boolean, "Wrap long lines")])
+        };
+        settings
     }
 }
 

@@ -59,29 +59,27 @@ supplies a value, `explain` reports `Missing setting "banner"`.
 Myr already describes the [reserved application settings](../crates/myr/docs/layout.md#application-settings)
 and rejects descriptors that redefine them.
 
-Replace **`src/main.rs`** with this exporter. Add the descriptor before
-serializing the catalog.
+Replace **`src/main.rs`** with this exporter. Register the descriptor with
+the application settings. Export copies the descriptions and defaults
+without running the app's decoders.
 
 ```rust
 use myr::{
     focus::PaneId,
-    layout::{self, ConfigArgs, PaneCatalog},
+    layout::{self, ConfigArgs, Options, PaneCatalog, SettingsContract},
     layout::catalog::{Catalog, Kind, Setting},
     logs::LogPane,
 };
 
 fn catalog() -> Result<Catalog, Box<dyn std::error::Error>> {
     let panes = PaneCatalog::new(vec![LogPane::spec("logs", PaneId("logs"))])?;
+    let settings = SettingsContract::open(Options::default()).with_catalog_settings([
+        Setting::new("banner", Kind::String, "Heading above the logs"),
+    ]);
     let definition = layout::parse("app.myr", include_str!("../app.myr"))?
-        .application(&panes)?;
-    let mut catalog = definition.tooling_catalog("Log viewer")?;
-    catalog.app_settings.push(Setting {
-        path: vec!["banner".into()],
-        description: "Heading above the logs".into(),
-        kind: Some(Kind::String),
-        choices: vec![],
-    });
-    Ok(catalog)
+        .application(&panes)?
+        .with_app_settings(settings);
+    Ok(definition.tooling_catalog("Log viewer")?)
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -92,6 +90,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Err("Usage: banner-catalog --export-catalog PATH".into())
 }
 ```
+
+Use the same `with_catalog_settings` method on a pane's `WidgetSettings`.
+`TableOptions::filter_sort_settings()` and `TextSettings::layout_settings()`
+already describe `filtering`, `sorting` and `wrap`. Remove any manual export
+steps that append these same keys. Each path can appear only once per scope.
+For a custom table decoder, add `TableOptions::filter_sort_descriptors()`
+alongside your own descriptors.
 
 Run the exporter in the project directory.
 

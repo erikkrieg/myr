@@ -14,6 +14,8 @@ pub struct SettingsContract {
     /// Base options merged with declarations and user overrides before decoding.
     pub defaults: Options,
     decode: Option<Arc<Decode>>,
+    #[cfg(feature = "layout-config")]
+    pub(super) catalog_settings: Vec<super::catalog::Setting>,
 }
 impl fmt::Debug for SettingsContract {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -28,12 +30,29 @@ pub type WidgetSettings = SettingsContract;
 pub type ResolvedWidgetSettings = ResolvedSettings;
 impl SettingsContract {
     pub(super) fn is_empty_contract(&self) -> bool {
+        #[cfg(feature = "layout-config")]
+        if !self.catalog_settings.is_empty() {
+            return false;
+        }
         self.decode.is_none() && self.defaults == Options::default()
     }
 
     /// Keep application-defined JSON5 open when no typed decoder is registered.
     pub fn open(defaults: Options) -> Self {
         Self::new(defaults, |values| Ok(values.clone()))
+    }
+
+    /// Append descriptions and constraints for language tools to this contract.
+    /// [`ApplicationDefinition::tooling_catalog`](super::ApplicationDefinition::tooling_catalog)
+    /// copies them without running the decoder. The runtime decoder still owns
+    /// validation in the application. Catalog paths must be unique per contract.
+    #[cfg(feature = "layout-config")]
+    pub fn with_catalog_settings(
+        mut self,
+        settings: impl IntoIterator<Item = super::catalog::Setting>,
+    ) -> Self {
+        self.catalog_settings.extend(settings);
+        self
     }
 
     /// Register a decoder for the merged options. Available with default features.
@@ -53,6 +72,8 @@ impl SettingsContract {
             decode: Some(Arc::new(move |values| {
                 decode(values).map(|v| Arc::new(v) as DecodedSettings)
             })),
+            #[cfg(feature = "layout-config")]
+            catalog_settings: Vec::new(),
         }
     }
     #[cfg(feature = "layout-config")]
@@ -208,6 +229,58 @@ impl super::ResolvedScreen {
 mod tests {
     use super::*;
     use crate::table::TableOptions;
+
+    #[cfg(feature = "layout-config")]
+    #[test]
+    fn catalog_uses_registered_names_and_descriptors_without_decoding() {
+        use crate::{
+            focus::{Kind, PaneId},
+            layout::{self, PaneCatalog, PaneSpec, catalog},
+            render::Size,
+            text::TextSettings,
+        };
+        let describe = |name| {
+            SettingsContract::new::<()>(Options::default(), |_| {
+                panic!("Export must be independent of runtime decoders")
+            })
+            .with_catalog_settings([catalog::Setting::new(
+                name,
+                catalog::Kind::String,
+                "Title",
+            )])
+        };
+        let pane = |id| PaneSpec::new(PaneId(id), Kind::Display, Size::new(8, 3));
+        let mut notes = pane("notes").with_settings(describe("label.with.dot"));
+        notes.name = "message".to_owned().into();
+        let panes = PaneCatalog::new(vec![
+            notes,
+            pane("text").with_settings(TextSettings::default().layout_settings()),
+            pane("table").with_settings(TableOptions::default().filter_sort_settings()),
+            pane("plain"),
+        ])
+        .unwrap();
+        let app = layout::parse("app.myr", "screen main [message text table plain]")
+            .unwrap()
+            .application(&panes)
+            .unwrap()
+            .with_app_settings(describe("banner"));
+        let catalog = app.tooling_catalog("Example").unwrap();
+        assert_eq!(catalog.app_settings[0].path, ["banner"]);
+        let fields = |name| {
+            catalog
+                .pane(name)
+                .unwrap()
+                .settings
+                .iter()
+                .map(|setting| setting.path[0].as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(fields("message"), ["label.with.dot"]);
+        assert_eq!(fields("text"), ["wrap"]);
+        assert_eq!(fields("table"), ["filtering", "sorting"]);
+        assert!(fields("plain").is_empty());
+        catalog.to_json().unwrap();
+    }
 
     #[test]
     fn table_settings_expose_only_filtering_and_sorting() {

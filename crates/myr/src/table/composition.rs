@@ -51,7 +51,7 @@ impl TableOptions {
     /// this table's defaults. All other interaction policies stay app-owned.
     pub fn filter_sort_settings(self) -> crate::layout::WidgetSettings {
         use crate::layout::{Options, WidgetSettings};
-        WidgetSettings::new(
+        let settings = WidgetSettings::new(
             Options::object([
                 ("filtering", self.filtering.into()),
                 ("sorting", self.sorting.into()),
@@ -64,7 +64,21 @@ impl TableOptions {
                     ..self
                 })
             },
-        )
+        );
+        #[cfg(feature = "layout-config")]
+        let settings = settings.with_catalog_settings(Self::filter_sort_descriptors());
+        settings
+    }
+
+    /// The two boolean settings exported by [`Self::filter_sort_settings`].
+    /// Reuse them when a pane combines these options with custom settings.
+    #[cfg(feature = "layout-config")]
+    pub fn filter_sort_descriptors() -> [crate::layout::catalog::Setting; 2] {
+        use crate::layout::catalog::{Kind, Setting};
+        [
+            Setting::new("filtering", Kind::Boolean, "Allow filtering rows"),
+            Setting::new("sorting", Kind::Boolean, "Allow sorting rows"),
+        ]
     }
 
     /// Returns whether both this policy and the session's table allow sorting.

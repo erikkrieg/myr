@@ -212,20 +212,32 @@ impl ApplicationDefinition {
             settings: SettingsContract::open(model.settings),
         })
     }
-    /// Export data-only defaults for language tools. This never invokes widget decoders or host I/O.
+    /// Export defaults and registered [catalog settings](SettingsContract::with_catalog_settings)
+    /// for language tools. This never invokes app or widget decoders or host I/O.
     #[cfg(feature = "layout-config")]
     pub fn tooling_catalog(
         &self,
         name: impl Into<String>,
     ) -> Result<myr_language::catalog::Catalog, Error> {
-        Ok(myr_language::catalog::Catalog::new(
+        let mut catalog = myr_language::catalog::Catalog::new(
             name,
             &myr_layout::ApplicationDefinition {
                 settings: self.settings.defaults.clone(),
                 panes: self.panes.model()?,
                 screens: self.screens.clone(),
             },
-        ))
+        );
+        catalog
+            .app_settings
+            .clone_from(&self.settings.catalog_settings);
+        for pane in &mut catalog.panes {
+            let source = self
+                .panes
+                .get(&pane.definition.name.value)
+                .expect("Catalog built from these pane registrations");
+            pane.settings.clone_from(&source.widget.catalog_settings);
+        }
+        Ok(catalog)
     }
     /// Merge user overrides, load the selected theme, and decode app and widget settings.
     /// An error on any screen, even for a hidden pane, rejects the whole configuration.

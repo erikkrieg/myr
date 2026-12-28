@@ -58,6 +58,18 @@ pub struct Setting {
     #[serde(default)]
     pub choices: Vec<String>,
 }
+impl Setting {
+    /// Describe one typed field. The key is a single literal member name,
+    /// including any dots or slashes. Use `path` directly for nested members.
+    pub fn new(key: impl Into<String>, kind: Kind, description: impl Into<String>) -> Self {
+        Self {
+            path: vec![key.into()],
+            description: description.into(),
+            kind: Some(kind),
+            choices: Vec::new(),
+        }
+    }
+}
 /// JSON5 type a setting must have when its path is present.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
