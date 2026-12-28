@@ -41,7 +41,7 @@ pub use screen_frame::ScreenFrame;
 #[cfg(feature = "layout-config")]
 mod reload;
 #[cfg(feature = "layout-config")]
-pub use reload::{Reloadable, VisitWidgets};
+pub use reload::{Reloadable, VisitWidgets, run_configured, tick_configured};
 #[cfg(feature = "layout-config")]
 mod navigation;
 #[cfg(feature = "kitty")]
@@ -361,6 +361,13 @@ impl Drop for Session {
 /// Requires interactive standard input and output. Returns an error if either
 /// is redirected or if signal setup or terminal I/O fails.
 pub fn run(app: &mut impl Application) -> io::Result<()> {
+    run_with_tick(app, Application::tick)
+}
+
+fn run_with_tick<A: Application>(
+    app: &mut A,
+    tick: impl Fn(&mut A, Instant) -> bool,
+) -> io::Result<()> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err(io::Error::other("An interactive terminal is required"));
     }
@@ -498,7 +505,7 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
             dirty = false;
         }
         flush_clipboard(app, &mut session)?;
-        dirty |= app.tick(Instant::now());
+        dirty |= tick(app, Instant::now());
         dirty |= highlight_deadline(app).is_some_and(|deadline| Instant::now() >= deadline);
         dirty |= cancel_pointer(app, true);
     }

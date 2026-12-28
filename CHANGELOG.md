@@ -40,6 +40,10 @@ and roll back. The changes below apply to the development line.
 
 ### Configured applications
 
+- [`terminal::run_configured`](crates/myr/docs/recipes/configuration.md#reload-a-configured-application)
+  handles widget startup and polling for `Reloadable` apps. Remove manual calls
+  to `apply_initial_config` and `poll_config` when adopting it. Use
+  `AppSession::screen_controls` to borrow controls. The `visit` alias still works.
 - [Routed apps](crates/myr/docs/recipes/configuration.md#start-with-a-router)
   can use `AppSession::navigate` and `open_visit` to check destination widgets
   before changing focus or history. Startup, standalone switches and screen

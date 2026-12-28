@@ -10,7 +10,7 @@ Enable `layout-config` to read `.myr` documents through `myr`.
 | Feature on `myr` | Public entry points |
 | --- | --- |
 | Default (empty) | `Widget`, `PaneHost`, `InputDispatcher`, forms, tables, `event`, `terminal::Program`, `terminal::Application`, `terminal::run`, `terminal::cell_size`, `terminal::window_size`, `graphics::Graphic`, `graphics::Image`, `graphics::Rgb`, `graphics::Mode`, `ScreenSession`, `SettingsContract::new` |
-| `layout-config` | `terminal::ConfiguredApplication`, `terminal::AppSession`, `terminal::Reloadable`, `layout::PaneControls`, `layout::parse`, Serde decoders, `ConfigSession` (including `graphics` and `set_graphics`), `Application::configuration`, `ConfigRuntime`, scoped editing and catalog export |
+| `layout-config` | `terminal::ConfiguredApplication`, `terminal::AppSession`, `terminal::Reloadable`, `terminal::run_configured`, `terminal::tick_configured`, `layout::PaneControls`, `layout::parse`, Serde decoders, `ConfigSession` (including `graphics` and `set_graphics`), `Application::configuration`, `ConfigRuntime`, scoped editing and catalog export |
 | `derive` | `#[derive(myr::Widget)]` delegates to one field marked `#[widget]` |
 | `json5` | `json5::highlight` and `json5::semantic` display even incomplete text |
 | `kitty` | The runner presents images on compatible terminals. See [display preferences](../ui-styling.md#optional-kitty-graphics). |
@@ -65,12 +65,16 @@ host and setup closure so layout and focus are validated before navigation.
 - [`AppSession::start`](../recipes/configuration.md#start-a-configured-screen)
   returns an `AppSession` and `ScreenSession` for the selected screen.
   `start_with_runtime` accepts a preloaded `ConfigRuntime`. Both take the
-  same setup function as `reload_screen`. Call `Reloadable::apply_initial_config`
-  once the app owns its widgets to apply settings and report startup diagnostics.
+  same setup function as `reload_screen`. `terminal::run_configured` applies
+  the initial settings, reports startup diagnostics and polls before each app
+  tick. Manual hosts can call `Reloadable::apply_initial_config` once, then
+  `terminal::tick_configured` per tick.
 - [`AppSession::start_with_router`](../recipes/configuration.md#start-with-a-router)
   builds both sessions from a preloaded runtime and the router's current visit.
   Its setup function receives the route, resolved screen and whether a
-  configuration path is set.
+  configuration path is set. Reuse it with `AppSession::navigate` or
+  `open_visit` and call `VisitWidgets::configure` with the destination selector
+  before changing history.
 - `ConfigRuntime::load` fails at startup if the embedded defaults are invalid.
   A bad override at startup reports an error and falls back to the defaults.
   Failed reloads leave the active configuration in place.
@@ -123,8 +127,9 @@ See [application controls](interaction.md#application-controls) for overrides.
 
 For [configured screens](../recipes/input-routing.md#use-the-configured-defaults),
 implement `terminal::ConfiguredApplication`. Myr supplies `terminal::Application`
-for that type. Use `AppSession::controls` for a single screen or
-`AppSession::visit` with a `ScreenSession` for either layout.
+for that type. Use `AppSession::screen_controls` with a `ScreenSession`
+or `AppSession::controls` for separate borrows. The `AppSession::visit`
+alias only borrows controls.
 [Reloadable](../recipes/configuration.md#reload-a-configured-application) coordinates validation,
 input deferral and publication.
 

@@ -10,6 +10,18 @@ choose the concepts and interactions you need.
 | Understand the design before coding | [Understand Myr](architecture.md) — widgets, panes, screens, and data ownership |
 | Try the available interactions | [Explore the playground](playground.md) — selection, navigation, forms, and loading |
 
+## Choose an application interface
+
+| For this app | Implement | Start with |
+| --- | --- | --- |
+| Small keyboard app or display | [`Program`](getting-started.md) | `draw`, then `mode` and `update` as needed |
+| Panes, focus, commands and Help | [`ConfiguredApplication`](tutorials/directory.md) with `layout-config` | Choose `Message` and implement `session`, `controls`, `render` and `message` |
+| Raw events or a custom input protocol | [`Application`](reference/public-api.md#input-ownership) | Input ownership and redraw rules |
+
+Myr already implements `Application` for configured apps. Add
+[`Reloadable`](recipes/configuration.md#reload-a-configured-application) and call
+`terminal::run_configured` for automatic widget setup and live configuration.
+
 ## Learn the concepts
 
 | Question | Read |

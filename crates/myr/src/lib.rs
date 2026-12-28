@@ -2,8 +2,16 @@
 //!
 //! Applications own data, routes, validation and persistence. This crate owns
 //! pane focus, input modes, selection, key discovery and terminal rendering.
-//! Start with [`terminal::Program`] for built-in quit controls. Use
-//! [`terminal::Application`] when you need to drive the event loop yourself.
+//!
+//! # Choose an application interface
+//!
+//! - [`terminal::Program`] for a small keyboard app or display. Start with
+//!   `draw` and add `mode` and `update` as needed.
+//! - `terminal::ConfiguredApplication` with `layout-config` for panes, focus,
+//!   commands and Help. Implement `session`, `controls`, `render` and `message`.
+//!   Add `terminal::Reloadable` and use `terminal::run_configured` for live settings.
+//! - [`terminal::Application`] for raw events or a custom input protocol.
+//!   Configured applications already implement this trait.
 //!
 //! # Default features
 //!

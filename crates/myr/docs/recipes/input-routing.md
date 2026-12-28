@@ -121,7 +121,7 @@ impl ConfiguredApplication for App {
 
     fn controls(&mut self) -> PaneControls<'_, impl PaneWidgets<Message = Message>> {
         self.screens.focus.set_available(EDITOR, self.widgets.editor.active);
-        self.ui.visit(&mut self.screens, "Tasks", &mut self.widgets)
+        self.ui.screen_controls(&mut self.screens, "Tasks", &mut self.widgets)
     }
 
     fn render(&mut self, frame: &mut Frame) {
@@ -194,8 +194,11 @@ fn decorate<'a>(&mut self, render: PaneRender, pane: Pane<'a>) -> Pane<'a> {
 *Method fragment. Import `Footer`, `Pane` and `PaneRender` from `myr::pane`.
 Use a hint that matches your editor's bindings.*
 
-Pass the app to `terminal::run(&mut app)`. Myr supplies `Application`, including
-the active theme, terminal size, widget input and editor completion.
+Implement [`Reloadable`](configuration.md#reload-a-configured-application)
+and pass the app to `terminal::run_configured(&mut app)` for automatic setup
+and reload. Use `terminal::run` if you manage configuration yourself. Myr supplies
+`Application`, including the active theme, terminal size, widget input and
+editor completion.
 `draw_screen` calls `current_actions()` to refresh Help and Commands and supply
 the same actions for your hints. Binding errors reach `set_error` and leave the screen drawable.
 Omit `on_quit` for automatic exit on an unclaimed quit action. Use `on_action` for
@@ -204,9 +207,11 @@ action. Commands with arguments reach `on_command` after the palette restores
 its origin. A screen change in `focus_pane` consumes the original click.
 
 For [visit history](../concepts/navigation.md#coordinate-configured-screens), return
-`self.ui.visit(&mut self.screens, "Directory", widgets)` from `controls`.
+`self.ui.screen_controls(&mut self.screens, "Directory", widgets)` from `controls`.
 Here `screens` is a `ScreenSession` and `widgets` can borrow the current visit.
-Keep the owning visit alive until any external editor returns.
+Myr can call `controls` and `select` several times during one input or draw.
+Keep both cheap and repeatable. Load data and start work in response to a
+message or action. Keep the owning visit active until any widget editor returns.
 
 ### Show an application error
 

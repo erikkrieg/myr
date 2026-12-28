@@ -10,6 +10,8 @@ struct Demo {
     ui: AppSession,
     state: ScreenSession,
     widgets: Widgets,
+    ticks: usize,
+    hold_reload: bool,
     message: Option<(PaneId, usize)>,
     action: Option<(Action, usize)>,
     invocation: Option<(Action, String)>,
@@ -22,6 +24,10 @@ fn demo_keys() -> Keymap {
 }
 
 impl Reloadable for Demo {
+    fn ready_for_config(&self) -> bool {
+        !self.hold_reload
+    }
+
     fn reconfigure(&mut self, candidate: &Configuration) -> Result<(), String> {
         let actions = self.state.actions.clone();
         self.ui.reload_screen(
@@ -53,6 +59,8 @@ impl Demo {
             ui,
             state,
             widgets,
+            ticks: 0,
+            hold_reload: false,
             message: None,
             action: None,
             invocation: None,
@@ -79,6 +87,11 @@ impl ConfiguredApplication for Demo {
 
     fn message(&mut self, message: Self::Message) {
         self.message = Some(message);
+    }
+
+    fn on_tick(&mut self, _: Instant) -> bool {
+        self.ticks += 1;
+        self.ticks == 1
     }
 
     fn on_action(&mut self, action: Action, count: usize) -> bool {
@@ -418,6 +431,41 @@ fn startup_checks_all_widget_types_before_configuring_any() {
     assert!(error.related.iter().any(|source| source.name == "test.myr"));
     assert_eq!(demo.widgets.list.configured, 0);
     assert_eq!(demo.widgets.draft.configured, 0);
+}
+
+#[test]
+fn configured_runner_rejects_a_mismatch_before_terminal_setup() {
+    let mut definition = mismatched_preview();
+    definition.screens.truncate(1);
+    let (ui, state) = AppSession::start(definition, None, HELP, COMMANDS, |_, _| {
+        ScreenSetup::standard(ActionCatalog::default())
+    })
+    .unwrap();
+    let mut demo = Demo::from_sessions(ui, state, Widgets::default());
+    let error = terminal::run_configured(&mut demo).unwrap_err();
+    assert!(error.to_string().contains("preview"));
+    assert_eq!(demo.ticks, 0);
+}
+
+#[test]
+fn configured_ticks_poll_and_run_app_work_even_when_one_requests_redraw() {
+    let mut app = Demo::new();
+    app.apply_initial_config().unwrap();
+    app.ui.runtime.navigation_command("escapeEnter").unwrap();
+    assert!(terminal::tick_configured(&mut app, Instant::now()));
+    assert_eq!(app.ticks, 1);
+    assert_eq!(app.widgets.list.configured, 2);
+    app.hold_reload = true;
+    app.ui.runtime.navigation_command("shiftHjkl").unwrap();
+    assert!(!terminal::tick_configured(&mut app, Instant::now()));
+    assert_eq!(app.ticks, 2);
+    assert_eq!(app.widgets.list.configured, 2);
+    app.hold_reload = false;
+    assert!(terminal::tick_configured(&mut app, Instant::now()));
+    assert_eq!(app.ticks, 3);
+    assert_eq!(app.widgets.list.configured, 3);
+    assert!(!terminal::tick_configured(&mut app, Instant::now()));
+    assert_eq!(app.ticks, 4);
 }
 
 #[test]

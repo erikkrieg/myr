@@ -5,6 +5,7 @@ use crate::layout::{
     self, ConfigSession, Configuration, PaneSettings, PaneWidgets, ResolvedScreen, ScreenSession,
     ScreenSetup,
 };
+use std::{io, time::Instant};
 
 /// The destination's widget settings, available before history changes.
 /// Use [`Self::configure`] with the same selector as for drawing and input.
@@ -128,9 +129,29 @@ impl AppSession {
     }
 }
 
-/// Opt into live configuration by calling [`Self::poll_config`] from
-/// [`ConfiguredApplication::on_tick`]. Errors are reported immediately.
-/// Valid updates wait until the user leaves text input and theme preview.
+/// Initialize the current screen before entering the terminal, then run with
+/// automatic configuration polling. Implement [`Reloadable::reconfigure`] for
+/// the app's validation and leave [`ConfiguredApplication::on_tick`] for app work.
+///
+/// This calls [`Reloadable::apply_initial_config`] once. A widget mismatch
+/// returns before raw mode. Invalid user overrides are reported through
+/// [`Reloadable::config_result`] with the embedded defaults still active.
+/// For a manually initialized app that polls its own configuration, use [`super::run`].
+pub fn run_configured(app: &mut impl Reloadable) -> io::Result<()> {
+    app.apply_initial_config().map_err(io::Error::other)?;
+    super::run_with_tick(app, tick_configured)
+}
+
+/// Run one tick as [`run_configured`] would, useful for a custom loop or test.
+/// Poll for changes first. Always run the app's tick and redraw if either requests it.
+pub fn tick_configured(app: &mut impl Reloadable, now: Instant) -> bool {
+    let changed = app.poll_config();
+    app.tick(now) | changed
+}
+
+/// Use [`run_configured`] for live configuration, or call [`Self::apply_initial_config`]
+/// once and [`Self::poll_config`] on each tick in a custom host. Errors are
+/// reported immediately. Valid updates wait for text input and theme preview.
 ///
 /// The app stages any domain changes in [`Self::reconfigure`]. Myr owns
 /// polling, pointer cancellation and publication. Keep the same widget
@@ -183,12 +204,20 @@ pub trait Reloadable: ConfiguredApplication {
         self.set_error(error);
     }
 
+    /// Return false to defer valid updates during an app-specific interaction,
+    /// such as reviewing an export. Text entry and theme preview already defer
+    /// changes. Diagnostics are still delivered while updates wait.
+    fn ready_for_config(&self) -> bool {
+        true
+    }
+
     /// Poll once, including while editing. Returns true when the UI should
     /// redraw after an update or diagnostic.
     fn poll_config(&mut self) -> bool {
+        let ready = self.ready_for_config();
         let result = {
             let mut controls = self.controls();
-            let ready = !controls.context().mode.is_text();
+            let ready = ready && !controls.context().mode.is_text();
             controls.runtime.poll(ready)
         };
         if let Some(result) = result {

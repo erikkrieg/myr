@@ -324,7 +324,7 @@ the same Help and Commands IDs you [registered](#register-the-available-panes).
 use myr::{
     actions::ActionCatalog,
     layout::{ConfigArgs, ResolvedScreen, ScreenSetup},
-    terminal::{self, AppSession, Reloadable},
+    terminal::{self, AppSession},
 };
 
 fn screen_setup(_: &ResolvedScreen, has_path: bool) -> Result<ScreenSetup, String> {
@@ -343,8 +343,7 @@ let (ui, screens) = AppSession::start(
     definition, config.path, HELP, COMMANDS, screen_setup,
 )?;
 let mut app = App { ui, screens, widgets };
-app.apply_initial_config()?;
-terminal::run(&mut app)?;
+terminal::run_configured(&mut app)?;
 ```
 
 *Startup fragment for an app that implements `ConfiguredApplication` and
@@ -355,9 +354,10 @@ With multiple screens, set it explicitly. If the preferred pane cannot take
 focus, Myr picks the first focusable pane and uses it as the return target
 for Help and Commands.
 
-Call `apply_initial_config()` once before the first draw. Myr uses your
-`controls()` selector to validate every widget before applying settings,
-including closed floats. If the user file is invalid, the app starts with
+Before entering the terminal, `run_configured` uses your `controls()`
+selector to check every widget on the initial screen, including size variants
+and closed floats, before applying settings. A settings type mismatch stops
+startup. If the user file is invalid, the app starts with
 the embedded defaults and receives the diagnostic through `config_result`.
 Its default implementation stores the message in `AppSession`. You can
 [show the error](input-routing.md#show-an-application-error) in your header
@@ -427,7 +427,7 @@ destination, for example to follow a link back to the top of a document.
 ### Reload a configured application
 
 Keep the same `ScreenSession` and reuse `screen_setup` from startup. Pass
-the same selector to `ui.visit` for input and drawing and to `reload_screen`
+the same selector to `ui.screen_controls` for input and drawing and to `reload_screen`
 below. Reloading keeps the current screen even if `startScreen` changes.
 
 ```rust,ignore
@@ -446,12 +446,12 @@ impl Reloadable for App {
 function that takes the resolved screen and whether a config path is available.
 It returns `Result<ScreenSetup, String>`.*
 
-Call `self.poll_config()` on every `on_tick`, even when other work already
-needs a redraw. Combine the two results with `|`. The method reports errors
-through `set_error` immediately. Valid changes wait for text input and theme
-preview to finish. Myr checks the layout, focus, bindings and registered
-widgets, including closed floats. Keep the same widget type for each pane
-during validation and application.
+`run_configured` polls before each `on_tick` and runs your app work even
+when a reload already requested a redraw. Leave `on_tick` out if you have no
+background work. Valid changes wait for text input and theme preview to finish.
+Return `false` from `ready_for_config` to extend that wait during an app-specific
+interaction. Errors still arrive immediately. Return the same widget type for
+each pane during validation and application.
 
 Check domain constraints first. Make `reload_screen` the last fallible step
 before applying prepared changes to your model. With a router, use
@@ -463,8 +463,15 @@ gesture and publishes the candidate. Retain the gesture owner through this step.
 
 ### Manage updates yourself
 
-At each tick, call `config.poll(ready)` even while typing. Errors arrive immediately;
-valid candidates wait until `ready` and the theme preview has closed. Choose `ready`
+For a test or custom loop with `Reloadable`, call `app.apply_initial_config()?`
+before drawing and `terminal::tick_configured(&mut app, now)` on each tick.
+For manual polling with `terminal::run`, initialize once and call
+`self.poll_config()` in `on_tick`. Do not combine either approach with
+`run_configured`, which already handles both steps.
+
+When using `ConfigRuntime` directly, call `config.poll(ready)` even while
+typing. Errors arrive immediately. Valid candidates wait until `ready` and
+the theme preview has closed. Choose `ready`
 from your app's input, dialog and draft policy. Stage all host changes, then call
 `config.publish(candidate)`. Rejecting a candidate leaves the published config and
 palette intact. Use `config.session_mut()` in `ConfigView` and for framework drawing.

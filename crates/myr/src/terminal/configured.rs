@@ -135,8 +135,9 @@ impl AppSession {
         }
     }
 
-    /// Borrow a routed screen and the content widgets for the current visit.
-    pub fn visit<'a, W: PaneWidgets>(
+    /// Borrow the active screen and its widgets without changing history.
+    /// `scope` labels the screen's actions in Help.
+    pub fn screen_controls<'a, W: PaneWidgets>(
         &'a mut self,
         screens: &'a mut ScreenSession,
         scope: &'a str,
@@ -151,15 +152,41 @@ impl AppSession {
             widgets,
         )
     }
+
+    /// Alias for [`Self::screen_controls`]. Borrows controls without navigating.
+    pub fn visit<'a, W: PaneWidgets>(
+        &'a mut self,
+        screens: &'a mut ScreenSession,
+        scope: &'a str,
+        widgets: W,
+    ) -> PaneControls<'a, W> {
+        self.screen_controls(screens, scope, widgets)
+    }
 }
 
 /// A configured pane application with standard input, theme and quit behavior.
 ///
-/// Implement this trait and pass the app to [`super::run`]. The blanket
-/// [`Application`] implementation uses the same [`PaneControls`] for the runner,
-/// widgets and command palette. Keep business decisions in [`Self::message`],
-/// [`Self::on_action`] and [`Self::on_command`]. Override [`Self::on_quit`] to
-/// ask for confirmation. The application owns reload policy and visit state.
+/// Myr implements [`Application`] for you. Use [`super::run_configured`] with
+/// [`super::Reloadable`] or [`super::run`] for manual lifecycle control.
+///
+/// # Implement
+///
+/// Choose [`Message`](Self::Message) and implement four methods. Return shared
+/// state from [`session`](Self::session), borrow the current screen and widgets
+/// in [`controls`](Self::controls), draw in [`render`](Self::render) and apply
+/// widget intent in [`message`](Self::message).
+///
+/// # Optional callbacks
+///
+/// Handle app actions in [`Self::on_action`] (true means handled) and argument
+/// commands in [`Self::on_command`]. Use [`Self::on_tick`] for background work
+/// (true requests a redraw) and [`Self::on_quit`] for confirmation.
+///
+/// # Methods to call
+///
+/// Use [`Self::draw_screen`] for the standard layout, [`Self::focus_pane`] to
+/// change focus and [`Self::widget_event`] to route input from a custom
+/// [`Self::on_input`]. [`Self::set_error`] stores a diagnostic for the UI.
 pub trait ConfiguredApplication: Sized {
     /// Intent emitted by content widgets.
     type Message;
@@ -168,7 +195,9 @@ pub trait ConfiguredApplication: Sized {
     fn session(&self) -> &AppSession;
 
     /// Borrow this session and the current screen. Set conditional pane
-    /// availability here before returning the controls.
+    /// availability here before returning [`AppSession::screen_controls`].
+    /// Myr may borrow controls and select a widget several times during one
+    /// event or frame. Keep both operations cheap and repeatable.
     fn controls(&mut self) -> PaneControls<'_, impl PaneWidgets<Message = Self::Message>>;
 
     /// Draw the current screen. Use [`Self::draw_screen`] for the standard layout.
