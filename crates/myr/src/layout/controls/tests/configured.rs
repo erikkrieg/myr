@@ -135,6 +135,112 @@ fn startup_uses_the_override_once_and_keeps_the_visit_on_reload() {
 }
 
 #[test]
+fn standalone_switch_replaces_the_float_and_keeps_input_policy() {
+    let mut demo = Demo::new();
+    demo.state.input.delegate_yank([LIST]);
+    demo.focus_pane(DRAFT);
+    assert_eq!(demo.ui.host.floating(), Some(DRAFT));
+    demo.ui
+        .switch_screen(
+            &mut demo.state,
+            "other",
+            |screen, has_path| {
+                assert_eq!(screen.name(), "other");
+                assert!(!has_path);
+                Ok(ScreenSetup::standard(ActionCatalog::default())?.focus(PREVIEW))
+            },
+            &mut demo.widgets,
+        )
+        .unwrap();
+    assert_eq!(demo.state.screen.name(), "other");
+    assert_eq!(demo.controls().active(), PREVIEW);
+    assert_eq!(demo.ui.utilities.origin(), PREVIEW);
+    assert_eq!(demo.ui.host.floating(), None);
+    assert!(demo.state.input.delegates_yank(LIST));
+    assert!(demo.widgets.list.configured > 0);
+
+    terminal::dispatch(&mut demo, TerminalEvent::Resize(45, 20));
+    demo.ui
+        .switch_screen(
+            &mut demo.state,
+            "home",
+            |_, _| Ok(ScreenSetup::standard(ActionCatalog::default())?.focus(PREVIEW)),
+            &mut demo.widgets,
+        )
+        .unwrap();
+    assert_eq!(demo.ui.host.floating(), Some(PREVIEW));
+    assert_eq!(demo.controls().active(), PREVIEW);
+}
+
+#[test]
+fn failed_standalone_switch_keeps_the_screen_float_and_widgets() {
+    let mut demo = Demo::new();
+    demo.focus_pane(DRAFT);
+    let before = demo.widgets.list.configured;
+    assert!(
+        demo.ui
+            .switch_screen(
+                &mut demo.state,
+                "missing",
+                |_, _| panic!("Missing screen"),
+                &mut demo.widgets,
+            )
+            .is_err()
+    );
+    assert!(
+        demo.ui
+            .switch_screen(
+                &mut demo.state,
+                "other",
+                |_, _| Err("Invalid binding".into()),
+                &mut demo.widgets,
+            )
+            .is_err()
+    );
+    demo.ui.runtime = ConfigRuntime::load(mismatched_preview(), None, None, true).unwrap();
+    let error = demo
+        .ui
+        .switch_screen(
+            &mut demo.state,
+            "other",
+            |_, _| ScreenSetup::standard(ActionCatalog::default()),
+            &mut demo.widgets,
+        )
+        .unwrap_err();
+    assert!(error.contains("different Rust type"));
+    assert_eq!(demo.state.screen.name(), "home");
+    assert_eq!(demo.controls().active(), DRAFT);
+    assert_eq!(demo.widgets.list.configured, before);
+}
+
+#[test]
+fn standalone_switch_waits_for_the_current_input_owner() {
+    for drag in [false, true] {
+        let mut demo = Demo::new();
+        if drag {
+            demo.widgets.list.capture = true;
+            assert!(demo.input(press(10, MouseButton::Left)));
+        } else {
+            demo.widgets.list.edit = true;
+            assert!(demo.take_editor_request().is_some());
+        }
+        assert!(
+            demo.ui
+                .switch_screen(
+                    &mut demo.state,
+                    "other",
+                    |_, _| panic!("Input still owned"),
+                    &mut demo.widgets,
+                )
+                .is_err()
+        );
+        assert_eq!(demo.state.screen.name(), "home");
+        assert_eq!(demo.state.input.editor_owner().is_some(), !drag);
+        assert_eq!(demo.state.input.captured_pointer().is_some(), drag);
+    }
+}
+
+#[test]
 fn startup_uses_the_only_screen_and_the_actual_fallback_focus() {
     let mut definition = App::definition();
     definition.screens.truncate(1);

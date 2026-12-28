@@ -110,6 +110,11 @@ impl UtilityPanes {
     pub fn origin(&self) -> PaneId {
         self.origin
     }
+    #[cfg(feature = "layout-config")]
+    pub(crate) fn reset_origin(&mut self, origin: PaneId) {
+        self.origin = origin;
+        self.initialized = false;
+    }
     /// Refresh from the active app widget before opening a utility and while it is unfocused.
     /// Utility-to-utility navigation retains the original context instead of describing itself.
     pub fn refresh(

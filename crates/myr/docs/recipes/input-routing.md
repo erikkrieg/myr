@@ -85,7 +85,28 @@ call `actions.add_panes(screen, &PANES)` if you use `pane_set!`.
 To list your own commands first, start with `ActionCatalog::default()` and
 call `actions.add_standard_commands(runtime.path().is_some())` last.
 `ScreenSetup::standard(actions)?` combines the catalog's shortcuts with quit,
-common commands and pane navigation. Use `ScreenSetup::new` for a custom keymap.
+common commands and pane navigation. To keep those defaults and enable counts
+or extra groups, use `ScreenSetup::standard_with`.
+
+```rust
+use myr::{
+    actions::ActionCatalog,
+    keys::{DefaultBindings, KeymapOptions},
+    layout::ScreenSetup,
+};
+
+pub fn screen_setup(actions: ActionCatalog) -> Result<ScreenSetup, String> {
+    ScreenSetup::standard_with(
+        actions,
+        KeymapOptions { counted_motions: true },
+        [DefaultBindings::ScreenNavigation],
+    )
+}
+```
+
+Pass `[]` for no additional groups or `KeymapOptions::default()` for no counts.
+Counts reserve leading digits in Normal and Visual shortcuts.
+Use `ScreenSetup::new` for a custom keymap.
 
 In this draft editor the editor pane can receive focus only while a draft
 exists. Set availability in `controls` so shortcuts, clicks and the pane

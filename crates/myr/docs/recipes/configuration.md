@@ -372,6 +372,14 @@ Without a path it uses embedded defaults and starts no watcher.
 For manual reloads, custom timing or explicit color, pass a runtime from
 `ConfigRuntime::load` to `AppSession::start_with_runtime`.
 
+To switch between configured layouts without recording visits, call
+`app.ui.switch_screen(&mut app.screens, "inspector", screen_setup, &mut app.widgets)?`.
+Use the same setup function and widget selector as at startup. Myr reads
+the named screen from the active configuration and opens the preferred pane
+even when a narrow terminal puts it in a float. The previous screen and its
+float stay active if setup or widget validation fails. Finish any pointer
+gesture or external editor request before switching.
+
 ### Start with a router
 
 Choose the first [destination](../concepts/navigation.md#give-destinations-stable-identities)

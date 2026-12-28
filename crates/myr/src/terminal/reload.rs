@@ -44,6 +44,38 @@ impl AppSession {
         configure_widgets(&mut self.utilities, screen, widgets)
     }
 
+    /// Switch a standalone session to a named screen in the active configuration.
+    /// Uses fresh focus, opens a preferred pane even if it floats, and keeps
+    /// input policies such as delegated yank. No history entry is created.
+    ///
+    /// A missing screen, setup or widget error, active pointer capture, outstanding
+    /// editor request or routed session leaves the current screen and float intact.
+    /// Use [`ScreenSession::navigate`] for a session with history.
+    pub fn switch_screen(
+        &mut self,
+        state: &mut ScreenSession,
+        name: &str,
+        setup: impl FnOnce(&ResolvedScreen, bool) -> Result<ScreenSetup, String>,
+        widgets: impl PaneWidgets,
+    ) -> Result<(), String> {
+        let screen = self
+            .runtime
+            .configuration()
+            .screen(name)
+            .ok_or_else(|| format!("Missing configured screen: {name}"))?;
+        state.switch_screen(
+            screen,
+            || setup(screen, self.runtime.path().is_some()),
+            || configure_widgets(&mut self.utilities, screen, widgets),
+        )?;
+        let initial = state.focus.context().pane;
+        self.host = Default::default();
+        self.host
+            .open(initial, screen.layout(), self.size(), &mut state.focus);
+        self.utilities.reset_origin(initial);
+        Ok(())
+    }
+
     /// Rebuild the active screen without a router. Check focus, key bindings
     /// and widget settings before changing the live screen. The second setup
     /// argument indicates whether a configuration path is available.

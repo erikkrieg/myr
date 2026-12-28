@@ -101,6 +101,8 @@ decides when a pane is available and what to do with a widget message.
 and the latest [application error](recipes/input-routing.md#show-an-application-error)
 across visits. [`AppSession::start`](recipes/configuration.md#start-a-configured-screen)
 creates that session and the first `ScreenSession` together.
+An app without history can use [`AppSession::switch_screen`](recipes/configuration.md#start-a-configured-screen)
+to change layouts while keeping the same runtime and input policies.
 [`AppSession::start_with_router`](recipes/configuration.md#start-with-a-router)
 uses the current visit in the app's history. The app supplies its header and footer content.
 [`draw_screen`](concepts/widgets-and-panes.md#share-the-rendering-loop) fits the panes

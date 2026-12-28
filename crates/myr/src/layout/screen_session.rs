@@ -3,7 +3,7 @@ use crate::{
     actions::ActionCatalog,
     focus::{Focus, PaneId},
     interaction::InputDispatcher,
-    keys::{DefaultBindings, Keymap},
+    keys::{DefaultBindings, Keymap, KeymapOptions},
     navigation::HistoryEntryId,
     pane::PaneHost,
     screen::{Route, Router, ScreenCatalog},
@@ -29,10 +29,23 @@ impl ScreenSetup {
         }
     }
     /// Use the catalog's shortcuts with application quit, common commands
-    /// and pane navigation. Use [`Self::new`] for custom binding groups or counts.
+    /// and pane navigation. See [`Self::standard_with`] for counts or extra groups.
     pub fn standard(actions: ActionCatalog) -> Result<Self, String> {
-        let keymap = Keymap::application(actions.bindings())?
-            .with_defaults([DefaultBindings::Common, DefaultBindings::PaneNavigation])?;
+        Self::standard_with(actions, KeymapOptions::default(), [])
+    }
+
+    /// Add binding groups to the standard screen controls and validate the
+    /// catalog with the supplied options. Counted motions reserve leading
+    /// digits in Normal and Visual modes. Explicit shortcuts still take priority.
+    /// Use [`Self::new`] to supply a completely custom keymap.
+    pub fn standard_with(
+        actions: ActionCatalog,
+        options: KeymapOptions,
+        extra: impl IntoIterator<Item = DefaultBindings>,
+    ) -> Result<Self, String> {
+        let standard = [DefaultBindings::Common, DefaultBindings::PaneNavigation];
+        let keymap = Keymap::application_with_options(actions.bindings(), options)?
+            .with_defaults(standard.into_iter().chain(extra))?;
         Ok(Self::new(actions, keymap))
     }
 
@@ -270,6 +283,27 @@ impl ScreenSession {
         for (visit, update) in router.screens_mut().zip(updates) {
             update(&mut visit.state);
         }
+        Ok(())
+    }
+
+    #[cfg(feature = "layout-config")]
+    pub(crate) fn switch_screen(
+        &mut self,
+        screen: &ResolvedScreen,
+        setup: impl FnOnce() -> Result<ScreenSetup, String>,
+        configure: impl FnOnce() -> Result<(), super::Error>,
+    ) -> Result<(), String> {
+        if self.visit.is_some() {
+            return Err("Use the router to change screens in a routed session".into());
+        }
+        if self.input.captured_pointer().is_some() || self.input.editor_owner().is_some() {
+            return Err(
+                "Finish the pointer gesture or editor request before switching screens".into(),
+            );
+        }
+        let prepared = Prepared::for_screen(screen, None, setup()?)?;
+        configure().map_err(|error| error.to_string())?;
+        self.install(prepared);
         Ok(())
     }
 

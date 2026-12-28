@@ -86,6 +86,57 @@ fn setup(_: &Location, _: &ResolvedScreen) -> Result<ScreenSetup, String> {
     ))
 }
 
+#[test]
+fn standard_setup_extends_defaults_and_checks_numeric_shortcuts() {
+    use crate::{
+        actions::{ActionDefinition, Shortcut},
+        event::{KeyCode, KeyEvent, KeyModifiers},
+        focus::Context,
+        keys::{Dispatch, Key, Keys},
+    };
+    let options = KeymapOptions {
+        counted_motions: true,
+    };
+    let setup = ScreenSetup::standard_with(
+        ActionCatalog::default(),
+        options,
+        [DefaultBindings::ScreenNavigation, DefaultBindings::Rows],
+    )
+    .unwrap();
+    let context = Context {
+        pane: PaneId("body"),
+        kind: Kind::Rows,
+        mode: Mode::Normal,
+    };
+    for action in [
+        Action::QUIT,
+        Action::Help,
+        Action::FocusNext,
+        Action::Parent,
+    ] {
+        assert!(
+            setup.keymap.active(context).any(|b| b.action == action),
+            "{action:?}"
+        );
+    }
+    let mut keys = Keys::default();
+    let mut press = |c| {
+        keys.feed(
+            &setup.keymap,
+            context,
+            KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE),
+            std::time::Instant::now(),
+        )
+    };
+    assert_eq!(press('3'), Dispatch::Pending);
+    assert_eq!(press('j'), Dispatch::Action(Action::Down, Some(3)));
+    let actions = ActionCatalog::new(vec![
+        ActionDefinition::new(Action::Help, "Show help")
+            .shortcut(Shortcut::new(vec![Key::char('3')])),
+    ]);
+    assert!(ScreenSetup::standard_with(actions, options, []).is_err());
+}
+
 #[cfg(feature = "layout-config")]
 mod startup {
     use super::*;
@@ -94,6 +145,23 @@ mod startup {
     const HELP: PaneId = PaneId("help");
     const COMMANDS: PaneId = PaneId("commands");
     const DETAILS: PaneId = PaneId("details");
+
+    #[test]
+    fn standalone_switch_cannot_bypass_history() {
+        let router = Router::new(Location(0), &Catalog).unwrap();
+        let config = configuration(true);
+        let mut state = ScreenSession::new(&router, &config, setup).unwrap();
+        assert!(
+            state
+                .switch_screen(
+                    config.screen("reader").unwrap(),
+                    || panic!("Routed session"),
+                    || Ok(()),
+                )
+                .is_err()
+        );
+        assert_eq!(state.screen.name(), "library");
+    }
 
     #[test]
     fn current_visit_wins_over_start_screen_and_keeps_its_state_and_focus() {
