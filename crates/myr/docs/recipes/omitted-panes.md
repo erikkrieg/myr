@@ -115,6 +115,11 @@ its grid slot stays vacant so the widget is never rendered twice. Closing return
 to the screen's retained focus, or a visible fallback if that pane was omitted.
 Becoming visible again does not steal focus.
 
+If a reload removes the pane from every grid and the floating list,
+an open float keeps its draft and receives updated settings until you
+dismiss it. You can reopen it once the layout includes it again. Making
+the pane passive or unavailable closes it immediately on arrangement.
+
 > [!IMPORTANT]
 > Opening or closing a temporary pane is a presentation change. Do not call the
 > router, create another view/model, or save/discard a draft as a side effect.

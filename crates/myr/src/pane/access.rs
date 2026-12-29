@@ -83,8 +83,9 @@ impl<W> PaneHost<W> {
         screen.ensure_visible();
         true
     }
-    /// Application modals stay open until closed. A layout float also closes if a
-    /// reload removes it, makes it passive or the screen marks it unavailable.
+    /// Removing a placement leaves the current float open until dismissal.
+    /// Making a layout float passive, unavailable or unregistered closes it.
+    /// Application modals stay open until closed.
     /// If it becomes a grid member, that slot stays vacant to avoid a second rendering.
     /// Keep the screen's geometry current so closing restores a visible focus target.
     pub fn arrange(
@@ -96,7 +97,7 @@ impl<W> PaneHost<W> {
     ) -> Result<Vec<Target>, ArrangeError> {
         if self.floating.as_ref().is_some_and(|pane| {
             let id = pane.focus.context().pane;
-            pane.follows_layout && layout.focus_target(screen, id).is_none()
+            pane.follows_layout && (!layout.retains_float(id) || !screen.is_available(id))
         }) {
             self.close(screen);
         }

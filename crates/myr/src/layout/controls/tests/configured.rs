@@ -173,6 +173,22 @@ impl Widget for Temporary {
 }
 
 #[test]
+fn removing_a_placement_retains_the_open_widget_only_until_dismissed() {
+    let mut demo = Demo::new();
+    assert!(demo.controls().open(DRAFT).unwrap());
+    let before = demo.widgets.draft.configured;
+    let next = parse("user.myr", "screen home { floating: ['help','commands'] }").unwrap();
+    demo.apply_config(App::definition().resolve(&next.overrides).unwrap())
+        .unwrap();
+    Surface::new(100, 30).draw(|frame| terminal::draw(&mut demo, frame));
+    assert_eq!(demo.ui.host.floating(), Some(DRAFT));
+    assert_eq!(demo.widgets.draft.configured, before + 1);
+    assert!(!demo.controls().available(DRAFT));
+    assert!(demo.ui.host.close(&mut demo.state.focus));
+    assert!(!demo.controls().open(DRAFT).unwrap());
+}
+
+#[test]
 fn a_fresh_view_uses_one_setting_for_rendering_discovery_and_input() {
     let mut definition = App::definition();
     let mut specs = definition.panes.iter().cloned().collect::<Vec<_>>();

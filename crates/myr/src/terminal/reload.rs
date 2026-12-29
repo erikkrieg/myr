@@ -24,21 +24,22 @@ impl<'a> VisitWidgets<'a> {
     /// applying any settings. Myr supplies its own utility widgets.
     /// Return the same widget type for both passes.
     pub fn configure(self, widgets: impl PaneWidgets) -> Result<(), layout::Error> {
-        self.bind(widgets, None).map(drop)
+        self.bind(widgets, None, None).map(drop)
     }
 
     fn bind<W: PaneWidgets>(
         self,
         widgets: W,
+        active_float: Option<PaneId>,
         gesture: Option<(&ResolvedScreen, &mut InputDispatcher)>,
     ) -> Result<Option<W::Message>, layout::Error> {
         let Self { utilities, screen } = self;
         let mut settings: Vec<_> = screen.screen_settings().collect();
         for (id, pane) in screen.registered_settings() {
-            if !settings.iter().any(|(selected, _)| *selected == id)
-                && !utilities.owns(id)
+            if screen.layout().target(id).is_none()
                 && !ConfigSession::owns_pane(id)
-                && widgets.configure_when_omitted(id)
+                && ((active_float == Some(id) && screen.layout().retains_float(id))
+                    || (!utilities.owns(id) && widgets.configure_when_omitted(id)))
             {
                 settings.push((id, pane));
             }
@@ -182,8 +183,11 @@ pub(super) fn apply<A: ConfiguredApplication>(
         .map_err(|message| layout::Error::new(screen.layout_source(), message))?;
     let message = {
         let controls = app.controls();
-        VisitWidgets::new(controls.utilities, screen)
-            .bind(controls.widgets, Some((controls.screen, controls.input)))?
+        VisitWidgets::new(controls.utilities, screen).bind(
+            controls.widgets,
+            controls.host.floating(),
+            Some((controls.screen, controls.input)),
+        )?
     };
 
     let (ui, state) = app.state();

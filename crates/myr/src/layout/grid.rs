@@ -35,6 +35,7 @@ pub struct Layout {
     variants: Vec<(Condition, Grid)>,
     members: Vec<Target>,
     floating_start: usize,
+    retained_only: Vec<PaneId>,
 }
 /// The first pane whose allocated rectangle falls short of its declared minimum.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -161,11 +162,20 @@ impl Layout {
                 );
             }
         }
+        // Removing a placement on reload must not interrupt an already open editor.
+        let retained_only = settings
+            .iter()
+            .filter_map(|(&id, pane)| {
+                (pane.focusable.value && !members.iter().any(|target| target.id == id))
+                    .then_some(id)
+            })
+            .collect();
         Self {
             default,
             variants,
             members,
             floating_start,
+            retained_only,
         }
     }
     /// Find a pane on this screen, including passive panes and closed floats.
@@ -177,6 +187,10 @@ impl Layout {
     pub fn is_focusable(&self, id: PaneId) -> bool {
         self.target(id).is_some_and(|target| target.focusable)
     }
+    pub(crate) fn retains_float(&self, id: PaneId) -> bool {
+        self.is_focusable(id) || self.retained_only.contains(&id)
+    }
+
     pub(crate) fn focus_target(&self, focus: &Focus, id: PaneId) -> Option<Target> {
         self.target(id)
             .filter(|target| target.focusable && focus.is_available(id))
