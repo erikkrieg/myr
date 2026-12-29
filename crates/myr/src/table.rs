@@ -27,7 +27,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::Paragraph,
 };
-use std::{collections::BTreeMap, fmt::Write};
+use std::{borrow::Cow, collections::BTreeMap, fmt::Write};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
@@ -59,7 +59,10 @@ pub struct Table<Id: Ord> {
     widths: Vec<usize>,
     footer: Vec<Vec<Cell>>,
     show_header: bool,
-    sort_ranks: Vec<Option<BTreeMap<Id, usize>>>,
+    // All sortable columns share this sorted ID order. Restoring hidden
+    // display cells on filter cancellation cannot give them typed keys.
+    rank_ids: Vec<Id>,
+    sort_ranks: Vec<Option<Vec<usize>>>,
     default_sort: Option<Sort>,
     sorting_enabled: bool,
     sizing: ColumnSizing,
@@ -73,7 +76,7 @@ impl<Id: Ord + Clone> Table<Id> {
     /// column is sortable, exactly one must declare a default, even for an empty table.
     pub fn new<R>(
         columns: Vec<Column<'_, R>>,
-        rows: Vec<(Id, R)>,
+        mut rows: Vec<(Id, R)>,
         footer: Option<Vec<Line<'static>>>,
     ) -> Result<Self, &'static str> {
         if columns.is_empty() {
@@ -105,27 +108,28 @@ impl<Id: Ord + Clone> Table<Id> {
         if default_sort.is_none() && columns.iter().any(|column| column.rank.is_some()) {
             return Err("A sortable table requires a default sort column and direction");
         }
-        let count = rows.len();
-        let rows: BTreeMap<_, _> = rows.into_iter().collect();
-        if rows.len() != count {
+        rows.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        if rows.windows(2).any(|pair| pair[0].0 == pair[1].0) {
             return Err("Duplicate table row identity");
         }
-        let values: Vec<_> = rows.values().collect();
+        let (rank_ids, values): (Vec<_>, Vec<_>) = if default_sort.is_some() {
+            rows.iter().map(|(id, row)| (id.clone(), row)).unzip()
+        } else {
+            (Vec::new(), Vec::new())
+        };
         let sort_ranks = columns
             .iter()
-            .map(|column| {
-                column
-                    .rank
-                    .as_ref()
-                    .map(|rank| rows.keys().cloned().zip(rank(&values)).collect())
-            })
+            .map(|column| column.rank.as_ref().map(|rank| rank(&values)))
             .collect();
         let rows: BTreeMap<_, Vec<_>> = rows
-            .iter()
+            .into_iter()
             .map(|(id, row)| {
                 (
-                    id.clone(),
-                    columns.iter().map(|column| (column.display)(row)).collect(),
+                    id,
+                    columns
+                        .iter()
+                        .map(|column| (column.display)(&row))
+                        .collect(),
                 )
             })
             .collect();
@@ -140,6 +144,7 @@ impl<Id: Ord + Clone> Table<Id> {
                 .map(|row| row.into_iter().map(Cell::from).collect())
                 .collect(),
             show_header: true,
+            rank_ids,
             sort_ranks,
             default_sort,
             sorting_enabled: true,
@@ -255,24 +260,27 @@ impl<Id: Ord + Clone> Table<Id> {
         if settings.sort_enabled.value && sort.is_none() {
             return Err("Default sort column must be sortable");
         }
+        self.default_sort = sort;
+        self.sorting_enabled = settings.sort_enabled.value;
+        if indices.iter().copied().eq(0..self.columns.len()) {
+            return Ok(self);
+        }
         self.columns = indices.iter().map(|i| self.columns[*i].clone()).collect();
         if let ColumnSizing::Dataset(widths) = &mut self.sizing {
             *widths = indices.iter().map(|i| widths[*i]).collect();
         }
-        self.sort_ranks = indices
-            .iter()
-            .map(|i| self.sort_ranks[*i].clone())
-            .collect();
+        self.sort_ranks = indices.iter().map(|i| self.sort_ranks[*i].take()).collect();
         for row in self
             .rows
             .values_mut()
             .chain(self.copy_only.values_mut())
             .chain(self.footer.iter_mut())
         {
-            *row = indices.iter().map(|i| row[*i].clone()).collect();
+            *row = indices
+                .iter()
+                .map(|i| std::mem::take(&mut row[*i]))
+                .collect();
         }
-        self.default_sort = sort;
-        self.sorting_enabled = settings.sort_enabled.value;
         self.measure_columns();
         Ok(self)
     }
@@ -402,16 +410,19 @@ impl<Id: Ord + Clone> Table<Id> {
             .ok_or("Unknown sort column")?
             .as_ref()
             .ok_or("Column is not sortable")?;
-        let mut ordered = state
-            .ids()
-            .iter()
-            .map(|id| {
-                ranks
-                    .get(id)
-                    .map(|&rank| (rank, id))
-                    .ok_or("Sorted rows must belong to the table")
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let ids = state.ids();
+        let mut ordered: Vec<_> = if ids == self.rank_ids {
+            ranks.iter().copied().zip(ids).collect()
+        } else {
+            ids.iter()
+                .map(|id| {
+                    self.rank_ids
+                        .binary_search(id)
+                        .map(|index| (ranks[index], id))
+                        .map_err(|_| "Sorted rows must belong to the table")
+                })
+                .collect::<Result<_, _>>()?
+        };
         match sort.direction {
             Direction::Ascending => ordered.sort_by_key(|&(rank, _)| rank),
             Direction::Descending => ordered.sort_by_key(|&(rank, _)| std::cmp::Reverse(rank)),
@@ -540,7 +551,7 @@ impl<Id: Ord + Clone> Table<Id> {
                 let mut x = area.x;
                 for i in &active {
                     let width = widths[*i] as u16;
-                    let mut line = clip(&values[*i].resolve(theme), width as usize);
+                    let mut line = clip_line(Cow::Owned(values[*i].resolve(theme)), width as usize);
                     if cursor {
                         theme.on_cursor(&mut line);
                     }
@@ -626,8 +637,12 @@ fn rule(frame: &mut Frame, area: Rect, theme: Theme) {
 /// Keeps whole graphemes within each span and preserves their styles. A zero limit
 /// produces no visible text.
 pub fn clip<'a>(line: &Line<'a>, limit: usize) -> Line<'a> {
+    clip_line(Cow::Borrowed(line), limit)
+}
+
+fn clip_line<'a>(line: Cow<'_, Line<'a>>, limit: usize) -> Line<'a> {
     if line.width() <= limit {
-        return line.clone();
+        return line.into_owned();
     }
     if limit == 0 {
         return Line::default();

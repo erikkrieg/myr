@@ -53,24 +53,25 @@ impl<Id: Ord + Clone> Rows<Id> {
     /// and otherwise moves to the first row. Explicit marks survive even when hidden,
     /// and any visual range ends. Duplicate IDs return an error without changing state.
     pub fn set_visible(&mut self, ids: Vec<Id>) -> Result<(), &'static str> {
-        let indices: BTreeMap<_, _> = ids
-            .iter()
-            .cloned()
-            .enumerate()
-            .map(|(i, id)| (id, i))
-            .collect();
-        if indices.len() != ids.len() {
-            return Err("Duplicate row identity");
+        if ids != self.ids {
+            let indices: BTreeMap<_, _> = ids
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(i, id)| (id, i))
+                .collect();
+            if indices.len() != ids.len() {
+                return Err("Duplicate row identity");
+            }
+            self.cursor = self
+                .current()
+                .and_then(|id| indices.get(id))
+                .copied()
+                .unwrap_or(0);
+            self.indices = indices;
         }
-        let cursor = self
-            .current()
-            .and_then(|id| indices.get(id))
-            .copied()
-            .unwrap_or(0);
         self.rendered_rows.clear();
         self.ids = ids;
-        self.indices = indices;
-        self.cursor = cursor;
         self.view
             .restore_offset(self.view.offset().min(self.cursor));
         self.anchor = None;

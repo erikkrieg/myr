@@ -18,6 +18,26 @@ mod tests {
     use std::cell::Cell as Counter;
 
     #[test]
+    fn appended_spans_preserve_original_and_uniform_roles() {
+        let theme = Theme::new(true);
+        let mut cell = Cell::from(Line::from(Span::styled(
+            "one",
+            Style::default().fg(Color::Blue),
+        )));
+        cell.push(Span::raw(" two"), Role::Muted);
+        let first = cell.resolve(theme);
+        assert_eq!(first.spans[0].style.fg, Some(Color::Blue));
+        assert_eq!(first.spans[1].style.fg, theme.style(Role::Muted).fg);
+        let mut cell = cell.role(Role::Positive);
+        cell.push(Span::raw(" three"), Role::Negative);
+        let final_line = cell.resolve(theme);
+        for span in &final_line.spans[..2] {
+            assert_eq!(span.style.fg, theme.style(Role::Positive).fg);
+        }
+        assert_eq!(final_line.spans[2].style.fg, theme.style(Role::Negative).fg);
+    }
+
+    #[test]
     fn mixed_roles_resolve_late_and_explicit_styles_remain_explicit() {
         let cell = Cell::spans([
             (

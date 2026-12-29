@@ -6,7 +6,7 @@ use crossterm::event::{MouseEvent, MouseEventKind};
 use ratatui::{
     Frame,
     layout::Rect,
-    text::{Line, Text},
+    text::{Line, Span, Text},
     widgets::{Paragraph, Wrap},
 };
 use std::{borrow::Cow, ops::Range};
@@ -71,7 +71,7 @@ impl ScrollMetrics {
                 ("│", Role::Muted)
             };
             frame.render_widget(
-                Paragraph::new(theme.line(glyph, role)),
+                Span::styled(glyph, theme.style(role)),
                 Rect::new(area.right() - 1, area.y + row, 1, 1),
             );
         }

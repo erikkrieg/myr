@@ -116,14 +116,7 @@ impl<'a, R: 'a> ColumnBuilder<'a, R> {
             display: self.display,
             default_sort: None,
             rank: Some(Box::new(move |rows| {
-                sort::ranks(
-                    rows.iter()
-                        .enumerate()
-                        .map(|(i, row)| (i, key(row)))
-                        .collect(),
-                )
-                .into_values()
-                .collect()
+                sort::ranks(rows.iter().copied().map(&key))
             })),
         }
     }

@@ -2,7 +2,6 @@ use crate::{
     focus::PaneId,
     keys::{Action, Binding, CommandScope, Key, SORT_KEY},
 };
-use std::collections::BTreeMap;
 
 /// Order in which to display a column's sort keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,18 +61,19 @@ pub fn sort_binding(pane: PaneId) -> Binding {
         .command_scope(CommandScope::Pane)
 }
 
-pub(super) fn ranks<Id: Ord, K: Ord>(mut values: Vec<(Id, K)>) -> BTreeMap<Id, usize> {
-    values.sort_by(|a, b| a.1.cmp(&b.1));
+pub(super) fn ranks<K: Ord>(keys: impl Iterator<Item = K>) -> Vec<usize> {
+    let mut values: Vec<_> = keys.enumerate().collect();
+    // Equal keys share a rank. The stable sort happens later, in display order.
+    values.sort_unstable_by(|a, b| a.1.cmp(&b.1));
+    let mut ranks = vec![0; values.len()];
     let mut rank = 0;
     let mut previous = None;
-    values
-        .into_iter()
-        .map(|(id, key)| {
-            if previous.as_ref().is_some_and(|before| before != &key) {
-                rank += 1;
-            }
-            previous = Some(key);
-            (id, rank)
-        })
-        .collect()
+    for (index, key) in values {
+        if previous.as_ref().is_some_and(|before| before != &key) {
+            rank += 1;
+        }
+        previous = Some(key);
+        ranks[index] = rank;
+    }
+    ranks
 }

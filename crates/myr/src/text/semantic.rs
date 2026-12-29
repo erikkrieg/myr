@@ -5,21 +5,30 @@ use ratatui::{
 };
 use std::borrow::Cow;
 
+#[derive(Clone, Debug)]
+enum Roles {
+    Uniform(Option<Role>),
+    PerSpan(Vec<Option<Role>>),
+}
+impl Default for Roles {
+    fn default() -> Self {
+        Self::Uniform(None)
+    }
+}
+
 /// Formatted content whose semantic colors are resolved only when drawn.
 #[derive(Clone, Debug, Default)]
 pub struct SemanticLine {
     line: Line<'static>,
-    roles: Vec<Option<Role>>,
+    roles: Roles,
     override_style: Style,
     skip_search: bool,
 }
 impl From<Line<'static>> for SemanticLine {
     fn from(line: Line<'static>) -> Self {
         Self {
-            roles: vec![None; line.spans.len()],
             line,
-            override_style: Style::default(),
-            skip_search: false,
+            ..Self::default()
         }
     }
 }
@@ -36,7 +45,7 @@ impl SemanticLine {
             .unzip();
         Self {
             line: Line::from(spans),
-            roles,
+            roles: Roles::PerSpan(roles),
             override_style: Style::default(),
             skip_search: false,
         }
@@ -48,12 +57,20 @@ impl SemanticLine {
     }
     /// Append a span without resolving its role to a fixed palette.
     pub fn push(&mut self, span: Span<'static>, role: Role) {
+        match &mut self.roles {
+            Roles::Uniform(current) if self.line.spans.is_empty() => *current = Some(role),
+            Roles::Uniform(current) => {
+                let mut roles = vec![*current; self.line.spans.len()];
+                roles.push(Some(role));
+                self.roles = Roles::PerSpan(roles);
+            }
+            Roles::PerSpan(roles) => roles.push(Some(role)),
+        }
         self.line.spans.push(span);
-        self.roles.push(Some(role));
     }
     /// Replaces the roles of all current spans, preserving their text and styles.
     pub fn role(mut self, role: Role) -> Self {
-        self.roles.fill(Some(role));
+        self.roles = Roles::Uniform(Some(role));
         self
     }
     /// Apply explicit overrides after semantic styles, for example removing bold.
@@ -73,9 +90,13 @@ impl SemanticLine {
     /// Explicit overrides from `style` apply last.
     pub fn resolve(&self, theme: Theme) -> Line<'static> {
         let mut line = self.line.clone();
-        for (span, role) in line.spans.iter_mut().zip(&self.roles) {
+        for (i, span) in line.spans.iter_mut().enumerate() {
+            let role = match &self.roles {
+                Roles::Uniform(role) => *role,
+                Roles::PerSpan(roles) => roles[i],
+            };
             if let Some(role) = role {
-                span.style = span.style.patch(theme.style(*role));
+                span.style = span.style.patch(theme.style(role));
             }
             span.style = span.style.patch(self.override_style);
         }

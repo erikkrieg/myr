@@ -92,15 +92,16 @@ impl<Id: Ord + Clone> TableSession<Id> {
         })
     }
     fn validate_rows(table: &Table<Id>, picker: &Picker<Id>) -> Result<(), &'static str> {
-        if picker
-            .rows
-            .ids()
-            .iter()
-            .any(|id| !table.rows.contains_key(id))
-        {
+        if !Self::contains_rows(table, picker.rows.ids().iter()) {
             return Err("Picker rows must belong to the table");
         }
         Ok(())
+    }
+    fn contains_rows<'a>(table: &Table<Id>, mut ids: impl Iterator<Item = &'a Id> + Clone) -> bool
+    where
+        Id: 'a,
+    {
+        ids.clone().eq(table.rows.keys()) || ids.all(|id| table.rows.contains_key(id))
     }
     /// Returns `Filter` while editing, `Visual` during range selection and `Normal` otherwise.
     pub fn mode(&self) -> Mode {
@@ -177,7 +178,8 @@ impl<Id: Ord + Clone> TableSession<Id> {
         {
             return Err("Visible rows must belong to the table and picker");
         }
-        self.prepare_rows(&table, &mut picker, visible)?;
+        picker.rows = self.projected_rows(&table, &picker, visible)?;
+        picker.query = self.picker.query.clone();
         self.retain_cells(&mut table, &picker)?;
         if let Some(filter) = &mut self.filter {
             filter.update_snapshot(|_, snapshot| {
@@ -191,15 +193,16 @@ impl<Id: Ord + Clone> TableSession<Id> {
                 snapshot.set_visible(ids).expect("retained IDs stay unique");
             });
         }
-        self.install(Some(table), picker);
+        self.picker = picker;
+        self.install_table(Some(table));
         Ok(())
     }
-    fn prepare_rows(
+    fn projected_rows(
         &self,
         table: &Table<Id>,
-        picker: &mut Picker<Id>,
+        picker: &Picker<Id>,
         visible: Vec<Id>,
-    ) -> Result<(), &'static str> {
+    ) -> Result<Rows<Id>, &'static str> {
         self.validate_sort(table)?;
         let mut rows = self.picker.rows.projected(visible)?;
         rows.retain_marks(|id| picker.item(id).is_some());
@@ -209,9 +212,7 @@ impl<Id: Ord + Clone> TableSession<Id> {
                 rows.move_cursor(Motion::First);
             }
         }
-        picker.query = self.picker.query.clone();
-        picker.rows = rows;
-        Ok(())
+        Ok(rows)
     }
     fn validate_sort(&self, table: &Table<Id>) -> Result<(), &'static str> {
         if let Some(sort) = self.sort
@@ -274,12 +275,11 @@ impl<Id: Ord + Clone> TableSession<Id> {
         }
         Ok(())
     }
-    fn install(&mut self, replacement: Option<Table<Id>>, picker: Picker<Id>) {
+    fn install_table(&mut self, replacement: Option<Table<Id>>) {
         if let Some(table) = replacement {
             self.table = table;
         }
         self.sort = self.sort.or(self.table.default_sort());
-        self.picker = picker;
     }
     /// Replace locally filtered items, preserving the query, cursor and cancel snapshot.
     /// Use `replace` when the application supplies a filtered projection.
@@ -294,11 +294,7 @@ impl<Id: Ord + Clone> TableSession<Id> {
         if self.filtering != Filtering::Picker {
             return Err("Application filtering requires an explicit visible projection");
         }
-        if picker
-            .items()
-            .iter()
-            .any(|item| !table.rows.contains_key(&item.id))
-        {
+        if !Self::contains_rows(table, picker.items().iter().map(|item| &item.id)) {
             return Err("Picker rows must belong to the table");
         }
         Ok(())
@@ -309,18 +305,22 @@ impl<Id: Ord + Clone> TableSession<Id> {
         items: Vec<Item<Id>>,
     ) -> Result<(), &'static str> {
         let table = replacement.as_ref().unwrap_or(&self.table);
-        let mut picker = Picker::indexed(items)?;
-        self.validate_index(table, &picker)?;
-        let visible = picker.matching_ids(self.picker.query.value());
-        self.prepare_rows(table, &mut picker, visible)?;
+        let changed = (self.picker.items() != items)
+            .then(|| Picker::indexed(items))
+            .transpose()?;
+        let picker = changed.as_ref().unwrap_or(&self.picker);
+        self.validate_index(table, picker)?;
+        let query = self.picker.query.value();
+        let visible = picker.matching_ids(query);
+        let projected = self.projected_rows(table, picker, visible)?;
         if let Some(filter) = &mut self.filter {
-            filter.update_snapshot(|query, rows| {
+            filter.update_snapshot(|saved, rows| {
                 rows.retain_marks(|id| picker.item(id).is_some());
-                if query == picker.query.value() {
-                    rows.set_visible(picker.rows.ids().to_vec())
+                if saved == query {
+                    rows.set_visible(projected.ids().to_vec())
                         .expect("Validated item IDs");
                 } else {
-                    rows.set_visible(picker.matching_ids(query))
+                    rows.set_visible(picker.matching_ids(saved))
                         .expect("Validated item IDs");
                     if table.sorting_enabled() {
                         table.sort(rows, self.sort).expect("Retained table sort");
@@ -328,7 +328,12 @@ impl<Id: Ord + Clone> TableSession<Id> {
                 }
             });
         }
-        self.install(replacement, picker);
+        if let Some(mut updated) = changed {
+            updated.query = std::mem::take(&mut self.picker.query);
+            self.picker = updated;
+        }
+        self.picker.rows = projected;
+        self.install_table(replacement);
         Ok(())
     }
     pub(super) fn refresh_cells(&mut self, table: Table<Id>) -> Result<(), &'static str> {
@@ -339,6 +344,7 @@ impl<Id: Ord + Clone> TableSession<Id> {
             && let Some(choice) = sort
             && (!self.table.sorting_enabled()
                 || self.sort.is_none()
+                || table.rank_ids != self.table.rank_ids
                 || table.sort_ranks.get(choice.column) != self.table.sort_ranks.get(choice.column))
         {
             Self::sort_views(&table, &mut self.picker.rows, self.filter.as_mut(), choice)?;

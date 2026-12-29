@@ -42,14 +42,23 @@ impl SearchText {
         #[cfg(test)]
         tests::INDEXED_ITEMS.set(tests::INDEXED_ITEMS.get() + 1);
 
-        let label = item.label.to_lowercase();
-        let terms = item.search_terms.to_lowercase();
-        let mut chars = Vec::with_capacity(label.len() + terms.len() + 1);
-        chars.extend(label.chars());
+        fn append_lowercase(chars: &mut Vec<char>, value: &str) {
+            if value.is_ascii() {
+                chars.extend(
+                    value
+                        .bytes()
+                        .map(|byte| char::from(byte.to_ascii_lowercase())),
+                );
+            } else {
+                chars.extend(value.to_lowercase().chars());
+            }
+        }
+        let mut chars = Vec::with_capacity(item.label.len() + item.search_terms.len() + 1);
+        append_lowercase(&mut chars, &item.label);
         let label_len = chars.len();
-        if !terms.is_empty() {
+        if !item.search_terms.is_empty() {
             chars.push(' ');
-            chars.extend(terms.chars());
+            append_lowercase(&mut chars, &item.search_terms);
         }
         Self { chars, label_len }
     }
@@ -219,7 +228,12 @@ mod tests {
         s.event(Event::Paste("CAFÉ".into()), Instant::now());
         assert_eq!(s.picker.rows.ids(), &[1, 2]);
         INDEXED_ITEMS.set(0);
+        s.replace_items(table.clone(), items.clone()).unwrap();
+        assert_eq!(INDEXED_ITEMS.get(), 0);
+        let mut items = items;
+        items[2].label = "East".to_owned();
         s.replace_items(table, items).unwrap();
+        assert_eq!(s.picker.item(&3).unwrap().label, "East");
         for c in ['n', 'o'] {
             let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
             s.event(Event::Key(key), Instant::now());
