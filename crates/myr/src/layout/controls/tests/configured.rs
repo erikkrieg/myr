@@ -1096,6 +1096,65 @@ fn runner_uses_session_theme_size_and_mode_aware_quit() {
 }
 
 #[test]
+fn command_results_follow_the_origin_while_typing() {
+    let mut demo = Demo::new();
+    let render = |demo: &mut Demo| {
+        let mut surface = Surface::new(100, 30);
+        surface.draw(|frame| demo.draw_screen(frame, &[], |_, _, _, _| Line::default()));
+        surface.text()
+    };
+    demo.focus_pane(COMMANDS);
+    assert!(demo.input(Event::Paste("mark".into())));
+    assert!(render(&mut demo).contains("Mark item"));
+    demo.widgets.rule = Some((MARK, Availability::Unavailable));
+    assert!(!render(&mut demo).contains("Mark item"));
+    demo.widgets.rule = None;
+    assert!(render(&mut demo).contains("Mark item"));
+    assert!(demo.input(Event::Key(KeyCode::Enter.into())));
+    assert_eq!(demo.message, Some((LIST, 1)));
+}
+
+#[test]
+fn framework_panes_keep_local_input_and_respect_application_commands() {
+    let mut demo = Demo::new();
+    demo.action(Action::Custom("panes"), 1);
+    Surface::new(100, 30).draw(|frame| terminal::draw(&mut demo, frame));
+    assert_eq!(demo.ui.active_pane(&demo.state), PANE_CHOOSER);
+    demo.widgets.rule = Some((OPEN, Availability::Unavailable));
+    assert!(
+        !demo
+            .current_actions()
+            .entries
+            .iter()
+            .any(|entry| entry.action == OPEN)
+    );
+    assert!(demo.action(OPEN, 1));
+    assert_eq!(demo.action, None);
+    assert!(terminal::dispatch(
+        &mut demo,
+        TerminalEvent::Key(KeyCode::Esc.into())
+    ));
+    assert_eq!(demo.ui.active_pane(&demo.state), LIST);
+}
+
+#[test]
+fn disabled_actions_do_not_reach_direct_handlers_or_delegated_copy() {
+    let mut demo = Demo::new();
+    demo.widgets.rule = Some((OPEN, Availability::Unavailable));
+    assert!(demo.action(OPEN, 4));
+    assert!(demo.input(Event::Action(OPEN, 4)));
+    assert_eq!(demo.action, None);
+    demo.widgets.rule = Some((Action::Yank, Availability::Unavailable));
+    demo.state.input.delegate_yank([LIST]);
+    assert!(terminal::dispatch(
+        &mut demo,
+        TerminalEvent::Key(KeyCode::Char('y').into())
+    ));
+    assert_eq!(demo.action, None);
+    assert!(demo.state.input.clipboard().take_copy().is_none());
+}
+
+#[test]
 fn click_palette_and_framework_actions_share_one_dispatcher() {
     let mut demo = Demo::new();
     assert!(

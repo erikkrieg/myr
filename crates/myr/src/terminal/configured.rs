@@ -441,7 +441,7 @@ pub trait ConfiguredApplication: Sized {
         match result {
             Ok(PaneResult::Message(message)) => self.message(message),
             Ok(PaneResult::Action(action, count)) => {
-                Application::action(self, action, count);
+                perform_action(self, action, count);
             }
             Ok(PaneResult::Invocation(action, argument)) => self.on_command(action, argument),
             Ok(PaneResult::Handled | PaneResult::Ignored) => (),
@@ -563,6 +563,28 @@ fn session_panes(app: &mut impl ConfiguredApplication) -> PaneControls<'_, ()> {
     ui.screen_controls(screens, "Screen", ())
 }
 
+fn perform_action(app: &mut impl ConfiguredApplication, action: Action, count: usize) -> bool {
+    if action == Action::QUIT {
+        app.on_quit();
+        return true;
+    }
+    if app.on_action(action, count) {
+        return true;
+    }
+    let mut panes = session_panes(app);
+    if let Some(id) = panes.destination(action)
+        && !ConfigSession::owns_pane(id)
+    {
+        app.focus_pane(id);
+        return true;
+    }
+    let result = panes.session_action(action);
+    result.unwrap_or_else(|error| {
+        app.set_error(Some(error));
+        true
+    })
+}
+
 impl<A: ConfiguredApplication> Application for A {
     fn initialize(&mut self) -> io::Result<()> {
         super::reload::initialize(self)
@@ -590,25 +612,10 @@ impl<A: ConfiguredApplication> Application for A {
     }
 
     fn action(&mut self, action: Action, count: usize) -> bool {
-        if action == Action::QUIT {
-            self.on_quit();
+        if !self.controls().permits(action) {
             return true;
         }
-        if self.on_action(action, count) {
-            return true;
-        }
-        let mut panes = session_panes(self);
-        if let Some(id) = panes.destination(action)
-            && !ConfigSession::owns_pane(id)
-        {
-            self.focus_pane(id);
-            return true;
-        }
-        let result = panes.session_action(action);
-        result.unwrap_or_else(|error| {
-            self.set_error(Some(error));
-            true
-        })
+        perform_action(self, action, count)
     }
 
     fn tick(&mut self, now: Instant) -> bool {

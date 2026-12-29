@@ -12,6 +12,7 @@ can handle quitting for you.
 - [Set up once](#set-up-once)
 - [Route a configured screen](#route-a-configured-screen)
   - [Use the configured defaults](#use-the-configured-defaults)
+  - [Disable an action](#disable-an-action)
   - [Show an application error](#show-an-application-error)
   - [Route events yourself](#route-events-yourself)
 - [Dispatch to the retained widget](#dispatch-to-the-retained-widget)
@@ -224,6 +225,41 @@ Myr can call `controls` and `select` several times during one input or draw.
 Keep both cheap and repeatable. Load data and start work in response to a
 message or action. Keep the owning visit active until any widget editor returns.
 
+### Disable an action
+
+Use `PaneWidgets::action_availability` when an action depends on the
+current selection. This example keeps **New** available in an empty task
+list and blocks **Edit** until the user has selected a task.
+
+```rust,ignore
+fn action_availability(&self) -> impl Fn(Context, Action) -> Availability + 'static {
+    let empty = self.tasks.rows().current().is_none();
+    move |context, action| match (context.pane, action) {
+        (TASKS, Action::Custom("edit")) if empty => Availability::Unavailable,
+        _ => Availability::Available,
+    }
+}
+```
+
+*Method fragment for a selector with a task table. Import `Availability`
+from `myr::actions`, `Context` from `myr::focus` and `Action` from `myr::keys`.*
+
+| Decision | Help, hints and command completion | Bound key |
+| --- | --- | --- |
+| `Available` (default) | Shown | Runs |
+| `Hidden` | Omitted | Runs |
+| `Unavailable` | Omitted | Consumed without running |
+
+Capture the few values you need by value. Myr can then borrow the widget to
+resolve a key sequence and check the winning action before it reaches the
+widget. A disabled binding still takes precedence over a host shortcut.
+
+While Help or Commands is open, Myr refreshes its entries from the original
+pane. When a command is accepted, Myr restores that pane and checks again,
+even if the selection changed since the last draw. Validate domain data
+when you act on it. Use `PaneWidgets::action_label` to change a description
+without changing its shortcuts or command aliases.
+
 ### Show an application error
 
 The footer above shows the latest error in place of shortcuts. Call
@@ -254,8 +290,8 @@ from your own state and the current terminal size.
    This applies availability to the pane chooser too. A withheld pane leaves its
    grid slot empty. Keep at least one usable pane on the screen.
 2. Call `self.controls().refresh()?` before drawing Help or Commands. The returned
-   catalog also supplies footer hints. Use `PaneWidgets::filter_actions` to hide
-   actions that need a selection. Check that selection again before acting.
+   catalog also supplies footer hints. Use the same [availability rules](#disable-an-action)
+   for discovery and dispatch.
 3. Pass each `WidgetEvent` once to `self.controls().event(event, Instant::now())`.
    The widget gets first refusal. Myr handles accepted mouse focus changes,
    opens utilities and restores their origin before delivering a command.

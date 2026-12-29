@@ -400,6 +400,18 @@ impl InputDispatcher {
         event: Event,
         now: Instant,
     ) -> Result<InputResult<V::Message>, String> {
+        self.event_if(host, screen, widget, event, now, |_, _| true)
+    }
+
+    pub(crate) fn event_if<W, V: Widget + ?Sized>(
+        &mut self,
+        host: &mut PaneHost<W>,
+        screen: &mut Focus,
+        widget: &mut V,
+        event: Event,
+        now: Instant,
+        enabled: impl Fn(Context, Action) -> bool,
+    ) -> Result<InputResult<V::Message>, String> {
         self.event_serial = self.event_serial.wrapping_add(1);
         self.prepare(host, screen, widget);
         let focus = host.focus(screen);
@@ -451,42 +463,49 @@ impl InputDispatcher {
             host_context = host.focus(screen).context();
             context = Self::context_for(host_context, widget);
         }
-        let event = if let Event::Key(key) = event {
-            if key.kind == KeyEventKind::Release {
-                return Ok(InputResult::Ignored);
-            }
-            let active = self.active(context, widget.bindings(context.pane))?;
-            match self.keys.feed(&active.map, context, key, now) {
-                Dispatch::Action(
-                    action @ (Action::FocusLeft
-                    | Action::FocusDown
-                    | Action::FocusUp
-                    | Action::FocusRight),
-                    _,
-                ) if self.navigation_keys == NavigationKeys::ShiftHjkl
-                    && matches!(
-                        key.code,
-                        crossterm::event::KeyCode::Char('H' | 'J' | 'K' | 'L')
-                    )
-                    && matches!(context.mode, Mode::Normal | Mode::Pane) =>
-                {
-                    if !widget.overlay_active() {
-                        host.navigate(screen, action);
-                    }
-                    return Ok(InputResult::Handled);
+        let event = match event {
+            Event::Key(key) => {
+                if key.kind == KeyEventKind::Release {
+                    return Ok(InputResult::Ignored);
                 }
-                Dispatch::Action(action, count) => Event::Action(action, count.unwrap_or(1)),
-                Dispatch::Text(key) => Event::Key(key),
-                Dispatch::Ignored => Event::Key(key),
-                Dispatch::Pending => return Ok(InputResult::Handled),
+                let active = self.active(context, widget.bindings(context.pane))?;
+                match self.keys.feed(&active.map, context, key, now) {
+                    Dispatch::Action(action, _) if !enabled(context, action) => {
+                        return Ok(InputResult::Handled);
+                    }
+                    Dispatch::Action(
+                        action @ (Action::FocusLeft
+                        | Action::FocusDown
+                        | Action::FocusUp
+                        | Action::FocusRight),
+                        _,
+                    ) if self.navigation_keys == NavigationKeys::ShiftHjkl
+                        && matches!(
+                            key.code,
+                            crossterm::event::KeyCode::Char('H' | 'J' | 'K' | 'L')
+                        )
+                        && matches!(context.mode, Mode::Normal | Mode::Pane) =>
+                    {
+                        if !widget.overlay_active() {
+                            host.navigate(screen, action);
+                        }
+                        return Ok(InputResult::Handled);
+                    }
+                    Dispatch::Action(action, count) => Event::Action(action, count.unwrap_or(1)),
+                    Dispatch::Text(key) => Event::Key(key),
+                    Dispatch::Ignored => Event::Key(key),
+                    Dispatch::Pending => return Ok(InputResult::Handled),
+                }
             }
-        } else {
-            event
+            Event::Action(action, _) if !enabled(context, action) => {
+                return Ok(InputResult::Handled);
+            }
+            event => event,
         };
         if self.navigation_keys != NavigationKeys::Hl && !widget.overlay_active() {
             if context.mode == Mode::Pane {
                 if matches!(event, Event::Action(Action::Parent | Action::Escape, _)) {
-                    return Ok(if self.back_to_parent {
+                    return Ok(if self.back_to_parent && enabled(context, Action::Parent) {
                         InputResult::Action(Action::Parent, 1)
                     } else {
                         InputResult::Handled
@@ -524,7 +543,7 @@ impl InputDispatcher {
                     && host.floating().is_none()
                     && !widget.overlay_active() =>
             {
-                if self.back_to_parent {
+                if self.back_to_parent && enabled(context, Action::Parent) {
                     InputResult::Action(Action::Parent, 1)
                 } else {
                     InputResult::Handled

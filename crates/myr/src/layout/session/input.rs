@@ -56,14 +56,29 @@ impl ConfiguredInput<'_> {
         layout: &Layout,
         terminal: Size,
     ) -> Result<Option<UtilityIntent>, String> {
-        let Some(completed) = utilities.complete(message) else {
+        let Some(intent) = self.restore_utility(utilities, message, layout, terminal) else {
             return Ok(None);
         };
+        self.invoke_utility(intent)
+    }
+
+    pub(crate) fn restore_utility(
+        &mut self,
+        utilities: &mut UtilityPanes,
+        message: UtilityMessage,
+        layout: &Layout,
+        terminal: Size,
+    ) -> Option<UtilityIntent> {
+        let completed = utilities.complete(message)?;
         let intent = completed.restore(self.panes, self.focus, layout, terminal);
         self.dispatcher.reset();
-        let Some(intent) = intent else {
-            return Ok(None);
-        };
+        intent
+    }
+
+    pub(crate) fn invoke_utility(
+        &mut self,
+        intent: UtilityIntent,
+    ) -> Result<Option<UtilityIntent>, String> {
         let (action, argument) = match &intent {
             UtilityIntent::Action(action) => (*action, ""),
             UtilityIntent::Invocation(action, argument) => (*action, argument.as_str()),
@@ -179,7 +194,7 @@ impl ConfiguredInput<'_> {
         now: Instant,
         select: impl FnOnce(PaneId) -> W,
     ) -> Result<InputResult<W::Message>, String> {
-        self.try_event(event, now, |id| Ok(select(id)))
+        self.try_event(event, now, |id| Ok(select(id)), |_, _| true)
     }
 
     pub(crate) fn try_event<W: Widget>(
@@ -187,6 +202,7 @@ impl ConfiguredInput<'_> {
         event: Event,
         now: Instant,
         select: impl FnOnce(PaneId) -> Result<W, String>,
+        enabled: impl Fn(Context, crate::keys::Action) -> bool,
     ) -> Result<InputResult<W::Message>, String> {
         let pane = self.panes.focus(self.focus).context().pane;
         if ConfigSession::owns_pane(pane) {
@@ -196,7 +212,13 @@ impl ConfiguredInput<'_> {
                 .expect("Framework pane belongs to ConfigSession")
                 .map(|result| result.map_message(|never| match never {}));
         }
-        self.dispatcher
-            .event(self.panes, self.focus, &mut select(pane)?, event, now)
+        self.dispatcher.event_if(
+            self.panes,
+            self.focus,
+            &mut select(pane)?,
+            event,
+            now,
+            enabled,
+        )
     }
 }

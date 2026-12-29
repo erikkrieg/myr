@@ -1,6 +1,6 @@
 use super::{ConfigRuntime, ConfigView, ResolvedScreen};
 use crate::{
-    actions::ActionCatalog,
+    actions::{ActionCatalog, Availability},
     event::MouseEvent,
     focus::{Context, Focus, Mode, PaneId},
     interaction::{
@@ -12,7 +12,7 @@ use crate::{
     widget::{Event, WidgetRef},
 };
 use ratatui::layout::Size;
-use std::time::Instant;
+use std::{borrow::Cow, time::Instant};
 
 #[cfg(test)]
 mod tests;
@@ -41,9 +41,19 @@ pub trait PaneWidgets {
         pane
     }
 
-    /// Customize discovery for the current state, for example when a list is empty.
-    /// Check the action again when handling it since the state may have changed.
-    fn filter_actions(&self, _context: Context, _actions: &mut ActionCatalog) {}
+    /// Decide which actions the content pane offers and which it can run.
+    /// Myr asks again on input, including after restoring a command's origin.
+    /// Capture only the values needed for this decision so the widget can
+    /// still borrow the model during dispatch. Framework panes keep their
+    /// own editing and navigation keys while showing the origin's actions.
+    fn action_availability(&self) -> impl Fn(Context, Action) -> Availability + 'static {
+        |_, _| Availability::Available
+    }
+
+    /// Replace a description in Help and Commands. Keep the binding and aliases.
+    fn action_label(&self, _context: Context, _action: Action) -> Option<Cow<'static, str>> {
+        None
+    }
 }
 
 impl<W: PaneWidgets + ?Sized> PaneWidgets for &mut W {
@@ -61,8 +71,12 @@ impl<W: PaneWidgets + ?Sized> PaneWidgets for &mut W {
         (**self).decorate(render, pane)
     }
 
-    fn filter_actions(&self, context: Context, actions: &mut ActionCatalog) {
-        (**self).filter_actions(context, actions);
+    fn action_availability(&self) -> impl Fn(Context, Action) -> Availability + 'static {
+        (**self).action_availability()
+    }
+
+    fn action_label(&self, context: Context, action: Action) -> Option<Cow<'static, str>> {
+        (**self).action_label(context, action)
     }
 }
 
@@ -305,17 +319,60 @@ impl<W: PaneWidgets> PaneControls<'_, W> {
                     .map_err(|e| e.to_string())
             })?
         };
-        let mut actions = active.actions(self.actions);
-        self.widgets.filter_actions(active.context, &mut actions);
-        let session = self.runtime.session();
-        let mut actions = session.actions(actions);
-        actions.entries.retain(|entry| {
-            self.destination(entry.action)
-                .is_none_or(|id| self.available(id))
-        });
-        self.utilities
-            .refresh(id, &actions, self.scopes, session.theme())?;
+        let actions = self.catalog(&active);
+        let theme = self.runtime.session().theme();
+        if self.is_content(id) {
+            self.utilities.refresh_content(
+                self.host.focus(self.focus).context(),
+                &actions,
+                self.scopes,
+                theme,
+            )?;
+        } else if self.utilities.owns(id)
+            && let Some(origin) = self.utilities.content_origin()
+        {
+            // Rebuild from the original pane without moving focus or replacing the query.
+            let source = if self.available(origin.pane) {
+                let widget = self
+                    .screen
+                    .select_widget(origin.pane, &mut self.widgets)
+                    .map_err(|e| e.to_string())?;
+                let bindings = self.input.active_for(origin, &widget)?;
+                drop(widget);
+                self.catalog(&bindings)
+            } else {
+                ActionCatalog::default()
+            };
+            self.utilities
+                .refresh_content(origin, &source, self.scopes, theme)?;
+        } else {
+            self.utilities.refresh(id, &actions, self.scopes, theme)?;
+        }
         Ok((active, actions))
+    }
+
+    fn catalog(&self, active: &ActiveInput) -> ActionCatalog {
+        let session = self.runtime.session();
+        let mut actions = session.actions(active.actions(self.actions));
+        let availability = self.widgets.action_availability();
+        actions.entries.retain_mut(|entry| {
+            if self
+                .destination(entry.action)
+                .is_some_and(|id| !self.available(id))
+            {
+                return false;
+            }
+            if self.app_action(active.context.pane, entry.action) {
+                if availability(active.context, entry.action) != Availability::Available {
+                    return false;
+                }
+                if let Some(label) = self.widgets.action_label(active.context, entry.action) {
+                    entry.label = label;
+                }
+            }
+            true
+        });
+        actions
     }
 
     /// Open a fixed, omitted or floating pane, remembering the source before
@@ -330,16 +387,42 @@ impl<W: PaneWidgets> PaneControls<'_, W> {
         Ok(self.open_target(id))
     }
 
-    /// Handle standard pane actions and exact configuration commands. Returns
-    /// false for other actions, including application commands named `edit…`.
-    /// The app owns quit, parent navigation and all domain decisions.
+    /// Handle standard pane actions and exact configuration commands. An
+    /// unavailable action is consumed. Other application commands return
+    /// false, including commands named `edit…`. The app owns quit, parent
+    /// navigation and all domain decisions.
     pub fn action(&mut self, action: Action) -> Result<bool, String> {
+        if !self.permits(action) {
+            return Ok(true);
+        }
         if let Some(id) = self.destination(action)
             && !super::ConfigSession::owns_pane(id)
         {
             return self.open(id);
         }
         self.session_action(action)
+    }
+
+    fn is_content(&self, id: PaneId) -> bool {
+        !self.utilities.owns(id) && !super::ConfigSession::owns_pane(id)
+    }
+
+    fn app_action(&self, pane: PaneId, action: Action) -> bool {
+        self.is_content(pane)
+            || self
+                .actions
+                .entries
+                .iter()
+                .any(|entry| entry.action == action)
+    }
+
+    pub(crate) fn permits(&mut self, action: Action) -> bool {
+        if !self.app_action(self.active(), action) {
+            return true;
+        }
+        let context = self.context();
+        let availability = self.widgets.action_availability();
+        availability(context, action) != Availability::Unavailable
     }
 
     fn dispatch(
@@ -360,12 +443,18 @@ impl<W: PaneWidgets> PaneControls<'_, W> {
                 .event(event, now, |_| widget)
                 .map(|result| result.map_message(Message::Utility))
         } else {
+            let availability = self.widgets.action_availability();
             input
-                .try_event(event, now, |id| {
-                    self.screen
-                        .select_widget(id, &mut self.widgets)
-                        .map_err(|e| e.to_string())
-                })
+                .try_event(
+                    event,
+                    now,
+                    |id| {
+                        self.screen
+                            .select_widget(id, &mut self.widgets)
+                            .map_err(|e| e.to_string())
+                    },
+                    |context, action| availability(context, action) != Availability::Unavailable,
+                )
                 .map(|result| result.map_message(Message::Widget))
         }
     }
@@ -394,6 +483,12 @@ impl<W: PaneWidgets> PaneControls<'_, W> {
     ) -> Result<Routing<W::Message>, String> {
         let mut result = self.dispatch(event, now)?;
         let mut changed = false;
+        if let InputResult::Action(action, _) = result
+            && !self.is_content(self.active())
+            && !self.permits(action)
+        {
+            return Ok(Routing::Done(PaneResult::Handled));
+        }
         if let InputResult::Focus(id, mouse) = result {
             // A resize can invalidate the previous frame's hit areas. Only
             // explicit focus requests may open an omitted pane as a float.
@@ -409,11 +504,25 @@ impl<W: PaneWidgets> PaneControls<'_, W> {
             return Ok(Routing::Done(PaneResult::Handled));
         }
         if let InputResult::Message(Message::Utility(message)) = result {
+            let Some(intent) = self
+                .runtime
+                .session_mut()
+                .input(self.input, self.host, self.focus)
+                .restore_utility(self.utilities, message, self.screen.layout(), self.terminal)
+            else {
+                return Ok(Routing::Done(PaneResult::Handled));
+            };
+            let action = match intent {
+                UtilityIntent::Action(action) | UtilityIntent::Invocation(action, _) => action,
+            };
+            if !self.permits(action) {
+                return Ok(Routing::Done(PaneResult::Handled));
+            }
             let intent = self
                 .runtime
                 .session_mut()
                 .input(self.input, self.host, self.focus)
-                .complete_utility(self.utilities, message, self.screen.layout(), self.terminal)?;
+                .invoke_utility(intent)?;
             match intent {
                 None => return Ok(Routing::Done(PaneResult::Handled)),
                 Some(UtilityIntent::Invocation(action, argument)) => {

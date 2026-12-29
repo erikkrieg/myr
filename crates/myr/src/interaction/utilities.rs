@@ -21,9 +21,17 @@ pub struct UtilityPanes {
     pub commands: CommandDialog,
     help_id: PaneId,
     commands_id: PaneId,
-    origin: PaneId,
-    initialized: bool,
+    origin: Origin,
 }
+
+#[derive(Clone, Copy)]
+enum Origin {
+    Initial(PaneId),
+    Snapshot(PaneId),
+    #[cfg(feature = "layout-config")]
+    Content(crate::focus::Context),
+}
+
 /// A message from a utility widget to pass to `UtilityPanes::complete`.
 pub enum UtilityMessage {
     /// An action from help, including `Action::Escape` to cancel.
@@ -90,8 +98,7 @@ impl UtilityPanes {
             commands: CommandDialog::from_commands(Commands::new(vec![])?, theme),
             help_id: help,
             commands_id: commands,
-            origin,
-            initialized: false,
+            origin: Origin::Initial(origin),
         })
     }
     /// Returns whether `id` identifies either of the two utility panes.
@@ -108,12 +115,22 @@ impl UtilityPanes {
     }
     /// Returns the pane to resume when the utility closes.
     pub fn origin(&self) -> PaneId {
-        self.origin
+        match self.origin {
+            Origin::Initial(id) | Origin::Snapshot(id) => id,
+            #[cfg(feature = "layout-config")]
+            Origin::Content(context) => context.pane,
+        }
+    }
+    #[cfg(feature = "layout-config")]
+    pub(crate) fn content_origin(&self) -> Option<crate::focus::Context> {
+        match self.origin {
+            Origin::Content(context) => Some(context),
+            _ => None,
+        }
     }
     #[cfg(feature = "layout-config")]
     pub(crate) fn reset_origin(&mut self, origin: PaneId) {
-        self.origin = origin;
-        self.initialized = false;
+        self.origin = Origin::Initial(origin);
     }
     /// Refresh from the active app widget before opening a utility and while it is unfocused.
     /// Utility-to-utility navigation retains the original context instead of describing itself.
@@ -124,15 +141,35 @@ impl UtilityPanes {
         scopes: [&str; 3],
         theme: Theme,
     ) -> Result<(), String> {
-        if self.owns(source) && self.initialized {
+        if self.owns(source) && !matches!(self.origin, Origin::Initial(_)) {
             return Ok(());
         }
+        self.update(Origin::Snapshot(source), actions, scopes, theme)
+    }
+
+    #[cfg(feature = "layout-config")]
+    pub(crate) fn refresh_content(
+        &mut self,
+        context: crate::focus::Context,
+        actions: &ActionCatalog,
+        scopes: [&str; 3],
+        theme: Theme,
+    ) -> Result<(), String> {
+        self.update(Origin::Content(context), actions, scopes, theme)
+    }
+
+    fn update(
+        &mut self,
+        source: Origin,
+        actions: &ActionCatalog,
+        scopes: [&str; 3],
+        theme: Theme,
+    ) -> Result<(), String> {
         let commands = actions.commands()?;
         self.help
             .update(actions.help(scopes[0], scopes[1], scopes[2]));
         self.commands.update_actions(commands, theme);
         self.origin = source;
-        self.initialized = true;
         Ok(())
     }
     /// Borrows the requested utility as a widget that emits `UtilityMessage`.
@@ -184,7 +221,7 @@ impl UtilityPanes {
             }
         };
         Some(UtilityReturn {
-            origin: self.origin,
+            origin: self.origin(),
             intent,
         })
     }

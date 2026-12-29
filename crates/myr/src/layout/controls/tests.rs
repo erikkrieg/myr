@@ -8,7 +8,7 @@ use crate::{
         MouseEventKind,
     },
     focus::{Kind, Mode},
-    keys::{DefaultBindings, Keymap},
+    keys::{Binding, DefaultBindings, Key, Keymap, KeymapOptions},
     layout::{PaneCatalog, PaneSpec, parse},
     pane::PANE_CHOOSER,
     render::{Frame, Rect, Surface},
@@ -28,6 +28,7 @@ const OPEN: Action = Action::Custom("open");
 
 #[derive(Default)]
 struct Probe {
+    bindings: Vec<Binding>,
     presses: Vec<MouseButton>,
     marks: usize,
     owns_commands: bool,
@@ -41,6 +42,9 @@ struct Probe {
 impl Widget for Probe {
     type Message = usize;
     type Settings = ();
+    fn bindings(&self, _: PaneId) -> Vec<Binding> {
+        self.bindings.clone()
+    }
     fn render(&mut self, _: &mut Frame, view: View) {
         self.view = Some(view);
     }
@@ -85,6 +89,7 @@ impl Widget for Probe {
 
 #[derive(Default)]
 struct Widgets {
+    rule: Option<(Action, Availability)>,
     retain_draft: bool,
     temporary: bool,
     list: Probe,
@@ -124,10 +129,16 @@ impl PaneWidgets for Widgets {
             pane
         }
     }
-    fn filter_actions(&self, context: Context, actions: &mut ActionCatalog) {
-        if context.pane == PREVIEW {
-            actions.entries.retain(|entry| entry.action != OPEN);
+    fn action_availability(&self) -> impl Fn(Context, Action) -> Availability + 'static {
+        let rule = self.rule;
+        move |context, action| match (context.pane, rule) {
+            (_, Some((target, status))) if action == target => status,
+            (PREVIEW, _) if action == OPEN => Availability::Hidden,
+            _ => Availability::Available,
         }
+    }
+    fn action_label(&self, context: Context, action: Action) -> Option<Cow<'static, str>> {
+        (context.pane == DRAFT && action == MARK).then_some("Mark draft".into())
     }
 }
 
@@ -177,7 +188,9 @@ impl App {
         );
         assert_eq!(frame.fixed_targets().len(), 2);
         let actions = ActionCatalog::new(vec![
-            Command::new("mark", "Mark item", MARK).into(),
+            Command::new("mark", "Mark item", MARK)
+                .aliases(&["mk"])
+                .into(),
             Command::new("open", "Open path", OPEN)
                 .with_arguments()
                 .into(),
@@ -423,6 +436,81 @@ fn commands_restore_the_origin_before_dispatch_and_keep_arguments_and_counts() {
     );
     assert_eq!(app.controls().active(), DRAFT);
     assert_eq!(app.widgets.list.marks, 0);
+}
+
+#[test]
+fn availability_is_checked_after_key_resolution_and_before_widget_or_host_input() {
+    let mut app = App::new();
+    let keys = vec![Key::char('z'), Key::char('m')];
+    app.widgets
+        .list
+        .bindings
+        .push(Binding::new(keys.clone(), MARK, "Mark"));
+    app.dispatcher.set_keymap(
+        Keymap::with_options(
+            vec![Binding::new(keys, OPEN, "Shadowed host action")],
+            KeymapOptions {
+                counted_motions: true,
+            },
+        )
+        .unwrap(),
+    );
+    let send = |app: &mut App, key| app.send(Event::Key(KeyCode::Char(key).into()));
+    assert_eq!(send(&mut app, '2'), PaneResult::Handled);
+    assert_eq!(send(&mut app, 'z'), PaneResult::Handled);
+    app.widgets.rule = Some((MARK, Availability::Unavailable));
+    assert_eq!(send(&mut app, 'm'), PaneResult::Handled);
+    assert_eq!(app.send(Event::Action(MARK, 3)), PaneResult::Handled);
+    assert_eq!(app.widgets.list.marks, 0);
+
+    app.widgets.rule = Some((MARK, Availability::Hidden));
+    let actions = app.controls().refresh().unwrap();
+    assert!(actions.hint_key(MARK).is_none());
+    assert!(
+        !actions
+            .commands()
+            .unwrap()
+            .entries()
+            .iter()
+            .any(|e| e.action == MARK)
+    );
+    assert_eq!(send(&mut app, '4'), PaneResult::Handled);
+    assert_eq!(send(&mut app, 'z'), PaneResult::Handled);
+    assert_eq!(send(&mut app, 'm'), PaneResult::Message((LIST, 4)));
+    assert_eq!(app.widgets.list.marks, 4);
+}
+
+#[test]
+fn commands_recheck_the_restored_pane_before_invoking_actions_or_arguments() {
+    let mut app = App::new();
+    assert!(app.controls().open(DRAFT).unwrap());
+    for (name, action) in [
+        ("mk", MARK),
+        ("open some file", OPEN),
+        ("theme", Action::Custom("theme")),
+    ] {
+        app.widgets.rule = None;
+        assert!(app.controls().open(COMMANDS).unwrap());
+        app.send(Event::Paste(name.into()));
+        app.widgets.rule = Some((action, Availability::Unavailable));
+        assert_eq!(
+            app.send(Event::Key(KeyCode::Enter.into())),
+            PaneResult::Handled
+        );
+        assert_eq!(app.controls().active(), DRAFT);
+        assert_eq!(app.widgets.draft.marks, 0);
+        assert!(!app.runtime.session().active());
+    }
+    app.widgets.rule = None;
+    let commands = app.controls().refresh().unwrap().commands().unwrap();
+    let mark = commands
+        .entries()
+        .iter()
+        .find(|c| c.action == MARK)
+        .unwrap();
+    assert_eq!(mark.description, "Mark draft");
+    assert_eq!(mark.aliases, ["mk"]);
+    assert_eq!(app.command("mk"), PaneResult::Message((DRAFT, 1)));
 }
 
 #[test]

@@ -59,6 +59,11 @@ and roll back. The changes below apply to the development line.
 
 ### Configured applications
 
+- Replace `PaneWidgets::filter_actions` with
+  [`action_availability`](crates/myr/docs/recipes/input-routing.md#disable-an-action).
+  Return `Hidden` to keep an unlisted shortcut working or `Unavailable` to
+  block the action. Use `action_label` for context-specific descriptions.
+  Help and Commands refresh from their original pane while open.
 - Move conditional `Focus::set_available` calls from `controls` to
   [`ConfiguredApplication::state`](crates/myr/docs/recipes/input-routing.md#use-the-configured-defaults).
   Resizing a screen, polling idle configuration and moving focus now work

@@ -12,6 +12,18 @@ use std::borrow::Cow;
 
 pub mod hints;
 
+/// Whether an action is offered and can run in the current pane.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Availability {
+    /// Offer the action in Help, Commands and hints. Its bindings work.
+    #[default]
+    Available,
+    /// Omit the action from discovery but keep its bindings working.
+    Hidden,
+    /// Omit the action and consume attempts to run it, including stale commands.
+    Unavailable,
+}
+
 /// An action and its short description in a shortcut row. An empty label shows only the key.
 pub type Hint<'a> = (Action, &'a str);
 
@@ -176,7 +188,7 @@ impl From<Command> for ActionDefinition {
     }
 }
 
-/// A snapshot of available actions. The app filters by context and domain state before building it.
+/// Action definitions for a screen or a snapshot of the actions offered in one context.
 #[derive(Clone, Debug, Default)]
 pub struct ActionCatalog {
     /// Available definitions in the order used to build bindings and commands.
