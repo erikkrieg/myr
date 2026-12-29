@@ -3,7 +3,7 @@ use crate::focus::PaneId;
 use crate::interaction::UtilityPanes;
 use crate::layout::{
     self, ConfigSession, Configuration, PaneSettings, PaneWidgets, ResolvedScreen, ScreenSession,
-    ScreenSetup, WidgetScope,
+    ScreenSetup,
 };
 use crate::{Widget, event::WidgetEvent, interaction::InputDispatcher};
 use std::time::Instant;
@@ -20,7 +20,7 @@ impl<'a> VisitWidgets<'a> {
         Self { utilities, screen }
     }
 
-    /// Validate the selector's [scope](PaneWidgets::settings_scope) before
+    /// Validate the screen and [retained widgets](PaneWidgets::configure_when_omitted) before
     /// applying any settings. Myr supplies its own utility widgets.
     /// Return the same widget type for both passes.
     pub fn configure(self, widgets: impl PaneWidgets) -> Result<(), layout::Error> {
@@ -33,22 +33,23 @@ impl<'a> VisitWidgets<'a> {
         gesture: Option<(&ResolvedScreen, &mut InputDispatcher)>,
     ) -> Result<Option<W::Message>, layout::Error> {
         let Self { utilities, screen } = self;
-        match widgets.settings_scope() {
-            WidgetScope::Screen => configure_widgets(
-                utilities,
-                screen,
-                screen.screen_settings(),
-                widgets,
-                gesture,
-            ),
-            WidgetScope::Catalog => configure_widgets(
-                utilities,
-                screen,
-                screen.registered_settings(),
-                widgets,
-                gesture,
-            ),
+        let mut settings: Vec<_> = screen.screen_settings().collect();
+        for (id, pane) in screen.registered_settings() {
+            if !settings.iter().any(|(selected, _)| *selected == id)
+                && !utilities.owns(id)
+                && !ConfigSession::owns_pane(id)
+                && widgets.configure_when_omitted(id)
+            {
+                settings.push((id, pane));
+            }
         }
+        configure_widgets(
+            utilities,
+            screen,
+            settings.iter().copied(),
+            widgets,
+            gesture,
+        )
     }
 }
 
@@ -97,7 +98,7 @@ fn configure_widgets<'a, W: PaneWidgets>(
 impl AppSession {
     /// Validate the settings of every registered pane before applying any.
     /// This explicitly configures the entire catalog. For automatic startup,
-    /// navigation and reload, choose [`PaneWidgets::settings_scope`] instead.
+    /// navigation and reload, use [`PaneWidgets::configure_when_omitted`] instead.
     /// Use the same selector as for input. A selector must return a consistent
     /// widget type across both passes. Myr supplies its own utility panes.
     pub fn configure_widgets(

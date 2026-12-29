@@ -17,16 +17,6 @@ use std::time::Instant;
 #[cfg(test)]
 mod tests;
 
-/// The widgets a selector can configure together.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum WidgetScope {
-    /// The destination screen, including all responsive layouts and closed floats.
-    #[default]
-    Screen,
-    /// All registered panes, including widgets retained outside the active screen.
-    Catalog,
-}
-
 /// The application widgets on one screen. Myr selects its own pickers, Help
 /// and Commands separately. A widget may borrow the current visit's state.
 pub trait PaneWidgets {
@@ -38,11 +28,11 @@ pub trait PaneWidgets {
     /// discovery, input and drawing all see the same settings.
     fn select(&mut self, id: PaneId) -> WidgetRef<'_, Self::Message>;
 
-    /// Choose which widgets receive settings at startup, reload and navigation.
-    /// Return [`WidgetScope::Catalog`] if this selector owns shared widgets
-    /// that must stay configured even while omitted from the layout.
-    fn settings_scope(&self) -> WidgetScope {
-        WidgetScope::Screen
+    /// Also configure this registered pane when it is absent from every grid
+    /// and float on this screen. Return true for widgets this selector still
+    /// owns, for example a draft form shared by several screens.
+    fn configure_when_omitted(&self, _id: PaneId) -> bool {
+        false
     }
 
     /// Add app-specific titles, controls or footers before selecting the widget
@@ -63,8 +53,8 @@ impl<W: PaneWidgets + ?Sized> PaneWidgets for &mut W {
         (**self).select(id)
     }
 
-    fn settings_scope(&self) -> WidgetScope {
-        (**self).settings_scope()
+    fn configure_when_omitted(&self, id: PaneId) -> bool {
+        (**self).configure_when_omitted(id)
     }
 
     fn decorate<'a>(&mut self, render: PaneRender, pane: Pane<'a>) -> Pane<'a> {

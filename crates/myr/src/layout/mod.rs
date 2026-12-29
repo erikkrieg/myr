@@ -17,7 +17,7 @@
 #[cfg(feature = "layout-config")]
 pub(crate) mod controls;
 #[cfg(feature = "layout-config")]
-pub use controls::{PaneControls, PaneResult, PaneWidgets, WidgetScope};
+pub use controls::{PaneControls, PaneResult, PaneWidgets};
 #[cfg(feature = "layout-config")]
 mod edit;
 #[cfg(feature = "layout-config")]

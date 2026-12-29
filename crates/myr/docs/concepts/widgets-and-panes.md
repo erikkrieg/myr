@@ -496,10 +496,12 @@ Choose the appropriate scope when managing your own widgets.
 | `screen.layout().select(size).panes()` | Fixed pane targets on the current grid |
 
 Configuration decoding checks the entire catalog. By default Myr configures
-only the widgets that belong to this screen. If one selector owns every
-widget and even omitted forms must retain current settings, override
-`PaneWidgets::settings_scope` to return `myr::layout::WidgetScope::Catalog`.
-Myr honors that choice at startup, on navigation and on reload.
+only the widgets that belong to this screen. Override
+`PaneWidgets::configure_when_omitted(id)` to include widgets that the
+selector keeps even if every layout omits them. For example, return
+`id == DRAFT` to keep a shared draft form up to date. Return `true` for
+every ID only if this selector owns the entire catalog. Myr honors that
+choice at startup, on navigation and on reload.
 
 For a manual catalog-wide update use `AppSession::configure_widgets`.
 In a custom reload loop, check each widget before applying any settings.

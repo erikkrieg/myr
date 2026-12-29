@@ -298,15 +298,18 @@ fn shared_widgets_receive_settings_when_the_layout_omits_them() {
         ui,
         state,
         Widgets {
-            scope: WidgetScope::Catalog,
+            retain_draft: true,
             ..Widgets::default()
         },
     );
     demo.initialize().unwrap();
     assert_eq!(demo.widgets.draft.configured, 1);
-    demo.apply_config(App::definition().resolve(&Default::default()).unwrap())
+    let changes = parse("ui.myr", "screen other [list]").unwrap();
+    demo.apply_config(App::definition().resolve(&changes.overrides).unwrap())
         .unwrap();
     assert_eq!(demo.state.screen.name(), "other");
+    assert_eq!(demo.widgets.list.configured, 2);
+    assert_eq!(demo.widgets.preview.configured, 1);
     assert_eq!(demo.widgets.draft.configured, 2);
     for screen in ["home", "other"] {
         demo.ui

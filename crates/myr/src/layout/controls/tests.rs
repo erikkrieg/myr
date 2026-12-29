@@ -85,7 +85,7 @@ impl Widget for Probe {
 
 #[derive(Default)]
 struct Widgets {
-    scope: WidgetScope,
+    retain_draft: bool,
     temporary: bool,
     list: Probe,
     preview: Probe,
@@ -93,8 +93,8 @@ struct Widgets {
 }
 impl PaneWidgets for Widgets {
     type Message = (PaneId, usize);
-    fn settings_scope(&self) -> WidgetScope {
-        self.scope
+    fn configure_when_omitted(&self, id: PaneId) -> bool {
+        self.retain_draft && id == DRAFT
     }
     fn select(&mut self, id: PaneId) -> WidgetRef<'_, Self::Message> {
         if self.temporary && id == LIST {

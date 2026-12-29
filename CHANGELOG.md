@@ -75,8 +75,9 @@ and roll back. The changes below apply to the development line.
   `|route, state, settings|` and read the active layout with `screens.screen()`.
   Startup, standalone switches and screen
   reloads now configure the screen's grids and floats by default. To keep
-  shared widgets configured when omitted, return `WidgetScope::Catalog` from
-  `PaneWidgets::settings_scope`. Use `ResolvedScreen::screen_settings` for
+  shared widgets configured when omitted, replace `settings_scope` with
+  `PaneWidgets::configure_when_omitted` and return true for those IDs.
+  Use `ResolvedScreen::screen_settings` for
   screen members or `registered_settings` for the whole catalog.
 
 - [`AppSession::switch_screen`](crates/myr/docs/recipes/configuration.md#start-a-configured-screen)
