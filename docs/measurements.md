@@ -88,6 +88,9 @@ views reuse it, as a pane would between frames. `text/scroll` starts
 halfway through the document. `text/edit` replaces one line above the
 last page and draws that page. `text/search-jump` moves between the first
 and middle matches of an accepted query, including the redraw.
+`text/search-input` submits a new query on the same document without
+redrawing. `table/refresh-unsorted` shuffles 50,000 IDs and replaces both
+the records and picker labels with 128 distinct primary sort keys.
 
 Compare `kitty/mixed` with `kitty/noise` and `kitty/chart`. The mixed image
 has noisy outer bands and a solid middle. Check the byte count as well
@@ -113,7 +116,7 @@ release examples, uses isolated 120×34 pseudo-terminals and prints JSON.
 Run `just bench-memory` for the [release allocation probe](../crates/myr/benches/memory.rs).
 It uses its own counting allocator in a separate process. Run it on its own
 so allocator instrumentation never affects the other benchmarks.
-The final `move`, `draw` and `empty` cases isolate 1,000 repetitions each.
+The `move`, `draw` and `empty` cases isolate 1,000 repetitions each.
 
 One 10,000-row table and 120×34 in-memory terminal survive a warm-up window
 and ten measured windows. Each window moves down 1,000 rows and returns to
@@ -131,6 +134,12 @@ keeps history at two entries.
   These counters exclude allocator overhead and cannot measure RSS.
 - `elapsed_us` includes checks and allocator instrumentation. Compilation,
   warm-up, reporting, watcher delay and terminal transport are outside the window.
+
+The `wrap-end` cases redraw the last page of 100 or 10,000 wrapped records
+1,000 times at 80×24. Compare `calls` and `requested_bytes` across both
+sizes. `state_bytes` counts allocations released when the scroll state drops.
+The source lines and surface are separate. `growth_bytes` measures the change
+in live bytes across the redraws after warming the view.
 
 Record the revision, machine and toolchain output. Compare the median and range
 of window times and the live-byte trends across runs on the same target. Keep

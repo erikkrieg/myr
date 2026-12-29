@@ -139,6 +139,11 @@ pub(super) fn run(suite: &mut Suite) {
             draw(&mut surface, &mut view);
         }
     });
+    suite.bench("text/search-input/10000", || {
+        let lines = lines(10_000);
+        let mut scroll = ScrollState::default();
+        move || find_warnings(&mut TextView::new(&lines, &mut scroll))
+    });
     suite.bench("text/clone/10000", || {
         let lines = lines(10_000);
         move || lines.clone()

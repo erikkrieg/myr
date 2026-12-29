@@ -52,6 +52,34 @@ fn draw(surface: &mut Surface, page: &mut TableSession<usize>) {
 }
 
 pub(super) fn run(suite: &mut Suite) {
+    suite.bench("table/refresh-unsorted/50000", || {
+        let count = 50_000;
+        let mut page = session(count);
+        let mut offset = 0;
+        move || {
+            offset ^= 1;
+            let mut replacement = items(count);
+            for index in 0..count {
+                replacement.swap(index, (index * 773 + 179) % count);
+            }
+            let table = Table::new(
+                vec![
+                    Column::text("Name", |id: &usize| format!("Row {id:05}").into())
+                        .sort_by(|id| id % 128)
+                        .default_sort(Direction::Ascending),
+                    Column::value("Value", |id: &usize| id.to_string().into()).sort_by(|id| *id),
+                ],
+                replacement
+                    .iter()
+                    .map(|item| (item.id, item.id + offset))
+                    .collect(),
+                None,
+            )
+            .unwrap();
+            page.replace_items(table, replacement).unwrap();
+            black_box(page.picker.rows.current());
+        }
+    });
     for rows in [100, 10_000, 50_000] {
         suite.bench(&format!("table/build/{rows}"), || move || session(rows));
         suite.bench(&format!("table/refresh/{rows}"), || {

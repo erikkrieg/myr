@@ -5,10 +5,12 @@ use myr::{
     keys::Action,
     navigation::History,
     picker::{Item, Picker},
-    render::Surface,
+    render::{Line, Surface},
+    scroll::ScrollState,
     table::{Column, Table, TableSession},
+    text::TextView,
     theme::Theme,
-    widget::{Event, Outcome},
+    widget::{Event, Outcome, View},
 };
 use std::{ops::Range, time::Instant};
 
@@ -187,6 +189,46 @@ fn isolate(terminal: &mut Surface, page: &mut TableSession<usize>) -> [heap::Sam
     [movement, redraw, empty]
 }
 
+fn wrapped_text(count: usize) {
+    let lines: Vec<_> = (0..count)
+        .map(|n| Line::raw(format!("Record {n:05} · warning · a synthetic line with enough words to wrap when displayed in a log pane.")))
+        .collect();
+    let mut surface = Surface::new(80, 24);
+    let mut scroll = ScrollState::default();
+    let mut render = |scroll: &mut ScrollState| {
+        surface.draw(|frame| {
+            let area = frame.area();
+            TextView::new(&lines, scroll).render(
+                frame,
+                View {
+                    area,
+                    outer: area,
+                    focused: true,
+                    bordered: false,
+                    theme: Theme::new(true),
+                },
+            );
+        });
+    };
+    render(&mut scroll);
+    scroll.scroll(i32::MAX);
+    render(&mut scroll);
+    let warm = heap::live();
+    let sample = heap::measure(|| {
+        for _ in 0..MOVES {
+            render(&mut scroll);
+        }
+    });
+    drop(scroll);
+    let state = sample.end - heap::live();
+    println!(
+        "case=wrap-end rows={count} operations={MOVES} calls={} requested_bytes={} state_bytes={state} growth_bytes={}",
+        sample.calls,
+        sample.requested,
+        sample.end as i64 - warm as i64
+    );
+}
+
 fn main() {
     if !std::env::args().any(|a| a == "--bench") {
         return;
@@ -224,4 +266,6 @@ fn main() {
             sample.calls, sample.requested
         );
     }
+    wrapped_text(100);
+    wrapped_text(ROWS);
 }
