@@ -18,6 +18,9 @@ pub enum Availability {
     /// Offer the action in Help, Commands and hints. Its bindings work.
     #[default]
     Available,
+    /// Offer and run this custom action only when its destination can open.
+    /// The app still handles the action and decides when to move focus.
+    RequiresPane(PaneId),
     /// Omit the action from discovery but keep its bindings working.
     Hidden,
     /// Omit the action and consume attempts to run it, including stale commands.
@@ -220,7 +223,7 @@ impl ActionCatalog {
     }
 
     /// Add the set's pane shortcuts using this screen's configured titles.
-    /// Omitted panes can still open as floats. Non-focusable targets are skipped.
+    /// Include other grid variants and floats. Skip absent or passive targets.
     pub fn add_panes<const N: usize>(
         &mut self,
         screen: &crate::layout::ResolvedScreen,
@@ -231,11 +234,10 @@ impl ActionCatalog {
                 let Action::FocusPane(id) = binding.action else {
                     return None;
                 };
-                let settings = screen.pane(id)?;
-                if !settings.focusable.value {
+                if !screen.layout().is_focusable(id) {
                     return None;
                 }
-                let title = &settings.title.value;
+                let title = &screen.pane(id)?.title.value;
                 let title = if title.is_empty() {
                     id.0
                 } else {

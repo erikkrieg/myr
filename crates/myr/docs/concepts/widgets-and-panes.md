@@ -497,6 +497,31 @@ Choose the appropriate scope when managing your own widgets.
 | `screen.screen_settings()` | This screen's fixed panes, all size variants and closed floats |
 | `screen.layout().select(size).panes()` | Fixed pane targets on the current grid |
 
+Use `layout.is_focusable(id)` to ask whether the screen includes a
+focusable pane at any size. When routing input, `controls.available(id)`
+also checks the app's current `Focus::set_available` flags. A pane that
+appears only on a wider grid can open as a float on a small terminal.
+
+A layout can omit optional views. To keep essential workflows usable, add
+a check to the pane catalog before building the application definition.
+
+```rust,ignore
+let panes = panes.check_screens(|screen| {
+    match screen.name() {
+        "tasks" => screen.require_focus([EDITOR, UNSAVED]),
+        "reports" => screen.allow_only(&[REPORT, DETAILS, HELP, COMMANDS]),
+        _ => Ok(()),
+    }
+});
+```
+
+This example requires two destinations on the tasks screen. The reports
+screen can use any subset of its listed panes and the built-in pickers.
+The check runs on every resolved screen, including unvisited screens,
+during startup and before a reload. A draft can still keep its editor
+temporarily unavailable until editing begins. These Rust checks stay in
+the app when you export a catalog for language tools.
+
 Configuration decoding checks the entire catalog. By default Myr configures
 only the widgets that belong to this screen. Override
 `PaneWidgets::configure_when_omitted(id)` to include widgets that the

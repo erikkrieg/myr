@@ -33,8 +33,8 @@ pub struct PaneAvailability {
 pub struct Layout {
     default: Grid,
     variants: Vec<(Condition, Grid)>,
-    floating: Vec<Target>,
-    focusable: BTreeMap<PaneId, bool>,
+    members: Vec<Target>,
+    floating_start: usize,
 }
 /// The first pane whose allocated rectangle falls short of its declared minimum.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -132,40 +132,54 @@ impl Layout {
         catalog: &PaneCatalog,
         settings: &BTreeMap<PaneId, PaneSettings>,
     ) -> Self {
-        let mut result = Self {
-            default: Grid::bind(layout.default_grid(), catalog, settings),
-            focusable: settings
-                .iter()
-                .map(|(id, settings)| (*id, settings.focusable.value))
-                .collect(),
-            floating: floating
-                .iter()
-                .map(|name| {
-                    let pane = catalog.get(name).expect("Validated floating pane");
-                    Target::new(pane.id, pane.kind)
-                        .with_focusable(settings[&pane.id].focusable.value)
-                })
-                .collect(),
-            variants: layout
-                .variants()
-                .iter()
-                .map(|(condition, grid)| (condition.clone(), Grid::bind(grid, catalog, settings)))
-                .collect(),
-        };
-        for name in ["themes", "panes"] {
+        let default = Grid::bind(layout.default_grid(), catalog, settings);
+        let variants: Vec<_> = layout
+            .variants()
+            .iter()
+            .map(|(condition, grid)| (condition.clone(), Grid::bind(grid, catalog, settings)))
+            .collect();
+        let mut members = Vec::<Target>::new();
+        for grid in std::iter::once(&default).chain(variants.iter().map(|(_, grid)| grid)) {
+            for target in grid.panes() {
+                if !members.iter().any(|member| member.id == target.id) {
+                    members.push(target);
+                }
+            }
+        }
+        let floating_start = members.len();
+        let floats = floating
+            .iter()
+            .map(String::as_str)
+            .chain(["themes", "panes"]);
+        for name in floats {
             if let Some(pane) = catalog.get(name)
-                && !result.panes().iter().any(|target| target.id == pane.id)
+                && !members.iter().any(|member| member.id == pane.id)
             {
-                result.floating.push(
+                members.push(
                     Target::new(pane.id, pane.kind)
                         .with_focusable(settings[&pane.id].focusable.value),
                 );
             }
         }
-        result
+        Self {
+            default,
+            variants,
+            members,
+            floating_start,
+        }
     }
-    pub(crate) fn is_focusable(&self, id: PaneId) -> bool {
-        self.focusable.get(&id).copied().unwrap_or(false)
+    /// Find a pane on this screen, including passive panes and closed floats.
+    pub fn target(&self, id: PaneId) -> Option<Target> {
+        self.members.iter().find(|target| target.id == id).copied()
+    }
+    /// Whether this screen can focus the pane at any width, before applying
+    /// the host's live [availability](Focus::set_available).
+    pub fn is_focusable(&self, id: PaneId) -> bool {
+        self.target(id).is_some_and(|target| target.focusable)
+    }
+    pub(crate) fn focus_target(&self, focus: &Focus, id: PaneId) -> Option<Target> {
+        self.target(id)
+            .filter(|target| target.focusable && focus.is_available(id))
     }
     /// Conditions use the full terminal size; geometry uses the host's content area.
     pub fn select(&self, terminal: Size) -> &Grid {
@@ -178,27 +192,20 @@ impl Layout {
     }
     /// Optional screen floats start closed; the host opens them in response to an action.
     pub fn floating(&self) -> impl Iterator<Item = Target> + '_ {
-        self.floating.iter().copied()
+        self.members[self.floating_start..].iter().copied()
     }
     /// Collect each pane once across the default grid and its variants, followed by
     /// floating panes, including those currently closed.
     pub fn panes(&self) -> Vec<Target> {
-        let mut targets = vec![];
-        for grid in std::iter::once(&self.default).chain(self.variants.iter().map(|(_, g)| g)) {
-            for region in &grid.regions {
-                if !targets.iter().any(|t: &Target| t.id == region.target.id) {
-                    targets.push(region.target);
-                }
-            }
-        }
-        targets.extend(self.floating());
-        targets
+        self.members.clone()
+    }
+    pub(super) fn members(&self) -> impl Iterator<Item = Target> + Clone + '_ {
+        self.members.iter().copied()
     }
     /// Includes panes used by any grid variant and explicitly configured screen floats.
     pub fn availability(&self, terminal: Size) -> Vec<PaneAvailability> {
         let grid = self.select(terminal);
-        self.panes()
-            .into_iter()
+        self.members()
             .map(|target| PaneAvailability {
                 in_grid: grid.panes().any(|visible| visible.id == target.id),
                 target,

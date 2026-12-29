@@ -194,7 +194,7 @@ impl ConfiguredInput<'_> {
         now: Instant,
         select: impl FnOnce(PaneId) -> W,
     ) -> Result<InputResult<W::Message>, String> {
-        self.try_event(event, now, |id| Ok(select(id)), |_, _| true)
+        self.try_event(event, now, |id| Ok(select(id)), |_, _, _| true)
     }
 
     pub(crate) fn try_event<W: Widget>(
@@ -202,7 +202,7 @@ impl ConfiguredInput<'_> {
         event: Event,
         now: Instant,
         select: impl FnOnce(PaneId) -> Result<W, String>,
-        enabled: impl Fn(Context, crate::keys::Action) -> bool,
+        enabled: impl Fn(&Focus, Context, crate::keys::Action) -> bool,
     ) -> Result<InputResult<W::Message>, String> {
         let pane = self.panes.focus(self.focus).context().pane;
         if ConfigSession::owns_pane(pane) {

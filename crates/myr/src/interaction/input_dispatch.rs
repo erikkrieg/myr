@@ -400,7 +400,7 @@ impl InputDispatcher {
         event: Event,
         now: Instant,
     ) -> Result<InputResult<V::Message>, String> {
-        self.event_if(host, screen, widget, event, now, |_, _| true)
+        self.event_if(host, screen, widget, event, now, |_, _, _| true)
     }
 
     pub(crate) fn event_if<W, V: Widget + ?Sized>(
@@ -410,7 +410,7 @@ impl InputDispatcher {
         widget: &mut V,
         event: Event,
         now: Instant,
-        enabled: impl Fn(Context, Action) -> bool,
+        enabled: impl Fn(&Focus, Context, Action) -> bool,
     ) -> Result<InputResult<V::Message>, String> {
         self.event_serial = self.event_serial.wrapping_add(1);
         self.prepare(host, screen, widget);
@@ -470,7 +470,7 @@ impl InputDispatcher {
                 }
                 let active = self.active(context, widget.bindings(context.pane))?;
                 match self.keys.feed(&active.map, context, key, now) {
-                    Dispatch::Action(action, _) if !enabled(context, action) => {
+                    Dispatch::Action(action, _) if !enabled(screen, context, action) => {
                         return Ok(InputResult::Handled);
                     }
                     Dispatch::Action(
@@ -497,7 +497,7 @@ impl InputDispatcher {
                     Dispatch::Pending => return Ok(InputResult::Handled),
                 }
             }
-            Event::Action(action, _) if !enabled(context, action) => {
+            Event::Action(action, _) if !enabled(screen, context, action) => {
                 return Ok(InputResult::Handled);
             }
             event => event,
@@ -505,11 +505,13 @@ impl InputDispatcher {
         if self.navigation_keys != NavigationKeys::Hl && !widget.overlay_active() {
             if context.mode == Mode::Pane {
                 if matches!(event, Event::Action(Action::Parent | Action::Escape, _)) {
-                    return Ok(if self.back_to_parent && enabled(context, Action::Parent) {
-                        InputResult::Action(Action::Parent, 1)
-                    } else {
-                        InputResult::Handled
-                    });
+                    return Ok(
+                        if self.back_to_parent && enabled(screen, context, Action::Parent) {
+                            InputResult::Action(Action::Parent, 1)
+                        } else {
+                            InputResult::Handled
+                        },
+                    );
                 }
                 if matches!(event, Event::Action(Action::Accept | Action::NormalMode, _)) {
                     host.focus_mut(screen).set_mode(Mode::Normal);
@@ -543,7 +545,7 @@ impl InputDispatcher {
                     && host.floating().is_none()
                     && !widget.overlay_active() =>
             {
-                if self.back_to_parent && enabled(context, Action::Parent) {
+                if self.back_to_parent && enabled(screen, context, Action::Parent) {
                     InputResult::Action(Action::Parent, 1)
                 } else {
                     InputResult::Handled

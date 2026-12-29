@@ -343,6 +343,72 @@ fn stale_hit_area_cannot_open_an_omitted_pane_but_an_explicit_action_can() {
 }
 
 #[test]
+fn a_registration_alone_cannot_offer_or_run_a_pane_action() {
+    let mut app = App::new();
+    app.screen = app.runtime.configuration().screen("other").unwrap().clone();
+    assert!(app.screen.pane(DRAFT).is_some());
+    assert!(!app.controls().available(DRAFT));
+    app.widgets.rule = Some((MARK, Availability::RequiresPane(DRAFT)));
+    app.widgets
+        .list
+        .bindings
+        .push(Binding::new(vec![Key::char('m')], MARK, "Mark"));
+    let actions = app.controls().refresh().unwrap();
+    for action in [
+        MARK,
+        Action::FocusPane(DRAFT),
+        Action::Help,
+        Action::Commands,
+    ] {
+        assert!(!actions.entries.iter().any(|entry| entry.action == action));
+        assert_eq!(app.send(Event::Action(action, 1)), PaneResult::Handled);
+    }
+    assert_eq!(
+        app.send(Event::Key(KeyCode::Char('m').into())),
+        PaneResult::Handled
+    );
+    assert_eq!(app.widgets.list.marks, 0);
+    assert_eq!(app.controls().active(), LIST);
+
+    app.screen = app.runtime.configuration().screen("home").unwrap().clone();
+    app.focus.set_available(DRAFT, false);
+    assert_eq!(app.send(Event::Action(MARK, 1)), PaneResult::Handled);
+    app.focus.set_available(DRAFT, true);
+    assert_eq!(
+        app.send(Event::Action(MARK, 1)),
+        PaneResult::Message((LIST, 1))
+    );
+}
+
+#[test]
+fn screen_checks_apply_to_inactive_screens_and_all_grid_sizes() {
+    let mut app = App::definition();
+    app.panes = app.panes.check_screens(|screen| match screen.name() {
+        "home" => screen.require_focus([DRAFT]),
+        _ => screen.allow_only(&[LIST, PREVIEW]),
+    });
+    let resolve = |text| app.resolve(&parse("user.myr", text).unwrap().overrides);
+    for (text, name) in [
+        ("screen home { floating: ['help'] }", "home"),
+        ("pane draft { focusable: false }", "home"),
+        ("screen other [list] cols < 80 [list draft]", "other"),
+        ("screen other { floating: ['draft'] }", "other"),
+    ] {
+        let error = resolve(text).unwrap_err();
+        assert_eq!(error.source.name, "user.myr");
+        assert!(error.message.contains(name) && error.message.contains("draft"));
+    }
+    let config = resolve("screen home { floating: [] } [list] cols < 80 [list draft]").unwrap();
+    let home = config.screen("home").unwrap();
+    assert!(home.layout().is_focusable(DRAFT));
+    assert_eq!(
+        home.screen_settings().filter(|(id, _)| *id == LIST).count(),
+        1
+    );
+    assert!(config.screen("other").unwrap().pane(DRAFT).is_some());
+}
+
+#[test]
 fn unavailable_targets_are_skipped_by_clicks_shortcuts_navigation_and_discovery() {
     let mut app = App::new();
     app.focus.set_available(PREVIEW, false);

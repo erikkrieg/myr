@@ -249,8 +249,14 @@ from `myr::actions`, `Context` from `myr::focus` and `Action` from `myr::keys`.*
 | Decision | Help, hints and command completion | Bound key |
 | --- | --- | --- |
 | `Available` (default) | Shown | Runs |
+| `RequiresPane(id)` | Shown when the pane can open | Runs when available |
 | `Hidden` | Omitted | Runs |
 | `Unavailable` | Omitted | Consumed without running |
+
+Myr checks the destination of `Action::FocusPane(id)`, Help and Commands
+automatically. For a custom action that prepares a dialog before opening
+it, return `Availability::RequiresPane(id)`. Myr checks layout membership,
+focusability and live availability before the widget or host handles it.
 
 Capture the few values you need by value. Myr can then borrow the widget to
 resolve a key sequence and check the winning action before it reaches the

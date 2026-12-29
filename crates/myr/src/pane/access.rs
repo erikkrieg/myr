@@ -41,27 +41,20 @@ impl<W> PaneHost<W> {
         terminal: Size,
         screen: &mut Focus,
     ) -> bool {
-        if !screen.is_available(id) {
-            return false;
-        }
-        let Some(pane) = layout
-            .availability(terminal)
-            .into_iter()
-            .find(|p| p.target.id == id && p.target.focusable)
-        else {
+        let Some(target) = layout.focus_target(screen, id) else {
             return false;
         };
         if self.floating() == Some(id) {
             return true;
         }
-        if pane.in_grid {
+        if layout.select(terminal).panes().any(|pane| pane.id == id) {
             if !screen.focus(id) {
                 return false;
             }
             self.floating = None;
         } else {
             self.floating = Some(FloatingPane {
-                focus: Focus::new(vec![pane.target], id).expect("One focusable pane"),
+                focus: Focus::new(vec![target], id).expect("One focusable pane"),
                 follows_layout: true,
             });
         }
@@ -103,7 +96,7 @@ impl<W> PaneHost<W> {
     ) -> Result<Vec<Target>, ArrangeError> {
         if self.floating.as_ref().is_some_and(|pane| {
             let id = pane.focus.context().pane;
-            pane.follows_layout && (!layout.is_focusable(id) || !screen.is_available(id))
+            pane.follows_layout && layout.focus_target(screen, id).is_none()
         }) {
             self.close(screen);
         }

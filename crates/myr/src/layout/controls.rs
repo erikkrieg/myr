@@ -80,6 +80,26 @@ impl<W: PaneWidgets + ?Sized> PaneWidgets for &mut W {
     }
 }
 
+impl UtilityPanes {
+    fn availability(
+        &self,
+        screen: &ResolvedScreen,
+        focus: &Focus,
+        action: Action,
+        rule: Availability,
+    ) -> Availability {
+        let available = |id| screen.layout().focus_target(focus, id).is_some();
+        if self.destination(action).is_some_and(|id| !available(id)) {
+            return Availability::Unavailable;
+        }
+        match rule {
+            Availability::RequiresPane(id) if available(id) => Availability::Available,
+            Availability::RequiresPane(_) => Availability::Unavailable,
+            other => other,
+        }
+    }
+}
+
 impl ResolvedScreen {
     pub(crate) fn select_widget<'w, W: PaneWidgets>(
         &self,
@@ -195,15 +215,13 @@ impl<'a, W> PaneControls<'a, W> {
         self.host.focus(self.focus).context().pane
     }
 
-    fn available(&self, id: PaneId) -> bool {
-        self.focus.is_available(id) && self.screen.layout().is_focusable(id)
+    /// Whether a pane belongs to this screen, accepts focus and is currently enabled.
+    pub fn available(&self, id: PaneId) -> bool {
+        self.screen.layout().focus_target(self.focus, id).is_some()
     }
 
     pub(crate) fn destination(&self, action: Action) -> Option<PaneId> {
-        match action {
-            Action::FocusPane(id) => Some(id),
-            _ => self.utilities.destination(action),
-        }
+        self.utilities.destination(action)
     }
 
     pub(crate) fn open_target(&mut self, id: PaneId) -> bool {
@@ -356,19 +374,23 @@ impl<W: PaneWidgets> PaneControls<'_, W> {
         let mut actions = session.actions(active.actions(self.actions));
         let availability = self.widgets.action_availability();
         actions.entries.retain_mut(|entry| {
+            let app_action = self.app_action(active.context.pane, entry.action);
+            let rule = if app_action {
+                availability(active.context, entry.action)
+            } else {
+                Availability::Available
+            };
             if self
-                .destination(entry.action)
-                .is_some_and(|id| !self.available(id))
+                .utilities
+                .availability(self.screen, self.focus, entry.action, rule)
+                != Availability::Available
             {
                 return false;
             }
-            if self.app_action(active.context.pane, entry.action) {
-                if availability(active.context, entry.action) != Availability::Available {
-                    return false;
-                }
-                if let Some(label) = self.widgets.action_label(active.context, entry.action) {
-                    entry.label = label;
-                }
+            if app_action
+                && let Some(label) = self.widgets.action_label(active.context, entry.action)
+            {
+                entry.label = label;
             }
             true
         });
@@ -388,10 +410,16 @@ impl<W: PaneWidgets> PaneControls<'_, W> {
     }
 
     /// Handle standard pane actions and exact configuration commands. An
-    /// unavailable action is consumed. Other application commands return
-    /// false, including commands named `edit…`. The app owns quit, parent
+    /// unreachable destination returns false. Disabled application actions
+    /// are consumed. The app owns quit, other commands, parent
     /// navigation and all domain decisions.
     pub fn action(&mut self, action: Action) -> Result<bool, String> {
+        if self
+            .destination(action)
+            .is_some_and(|id| !self.available(id))
+        {
+            return Ok(false);
+        }
         if !self.permits(action) {
             return Ok(true);
         }
@@ -417,12 +445,15 @@ impl<W: PaneWidgets> PaneControls<'_, W> {
     }
 
     pub(crate) fn permits(&mut self, action: Action) -> bool {
-        if !self.app_action(self.active(), action) {
-            return true;
-        }
-        let context = self.context();
-        let availability = self.widgets.action_availability();
-        availability(context, action) != Availability::Unavailable
+        let rule = if self.app_action(self.active(), action) {
+            let context = self.context();
+            self.widgets.action_availability()(context, action)
+        } else {
+            Availability::Available
+        };
+        self.utilities
+            .availability(self.screen, self.focus, action, rule)
+            != Availability::Unavailable
     }
 
     fn dispatch(
@@ -453,7 +484,14 @@ impl<W: PaneWidgets> PaneControls<'_, W> {
                             .select_widget(id, &mut self.widgets)
                             .map_err(|e| e.to_string())
                     },
-                    |context, action| availability(context, action) != Availability::Unavailable,
+                    |focus, context, action| {
+                        self.utilities.availability(
+                            self.screen,
+                            focus,
+                            action,
+                            availability(context, action),
+                        ) != Availability::Unavailable
+                    },
                 )
                 .map(|result| result.map_message(Message::Widget))
         }

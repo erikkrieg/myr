@@ -55,6 +55,12 @@ and roll back. The changes below apply to the development line.
 
 ### Configured applications
 
+- [Check screen layouts](crates/myr/docs/concepts/widgets-and-panes.md)
+  with `PaneCatalog::check_screens`, `require_focus` and `allow_only`.
+  Keys, hints and commands skip absent and passive pane destinations.
+  Handle the new `Availability::RequiresPane(id)` variant in exhaustive
+  matches to gate a custom action on the same rule.
+
 - [Select widgets](crates/myr/docs/recipes/input-routing.md#route-a-configured-screen)
   with `WidgetRef::retained(&mut widget, map)` for a stable instance or
   `WidgetRef::view(widget, map)` for a fresh view or a per-item form.

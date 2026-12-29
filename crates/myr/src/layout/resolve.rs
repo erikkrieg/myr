@@ -81,8 +81,20 @@ impl PaneSpec {
 #[derive(Clone, Debug)]
 pub struct PaneCatalog {
     panes: BTreeMap<String, PaneSpec>,
+    screen_checks: Vec<ScreenCheck>,
 }
+type ScreenCheck = fn(&ResolvedScreen) -> Result<(), Error>;
+
 impl PaneCatalog {
+    /// Validate each screen against the widgets the host can supply. Checks
+    /// run at resolution time, including on inactive screens and on reload.
+    /// They receive no live state and are separate from portable tooling data.
+    #[must_use]
+    pub fn check_screens(mut self, check: fn(&ResolvedScreen) -> Result<(), Error>) -> Self {
+        self.screen_checks.push(check);
+        self
+    }
+
     /// Register the app's panes together with Help and Commands, named after
     /// their IDs. All registrations pass through [`Self::new`] together.
     /// The screen layout still decides which panes are fixed or floating.
@@ -117,6 +129,7 @@ impl PaneCatalog {
     pub fn new(panes: Vec<PaneSpec>) -> Result<Self, Error> {
         let mut result = Self {
             panes: BTreeMap::new(),
+            screen_checks: Vec::new(),
         };
         let framework = framework_panes();
         let mut ids = BTreeMap::<PaneId, String>::new();
@@ -254,6 +267,7 @@ pub struct ResolvedScreen {
     back_to_parent: Setting<bool>,
     layout: Layout,
     layout_source: Source,
+    floating_source: Option<Source>,
     panes: BTreeMap<PaneId, PaneSettings>,
 }
 impl ResolvedScreen {
@@ -278,6 +292,51 @@ impl ResolvedScreen {
     pub fn layout_source(&self) -> &Source {
         &self.layout_source
     }
+    /// Reject a screen missing a focusable destination, such as a save prompt.
+    /// Members of other grid variants remain reachable as floats. This check
+    /// is independent of temporary availability set by the host.
+    pub fn require_focus(&self, ids: impl IntoIterator<Item = PaneId>) -> Result<(), Error> {
+        for id in ids {
+            if !self.layout.is_focusable(id) {
+                let source = match (self.layout.target(id), self.pane(id)) {
+                    (Some(_), Some(settings)) => &settings.focusable.source,
+                    _ => self.floating_source.as_ref().unwrap_or(&self.layout_source),
+                };
+                return Err(Error::new(
+                    source,
+                    format!(
+                        "Screen {:?} needs a focusable {:?} pane in a grid or floating list",
+                        self.name, id.0
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    }
+    /// Reject placements for widgets this screen cannot supply. Include
+    /// application utilities such as Help and Commands in the allowed IDs.
+    /// Myr's built-in pickers remain available. Omitted widgets retain settings.
+    pub fn allow_only(&self, ids: &[PaneId]) -> Result<(), Error> {
+        for target in self.layout.members() {
+            if !ids.contains(&target.id)
+                && !matches!(target.id, crate::theme::THEMES | crate::pane::PANE_CHOOSER)
+            {
+                let source = self
+                    .floating_source
+                    .as_ref()
+                    .filter(|_| self.layout.floating().any(|pane| pane.id == target.id))
+                    .unwrap_or(&self.layout_source);
+                return Err(Error::new(
+                    source,
+                    format!(
+                        "Screen {:?} does not support pane {:?}",
+                        self.name, target.id.0
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    }
     /// Settings for every pane in the catalog, even if only another screen uses it.
     pub fn registered_settings(&self) -> impl Iterator<Item = (PaneId, &PaneSettings)> + Clone {
         self.panes.iter().map(|(id, settings)| (*id, settings))
@@ -287,8 +346,7 @@ impl ResolvedScreen {
     /// For the fixed panes visible at one size use `screen.layout().select(size).panes()`.
     pub fn screen_settings(&self) -> impl Iterator<Item = (PaneId, &PaneSettings)> + Clone {
         self.layout
-            .panes()
-            .into_iter()
+            .members()
             .map(|target| (target.id, &self.panes[&target.id]))
     }
 
@@ -469,17 +527,20 @@ fn resolve_with_settings(
                 },
             );
         }
-        screens.insert(
-            screen.name().to_owned(),
-            ResolvedScreen {
-                name: screen.name().to_owned(),
-                title: screen.title().clone(),
-                back_to_parent: screen.back_to_parent().clone(),
-                layout: Layout::bind(screen.layout(), &screen.floating().value, catalog, &panes),
-                layout_source: screen.layout_source().clone(),
-                panes,
-            },
-        );
+        let resolved = ResolvedScreen {
+            name: screen.name().to_owned(),
+            title: screen.title().clone(),
+            back_to_parent: screen.back_to_parent().clone(),
+            layout: Layout::bind(screen.layout(), &screen.floating().value, catalog, &panes),
+            layout_source: screen.layout_source().clone(),
+            floating_source: (screen.floating().layer == Layer::UserScreen)
+                .then(|| screen.floating().source.clone()),
+            panes,
+        };
+        for check in &catalog.screen_checks {
+            check(&resolved)?;
+        }
+        screens.insert(screen.name().to_owned(), resolved);
     }
     Ok(Configuration {
         screens,
