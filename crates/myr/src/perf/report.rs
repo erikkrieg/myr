@@ -52,12 +52,12 @@ impl fmt::Display for Metrics {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(
             f,
-            "Myr · {} frames · {} graphics bytes · {} events · {} ticks",
+            "Myr · frames {} · graphics bytes {} · events {} · ticks {}",
             self.frames, self.graphics_bytes, self.events, self.ticks
         )?;
         writeln!(
             f,
-            "{} inputs in {} frames · up to {} recent samples per row",
+            "Presented inputs {} · input frames {} · up to {} samples per row",
             self.presented_inputs,
             self.input_frames,
             Timings::CAPACITY
@@ -89,6 +89,22 @@ impl fmt::Display for Metrics {
 mod tests {
     use super::*;
     use crate::perf::Summary;
+
+    #[test]
+    fn text_report_labels_counts_and_omits_unsampled_series() {
+        let mut metrics = Metrics {
+            frames: 1,
+            input_frames: 1,
+            presented_inputs: 1,
+            ..Metrics::default()
+        };
+        metrics.input_to_flush.record(Duration::from_millis(3));
+        let report = metrics.to_string();
+        assert!(report.contains("frames 1 · graphics bytes 0"));
+        assert!(report.contains("Presented inputs 1 · input frames 1"));
+        assert!(report.contains("input_to_flush"));
+        assert!(!report.contains("flush_gap"));
+    }
 
     #[test]
     fn summary_uses_nearest_rank_and_keeps_extreme_samples() {
