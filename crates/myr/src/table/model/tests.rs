@@ -29,7 +29,9 @@ fn model() -> TableModel<u8> {
 fn views_share_cells_ranks_and_search_data_but_own_their_order_and_selection() {
     let model = model();
     let mut left = model.widget();
-    let mut right = model.clone().widget();
+    let mut right = model.clone().without_header().widget();
+    assert_eq!(left.session.table.height_for_rows(4), 6);
+    assert_eq!(right.session.table.height_for_rows(4), 4);
     assert!(Arc::ptr_eq(
         &left.session.table.rows,
         &right.session.table.rows

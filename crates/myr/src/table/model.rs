@@ -67,6 +67,12 @@ impl<Id: Ord + Clone> TableModel<Id> {
         })
     }
 
+    /// Hide column titles and their separator in projections used as lists.
+    pub fn without_header(mut self) -> Self {
+        self.table = self.table.without_header();
+        self
+    }
+
     /// Access the formatted table. Clone it to use the same cells with a
     /// different search subset or column presentation.
     pub fn table(&self) -> &Table<Id> {
@@ -92,15 +98,11 @@ impl<Id: Ord + Clone> TableWidget<Id> {
     /// visual endpoints and filter cancellation state for surviving IDs.
     /// An incompatible sort or application-managed projection leaves the view unchanged.
     pub fn replace_model(&mut self, model: &TableModel<Id>) -> Result<(), &'static str> {
-        let endpoints = self.rows().visual_endpoints();
-        self.session.update_index(
-            Some(model.table.clone()),
-            Some(Picker::from_index(model.index.clone())),
-        )?;
-        if let Some((anchor, cursor)) = endpoints {
-            self.rows_mut().restore_visual(&anchor, &cursor);
-        }
-        self.cancel_stale_sort();
-        Ok(())
+        self.refresh_with(|session| {
+            session.update_index(
+                Some(model.table.clone()),
+                Some(Picker::from_index(model.index.clone())),
+            )
+        })
     }
 }

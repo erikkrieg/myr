@@ -386,11 +386,18 @@ impl<Id: Ord + Clone> TableWidget<Id> {
         table: Table<Id>,
         items: Option<Vec<Item<Id>>>,
     ) -> Result<(), &'static str> {
+        self.refresh_with(|session| match items {
+            Some(items) => session.replace_items(table, items),
+            None => session.refresh_cells(table),
+        })
+    }
+
+    pub(super) fn refresh_with(
+        &mut self,
+        update: impl FnOnce(&mut TableSession<Id>) -> Result<(), &'static str>,
+    ) -> Result<(), &'static str> {
         let endpoints = self.rows().visual_endpoints();
-        match items {
-            Some(items) => self.session.replace_items(table, items)?,
-            None => self.session.refresh_cells(table)?,
-        }
+        update(&mut self.session)?;
         if let Some((anchor, cursor)) = endpoints {
             self.rows_mut().restore_visual(&anchor, &cursor);
         }
