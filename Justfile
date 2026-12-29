@@ -62,6 +62,16 @@ build-measure:
     cargo build --locked -p myr --all-features --example measure --example layout
     cargo build --locked -p myr-checks
 
+bench *args:
+    @cargo bench --quiet --locked -p myr --features layout-config,kitty-zlib --bench framework -- "$@"
+
+bench-memory:
+    @cargo bench --quiet --locked -p myr --bench memory
+
+bench-terminal:
+    @cargo build --quiet --locked --release -p myr --features layout-config --example directory --example layout
+    @cargo run --quiet --locked --release -p myr-checks -- bench-terminal
+
 # Refresh only values and swatches; explanatory reference text stays authored.
 docs-palettes:
     cargo run --quiet --locked -p myr-layout --example palette_docs

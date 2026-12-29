@@ -16,7 +16,7 @@ Read bounded source ranges and print concise results or failure tails. Never
 weaken correctness/security checks to improve timing. Stop only processes started
 for this task. Tests use synthetic data, disposable state and unused ports.
 
-`just build-measure` builds only the measurement and layout examples. Reuse them
-with `just measure` for bounded local parse/resolve/render and idle/reload evidence;
-see [workloads and baselines](measurements.md). Measurements do not run during
-ordinary unit tests and are not a replacement for behavior checks.
+Use `just bench` for optimized framework measurements. Run `just bench-memory`
+and `just bench-terminal` separately for allocation and terminal diagnostics.
+See [workloads and baselines](measurements.md) for filters, JSON output and the
+older debug probe. Unit tests have no timing thresholds.

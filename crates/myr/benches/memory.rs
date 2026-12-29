@@ -166,8 +166,31 @@ fn window(terminal: &mut Surface, history: &mut History<TableSession<usize>>, n:
     draw(terminal, root, 0);
 }
 
+fn isolate(terminal: &mut Surface, page: &mut TableSession<usize>) -> [heap::Sample; 3] {
+    let movement = heap::measure(|| {
+        for n in 0..MOVES {
+            let action = if n % 2 == 0 { Action::Down } else { Action::Up };
+            std::hint::black_box(page.event(Event::Action(action, 1), Instant::now()));
+        }
+    });
+    let redraw = heap::measure(|| {
+        for _ in 0..MOVES {
+            draw(terminal, page, 0);
+        }
+    });
+    terminal.draw(|_| {});
+    let empty = heap::measure(|| {
+        for _ in 0..MOVES {
+            std::hint::black_box(terminal.draw(|_| {}));
+        }
+    });
+    [movement, redraw, empty]
+}
+
 fn main() {
-    assert!(!cfg!(debug_assertions), "compile the probe with -O");
+    if !std::env::args().any(|a| a == "--bench") {
+        return;
+    }
     let before = heap::live();
     let mut terminal = Surface::new(WIDTH, 34);
     let mut history = History::new(session(0..ROWS));
@@ -176,6 +199,7 @@ fn main() {
     let warm = heap::live();
     let samples: [_; WINDOWS] =
         std::array::from_fn(|i| heap::measure(|| window(&mut terminal, &mut history, i + 1)));
+    let isolated = isolate(&mut terminal, history.current_mut());
     drop(history);
     drop(terminal);
     let after = heap::live();
@@ -194,4 +218,10 @@ fn main() {
         );
     }
     println!("after_drop_bytes={after}");
+    for (name, sample) in ["move", "draw", "empty"].into_iter().zip(isolated) {
+        println!(
+            "case={name} operations={MOVES} calls={} requested_bytes={}",
+            sample.calls, sample.requested
+        );
+    }
 }

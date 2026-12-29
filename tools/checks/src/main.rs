@@ -27,6 +27,7 @@ fn main() -> anyhow::Result<()> {
         Some("consumers") => guides::consumers(&bin),
         Some("privacy") => std::process::exit(privacy::run(args)),
         Some("measure") => measure::run(&bin.join("examples")),
+        Some("bench-terminal") => measure::terminal(&bin.join("examples")),
         Some("terminal") => journeys::run(&bin, None, args.collect()),
         Some("capture") => {
             let folder =
@@ -43,7 +44,7 @@ fn main() -> anyhow::Result<()> {
             journeys::demos(&dir)
         }
         _ => bail!(
-            "usage: myr-checks docs | consumers | guides | measure | terminal [CASE…] | capture DIR [CASE…] | demos BIN_DIR | privacy --repo DIR --ref NAME=OID --rules FILE --artifact DIR"
+            "usage: myr-checks docs | consumers | guides | measure | bench-terminal | terminal [CASE…] | capture DIR [CASE…] | demos BIN_DIR | privacy --repo DIR --ref NAME=OID --rules FILE --artifact DIR"
         ),
     }
 }

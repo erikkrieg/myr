@@ -49,6 +49,14 @@ objc2-foundation = { version = "0.3.2", optional = true, default-features = fals
 serde = { version = "1", features = ["derive"] }
 json5 = "1"
 
+[[bench]]
+name = "framework"
+harness = false
+
+[[bench]]
+name = "memory"
+harness = false
+
 [[example]]
 name = "kitty"
 path = "examples/kitty.rs"

@@ -5,6 +5,12 @@
 The [release policy](docs/releases.md) explains how to pin a revision
 and roll back. The changes below apply to the development line.
 
+### Performance
+
+- [Measure input, ticks and frame output](crates/myr/docs/recipes/performance.md)
+  with `MYR_PERF=1`, `MYR_PERF=json` or an app-owned `perf::Observer`.
+  The [release benchmarks](docs/measurements.md) run separately from unit tests.
+
 ### Terminal input
 
 - [History panes](crates/myr/docs/reference/utility-panes.md#history) can
