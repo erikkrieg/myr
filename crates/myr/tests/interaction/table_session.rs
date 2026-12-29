@@ -71,6 +71,21 @@ fn toggling_sort_keeps_typed_values_choice_and_selection() {
     );
 }
 #[test]
+fn replacement_follows_the_first_match_or_starts_in_display_order_when_empty() {
+    let mut session = session();
+    session.picker.rows.select(&1);
+    let (table, picker) = data();
+    session.replace(table, picker, vec![2, 3]).unwrap();
+    assert_eq!(session.picker.rows.ids(), &[3, 2]);
+    assert_eq!(session.picker.rows.current(), Some(&2));
+    let (table, picker) = data();
+    session.replace(table, picker, vec![]).unwrap();
+    let (table, picker) = data();
+    session.replace(table, picker, vec![2, 3]).unwrap();
+    assert_eq!(session.picker.rows.current(), Some(&3));
+}
+
+#[test]
 fn filter_cancel_restores_cursor_marks_and_scroll_accept_keeps_query() {
     let mut session = session();
     session.picker.rows.select(&2);

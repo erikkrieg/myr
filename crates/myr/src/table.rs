@@ -49,6 +49,20 @@ enum ColumnSizing {
     Viewport,
     Dataset(Vec<usize>),
 }
+
+fn column_widths<'a>(
+    columns: impl Iterator<Item = &'a column::Layout>,
+    rows: impl Iterator<Item = &'a Vec<Cell>> + Clone,
+) -> Vec<usize> {
+    columns
+        .enumerate()
+        .map(|(i, column)| match column.width {
+            Width::Flexible { min } => min,
+            Width::Content => rows.clone().map(|row| row[i].width()).max().unwrap_or(0),
+        })
+        .collect()
+}
+
 /// Formatted cells and sort ranks indexed by stable row ID. Supply `Rows` separately
 /// to control display order, cursor position and selection.
 #[derive(Clone, Debug)]
@@ -121,37 +135,42 @@ impl<Id: Ord + Clone> Table<Id> {
             .iter()
             .map(|column| column.rank.as_ref().map(|rank| rank(&values)))
             .collect();
+        let footer: Vec<Vec<Cell>> = footer
+            .into_iter()
+            .map(|row| row.into_iter().map(Cell::from).collect())
+            .collect();
+        let mut widths = column_widths(columns.iter().map(|col| &col.layout), footer.iter());
         let rows: BTreeMap<_, Vec<_>> = rows
             .into_iter()
             .map(|(id, row)| {
-                (
-                    id,
-                    columns
-                        .iter()
-                        .map(|column| (column.display)(&row))
-                        .collect(),
-                )
+                let cells = columns
+                    .iter()
+                    .zip(&mut widths)
+                    .map(|(column, width)| {
+                        let cell = (column.display)(&row);
+                        if matches!(column.layout.width, Width::Content) {
+                            *width = (*width).max(cell.width());
+                        }
+                        cell
+                    })
+                    .collect();
+                (id, cells)
             })
             .collect();
         let columns: Vec<_> = columns.into_iter().map(|column| column.layout).collect();
-        let mut table = Self {
+        Ok(Self {
             columns,
             rows,
             copy_only: BTreeMap::new(),
-            widths: Vec::new(),
-            footer: footer
-                .into_iter()
-                .map(|row| row.into_iter().map(Cell::from).collect())
-                .collect(),
+            widths,
+            footer,
             show_header: true,
             rank_ids,
             sort_ranks,
             default_sort,
             sorting_enabled: true,
             sizing: ColumnSizing::Default,
-        };
-        table.measure_columns();
-        Ok(table)
+        })
     }
     /// Tab-separated formatted cells, without truncation, style or pane chrome.
     /// Returns empty text for no targets or incomplete data, suppressing clipboard writes.
@@ -265,6 +284,7 @@ impl<Id: Ord + Clone> Table<Id> {
         if indices.iter().copied().eq(0..self.columns.len()) {
             return Ok(self);
         }
+        self.widths = indices.iter().map(|i| self.widths[*i]).collect();
         self.columns = indices.iter().map(|i| self.columns[*i].clone()).collect();
         if let ColumnSizing::Dataset(widths) = &mut self.sizing {
             *widths = indices.iter().map(|i| widths[*i]).collect();
@@ -281,7 +301,6 @@ impl<Id: Ord + Clone> Table<Id> {
                 .map(|i| std::mem::take(&mut row[*i]))
                 .collect();
         }
-        self.measure_columns();
         Ok(self)
     }
     /// Replace totals with column-aligned rows below one shared rule.
@@ -305,21 +324,10 @@ impl<Id: Ord + Clone> Table<Id> {
         Ok(self)
     }
     fn measure_columns(&mut self) {
-        self.widths = self
-            .columns
-            .iter()
-            .enumerate()
-            .map(|(i, column)| match column.width {
-                Width::Flexible { min } => min,
-                Width::Content => self
-                    .rows
-                    .values()
-                    .chain(self.footer.iter())
-                    .map(|row| row[i].width())
-                    .max()
-                    .unwrap_or(0),
-            })
-            .collect();
+        self.widths = column_widths(
+            self.columns.iter(),
+            self.rows.values().chain(self.footer.iter()),
+        );
     }
     fn content_widths<'a>(&self, rows: impl Iterator<Item = &'a Vec<Cell>>) -> Vec<usize> {
         let mut widths = vec![0; self.columns.len()];
@@ -398,9 +406,9 @@ impl<Id: Ord + Clone> Table<Id> {
         let Some(sort) = sort.into().or(self.default_sort()) else {
             return Ok(());
         };
-        state.set_visible(self.sorted_ids(state, sort)?)
+        state.set_visible(self.sorted_ids(state.ids(), sort)?)
     }
-    fn sorted_ids(&self, state: &Rows<Id>, sort: Sort) -> Result<Vec<Id>, &'static str> {
+    fn sorted_ids(&self, ids: &[Id], sort: Sort) -> Result<Vec<Id>, &'static str> {
         if !self.sorting_enabled {
             return Err("Sorting is disabled");
         }
@@ -410,7 +418,6 @@ impl<Id: Ord + Clone> Table<Id> {
             .ok_or("Unknown sort column")?
             .as_ref()
             .ok_or("Column is not sortable")?;
-        let ids = state.ids();
         let mut ordered: Vec<_> = if ids == self.rank_ids {
             ranks.iter().copied().zip(ids).collect()
         } else {

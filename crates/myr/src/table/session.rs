@@ -133,7 +133,7 @@ impl<Id: Ord + Clone> TableSession<Id> {
         sort: Sort,
     ) -> Result<(), &'static str> {
         // Validate both orders before publishing either. Reordering unique IDs preserves uniqueness.
-        let ids = table.sorted_ids(rows, sort)?;
+        let ids = table.sorted_ids(rows.ids(), sort)?;
         if let Some(filter) = filter {
             filter.update_snapshot(|_, saved| table.sort(saved, sort))?;
         }
@@ -204,14 +204,14 @@ impl<Id: Ord + Clone> TableSession<Id> {
         visible: Vec<Id>,
     ) -> Result<Rows<Id>, &'static str> {
         self.validate_sort(table)?;
-        let mut rows = self.picker.rows.projected(visible)?;
+        let mut rows = self
+            .picker
+            .rows
+            .projected(visible, |ids| match table.default_sort() {
+                Some(default) => table.sorted_ids(&ids, self.sort.unwrap_or(default)),
+                None => Ok(ids),
+            })?;
         rows.retain_marks(|id| picker.item(id).is_some());
-        if table.sorting_enabled() {
-            table.sort(&mut rows, self.sort)?;
-            if self.picker.rows.current().is_none() {
-                rows.move_cursor(Motion::First);
-            }
-        }
         Ok(rows)
     }
     fn validate_sort(&self, table: &Table<Id>) -> Result<(), &'static str> {

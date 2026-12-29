@@ -77,14 +77,25 @@ impl<Id: Ord + Clone> Rows<Id> {
         self.anchor = None;
         Ok(())
     }
-    pub(crate) fn projected(&self, ids: Vec<Id>) -> Result<Self, &'static str> {
-        let mut rows = Self::new(ids)?;
-        if let Some(id) = self.current() {
-            rows.select(id);
+    pub(crate) fn projected(
+        &self,
+        ids: Vec<Id>,
+        reorder: impl FnOnce(Vec<Id>) -> Result<Vec<Id>, &'static str>,
+    ) -> Result<Self, &'static str> {
+        // A missing cursor falls back to the first match before sorting.
+        // An initially empty view starts at the first row after sorting.
+        let position = self
+            .current()
+            .and_then(|id| ids.iter().position(|item| item == id))
+            .unwrap_or(0);
+        let focus = self.current().and(ids.get(position)).cloned();
+        let mut rows = Self::new(reorder(ids)?)?;
+        if let Some(id) = focus {
+            rows.select(&id);
         }
         rows.view = self.view.clone();
         rows.view
-            .restore_offset(self.view.offset().min(rows.cursor));
+            .restore_offset(self.view.offset().min(position).min(rows.cursor));
         rows.marked = self.marked.clone();
         Ok(rows)
     }
