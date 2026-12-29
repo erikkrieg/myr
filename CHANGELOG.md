@@ -62,10 +62,13 @@ and roll back. The changes below apply to the development line.
 - [`terminal::run_configured`](crates/myr/docs/recipes/configuration.md#reload-a-configured-application)
   handles widget startup and polling for `Reloadable` apps. Remove manual calls
   to `apply_initial_config` and `poll_config` when adopting it. Use
-  `AppSession::screen_controls` to borrow controls. The `visit` alias still works.
+  `AppSession::screen_controls` for shared widgets and `visit_controls` for a visit.
 - [Routed apps](crates/myr/docs/recipes/configuration.md#start-with-a-router)
-  can use `AppSession::navigate` and `open_visit` to check destination widgets
-  before changing focus or history. Startup, standalone switches and screen
+  move the router into `AppSession::start_with_router` and keep the returned
+  `RoutedSession`. Remove the router argument from `AppSession::navigate` and
+  use `ScreenNavigation::Visit` for a fresh copy of the same route. Bind with
+  `|route, state, settings|` and read the active layout with `screens.screen()`.
+  Startup, standalone switches and screen
   reloads now configure the screen's grids and floats by default. To keep
   shared widgets configured when omitted, return `WidgetScope::Catalog` from
   `PaneWidgets::settings_scope`. Use `ResolvedScreen::screen_settings` for

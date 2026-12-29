@@ -9,7 +9,7 @@ Enable `layout-config` to read `.myr` documents through `myr`.
 
 | Feature on `myr` | Public entry points |
 | --- | --- |
-| Default (empty) | `Widget`, `PaneHost`, `InputDispatcher`, forms, tables, `event`, `terminal::Program`, `terminal::Application`, `terminal::run`, `terminal::cell_size`, `terminal::window_size`, `graphics::Graphic`, `graphics::Image`, `graphics::Rgb`, `graphics::Mode`, `ScreenSession`, `SettingsContract::new` |
+| Default (empty) | `Widget`, `PaneHost`, `InputDispatcher`, forms, tables, `event`, `terminal::Program`, `terminal::Application`, `terminal::run`, `terminal::cell_size`, `terminal::window_size`, `graphics::Graphic`, `graphics::Image`, `graphics::Rgb`, `graphics::Mode`, `ScreenSession`, `RoutedSession`, `SettingsContract::new` |
 | `layout-config` | `terminal::ConfiguredApplication`, `terminal::AppSession`, `terminal::Reloadable`, `terminal::run_configured`, `terminal::tick_configured`, `layout::PaneControls`, `layout::parse`, Serde decoders, `ConfigSession` (including `graphics` and `set_graphics`), `Application::configuration`, `ConfigRuntime`, scoped editing and catalog export |
 | `derive` | `#[derive(myr::Widget)]` delegates to one field marked `#[widget]` |
 | `json5` | `json5::highlight` and `json5::semantic` display even incomplete text |
@@ -37,7 +37,7 @@ embeds syntax assets for the configuration editor.
 `Router::goto` and `ScreenNavigation::Goto` leave the current route in place
 when its parameters match. For a meaningful return to the same destination,
 such as revisiting a heading after scrolling, call `Router::visit` or
-`ScreenSession::visit` once the host has ruled out a no-op. Back restores the
+`ScreenNavigation::Visit` once the host has ruled out a no-op. Back restores the
 previous visit's state. Both paths check protected forward entries and apply
 the configured history limit. A configured host passes its existing pane
 host and setup closure so layout and focus are validated before navigation.
@@ -73,10 +73,10 @@ host and setup closure so layout and focus are validated before navigation.
   tick. Manual hosts can call `Reloadable::apply_initial_config` once, then
   `terminal::tick_configured` per tick.
 - [`AppSession::start_with_router`](../recipes/configuration.md#start-with-a-router)
-  builds both sessions from a preloaded runtime and the router's current visit.
+  takes the router by value and returns an `AppSession` and a `RoutedSession`.
   Its setup function receives the route, resolved screen and whether a
-  configuration path is set. Reuse it with `AppSession::navigate` or
-  `open_visit` and call `VisitWidgets::configure` with the destination selector
+  configuration path is set. Reuse it with `AppSession::navigate` and
+  call `VisitWidgets::configure` with the destination selector
   before changing history.
 - `ConfigRuntime::load` fails at startup if the embedded defaults are invalid.
   A bad override at startup reports an error and falls back to the defaults.

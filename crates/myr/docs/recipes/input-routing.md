@@ -208,8 +208,9 @@ action. Commands with arguments reach `on_command` after the palette restores
 its origin. A screen change in `focus_pane` consumes the original click.
 
 For [visit history](../concepts/navigation.md#coordinate-configured-screens), return
-`self.ui.screen_controls(&mut self.screens, "Directory", widgets)` from `controls`.
-Here `screens` is a `ScreenSession` and `widgets` can borrow the current visit.
+`self.ui.visit_controls(&mut self.screens, "Directory", |_, state| state)`
+when the visit state implements `PaneWidgets`. The selector can also build a
+view from the route, current state and shared app widgets.
 Myr can call `controls` and `select` several times during one input or draw.
 Keep both cheap and repeatable. Load data and start work in response to a
 message or action. Keep the owning visit active until any widget editor returns.

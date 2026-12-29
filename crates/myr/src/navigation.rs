@@ -43,16 +43,44 @@ impl<Screen> History<Screen> {
             current: 0,
         }
     }
+    pub(crate) fn map<T>(self, mut f: impl FnMut(Screen) -> T) -> History<T> {
+        History {
+            entries: self
+                .entries
+                .into_iter()
+                .map(|entry| Entry {
+                    id: entry.id,
+                    screen: f(entry.screen),
+                })
+                .collect(),
+            next_id: self.next_id,
+            current: self.current,
+        }
+    }
+
+    // IDs increase even across branches and pruning. Positions can change.
+    fn index(&self, id: HistoryEntryId) -> Option<usize> {
+        self.entries
+            .binary_search_by_key(&id, |entry| entry.id)
+            .ok()
+    }
+
+    pub(crate) fn adjacent(&self, forward: bool) -> Option<HistoryEntryId> {
+        let index = if forward {
+            self.current + 1
+        } else {
+            self.current.checked_sub(1)?
+        };
+        self.entries.get(index).map(|entry| entry.id)
+    }
     /// Returns the ID to keep when a later result belongs to this visit.
     pub fn current_id(&self) -> HistoryEntryId {
         self.entries[self.current].id
     }
     /// Borrows the screen without navigating, or returns `None` if the visit is gone.
     pub fn get_mut(&mut self, id: HistoryEntryId) -> Option<&mut Screen> {
-        self.entries
-            .iter_mut()
-            .find(|e| e.id == id)
-            .map(|e| &mut e.screen)
+        let index = self.index(id)?;
+        Some(&mut self.entries[index].screen)
     }
     /// Yields the screens a new visit would discard, starting with the next one.
     pub fn forward_entries(&self) -> impl Iterator<Item = &Screen> {
@@ -83,7 +111,7 @@ impl<Screen> History<Screen> {
     }
     /// Restore a retained visit without loading it, adding an entry or discarding Forward.
     pub fn jump(&mut self, id: HistoryEntryId) -> bool {
-        let Some(index) = self.entries.iter().position(|entry| entry.id == id) else {
+        let Some(index) = self.index(id) else {
             return false;
         };
         if index == self.current {

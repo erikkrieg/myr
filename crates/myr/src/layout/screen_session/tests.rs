@@ -170,32 +170,30 @@ mod startup {
             }
         }
 
-        let mut router = Router::new(Location(0), &Catalog).unwrap();
+        let router = Router::new(Location(0), &Catalog).unwrap();
         let runtime = ConfigRuntime::load(definition(true), None, None, false).unwrap();
         let setup = |route: &Location, screen: &ResolvedScreen, _| setup(route, screen);
         let (mut ui, mut screens) =
-            AppSession::start_with_router(runtime, &router, HELP, COMMANDS, setup).unwrap();
-        let first = router.current_id();
+            AppSession::start_with_router(runtime, router, HELP, COMMANDS, setup).unwrap();
+        let first = screens.current_id();
         screens.focus.focus(DETAILS);
-        ui.open_visit(
+        ui.navigate(
             &mut screens,
-            &mut router,
-            Location(1),
+            ScreenNavigation::Visit(Location(1)),
             &Catalog,
             setup,
-            |_, settings| settings.configure(Selector(false)),
+            |_, _, settings| settings.configure(Selector(false)),
         )
         .unwrap();
-        let second = router.current_id();
-        router.current_mut().state = "saved".into();
+        let second = screens.current_id();
+        *screens.current_state_mut() = "saved".into();
         assert!(
             ui.navigate(
                 &mut screens,
-                &mut router,
                 ScreenNavigation::Back,
                 &Catalog,
                 setup,
-                |_, settings| settings.configure(Selector(false))
+                |_, _, settings| settings.configure(Selector(false))
             )
             .unwrap()
         );
@@ -205,14 +203,9 @@ mod startup {
             ScreenNavigation::Jump(second),
         ] {
             let error = ui
-                .navigate(
-                    &mut screens,
-                    &mut router,
-                    target,
-                    &Catalog,
-                    setup,
-                    |_, settings| settings.configure(Selector(true)),
-                )
+                .navigate(&mut screens, target, &Catalog, setup, |_, _, settings| {
+                    settings.configure(Selector(true))
+                })
                 .unwrap_err();
             assert!(
                 error.contains("reader")
@@ -220,55 +213,36 @@ mod startup {
                     && error.contains("expected bool"),
                 "{error}"
             );
-            assert_eq!(router.current_id(), first);
-            assert_eq!(router.history().count(), 2);
-            assert!(router.can_go_forward());
+            assert_eq!(screens.current_id(), first);
+            assert_eq!(screens.history().count(), 2);
+            assert!(screens.router().can_go_forward());
             assert_eq!(screens.screen.name(), "library");
             assert_eq!(screens.focus.context().pane, DETAILS);
         }
         assert!(
-            ui.open_visit(
+            ui.navigate(
                 &mut screens,
-                &mut router,
-                Location(0),
+                ScreenNavigation::Visit(Location(0)),
                 &Catalog,
                 setup,
-                |_, settings| settings.configure(Selector(true))
+                |_, _, settings| settings.configure(Selector(true))
             )
             .is_err()
         );
         assert!(
             ui.navigate(
                 &mut screens,
-                &mut router,
                 ScreenNavigation::Forward,
                 &Catalog,
                 setup,
-                |visit, settings| {
-                    assert_eq!(visit.state, "saved");
+                |_, state, settings| {
+                    assert_eq!(state, "saved");
                     settings.configure(Selector(false))
                 }
             )
             .unwrap()
         );
-        assert_eq!(router.current_id(), second);
-    }
-
-    #[test]
-    fn standalone_switch_cannot_bypass_history() {
-        let router = Router::new(Location(0), &Catalog).unwrap();
-        let config = configuration(true);
-        let mut state = ScreenSession::new(&router, &config, setup).unwrap();
-        assert!(
-            state
-                .switch_screen(
-                    config.screen("reader").unwrap(),
-                    || panic!("Routed session"),
-                    || Ok(()),
-                )
-                .is_err()
-        );
-        assert_eq!(state.screen.name(), "library");
+        assert_eq!(screens.current_id(), second);
     }
 
     #[test]
@@ -290,7 +264,7 @@ mod startup {
 
         let (ui, mut screens) = AppSession::start_with_router(
             runtime,
-            &router,
+            router,
             HELP,
             COMMANDS,
             |route, screen, has_path| {
@@ -303,7 +277,7 @@ mod startup {
         .unwrap();
         assert_eq!(ui.utilities.origin(), DETAILS);
         assert_eq!(screens.focus.context().pane, DETAILS);
-        assert!(router.can_go_back());
+        assert!(screens.router().can_go_back());
         for (direction, expected) in [
             (ScreenNavigation::Forward, PaneId("body")),
             (ScreenNavigation::Back, DETAILS),
@@ -311,19 +285,19 @@ mod startup {
             assert!(
                 screens
                     .navigate(
-                        &mut router,
                         direction,
                         &Catalog,
                         ui.runtime.configuration(),
                         &ui.host,
-                        setup
+                        setup,
+                        |_, _, _| Ok(())
                     )
                     .unwrap()
             );
             assert_eq!(screens.focus.context().pane, expected);
         }
-        assert_eq!(router.current_id(), id);
-        assert_eq!(router.current().state, "unsaved");
+        assert_eq!(screens.current_id(), id);
+        assert_eq!(screens.current().state, "unsaved");
     }
 
     #[test]
@@ -332,7 +306,7 @@ mod startup {
         let router = Router::new(Location(0), &Catalog).unwrap();
         let (ui, screens) = AppSession::start_with_router(
             runtime,
-            &router,
+            router,
             HELP,
             COMMANDS,
             |route, screen, has_path| {
@@ -356,7 +330,7 @@ mod startup {
             .unwrap()
             .layout_source()
             .clone();
-        let failed = AppSession::start_with_router(runtime, &router, HELP, COMMANDS, |_, _, _| {
+        let failed = AppSession::start_with_router(runtime, router, HELP, COMMANDS, |_, _, _| {
             Err("Conflicting shortcuts".into())
         });
         assert_eq!(
@@ -366,7 +340,8 @@ mod startup {
 
         definition.screens.truncate(1);
         let runtime = ConfigRuntime::load(definition, None, None, false).unwrap();
-        let missing = AppSession::start_with_router(runtime, &router, HELP, COMMANDS, |_, _, _| {
+        let router = Router::new(Location(1), &Catalog).unwrap();
+        let missing = AppSession::start_with_router(runtime, router, HELP, COMMANDS, |_, _, _| {
             panic!("Resolve the route before setup")
         });
         let error = missing.err().unwrap();
@@ -377,27 +352,34 @@ mod startup {
 
 #[test]
 fn refreshing_visits_checks_forward_history_before_changing_the_current_screen() {
-    let mut router = Router::new(Location(0), &Catalog).unwrap();
+    let router = Router::new(Location(0), &Catalog).unwrap();
     let config = configuration(true);
-    let mut session = ScreenSession::new(&router, &config, setup).unwrap();
+    let mut session = RoutedSession::new(router, &config, setup).unwrap();
     let host = PaneHost::default();
     session
-        .visit(&mut router, Location(1), &Catalog, &config, &host, setup)
+        .navigate(
+            ScreenNavigation::Visit(Location(1)),
+            &Catalog,
+            &config,
+            &host,
+            setup,
+            |_, _, _| Ok(()),
+        )
         .unwrap();
     session
         .navigate(
-            &mut router,
             ScreenNavigation::Back,
             &Catalog,
             &config,
             &host,
             setup,
+            |_, _, _| Ok(()),
         )
         .unwrap();
     session.focus.focus(PaneId("details"));
     let reduced = configuration(false);
     let error = session
-        .refresh_visits(&mut router, &reduced, setup, |_, screen| {
+        .refresh_visits(&reduced, setup, |_, screen| {
             if screen.name() == "reader" {
                 return Err(Error::new(
                     screen.layout_source(),
@@ -408,19 +390,19 @@ fn refreshing_visits_checks_forward_history_before_changing_the_current_screen()
         })
         .unwrap_err();
     assert!(error.contains("Cannot apply reader settings"));
-    assert_eq!(router.current().state, "draft 0");
+    assert_eq!(session.current().state, "draft 0");
     assert_eq!(session.focus.context().pane, PaneId("details"));
-    assert!(router.can_go_forward());
+    assert!(session.router().can_go_forward());
 
     session
-        .refresh_visits(&mut router, &reduced, setup, |_, screen| {
+        .refresh_visits(&reduced, setup, |_, screen| {
             let suffix = screen.name().to_owned();
             Ok(move |state: &mut String| state.push_str(&suffix))
         })
         .unwrap();
     assert_eq!(session.focus.context().pane, PaneId("body"));
     assert_eq!(
-        router
+        session
             .history()
             .map(|v| v.screen.state.as_str())
             .collect::<Vec<_>>(),
@@ -431,119 +413,116 @@ fn refreshing_visits_checks_forward_history_before_changing_the_current_screen()
 #[test]
 fn screen_visits_restore_focus_and_modes_without_reloading_widgets() {
     let config = configuration(true);
-    let mut router = Router::new(Location(0), &Catalog).unwrap();
-    let mut session = ScreenSession::new(&router, &config, setup).unwrap();
+    let router = Router::new(Location(0), &Catalog).unwrap();
+    let mut session = RoutedSession::new(router, &config, setup).unwrap();
     let host = PaneHost::default();
     session.focus.focus(PaneId("details"));
     session.focus.set_mode(Mode::Visual);
-    router.current_mut().state = "retained selection".into();
+    *session.current_state_mut() = "retained selection".into();
     session
         .navigate(
-            &mut router,
             ScreenNavigation::Goto(Location(1)),
             &Catalog,
             &config,
             &host,
             setup,
+            |_, _, _| Ok(()),
         )
         .unwrap();
     assert_eq!(session.focus.context().pane, PaneId("body"));
     session
         .navigate(
-            &mut router,
             ScreenNavigation::Back,
             &Catalog,
             &config,
             &host,
             setup,
+            |_, _, _| Ok(()),
         )
         .unwrap();
     assert_eq!(session.focus.context().pane, PaneId("details"));
     assert_eq!(session.focus.context().mode, Mode::Visual);
-    assert_eq!(router.current().state, "retained selection");
+    assert_eq!(session.current().state, "retained selection");
     session
         .navigate(
-            &mut router,
             ScreenNavigation::Forward,
             &Catalog,
             &config,
             &host,
             setup,
+            |_, _, _| Ok(()),
         )
         .unwrap();
     assert_eq!(session.screen.name(), "reader");
-    assert_eq!(router.history().count(), 2);
-    let root = router.history().next().unwrap().id;
+    assert_eq!(session.history().count(), 2);
+    let root = session.history().next().unwrap().id;
     session
         .navigate(
-            &mut router,
             ScreenNavigation::Jump(root),
             &Catalog,
             &config,
             &host,
             setup,
+            |_, _, _| Ok(()),
         )
         .unwrap();
     session
         .navigate(
-            &mut router,
             ScreenNavigation::Goto(Location(2)),
             &Catalog,
             &config,
             &host,
             setup,
+            |_, _, _| Ok(()),
         )
         .unwrap();
-    assert_eq!(session.saved_focus.len(), 1);
+    assert_eq!(session.history().count(), 2);
+    assert!(session.state_mut(root).is_some());
 }
 #[test]
 fn failed_navigation_and_failed_configuration_leave_the_active_ui_intact() {
     let config = configuration(true);
-    let mut router = Router::new(Location(0), &Catalog).unwrap();
-    let mut session = ScreenSession::new(&router, &config, setup).unwrap();
+    let router = Router::new(Location(0), &Catalog).unwrap();
+    let mut session = RoutedSession::new(router, &config, setup).unwrap();
     let host = PaneHost::default();
     session.focus.focus(PaneId("details"));
-    let id = router.current_id();
+    let id = session.current_id();
     assert!(
         session
             .navigate(
-                &mut router,
                 ScreenNavigation::Goto(Location(99)),
                 &Catalog,
                 &config,
                 &host,
-                setup
+                setup,
+                |_, _, _| Ok(())
             )
             .is_err()
     );
     assert!(
         session
             .navigate(
-                &mut router,
                 ScreenNavigation::Goto(Location(1)),
                 &Catalog,
                 &config,
                 &host,
-                |_, _| Err("Bad bindings".into())
+                |_, _| Err("Bad bindings".into()),
+                |_, _, _| Ok(())
             )
             .is_err()
     );
     assert!(
         session
-            .refresh(&router, &configuration(false), |_, _| Err(
-                "Bad bindings".into()
-            ))
+            .refresh(&configuration(false), |_, _| Err("Bad bindings".into()))
             .is_err()
     );
-    assert_eq!(router.current_id(), id);
-    assert_eq!(router.history().count(), 1);
+    assert_eq!(session.current_id(), id);
+    assert_eq!(session.history().count(), 1);
     assert_eq!(session.focus.context().pane, PaneId("details"));
     assert!(session.screen.pane(PaneId("details")).is_some());
-    session
-        .refresh(&router, &configuration(false), setup)
-        .unwrap();
+    session.refresh(&configuration(false), setup).unwrap();
     assert_eq!(session.focus.context().pane, PaneId("body"));
-    assert_eq!(router.current_id(), id);
+    assert_eq!(session.current_id(), id);
 }
 #[test]
 fn widget_edit_holds_the_visit_but_allows_local_focus_and_no_op_navigation() {
@@ -569,9 +548,9 @@ fn widget_edit_holds_the_visit_but_allows_local_focus_and_no_op_navigation() {
     let owner = router.current_id();
     router.visit(Location(2), &Catalog).unwrap();
     assert!(router.back());
-    let mut session = ScreenSession::new(&router, &config, setup).unwrap();
-    let navigate = |s: &mut ScreenSession, r: &mut Router<_, _>, to| {
-        s.navigate(r, to, &Catalog, &config, &host, setup)
+    let mut session = RoutedSession::new(router, &config, setup).unwrap();
+    let navigate = |s: &mut RoutedSession<Location, String>, to| {
+        s.navigate(to, &Catalog, &config, &host, setup, |_, _, _| Ok(()))
     };
     session
         .input
@@ -582,7 +561,7 @@ fn widget_edit_holds_the_visit_but_allows_local_focus_and_no_op_navigation() {
         ScreenNavigation::Goto(Location(1)),
         ScreenNavigation::Jump(owner),
     ] {
-        assert!(!navigate(&mut session, &mut router, to).unwrap());
+        assert!(!navigate(&mut session, to).unwrap());
     }
     for to in [
         ScreenNavigation::Back,
@@ -590,18 +569,21 @@ fn widget_edit_holds_the_visit_but_allows_local_focus_and_no_op_navigation() {
         ScreenNavigation::Jump(first),
         ScreenNavigation::Goto(Location(3)),
     ] {
-        assert!(
-            navigate(&mut session, &mut router, to)
-                .unwrap_err()
-                .contains("edit")
-        );
+        assert!(navigate(&mut session, to).unwrap_err().contains("edit"));
     }
     assert!(
         session
-            .visit(&mut router, Location(1), &Catalog, &config, &host, setup)
+            .navigate(
+                ScreenNavigation::Visit(Location(1)),
+                &Catalog,
+                &config,
+                &host,
+                setup,
+                |_, _, _| Ok(())
+            )
             .is_err()
     );
-    assert_eq!(router.current_id(), owner);
+    assert_eq!(session.current_id(), owner);
     assert_eq!(session.focus.context().pane, PaneId("details"));
     session
         .input
@@ -616,18 +598,25 @@ fn widget_edit_holds_the_visit_but_allows_local_focus_and_no_op_navigation() {
         ScreenNavigation::Jump(first),
         ScreenNavigation::Goto(Location(3)),
     ] {
-        assert!(navigate(&mut session, &mut router, to).unwrap());
+        assert!(navigate(&mut session, to).unwrap());
     }
     session
-        .visit(&mut router, Location(3), &Catalog, &config, &host, setup)
+        .navigate(
+            ScreenNavigation::Visit(Location(3)),
+            &Catalog,
+            &config,
+            &host,
+            setup,
+            |_, _, _| Ok(()),
+        )
         .unwrap();
 }
 
 #[test]
 fn navigation_requires_the_host_to_finish_its_floating_task() {
     let config = configuration(true);
-    let mut router = Router::new(Location(0), &Catalog).unwrap();
-    let mut session = ScreenSession::new(&router, &config, setup).unwrap();
+    let router = Router::new(Location(0), &Catalog).unwrap();
+    let mut session = RoutedSession::new(router, &config, setup).unwrap();
     let mut host = PaneHost::default();
     let panes = PaneCatalog::new(
         ["body", "details"]
@@ -660,102 +649,153 @@ fn navigation_requires_the_host_to_finish_its_floating_task() {
     assert!(
         session
             .navigate(
-                &mut router,
                 ScreenNavigation::Goto(Location(1)),
                 &Catalog,
                 &config,
                 &host,
-                setup
+                setup,
+                |_, _, _| Ok(())
             )
             .is_err()
     );
-    assert_eq!(router.current().route(), &Location(0));
-    assert_eq!(session.visit, Some(router.current_id()));
+    assert_eq!(session.current().route(), &Location(0));
+    assert_eq!(session.screen().name(), "library");
     assert!(host.navigate(&mut session.focus, Action::Escape));
 }
 
 #[test]
 fn explicit_repeat_visits_keep_navigation_guards_and_independent_state() {
     let config = configuration(true);
-    let mut router = Router::new(Location(1), &Catalog)
+    let router = Router::new(Location(1), &Catalog)
         .unwrap()
         .protect_history_with(|state| state == "pending");
-    let mut session = ScreenSession::new(&router, &config, setup).unwrap();
+    let mut session = RoutedSession::new(router, &config, setup).unwrap();
     let host = PaneHost::default();
-    let opening = router.current_id();
-    router.current_mut().state = "halfway".into();
+    let opening = session.current_id();
+    *session.current_state_mut() = "halfway".into();
     session.focus.focus(PaneId("details"));
     assert!(
         !session
             .navigate(
-                &mut router,
                 ScreenNavigation::Goto(Location(1)),
                 &Catalog,
                 &config,
                 &host,
                 setup,
+                |_, _, _| Ok(()),
             )
             .unwrap()
     );
     assert!(
         session
-            .visit(
-                &mut router,
-                Location(1),
+            .navigate(
+                ScreenNavigation::Visit(Location(1)),
                 &Catalog,
                 &config,
                 &host,
-                |_, _| Err("invalid setup".into())
+                |_, _| Err("invalid setup".into()),
+                |_, _, _| Ok(())
             )
             .is_err()
     );
     assert!(
         session
-            .visit(&mut router, Location(99), &Catalog, &config, &host, setup)
+            .navigate(
+                ScreenNavigation::Visit(Location(99)),
+                &Catalog,
+                &config,
+                &host,
+                setup,
+                |_, _, _| Ok(())
+            )
             .is_err()
     );
-    assert_eq!(router.current_id(), opening);
-    assert_eq!(router.history().count(), 1);
+    assert_eq!(session.current_id(), opening);
+    assert_eq!(session.history().count(), 1);
     session
-        .visit(&mut router, Location(1), &Catalog, &config, &host, setup)
+        .navigate(
+            ScreenNavigation::Visit(Location(1)),
+            &Catalog,
+            &config,
+            &host,
+            setup,
+            |_, _, _| Ok(()),
+        )
         .unwrap();
-    let next = router.current_id();
+    let next = session.current_id();
     assert_ne!(opening, next);
-    assert_eq!(router.current().state, "draft 1");
+    assert_eq!(session.current().state, "draft 1");
     assert_eq!(session.focus.context().pane, PaneId("body"));
-    router.current_mut().state = "pending".into();
+    *session.current_state_mut() = "pending".into();
     assert!(
         session
             .navigate(
-                &mut router,
                 ScreenNavigation::Back,
                 &Catalog,
                 &config,
                 &host,
-                setup
+                setup,
+                |_, _, _| Ok(())
             )
             .unwrap()
     );
-    assert_eq!(router.current_id(), opening);
+    assert_eq!(session.current_id(), opening);
     assert_eq!(session.focus.context().pane, PaneId("details"));
-    assert_eq!(router.current().state, "halfway");
+    assert_eq!(session.current().state, "halfway");
     assert!(
         session
-            .visit(&mut router, Location(1), &Catalog, &config, &host, setup)
+            .navigate(
+                ScreenNavigation::Visit(Location(1)),
+                &Catalog,
+                &config,
+                &host,
+                setup,
+                |_, _, _| Ok(())
+            )
             .is_err()
     );
     assert!(
         session
             .navigate(
-                &mut router,
                 ScreenNavigation::Forward,
                 &Catalog,
                 &config,
                 &host,
-                setup
+                setup,
+                |_, _, _| Ok(())
             )
             .unwrap()
     );
-    assert_eq!(router.current_id(), next);
-    assert_eq!(router.current().state, "pending");
+    assert_eq!(session.current_id(), next);
+    assert_eq!(session.current().state, "pending");
+}
+
+#[test]
+fn pruning_keeps_focus_and_updates_only_on_retained_visits() {
+    let config = configuration(true);
+    let router = Router::new(Location(0), &Catalog)
+        .unwrap()
+        .protect_history_with(|draft| draft == "protected")
+        .with_history_limit(std::num::NonZeroUsize::new(2).unwrap());
+    let mut session = RoutedSession::new(router, &config, setup).unwrap();
+    let host = PaneHost::default();
+    let navigate = |session: &mut RoutedSession<Location, String>, to| {
+        session
+            .navigate(to, &Catalog, &config, &host, setup, |_, _, _| Ok(()))
+            .unwrap()
+    };
+    let first = session.current_id();
+    session.focus.focus(PaneId("details"));
+    *session.current_state_mut() = "protected".into();
+    assert!(navigate(&mut session, ScreenNavigation::Goto(Location(1))));
+    let pruned = session.current_id();
+    assert!(navigate(&mut session, ScreenNavigation::Visit(Location(1))));
+    assert!(navigate(&mut session, ScreenNavigation::Visit(Location(1))));
+    assert!(session.state_mut(pruned).is_none());
+    assert!(!navigate(&mut session, ScreenNavigation::Jump(pruned)));
+    session.state_mut(first).unwrap().push_str(" update");
+    assert!(navigate(&mut session, ScreenNavigation::Jump(first)));
+    assert_eq!(session.focus.context().pane, PaneId("details"));
+    assert_eq!(session.current().state, "protected update");
+    assert_eq!(session.screen().name(), "library");
 }

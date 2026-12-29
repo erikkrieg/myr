@@ -44,7 +44,7 @@ mod session;
 mod settings;
 #[cfg(feature = "layout-config")]
 pub use runtime::ConfigRuntime;
-pub use screen_session::{ScreenNavigation, ScreenSession, ScreenSetup};
+pub use screen_session::{RoutedSession, ScreenNavigation, ScreenSession, ScreenSetup};
 #[cfg(feature = "layout-config")]
 pub use session::{ConfigSession, ConfigView, ConfiguredInput};
 

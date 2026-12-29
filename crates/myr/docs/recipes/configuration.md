@@ -385,7 +385,7 @@ gesture or external editor request before switching.
 Choose the first [destination](../concepts/navigation.md#give-destinations-stable-identities)
 in your app. For example, a document path on the command line can take
 precedence over `runtime.configuration().start_screen()`. Pass the runtime
-and a reference to your router to `AppSession::start_with_router`.
+and your router by value to `AppSession::start_with_router`.
 
 ```rust,ignore
 use myr::{layout::ConfigRuntime, screen::Router, terminal::AppSession};
@@ -393,7 +393,7 @@ use myr::{layout::ConfigRuntime, screen::Router, terminal::AppSession};
 let runtime = ConfigRuntime::watched(definition, config.path)?;
 let router = Router::new(first_route, &catalog)?;
 let (ui, screens) = AppSession::start_with_router(
-    runtime, &router, HELP, COMMANDS,
+    runtime, router, HELP, COMMANDS,
     |_, screen, has_path| screen_setup(screen, has_path),
 )?;
 ```
@@ -403,15 +403,16 @@ argument if the route determines the actions or preferred pane. Myr uses
 the current visit, keeps Back and Forward history intact, and sends Help
 and Commands back to the pane that received focus.
 
-Keep `ui`, `screens` and `router` in your app. Use the same setup function
+Keep `ui` and `screens` in your app. The `RoutedSession` owns the router.
+Read the current visit through `screens.current()` and use the same setup function
 when following a link or moving through history. This fragment assumes each
 visit's state implements [`PaneWidgets`](input-routing.md#route-a-configured-screen).
 
 ```rust,ignore
 let moved = self.ui.navigate(
-    &mut self.screens, &mut self.router, navigation, &self.catalog,
+    &mut self.screens, navigation, &self.catalog,
     |_, screen, has_path| screen_setup(screen, has_path),
-    |visit, settings| settings.configure(&mut visit.state),
+    |_, state, settings| settings.configure(state),
 )?;
 ```
 
@@ -421,7 +422,7 @@ destination and those shared widgets inside the last closure. Return
 `settings.configure(selector)` as the final step. Wait until `moved` is
 true before releasing resources or requesting new data. A failed load,
 setup or settings check leaves focus and both directions of history intact.
-Use `ui.open_visit` with a route to create a new visit even to the same
+Use `ScreenNavigation::Visit(route)` for a fresh visit even to the same
 destination, for example to follow a link back to the top of a document.
 
 ### Reload a configured application
@@ -455,7 +456,7 @@ each pane during validation and application.
 
 Check domain constraints first. Make `reload_screen` the last fallible step
 before applying prepared changes to your model. With a router, use
-`screens.refresh_visits(&mut router, candidate, setup, prepare)?` instead.
+`screens.refresh_visits(candidate, setup, prepare)?` instead.
 For each retained visit, `prepare` takes its state and resolved screen and
 returns an infallible closure to update that same state. A rejection leaves
 the old configuration active. After success Myr ends any captured pointer
@@ -515,18 +516,18 @@ reads, parses, and resolves candidates; the host consumes `take_update` on its e
 optional user file has existed once. Later deletion is an error, not an instruction
 to reset the app. Recreating the file resumes reload.
 
-With `ScreenSession`, prepare **every retained visit** before changing the active
+With `RoutedSession`, prepare **every retained visit** before changing the active
 screen. Include forward history, omitted panes and shared widgets.
 
-1. Walk `router.history()`. Find each visit's screen in the candidate and call
+1. Walk `screens.history()`. Find each visit's screen in the candidate and call
    `screen.prepare_widget(id, &widget)?` for each concrete widget. This validates
    the instance and returns a typed settings reference borrowed from the candidate.
    Stage any fallible model or projection changes in the host.
-2. Call `screens.refresh(&router, &candidate, setup)?` once. It installs focus,
+2. Call `screens.refresh(&candidate, setup)?` once. It installs focus,
    actions and key bindings on success. On any preparation or refresh error, drop
    the candidate. Pending keys, filters and the current palette stay intact.
 3. Without navigating, pair the prepared values with the same visits in
-   `router.screens_mut()`. Call `widget.configure(settings)` with the `Widget`
+   `screens.states_mut()`. Call `widget.configure(settings)` with the `Widget`
    trait in scope, apply shared settings and call `config.publish(candidate)`.
 
 For a type-erased `WidgetRef`, use `pane.widget.validate(&view)` during preparation.

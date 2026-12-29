@@ -138,32 +138,29 @@ The [starter](../getting-started.md) opens `home` directly and sends keys to
 its form. To see a profile change affect input, use a
 [configured dispatcher](../recipes/input-routing.md#configure-navigation).
 
-For an app with resolved layouts, `layout::ScreenSession` coordinates the active
-layout, focus, actions and keymap with your `Router`. Supply a `ScreenSetup`
-callback that builds the actions and bindings for a route; optionally use
-`.focus(pane_id)` to choose its initial pane.
+For a configured app, move your router into
+[`AppSession::start_with_router`](../recipes/configuration.md#start-with-a-router).
+Keep the resulting `RoutedSession<Route, State>` in the app. Its `screen()` and
+`current()` describe the same visit. The session holds the history cursor, so
+a change of route also prepares the layout, actions, focus and widget settings.
 
-| Call | Effect |
+| Task | Use |
 | --- | --- |
-| [`AppSession::start_with_router`](../recipes/configuration.md#start-with-a-router) | Create the shared app session and initialize the current visit's UI together |
-| `ScreenSession::new` | Prepare UI state for the router's current visit |
-| `AppSession::navigate` | Check the destination's widgets and UI before following a route, going Back or Forward, or jumping to a visit |
-| `AppSession::open_visit` | Run the same checks for a fresh visit, even to the current route |
-| `ScreenSession::navigate` and `visit` | Manage focus, bindings and history when the app handles widget setup itself |
-| `ScreenSession::refresh_visits` | Stage updates for every retained visit before applying any of them |
+| Open a document unless it is already current | `ScreenNavigation::Goto(route)` |
+| Open a new copy at a heading in the same document | `ScreenNavigation::Visit(route)` |
+| Restore a visit | `Back`, `Forward` or `Jump(id)` |
+| Update a cursor or draft | `screens.current_state_mut()` |
+| Deliver a result by visit ID | `screens.state_mut(id)` returns `None` after eviction |
+| Inspect the path or Back availability | `screens.router().ancestry(catalog)` or `screens.router().can_go_back()` |
 
-A failed setup or catalog load leaves the current route and UI intact.
-Close floating tasks, finish or cancel captured pointer input and complete
-any pending widget edit before navigating. See the [routed startup and
-navigation example](../recipes/configuration.md#start-with-a-router).
+Pass the navigation choice to `AppSession::navigate`. Close floating tasks,
+finish or cancel captured pointer input and complete any pending widget edit
+first. A failed setup or catalog load leaves the route and UI intact.
+Each saved focus belongs to its own visit. Discarding that visit drops both.
 
-The session's public `screen`, `focus`, `input` and `actions` fields work with
-`ConfigView` and configured input composition. Your app still owns the router,
-widgets, loading, typed widget settings and save/discard policy. It can continue
-using the lower-level APIs when it needs a different activation flow.
-
-Focus is saved by visit ID. Replacing a forward history branch drops its saved
-focus alongside those visits; this adds no retention or eviction policy.
+A host that manages its own widget settings can use `RoutedSession::new` and
+`RoutedSession::navigate` with an explicit binding callback. A standalone
+`Router` remains available for hosts that manage the entire screen themselves.
 
 ## Keep drafts safe in history
 

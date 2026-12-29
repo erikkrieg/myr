@@ -4,11 +4,10 @@ use crate::{
     focus::{Focus, PaneId},
     interaction::InputDispatcher,
     keys::{DefaultBindings, Keymap, KeymapOptions},
-    navigation::HistoryEntryId,
+    navigation::{HistoryEntry, HistoryEntryId},
     pane::PaneHost,
     screen::{Route, Router, Screen, ScreenCatalog},
 };
-use std::collections::{BTreeMap, BTreeSet};
 
 /// App-supplied actions, bindings and preferred initial pane for a configured screen.
 pub struct ScreenSetup {
@@ -57,35 +56,44 @@ impl ScreenSetup {
     }
 }
 
-/// A route or history destination for `ScreenSession::navigate`. Selecting the
-/// current destination or a missing history entry returns `Ok(false)`.
+/// Select a new or retained visit. A missing or already current destination is a no-op.
 pub enum ScreenNavigation<R> {
-    /// Open a new visit unless this route is already current. Use `ScreenSession::visit`
-    /// to open the same route again.
+    /// Open a fresh visit only if the route differs.
     Goto(R),
-    /// Restore the previous visit in history, including its saved focus.
+    /// Always load a fresh visit, for example to return to the same heading.
+    Visit(R),
+    /// Restore the previous visit and its focus.
     Back,
-    /// Restore the next retained visit after navigating back.
+    /// Restore the next visit after going back.
     Forward,
-    /// Restore a specific visit by its history entry ID, even if several visits share a route.
+    /// Restore a specific visit even if several share a route.
     Jump(HistoryEntryId),
 }
 
-/// Configuration, focus and bindings for one screen or an app-owned router.
-/// Use [`Self::standalone`] without history or [`Self::new`] for routed visits.
-/// Widgets and data stay in the app. Focus is saved per visit.
-pub struct ScreenSession {
-    /// The current visit's resolved layout and pane settings.
-    pub screen: ResolvedScreen,
-    /// Pane focus and input mode saved when leaving this visit.
+/// Active layout, focus, input and actions. Standalone screens carry no history.
+/// Use [`RoutedSession`] when moving between visits.
+pub struct ScreenSession<V = ()> {
+    pub(crate) screen: ResolvedScreen,
+    /// Pane focus and input mode, saved when leaving a visit.
     pub focus: Focus,
-    /// The session's input dispatcher, with bindings for the current screen.
+    /// The session's input dispatcher with the current screen's bindings.
     pub input: InputDispatcher,
-    /// Actions supplied by the host for the current visit.
+    /// Actions supplied by the host for the current screen.
     pub actions: ActionCatalog,
-    visit: Option<HistoryEntryId>,
-    saved_focus: BTreeMap<HistoryEntryId, Focus>,
+    pub(crate) visits: V,
 }
+
+/// A screen session that owns navigation. The route and history cursor can
+/// only change together with the layout. Application state stays editable.
+///
+/// ```compile_fail
+/// use myr::{layout::RoutedSession, screen::Route};
+/// fn bypass<R: Route, S>(screens: &mut RoutedSession<R, S>) {
+///     screens.router().back();
+/// }
+/// ```
+pub type RoutedSession<R, S> = ScreenSession<Router<R, S, Option<Focus>>>;
+
 struct Prepared {
     screen: ResolvedScreen,
     focus: Focus,
@@ -130,198 +138,9 @@ impl Prepared {
     }
 }
 impl ScreenSession {
-    /// Initialize a screen without a router. Fails if there is no focusable pane.
+    /// Initialize a screen without history. Fails if there is no focusable pane.
     pub fn standalone(screen: &ResolvedScreen, setup: ScreenSetup) -> Result<Self, String> {
-        Ok(Self::start(
-            Prepared::for_screen(screen, None, setup)?,
-            None,
-        ))
-    }
-
-    /// Prepare the router's current visit without changing history. `setup` receives
-    /// the current route and its resolved screen to supply actions, bindings, and focus.
-    /// Returns an error if the screen is missing, setup fails, or focus cannot be initialized.
-    pub fn new<R: Route, S>(
-        router: &Router<R, S>,
-        config: &Configuration,
-        setup: impl FnOnce(&R, &ResolvedScreen) -> Result<ScreenSetup, String>,
-    ) -> Result<Self, String> {
-        let prepared = Prepared::new(router.current().route(), config, None, setup)?;
-        Ok(Self::start(prepared, Some(router.current_id())))
-    }
-
-    fn start(prepared: Prepared, visit: Option<HistoryEntryId>) -> Self {
-        Self {
-            screen: prepared.screen,
-            focus: prepared.focus,
-            input: InputDispatcher::new(prepared.setup.keymap),
-            actions: prepared.setup.actions,
-            visit,
-            saved_focus: BTreeMap::new(),
-        }
-    }
-    fn check_navigation(&self, host: &PaneHost<()>) -> Result<(), String> {
-        if host.floating().is_some() {
-            return Err("Close the floating pane before navigating".into());
-        }
-        if self.input.captured_pointer().is_some() {
-            return Err("Finish or cancel the pointer gesture before navigating".into());
-        }
-        if self.input.editor_owner().is_some() {
-            return Err("Finish the widget edit before navigating".into());
-        }
-        Ok(())
-    }
-
-    /// Open a fresh visit even if the destination equals the current route.
-    ///
-    /// Use this when the current visit has moved away from its initial state,
-    /// for example after scrolling away from a linked heading. The host decides
-    /// when the move is meaningful. The same preparation and retention guards
-    /// apply as in [`navigate`](Self::navigate).
-    pub fn visit<R: Route, S>(
-        &mut self,
-        router: &mut Router<R, S>,
-        route: R,
-        catalog: &impl ScreenCatalog<Route = R, State = S>,
-        config: &Configuration,
-        host: &PaneHost<()>,
-        setup: impl FnOnce(&R, &ResolvedScreen) -> Result<ScreenSetup, String>,
-    ) -> Result<(), String> {
-        self.visit_with(router, route, catalog, (config, host), setup, |_, _| Ok(()))
-    }
-
-    pub(crate) fn visit_with<R: Route, S>(
-        &mut self,
-        router: &mut Router<R, S>,
-        route: R,
-        catalog: &impl ScreenCatalog<Route = R, State = S>,
-        (config, host): (&Configuration, &PaneHost<()>),
-        setup: impl FnOnce(&R, &ResolvedScreen) -> Result<ScreenSetup, String>,
-        bind: impl FnOnce(&mut Screen<R, S>, &ResolvedScreen) -> Result<(), String>,
-    ) -> Result<(), String> {
-        self.check_navigation(host)?;
-        let prepared = Prepared::new(&route, config, None, setup)?;
-        router.visit_with(route, catalog, |visit| bind(visit, &prepared.screen))?;
-        self.activate(router, prepared);
-        Ok(())
-    }
-
-    /// Prepare layout, focus and bindings before changing history. A failed setup
-    /// or catalog load leaves the current visit and UI state intact. The host must
-    /// close a floating task and finish captured pointer input first. While a
-    /// widget owns an editor request, the visit stays active so its pane gets
-    /// the result even if another visit reuses the pane ID.
-    pub fn navigate<R: Route, S>(
-        &mut self,
-        router: &mut Router<R, S>,
-        navigation: ScreenNavigation<R>,
-        catalog: &impl ScreenCatalog<Route = R, State = S>,
-        config: &Configuration,
-        host: &PaneHost<()>,
-        setup: impl FnOnce(&R, &ResolvedScreen) -> Result<ScreenSetup, String>,
-    ) -> Result<bool, String> {
-        self.navigate_with(
-            router,
-            navigation,
-            catalog,
-            (config, host),
-            setup,
-            |_, _| Ok(()),
-        )
-    }
-
-    pub(crate) fn navigate_with<R: Route, S>(
-        &mut self,
-        router: &mut Router<R, S>,
-        navigation: ScreenNavigation<R>,
-        catalog: &impl ScreenCatalog<Route = R, State = S>,
-        (config, host): (&Configuration, &PaneHost<()>),
-        setup: impl FnOnce(&R, &ResolvedScreen) -> Result<ScreenSetup, String>,
-        bind: impl FnOnce(&mut Screen<R, S>, &ResolvedScreen) -> Result<(), String>,
-    ) -> Result<bool, String> {
-        let destination = match navigation {
-            ScreenNavigation::Goto(route) if &route == router.current().route() => {
-                return Ok(false);
-            }
-            ScreenNavigation::Goto(route) => {
-                return self
-                    .visit_with(router, route, catalog, (config, host), setup, bind)
-                    .map(|()| true);
-            }
-            ScreenNavigation::Back => router
-                .history()
-                .take_while(|e| !e.is_current)
-                .last()
-                .map(|e| (e.id, e.screen.route())),
-            ScreenNavigation::Forward => router
-                .history()
-                .skip_while(|e| !e.is_current)
-                .nth(1)
-                .map(|e| (e.id, e.screen.route())),
-            ScreenNavigation::Jump(id) => router
-                .history()
-                .find(|e| e.id == id && !e.is_current)
-                .map(|e| (e.id, e.screen.route())),
-        };
-        let Some((id, route)) = destination else {
-            return Ok(false);
-        };
-        self.check_navigation(host)?;
-        let prepared = Prepared::new(route, config, self.saved_focus.get(&id), setup)?;
-        let visit = router.screen_mut(id).expect("Destination is retained");
-        bind(visit, &prepared.screen)?;
-        let moved = router.jump(id);
-        if moved {
-            self.activate(router, prepared);
-        }
-        Ok(moved)
-    }
-    /// Reconcile the current visit with a validated configuration, without navigating.
-    /// Publish the candidate only after this succeeds. App widget settings remain
-    /// applied through the app's existing typed widget bindings.
-    pub fn refresh<R: Route, S>(
-        &mut self,
-        router: &Router<R, S>,
-        config: &Configuration,
-        setup: impl FnOnce(&R, &ResolvedScreen) -> Result<ScreenSetup, String>,
-    ) -> Result<(), String> {
-        let focus = if self.visit == Some(router.current_id()) {
-            Some(&self.focus)
-        } else {
-            self.saved_focus.get(&router.current_id())
-        };
-        let prepared = Prepared::new(router.current().route(), config, focus, setup)?;
-        self.activate(router, prepared);
-        Ok(())
-    }
-
-    /// Prepare settings for every retained visit, including forward history,
-    /// before changing any of them. Return an infallible update per visit.
-    /// A missing screen, rejected setting or failed setup leaves the session
-    /// and all visits intact. Publish only after this succeeds.
-    pub fn refresh_visits<R: Route, S, F: FnOnce(&mut S)>(
-        &mut self,
-        router: &mut Router<R, S>,
-        config: &Configuration,
-        setup: impl FnOnce(&R, &ResolvedScreen) -> Result<ScreenSetup, String>,
-        mut prepare: impl FnMut(&S, &ResolvedScreen) -> Result<F, super::Error>,
-    ) -> Result<(), String> {
-        let updates = router
-            .history()
-            .map(|visit| {
-                let name = visit.screen.route().screen_id().0;
-                let screen = config
-                    .screen(name)
-                    .ok_or_else(|| format!("Missing configured screen: {name}"))?;
-                prepare(&visit.screen.state, screen).map_err(|error| error.to_string())
-            })
-            .collect::<Result<Vec<_>, String>>()?;
-        self.refresh(router, config, setup)?;
-        for (visit, update) in router.screens_mut().zip(updates) {
-            update(&mut visit.state);
-        }
-        Ok(())
+        Ok(Self::start(Prepared::for_screen(screen, None, setup)?, ()))
     }
 
     #[cfg(feature = "layout-config")]
@@ -331,9 +150,6 @@ impl ScreenSession {
         setup: impl FnOnce() -> Result<ScreenSetup, String>,
         configure: impl FnOnce() -> Result<(), super::Error>,
     ) -> Result<(), String> {
-        if self.visit.is_some() {
-            return Err("Use the router to change screens in a routed session".into());
-        }
         if self.input.captured_pointer().is_some() || self.input.editor_owner().is_some() {
             return Err(
                 "Finish the pointer gesture or editor request before switching screens".into(),
@@ -344,7 +160,23 @@ impl ScreenSession {
         self.install(prepared);
         Ok(())
     }
+}
 
+impl<V> ScreenSession<V> {
+    /// The current visit's resolved layout and pane settings.
+    pub fn screen(&self) -> &ResolvedScreen {
+        &self.screen
+    }
+
+    fn start(prepared: Prepared, visits: V) -> Self {
+        Self {
+            screen: prepared.screen,
+            focus: prepared.focus,
+            input: InputDispatcher::new(prepared.setup.keymap),
+            actions: prepared.setup.actions,
+            visits,
+        }
+    }
     #[cfg(feature = "layout-config")]
     pub(crate) fn refresh_screen(
         &mut self,
@@ -362,22 +194,161 @@ impl ScreenSession {
         Ok(())
     }
 
-    fn activate<R: Route, S>(&mut self, router: &Router<R, S>, prepared: Prepared) {
-        if let Some(previous) = self.visit
-            && previous != router.current_id()
-        {
-            self.saved_focus.insert(previous, self.focus.clone());
-        }
-        let retained: BTreeSet<_> = router.history().map(|e| e.id).collect();
-        self.saved_focus.retain(|id, _| retained.contains(id));
-        self.visit = Some(router.current_id());
-        self.install(prepared);
-    }
-    fn install(&mut self, prepared: Prepared) {
+    fn install(&mut self, prepared: Prepared) -> Focus {
         self.screen = prepared.screen;
-        self.focus = prepared.focus;
         self.actions = prepared.setup.actions;
         self.input.set_keymap(prepared.setup.keymap);
+        std::mem::replace(&mut self.focus, prepared.focus)
+    }
+}
+
+impl<R: Route, S> RoutedSession<R, S> {
+    /// Take ownership of a router, keeping the active visit, IDs, drafts and both
+    /// directions of history. Prepare the initial layout and key bindings.
+    pub fn new(
+        router: Router<R, S>,
+        config: &Configuration,
+        setup: impl FnOnce(&R, &ResolvedScreen) -> Result<ScreenSetup, String>,
+    ) -> Result<Self, String> {
+        let prepared = Prepared::new(router.current().route(), config, None, setup)?;
+        Ok(Self::start(prepared, router.with_saved()))
+    }
+
+    /// Access titles, ancestry and navigation queries without moving the cursor.
+    pub fn router(&self) -> &Router<R, S, Option<Focus>> {
+        &self.visits
+    }
+
+    /// Borrow the active route and its state.
+    pub fn current(&self) -> &Screen<R, S> {
+        self.visits.current()
+    }
+
+    /// Stable identity for asynchronous work initiated by this visit.
+    pub fn current_id(&self) -> HistoryEntryId {
+        self.visits.current_id()
+    }
+
+    /// Update the active state without replacing the route.
+    pub fn current_state_mut(&mut self) -> &mut S {
+        &mut self.visits.current_mut().state
+    }
+
+    /// Update a retained visit, or ignore a result whose visit has expired.
+    pub fn state_mut(&mut self, id: HistoryEntryId) -> Option<&mut S> {
+        self.visits.screen_mut(id).map(|visit| &mut visit.state)
+    }
+
+    /// Update the views of shared data across history, including forward visits.
+    pub fn states_mut(&mut self) -> impl Iterator<Item = (&R, &mut S)> {
+        self.visits.screens_mut().map(Screen::parts)
+    }
+
+    /// Read every retained visit in history order.
+    pub fn history(&self) -> impl DoubleEndedIterator<Item = HistoryEntry<'_, Screen<R, S>>> {
+        self.visits.history()
+    }
+
+    fn check_navigation(input: &InputDispatcher, host: &PaneHost<()>) -> Result<(), String> {
+        if host.floating().is_some() {
+            return Err("Close the floating pane before navigating".into());
+        }
+        if input.captured_pointer().is_some() {
+            return Err("Finish or cancel the pointer gesture before navigating".into());
+        }
+        if input.editor_owner().is_some() {
+            return Err("Finish the widget edit before navigating".into());
+        }
+        Ok(())
+    }
+
+    /// Navigate with a custom host that manages widget settings itself.
+    /// Configured terminal applications should use `AppSession::navigate`.
+    /// Validate the destination before mutating any widget in `bind`.
+    pub fn navigate(
+        &mut self,
+        navigation: ScreenNavigation<R>,
+        catalog: &impl ScreenCatalog<Route = R, State = S>,
+        config: &Configuration,
+        host: &PaneHost<()>,
+        setup: impl FnOnce(&R, &ResolvedScreen) -> Result<ScreenSetup, String>,
+        bind: impl FnOnce(&R, &mut S, &ResolvedScreen) -> Result<(), String>,
+    ) -> Result<bool, String> {
+        use ScreenNavigation::*;
+        let previous = self.current_id();
+        let destination = match navigation {
+            Goto(route) if &route == self.current().route() => return Ok(false),
+            Goto(route) | Visit(route) => {
+                Self::check_navigation(&self.input, host)?;
+                let prepared = Prepared::new(&route, config, None, setup)?;
+                self.visits.visit_with(route, catalog, |visit| {
+                    let (route, state) = visit.parts();
+                    bind(route, state, &prepared.screen)
+                })?;
+                self.activate(previous, prepared);
+                return Ok(true);
+            }
+            Back => self.visits.adjacent(false),
+            Forward => self.visits.adjacent(true),
+            Jump(id) => Some(id),
+        };
+        let Some(id) = destination.filter(|&id| id != previous) else {
+            return Ok(false);
+        };
+        let Some((visit, saved)) = self.visits.retained(id) else {
+            return Ok(false);
+        };
+        Self::check_navigation(&self.input, host)?;
+        let (route, state) = visit.parts();
+        let prepared = Prepared::new(route, config, saved.as_ref(), setup)?;
+        bind(route, state, &prepared.screen)?;
+        *saved = None;
+        self.visits.jump(id);
+        self.activate(previous, prepared);
+        Ok(true)
+    }
+
+    fn activate(&mut self, previous: HistoryEntryId, prepared: Prepared) {
+        let previous_focus = self.install(prepared);
+        if let Some((_, saved)) = self.visits.retained(previous) {
+            *saved = Some(previous_focus);
+        }
+    }
+
+    /// Reconcile the active visit with new settings without navigating.
+    pub fn refresh(
+        &mut self,
+        config: &Configuration,
+        setup: impl FnOnce(&R, &ResolvedScreen) -> Result<ScreenSetup, String>,
+    ) -> Result<(), String> {
+        let prepared = Prepared::new(self.current().route(), config, Some(&self.focus), setup)?;
+        self.install(prepared);
+        Ok(())
+    }
+
+    /// Validate all retained visits before applying any changes. A failed
+    /// setting or setup preserves the screen, input and both history branches.
+    pub fn refresh_visits<F: FnOnce(&mut S)>(
+        &mut self,
+        config: &Configuration,
+        setup: impl FnOnce(&R, &ResolvedScreen) -> Result<ScreenSetup, String>,
+        mut prepare: impl FnMut(&S, &ResolvedScreen) -> Result<F, super::Error>,
+    ) -> Result<(), String> {
+        let updates = self
+            .history()
+            .map(|visit| {
+                let name = visit.screen.route().screen_id().0;
+                let screen = config
+                    .screen(name)
+                    .ok_or_else(|| format!("Missing configured screen: {name}"))?;
+                prepare(&visit.screen.state, screen).map_err(|error| error.to_string())
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        self.refresh(config, setup)?;
+        for ((_, state), update) in self.states_mut().zip(updates) {
+            update(state);
+        }
+        Ok(())
     }
 }
 

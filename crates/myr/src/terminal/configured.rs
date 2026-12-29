@@ -8,7 +8,7 @@ use crate::{
     keys::Action,
     layout::{
         ConfigRuntime, ConfigSession, ConfigView, PaneControls, PaneResult, PaneWidgets,
-        ResolvedScreen, ScreenSession, controls::route_event,
+        ResolvedScreen, RoutedSession, ScreenSession, controls::route_event,
     },
     pane::{PaneFrame, PaneHost, PaneRender},
     render::{Frame, Line, Size},
@@ -137,9 +137,9 @@ impl AppSession {
 
     /// Borrow the active screen and its widgets without changing history.
     /// `scope` labels the screen's actions in Help.
-    pub fn screen_controls<'a, W: PaneWidgets>(
+    pub fn screen_controls<'a, W: PaneWidgets, V>(
         &'a mut self,
-        screens: &'a mut ScreenSession,
+        screens: &'a mut ScreenSession<V>,
         scope: &'a str,
         widgets: W,
     ) -> PaneControls<'a, W> {
@@ -153,14 +153,23 @@ impl AppSession {
         )
     }
 
-    /// Alias for [`Self::screen_controls`]. Borrows controls without navigating.
-    pub fn visit<'a, W: PaneWidgets>(
+    /// Borrow the current visit together with the screen controls. The
+    /// selector can also borrow shared widgets from other app fields.
+    pub fn visit_controls<'a, R: crate::screen::Route, S, W: PaneWidgets>(
         &'a mut self,
-        screens: &'a mut ScreenSession,
+        screens: &'a mut RoutedSession<R, S>,
         scope: &'a str,
-        widgets: W,
+        select: impl FnOnce(&'a R, &'a mut S) -> W,
     ) -> PaneControls<'a, W> {
-        self.screen_controls(screens, scope, widgets)
+        let (route, state) = screens.visits.current_mut().parts();
+        self.controls(
+            &screens.screen,
+            &mut screens.focus,
+            &mut screens.input,
+            &screens.actions,
+            scope,
+            select(route, state),
+        )
     }
 }
 

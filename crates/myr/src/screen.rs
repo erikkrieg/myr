@@ -83,6 +83,10 @@ pub struct Screen<R, State> {
     pub state: State,
 }
 impl<R, State> Screen<R, State> {
+    pub(crate) fn parts(&mut self) -> (&R, &mut State) {
+        (&self.route, &mut self.state)
+    }
+
     /// Borrows the destination and parameters used to load this visit.
     pub fn route(&self) -> &R {
         &self.route
@@ -90,8 +94,8 @@ impl<R, State> Screen<R, State> {
 }
 
 /// Screens are loaded before history changes. Floating panes remain in the host's view state.
-pub struct Router<R, State> {
-    history: History<Screen<R, State>>,
+pub struct Router<R, State, Saved = ()> {
+    history: History<(Screen<R, State>, Saved)>,
     protected: fn(&State) -> bool,
     history_limit: Option<NonZeroUsize>,
 }
@@ -112,11 +116,32 @@ impl<R: Route, State> Router<R, State> {
             }
         }
         Ok(Self {
-            history: History::new(Self::load(route, catalog)?),
+            history: History::new((Self::load(route, catalog)?, ())),
             protected: |_| false,
             history_limit: None,
         })
     }
+    pub(crate) fn with_saved<T: Default>(self) -> Router<R, State, T> {
+        Router {
+            history: self.history.map(|(screen, ())| (screen, T::default())),
+            protected: self.protected,
+            history_limit: self.history_limit,
+        }
+    }
+}
+
+impl<R: Route, State, Saved: Default> Router<R, State, Saved> {
+    pub(crate) fn retained(
+        &mut self,
+        id: HistoryEntryId,
+    ) -> Option<&mut (Screen<R, State>, Saved)> {
+        self.history.get_mut(id)
+    }
+
+    pub(crate) fn adjacent(&self, forward: bool) -> Option<HistoryEntryId> {
+        self.history.adjacent(forward)
+    }
+
     fn load(
         route: R,
         catalog: &impl ScreenCatalog<Route = R, State = State>,
@@ -147,7 +172,7 @@ impl<R: Route, State> Router<R, State> {
         if self
             .history
             .forward_entries()
-            .any(|s| (self.protected)(&s.state))
+            .any(|(s, _)| (self.protected)(&s.state))
         {
             Err(
                 "Navigation would discard an unsaved screen. Revisit it to save or discard first."
@@ -165,19 +190,19 @@ impl<R: Route, State> Router<R, State> {
     /// Borrows a visit by ID without making it current. Returns `None` if the visit
     /// has been discarded or pruned.
     pub fn screen_mut(&mut self, id: HistoryEntryId) -> Option<&mut Screen<R, State>> {
-        self.history.get_mut(id)
+        self.history.get_mut(id).map(|(screen, _)| screen)
     }
     /// Borrows the active visit, including its route and retained state.
     pub fn current(&self) -> &Screen<R, State> {
-        self.history.current()
+        &self.history.current().0
     }
     /// Borrows the active visit so the application can update its state in place.
     pub fn current_mut(&mut self) -> &mut Screen<R, State> {
-        self.history.current_mut()
+        &mut self.history.current_mut().0
     }
     /// Yields every retained visit for updates, oldest first, including forward visits.
     pub fn screens_mut(&mut self) -> impl Iterator<Item = &mut Screen<R, State>> {
-        self.history.screens_mut()
+        self.history.screens_mut().map(|(screen, _)| screen)
     }
     /// Asks the catalog to compute the title from the current route and state on each call.
     pub fn title(&self, catalog: &impl ScreenCatalog<Route = R, State = State>) -> String {
@@ -215,10 +240,10 @@ impl<R: Route, State> Router<R, State> {
         self.check_retention()?;
         let mut screen = Self::load(route, catalog)?;
         prepare(&mut screen)?;
-        self.history.visit(screen);
+        self.history.visit((screen, Saved::default()));
         if let Some(limit) = self.history_limit {
             self.history
-                .retain_recent(limit, |screen| (self.protected)(&screen.state));
+                .retain_recent(limit, |(screen, _)| (self.protected)(&screen.state));
         }
         Ok(())
     }
@@ -273,7 +298,11 @@ impl<R: Route, State> Router<R, State> {
     }
     /// Yields retained visits from oldest to newest, including the current and forward visits.
     pub fn history(&self) -> impl DoubleEndedIterator<Item = HistoryEntry<'_, Screen<R, State>>> {
-        self.history.entries()
+        self.history.entries().map(|entry| HistoryEntry {
+            id: entry.id,
+            is_current: entry.is_current,
+            screen: &entry.screen.0,
+        })
     }
     /// Restores a visit by ID without reloading or discarding forward history.
     /// Returns `false` if the visit is already current or no longer retained.

@@ -112,13 +112,13 @@ impl AppSession {
         Ok(())
     }
 
-    /// Rebuild the active screen without a router. Check focus, key bindings
+    /// Rebuild a screen whose widgets are shared across visits. Check focus, key bindings
     /// and widget settings before changing the live screen. The second setup
     /// argument indicates whether a configuration path is available.
-    /// For routed apps use [`ScreenSession::refresh_visits`] instead.
-    pub fn reload_screen(
+    /// For per-visit widgets use [`crate::layout::RoutedSession::refresh_visits`] instead.
+    pub fn reload_screen<V>(
         &mut self,
-        state: &mut ScreenSession,
+        state: &mut ScreenSession<V>,
         candidate: &Configuration,
         setup: impl FnOnce(&ResolvedScreen, bool) -> Result<ScreenSetup, String>,
         widgets: impl PaneWidgets,
@@ -181,7 +181,7 @@ pub trait Reloadable: ConfiguredApplication {
 
     /// Check application constraints before committing changes. On failure
     /// leave active settings and retained views untouched. Use
-    /// [`AppSession::reload_screen`] or [`ScreenSession::refresh_visits`]
+    /// [`AppSession::reload_screen`] or [`crate::layout::RoutedSession::refresh_visits`]
     /// as the last fallible step. Do not publish the candidate yourself.
     fn reconfigure(&mut self, candidate: &Configuration) -> Result<(), String>;
 

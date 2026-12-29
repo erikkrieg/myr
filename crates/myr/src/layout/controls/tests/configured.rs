@@ -76,7 +76,8 @@ impl ConfiguredApplication for Demo {
     }
 
     fn controls(&mut self) -> PaneControls<'_, impl PaneWidgets<Message = Self::Message>> {
-        self.ui.visit(&mut self.state, "Home", &mut self.widgets)
+        self.ui
+            .screen_controls(&mut self.state, "Home", &mut self.widgets)
     }
 
     fn render(&mut self, frame: &mut Frame) {
