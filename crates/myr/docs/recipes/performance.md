@@ -64,6 +64,14 @@ JSON uses integer nanoseconds under `timings_ns` and `null` for an empty series.
 The median and p95 use nearest rank. Percentiles of separate phases can come
 from different frames, so avoid adding them together.
 
+Reproduce one slow interaction and change one variable at a time.
+
+| Where the time goes | What to compare |
+| --- | --- |
+| Drawing a long [text view](../reference/interaction.md#search-a-text-view) | Compare the first draw with scrolling at the same width. Keep the lines and one `ScrollState` per document. Rebuilding the view is cheap. Replacing the state discards wrap measurements and search results. |
+| Updating a [table](../reference/tables.md#retain-table-interaction) | Time `Table::new` separately from moving the cursor. Construct the table when data changes. Use `refresh(table, None)` if the picker items are unchanged. |
+| Sending [graphics](../ui-styling.md#optional-kitty-graphics) | Compare a repeated image with a new one at the same position. Check both `graphics_bytes` and `output`. A smaller payload can cost more CPU to encode. |
+
 ## Collect your own diagnostics
 
 Return `Some(&mut self.metrics)` from `perf_observer` on whichever runner trait
