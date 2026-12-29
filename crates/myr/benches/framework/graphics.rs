@@ -76,6 +76,24 @@ pub(super) fn run(suite: &mut Suite) {
         },
         Some,
     );
+    suite.measure(
+        "kitty/mixed/640x360",
+        || {
+            let mixed = |seed| {
+                let image = noise(640, 360, seed);
+                Image::from_fn(640, 360, |x, y| {
+                    if (90..270).contains(&y) {
+                        [18, 27, 37]
+                    } else {
+                        image.pixels()[(y * 640 + x) as usize]
+                    }
+                })
+                .unwrap()
+            };
+            frames(mixed(42), mixed(43))
+        },
+        Some,
+    );
     for (width, height) in [(80, 45), (640, 360), (1280, 720)] {
         suite.measure(
             &format!("kitty/noise/{width}x{height}"),

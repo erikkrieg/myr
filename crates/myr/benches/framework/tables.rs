@@ -11,26 +11,32 @@ use myr::{
 };
 use std::{hint::black_box, time::Instant};
 
-fn picker(count: usize) -> Picker<usize> {
-    let items = (0..count)
+fn items(count: usize) -> Vec<Item<usize>> {
+    (0..count)
         .map(|id| Item::new(id, format!("Row {id:05}"), ""))
-        .collect();
-    Picker::new(items).unwrap()
+        .collect()
 }
 
-fn session(count: usize) -> TableSession<usize> {
-    let table = Table::new(
+fn picker(count: usize) -> Picker<usize> {
+    Picker::new(items(count)).unwrap()
+}
+
+fn table(count: usize, offset: usize) -> Table<usize> {
+    Table::new(
         vec![
             Column::text("Name", |id: &usize| format!("Row {id:05}").into())
                 .sort_by(|id| *id)
                 .default_sort(Direction::Ascending),
             Column::value("Value", |id: &usize| id.to_string().into()).sort_by(|id| *id),
         ],
-        (0..count).map(|id| (id, id)).collect(),
+        (0..count).map(|id| (id, id + offset)).collect(),
         None,
     )
-    .unwrap();
-    TableSession::new(table, picker(count)).unwrap()
+    .unwrap()
+}
+
+fn session(count: usize) -> TableSession<usize> {
+    TableSession::new(table(count, 0), picker(count)).unwrap()
 }
 
 fn draw(surface: &mut Surface, page: &mut TableSession<usize>) {
@@ -48,6 +54,18 @@ fn draw(surface: &mut Surface, page: &mut TableSession<usize>) {
 pub(super) fn run(suite: &mut Suite) {
     for rows in [100, 10_000, 50_000] {
         suite.bench(&format!("table/build/{rows}"), || move || session(rows));
+        suite.bench(&format!("table/refresh/{rows}"), || {
+            let mut page = session(rows);
+            page.picker.rows.select(&(rows / 2));
+            page.picker.rows.mark(1);
+            let mut offset = 0;
+            move || {
+                offset ^= 1;
+                page.replace_items(table(rows, offset), items(rows))
+                    .unwrap();
+                black_box(page.picker.rows.current());
+            }
+        });
         suite.bench(&format!("table/move/{rows}"), || {
             let mut page = session(rows);
             let mut down = false;

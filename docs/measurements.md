@@ -43,9 +43,9 @@ and `kitty-zlib` for the configured app and graphics workloads.
 | `config/` | Parse or resolve 1 or 32 responsive screens with a custom setting |
 | `directory/` | Start the configured Directory example, poll an idle tick, dispatch alternating j/k, draw, or dispatch and draw |
 | `surface/` | Draw an empty 120×34 in-memory frame |
-| `table/` | Construct an indexed session, move, redraw near the end, or reverse the sort at 100, 10,000 and 50,000 rows |
+| `table/` | Construct an indexed session, refresh its records with a cursor and mark, move, redraw near the end, or reverse the sort at 100, 10,000 and 50,000 rows |
 | `picker/` | Refresh a prepared index with a query matching one row or every row |
-| `text/` | Draw 100 to 10,000 lines clipped, wrapped or with accepted search matches at 80×24. Compare a 640-line semantic preview, the last page, cloning and one wrap count separately |
+| `text/` | Draw 100 to 10,000 lines clipped, wrapped or with accepted search matches at 80×24. Compare a 640-line semantic preview, the last page, initial layout, scrolling, one edit, search jumps, cloning and one wrap count separately |
 | `image/` | Copy RGB pixels and construct a new image, including its fingerprint |
 | `kitty/` | Draw and encode cached or changing images with the real Kitty renderer and a discarding writer |
 
@@ -82,6 +82,16 @@ formatting are outside the timer. Returned values are dropped inside it.
 a name, batch size, median, p95, ordered `samples_ns` and optional graphics
 byte count. A batched p95 hides some slow individual operations. Use
 the terminal workload for per-frame observations.
+
+`text/first-draw` uses fresh scroll state for each draw. The other text
+views reuse it, as a pane would between frames. `text/scroll` starts
+halfway through the document. `text/edit` replaces one line above the
+last page and draws that page. `text/search-jump` moves between the first
+and middle matches of an accepted query, including the redraw.
+
+Compare `kitty/mixed` with `kitty/noise` and `kitty/chart`. The mixed image
+has noisy outer bands and a solid middle. Check the byte count as well
+as elapsed time to spot changes that save CPU by sending more data.
 
 ## Check a terminal session
 

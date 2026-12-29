@@ -21,6 +21,16 @@ fn lines(count: usize) -> Vec<Line<'static>> {
         .collect()
 }
 
+fn find_warnings(view: &mut TextView<'_>) {
+    for event in [
+        Event::Action(search::FORWARD, 1),
+        Event::Paste("warning".into()),
+        Event::Action(Action::Accept, 1),
+    ] {
+        assert_eq!(view.event(event, Instant::now()), Outcome::Handled);
+    }
+}
+
 fn draw(surface: &mut Surface, view: &mut impl Widget) {
     black_box(surface.draw(|frame| {
         let area = frame.area();
@@ -51,13 +61,7 @@ pub(super) fn run(suite: &mut Suite) {
                 let mut view = TextView::new(&lines, &mut scroll);
                 view.settings.wrap = wrap;
                 if find {
-                    for event in [
-                        Event::Action(search::FORWARD, 1),
-                        Event::Paste("warning".into()),
-                        Event::Action(Action::Accept, 1),
-                    ] {
-                        assert_eq!(view.event(event, Instant::now()), Outcome::Handled);
-                    }
+                    find_warnings(&mut view);
                 }
                 draw(&mut surface, &mut view);
                 assert!(surface.text().contains("Record"));
@@ -87,6 +91,53 @@ pub(super) fn run(suite: &mut Suite) {
         draw(&mut surface, &mut TextView::new(&lines, &mut scroll));
         assert!(surface.text().contains("Record 09999"));
         move || draw(&mut surface, &mut TextView::new(&lines, &mut scroll))
+    });
+    suite.bench("text/first-draw/10000", || {
+        let lines = lines(10_000);
+        let mut surface = Surface::new(80, 24);
+        move || {
+            draw(
+                &mut surface,
+                &mut TextView::new(&lines, &mut ScrollState::default()),
+            )
+        }
+    });
+    suite.bench("text/scroll/10000", || {
+        let lines = lines(10_000);
+        let mut surface = Surface::new(80, 24);
+        let mut scroll = ScrollState::default();
+        scroll.restore_offset(10_000);
+        let mut delta = 1;
+        move || {
+            draw(&mut surface, &mut TextView::new(&lines, &mut scroll));
+            if !scroll.scroll(delta) {
+                delta = -delta;
+            }
+        }
+    });
+    suite.bench("text/edit/10000", || {
+        let mut lines = lines(10_000);
+        let mut other = Line::raw("Short replacement");
+        let mut surface = Surface::new(80, 24);
+        let mut scroll = ScrollState::default();
+        move || {
+            std::mem::swap(&mut lines[5000], &mut other);
+            scroll.restore_offset(usize::MAX);
+            draw(&mut surface, &mut TextView::new(&lines, &mut scroll));
+        }
+    });
+    suite.bench("text/search-jump/10000", || {
+        let lines = lines(10_000);
+        let mut surface = Surface::new(80, 24);
+        let mut scroll = ScrollState::default();
+        let mut view = TextView::new(&lines, &mut scroll);
+        find_warnings(&mut view);
+        draw(&mut surface, &mut view);
+        move || {
+            let mut view = TextView::new(&lines, &mut scroll);
+            view.event(Event::Action(search::NEXT, 250), Instant::now());
+            draw(&mut surface, &mut view);
+        }
     });
     suite.bench("text/clone/10000", || {
         let lines = lines(10_000);
