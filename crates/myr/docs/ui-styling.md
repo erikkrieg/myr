@@ -422,6 +422,8 @@ startup. It can process more input while one frame is in flight. The app
 still owns any expensive scene generation. Keep the state of the submitted
 frame if you use `Application::frame_presented` to measure responsiveness.
 Its `FrameStats` report the flush time and graphics bytes sent to the terminal.
+Use [performance diagnostics](recipes/performance.md) to separate drawing
+from output and measure input latency across frames.
 
 ## Review a visual change
 

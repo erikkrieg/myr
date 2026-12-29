@@ -425,6 +425,11 @@ pub trait ConfiguredApplication: Sized {
     /// Observe a synchronized frame after the terminal flush.
     fn on_frame(&mut self, _stats: FrameStats) {}
 
+    /// Optional interactive timings. See [`Application::perf_observer`].
+    fn perf_observer(&mut self) -> Option<&mut dyn crate::perf::Observer> {
+        None
+    }
+
     /// Poll the settings editor, then the focused content widget. Override this
     /// and [`Self::on_editor_finished`] together for application-owned edits.
     fn editor_request(&mut self) -> Option<crate::editor::Request> {
@@ -548,6 +553,10 @@ impl<A: ConfiguredApplication> Application for A {
 
     fn frame_presented(&mut self, stats: FrameStats) {
         self.on_frame(stats);
+    }
+
+    fn perf_observer(&mut self) -> Option<&mut dyn crate::perf::Observer> {
+        ConfiguredApplication::perf_observer(self)
     }
 
     fn capture_mouse(&self) -> bool {

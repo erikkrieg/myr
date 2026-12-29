@@ -121,6 +121,10 @@ filtering clears the query. Disabling multi-selection clears marks.
 - `Application::frame_presented` receives `terminal::FrameStats` after the
   runner flushes a frame. Its timestamps cover drawing through output flush.
   The terminal can still be compositing the image at that point.
+- [Performance diagnostics](../recipes/performance.md) are opt-in. Return
+  a `perf::Observer` from `perf_observer` on your runner trait to receive
+  `perf::Sample` events, or set `MYR_PERF` for a report on exit. Neither
+  mechanism adds a pane or schedules redraws.
 
 ## Input ownership
 

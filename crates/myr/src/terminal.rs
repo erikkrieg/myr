@@ -47,6 +47,7 @@ mod navigation;
 #[cfg(feature = "kitty")]
 mod output;
 mod panic;
+mod performance;
 pub use panic::{BackgroundOutcome, capture_background_unwind};
 mod program;
 pub use program::Program;
@@ -140,6 +141,11 @@ pub trait Application {
     /// Observe a completed frame without scheduling another redraw.
     /// Standalone [`draw`] calls have no output flush and skip this callback.
     fn frame_presented(&mut self, _stats: FrameStats) {}
+    /// Return a sink for interactive runner timings. Called on the event thread
+    /// to check for interest and deliver samples. Keep this accessor cheap.
+    fn perf_observer(&mut self) -> Option<&mut dyn crate::perf::Observer> {
+        None
+    }
     /// Opt into background frame encoding and output on a graphics-capable
     /// terminal. The runner reads this once at startup. Drawing stays on the
     /// event thread and at most one complete frame is in flight.
@@ -251,6 +257,7 @@ pub trait Application {
 
 struct Session {
     signals: Vec<signal_hook::SigId>,
+    performance: performance::Recorder,
     #[cfg(feature = "kitty")]
     graphics: crate::graphics::Renderer,
     #[cfg(feature = "kitty")]
@@ -265,6 +272,7 @@ impl Session {
         terminal: &mut Terminal<CrosstermBackend<impl io::Write>>,
         app: &mut impl Application,
     ) -> io::Result<()> {
+        let measuring = self.performance.enabled(app);
         let started = Instant::now();
         #[cfg(feature = "kitty")]
         let images = {
@@ -275,13 +283,17 @@ impl Session {
                 .map_or(enabled, |view| view.session.graphics().is_enabled());
             crate::graphics::FrameImages::begin(self.graphics_available && enabled)
         };
+        let render = |frame: &mut Frame| {
+            draw(app, frame);
+            self.performance.drawn(measuring.then(|| started.elapsed()));
+        };
         #[cfg(feature = "kitty")]
         if let Some(output) = &mut self.output {
-            let frame = terminal.draw(|frame| draw(app, frame))?;
+            let frame = terminal.draw(render)?;
             return output.submit(&mut self.graphics, started, images.resolve(frame.buffer));
         }
         let graphics_bytes = io::stdout().sync_update(|_out| -> io::Result<usize> {
-            let _frame = terminal.draw(|frame| draw(app, frame))?;
+            let _frame = terminal.draw(render)?;
             #[cfg(feature = "kitty")]
             {
                 self.graphics.present(_out, images, _frame.buffer)
@@ -289,11 +301,14 @@ impl Session {
             #[cfg(not(feature = "kitty"))]
             Ok(0)
         })??;
-        app.frame_presented(FrameStats {
-            started,
-            finished: Instant::now(),
-            graphics_bytes,
-        });
+        self.performance.presented(
+            app,
+            FrameStats {
+                started,
+                finished: Instant::now(),
+                graphics_bytes,
+            },
+        );
         Ok(())
     }
 
@@ -309,7 +324,7 @@ impl Session {
         if let Some(output) = &mut self.output
             && let Some(stats) = output.finish(&mut self.graphics, wait)?
         {
-            app.frame_presented(stats);
+            self.performance.presented(app, stats);
         }
         #[cfg(not(feature = "kitty"))]
         let _ = (app, wait);
@@ -375,6 +390,7 @@ fn run_with_tick<A: Application>(
     let terminate = Arc::new(AtomicBool::new(false));
     let mut session = Session {
         signals: vec![],
+        performance: performance::Recorder::from_env(),
         #[cfg(feature = "kitty")]
         output: None,
         #[cfg(feature = "kitty")]
@@ -475,8 +491,7 @@ fn run_with_tick<A: Application>(
             let deadline = Instant::now() + Duration::from_millis(8);
             loop {
                 let event = event::read()?;
-                dirty |= matches!(event, Event::Resize(..));
-                dirty |= dispatch(app, event);
+                dirty |= session.performance.dispatch(app, event);
                 pending = app.take_terminal_command().map(|c| (c, false));
                 if editor.is_none()
                     && pending.is_none()
@@ -505,14 +520,16 @@ fn run_with_tick<A: Application>(
             dirty = false;
         }
         flush_clipboard(app, &mut session)?;
-        dirty |= tick(app, Instant::now());
+        dirty |= session.performance.tick(app, &tick);
         dirty |= highlight_deadline(app).is_some_and(|deadline| Instant::now() >= deadline);
         dirty |= cancel_pointer(app, true);
     }
     session.finish_frame(app, true)?;
     cancel_pointer(app, false);
     drop(editor);
+    let performance = std::mem::take(&mut session.performance);
     drop(session);
+    performance.report();
     Ok(())
 }
 

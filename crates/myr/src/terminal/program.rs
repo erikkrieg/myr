@@ -32,6 +32,11 @@ pub trait Program {
     /// Paint the current frame.
     fn draw(&mut self, frame: &mut Frame);
 
+    /// Optional interactive timings. See [`Application::perf_observer`].
+    fn perf_observer(&mut self) -> Option<&mut dyn crate::perf::Observer> {
+        None
+    }
+
     /// Current input mode, sampled before matching each key.
     fn mode(&self) -> Mode {
         Mode::Normal
@@ -94,6 +99,10 @@ impl<'a, P: Program> Session<'a, P> {
 impl<P: Program> Application for Session<'_, P> {
     fn draw(&mut self, frame: &mut Frame) {
         self.program.draw(frame);
+    }
+
+    fn perf_observer(&mut self) -> Option<&mut dyn crate::perf::Observer> {
+        self.program.perf_observer()
     }
 
     fn theme(&self) -> Theme {

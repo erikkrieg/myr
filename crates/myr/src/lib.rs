@@ -107,6 +107,7 @@ pub mod navigation;
 /// Frame widgets with titles and footers. Retain panes as their placement changes.
 pub mod pane;
 pub mod pane_hotkeys;
+pub mod perf;
 /// Rank items by fuzzy matches on labels and search terms while preserving item IDs.
 pub mod picker;
 /// Render picker results, optional previews and single-choice lists.
