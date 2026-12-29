@@ -134,7 +134,7 @@ pub struct PaneControls<'a, W> {
     pub widgets: W,
 }
 
-impl<'a, W: PaneWidgets> PaneControls<'a, W> {
+impl<'a, W> PaneControls<'a, W> {
     /// Use this same set of borrows for [`crate::terminal::Application::configuration`].
     pub fn configuration(self) -> ConfigView<'a> {
         ConfigView {
@@ -176,6 +176,52 @@ impl<'a, W: PaneWidgets> PaneControls<'a, W> {
         )
     }
 
+    /// Current pane, including any floating pane.
+    pub fn active(&self) -> PaneId {
+        self.host.focus(self.focus).context().pane
+    }
+
+    fn available(&self, id: PaneId) -> bool {
+        self.focus.is_available(id) && self.screen.layout().is_focusable(id)
+    }
+
+    pub(crate) fn destination(&self, action: Action) -> Option<PaneId> {
+        match action {
+            Action::FocusPane(id) => Some(id),
+            _ => self.utilities.destination(action),
+        }
+    }
+
+    pub(crate) fn open_target(&mut self, id: PaneId) -> bool {
+        let layout = self.screen.layout();
+        let opened = self.host.open(id, layout, self.terminal, self.focus);
+        if opened {
+            self.input.reset();
+        }
+        opened
+    }
+
+    pub(crate) fn session_action(&mut self, action: Action) -> Result<bool, String> {
+        if let Some(id) = self.destination(action)
+            && !self.available(id)
+        {
+            return Ok(false);
+        }
+        if self.runtime.session_mut().action(action) || self.host.navigate(self.focus, action) {
+            return Ok(true);
+        }
+        if let Action::Custom(name) = action {
+            let pane = self.active();
+            return self
+                .runtime
+                .edit_command(name, self.screen.name(), pane.0)
+                .map_err(|error| error.to_string());
+        }
+        Ok(false)
+    }
+}
+
+impl<W: PaneWidgets> PaneControls<'_, W> {
     pub(crate) fn draw_widgets(
         &mut self,
         frame: &mut Frame,
@@ -218,15 +264,6 @@ impl<'a, W: PaneWidgets> PaneControls<'a, W> {
         pane.with_widget(widget)
             .draw(frame, presentation.area, presentation.theme);
         Ok(())
-    }
-
-    /// Current pane, including any floating pane.
-    pub fn active(&self) -> PaneId {
-        self.host.focus(self.focus).context().pane
-    }
-
-    fn available(&self, id: PaneId) -> bool {
-        self.focus.is_available(id) && self.screen.layout().is_focusable(id)
     }
 
     /// The mode and kind of the active widget, including utility and framework panes.
@@ -284,50 +321,25 @@ impl<'a, W: PaneWidgets> PaneControls<'a, W> {
     /// Open a fixed, omitted or floating pane, remembering the source before
     /// opening a utility. Unavailable targets leave focus unchanged.
     pub fn open(&mut self, id: PaneId) -> Result<bool, String> {
-        let layout = self.screen.layout();
         if !self.available(id) {
             return Ok(false);
         }
         if self.utilities.owns(id) {
             self.refresh()?;
         }
-        let opened = self.host.open(id, layout, self.terminal, self.focus);
-        if opened {
-            self.input.reset();
-        }
-        Ok(opened)
-    }
-
-    pub(crate) fn destination(&self, action: Action) -> Option<PaneId> {
-        match action {
-            Action::FocusPane(id) => Some(id),
-            _ => self.utilities.destination(action),
-        }
+        Ok(self.open_target(id))
     }
 
     /// Handle standard pane actions and exact configuration commands. Returns
     /// false for other actions, including application commands named `edit…`.
     /// The app owns quit, parent navigation and all domain decisions.
     pub fn action(&mut self, action: Action) -> Result<bool, String> {
-        if let Some(id) = self.destination(action) {
-            if !super::ConfigSession::owns_pane(id) {
-                return self.open(id);
-            }
-            if !self.available(id) {
-                return Ok(false);
-            }
+        if let Some(id) = self.destination(action)
+            && !super::ConfigSession::owns_pane(id)
+        {
+            return self.open(id);
         }
-        if self.runtime.session_mut().action(action) || self.host.navigate(self.focus, action) {
-            return Ok(true);
-        }
-        if let Action::Custom(name) = action {
-            let pane = self.active();
-            return self
-                .runtime
-                .edit_command(name, self.screen.name(), pane.0)
-                .map_err(|error| error.to_string());
-        }
-        Ok(false)
+        self.session_action(action)
     }
 
     fn dispatch(

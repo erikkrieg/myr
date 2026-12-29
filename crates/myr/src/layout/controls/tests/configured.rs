@@ -10,6 +10,8 @@ struct Demo {
     ui: AppSession,
     state: ScreenSession,
     widgets: Widgets,
+    control_borrows: usize,
+    draft_available: bool,
     ticks: usize,
     hold_reload: bool,
     updates: usize,
@@ -44,6 +46,8 @@ impl Demo {
             ui,
             state,
             widgets,
+            control_borrows: 0,
+            draft_available: true,
             ticks: 0,
             hold_reload: false,
             updates: 0,
@@ -62,6 +66,7 @@ impl ConfiguredApplication for Demo {
     }
 
     fn state(&mut self) -> (&mut AppSession, &mut ScreenSession<impl Sized>) {
+        self.state.focus.set_available(DRAFT, self.draft_available);
         (&mut self.ui, &mut self.state)
     }
 
@@ -96,6 +101,7 @@ impl ConfiguredApplication for Demo {
     }
 
     fn controls(&mut self) -> PaneControls<'_, impl PaneWidgets<Message = Self::Message>> {
+        self.control_borrows += 1;
         self.ui
             .screen_controls(&mut self.state, "Home", &mut self.widgets)
     }
@@ -1019,6 +1025,47 @@ fn screen_titles_highlight_only_the_exact_pane_shortcut() {
             highlight
         );
     }
+}
+
+#[test]
+fn direct_discovery_sees_availability_changes_before_a_redraw() {
+    let mut demo = Demo::new();
+    let has_draft = |demo: &mut Demo| {
+        demo.current_actions()
+            .entries
+            .iter()
+            .any(|entry| entry.action == Action::FocusPane(DRAFT))
+    };
+    assert!(has_draft(&mut demo));
+    demo.draft_available = false;
+    assert!(!has_draft(&mut demo));
+    assert!(!demo.try_focus_pane(DRAFT).unwrap());
+    demo.draft_available = true;
+    assert!(has_draft(&mut demo));
+}
+
+#[test]
+fn resize_idle_tick_and_pane_placement_do_not_borrow_widgets() {
+    let mut demo = Demo::new();
+    demo.initialize().unwrap();
+    demo.control_borrows = 0;
+    assert!(terminal::dispatch(&mut demo, TerminalEvent::Resize(82, 25)));
+    assert_eq!(demo.ui.size(), Size::new(82, 25));
+    demo.tick(Instant::now());
+    demo.focus_pane(PREVIEW);
+    Surface::new(82, 25).draw(|frame| {
+        assert_eq!(
+            demo.prepare_screen(frame, 1, None)
+                .panes
+                .fixed_targets()
+                .len(),
+            2
+        );
+    });
+    assert_eq!(demo.control_borrows, 0);
+    assert_eq!(demo.state.focus.context().pane, PREVIEW);
+    demo.current_actions();
+    assert_eq!(demo.control_borrows, 1);
 }
 
 #[test]

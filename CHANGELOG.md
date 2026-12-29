@@ -59,6 +59,11 @@ and roll back. The changes below apply to the development line.
 
 ### Configured applications
 
+- Move conditional `Focus::set_available` calls from `controls` to
+  [`ConfiguredApplication::state`](crates/myr/docs/recipes/input-routing.md#use-the-configured-defaults).
+  Resizing a screen, polling idle configuration and moving focus now work
+  without borrowing the app's widgets. Use `try_focus_pane` when overriding
+  the default focus behavior.
 - [`terminal::run`](crates/myr/docs/recipes/configuration.md#reload-a-configured-application)
   now binds widgets and polls configuration for every `ConfiguredApplication`.
   Replace `run_configured` and the `Reloadable` implementation with `run`

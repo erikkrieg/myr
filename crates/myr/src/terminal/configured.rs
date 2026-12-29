@@ -63,6 +63,12 @@ impl AppSession {
         self.terminal.get()
     }
 
+    /// The pane that owns focus, including any active float. This does not
+    /// select a widget or query its input mode.
+    pub fn active_pane<V>(&self, screens: &ScreenSession<V>) -> PaneId {
+        self.host.focus(&screens.focus).context().pane
+    }
+
     /// Copy the current application error for a custom header or other display.
     /// Reading the message leaves it available across redraws and screen changes.
     /// Use [`ConfiguredApplication::set_error`] with `None` to clear it.
@@ -114,7 +120,7 @@ impl AppSession {
     }
 
     /// Borrow a single screen's routing state. `scope` labels screen actions in Help.
-    pub fn controls<'a, W: PaneWidgets>(
+    pub fn controls<'a, W>(
         &'a mut self,
         screen: &'a ResolvedScreen,
         focus: &'a mut Focus,
@@ -139,7 +145,7 @@ impl AppSession {
 
     /// Borrow the active screen and its widgets without changing history.
     /// `scope` labels the screen's actions in Help.
-    pub fn screen_controls<'a, W: PaneWidgets, V>(
+    pub fn screen_controls<'a, W, V>(
         &'a mut self,
         screens: &'a mut ScreenSession<V>,
         scope: &'a str,
@@ -206,7 +212,9 @@ pub trait ConfiguredApplication: Sized {
     fn session(&self) -> &AppSession;
 
     /// Lend the session and its screen without selecting any widgets.
-    /// Return the same pair used by [`Self::controls`].
+    /// Return the same pair used by [`Self::controls`]. Keep this borrow cheap.
+    /// If pane availability depends on the model, update it on the screen's
+    /// focus here so the chooser and hit testing see it without a widget.
     fn state(&mut self) -> (&mut AppSession, &mut ScreenSession<impl Sized>);
 
     /// Check app-specific constraints without mutating the live app. Return
@@ -243,10 +251,9 @@ pub trait ConfiguredApplication: Sized {
         super::reload::apply(self, candidate).map_err(|error| error.to_string())
     }
 
-    /// Borrow this session and the current screen. Set conditional pane
-    /// availability here before returning [`AppSession::screen_controls`].
-    /// Myr may borrow controls and select a widget several times during one
-    /// event or frame. Keep both operations cheap and repeatable.
+    /// Lend the selector for configuration, discovery, dispatch or drawing.
+    /// Keep this borrow repeatable. Myr releases it before calling [`Self::message`]
+    /// so the application can change screens.
     fn controls(&mut self) -> PaneControls<'_, impl PaneWidgets<Message = Self::Message>>;
 
     /// Draw the current screen. Use [`Self::draw_screen`] for the standard layout.
@@ -270,6 +277,8 @@ pub trait ConfiguredApplication: Sized {
     /// A binding error is reported through [`Self::set_error`] and leaves the
     /// rest of the screen free to draw with an empty catalog.
     fn current_actions(&mut self) -> ActionCatalog {
+        // A caller can request hints between a model change and the next layout.
+        self.state();
         let result = self.controls().refresh();
         result.unwrap_or_else(|error| {
             self.set_error(Some(error));
@@ -333,7 +342,7 @@ pub trait ConfiguredApplication: Sized {
         header_rows: u16,
         anchor: Option<PaneId>,
     ) -> ScreenFrame {
-        ScreenFrame::prepare(frame, self.controls(), header_rows, anchor)
+        ScreenFrame::prepare(frame, session_panes(self), header_rows, anchor)
     }
 
     /// Draw each configured pane with its selected widget, including framework
@@ -363,7 +372,7 @@ pub trait ConfiguredApplication: Sized {
             self.theme(),
             context.mode != Mode::Pane,
             |frame, render| {
-                let result = self.controls().draw_builtin(frame, render);
+                let result = session_panes(self).draw_builtin(frame, render);
                 match result {
                     Some(Ok(())) => (),
                     Some(Err(error)) => self.set_error(Some(error.to_string())),
@@ -389,11 +398,21 @@ pub trait ConfiguredApplication: Sized {
         self.session().finish();
     }
 
+    /// Open a pane with the default placement and input policy. Call this from
+    /// [`Self::focus_pane`] after preparing the target. Only Help and Commands
+    /// need widget discovery to remember the current shortcuts.
+    fn try_focus_pane(&mut self, id: PaneId) -> Result<bool, String> {
+        let mut panes = session_panes(self);
+        if panes.utilities.owns(id) {
+            return self.controls().open(id);
+        }
+        Ok(panes.open_target(id))
+    }
+
     /// Open a pane. Override to prepare content, veto a transition, or switch
     /// screens. A click follows focus only on the original screen and target.
     fn focus_pane(&mut self, id: PaneId) {
-        let result = self.controls().open(id);
-        if let Err(error) = result {
+        if let Err(error) = self.try_focus_pane(id) {
             self.set_error(Some(error));
         }
     }
@@ -409,10 +428,10 @@ pub trait ConfiguredApplication: Sized {
             Instant::now(),
             |app, event, now| app.controls().route(event, now),
             |app, id| {
-                let screen = app.controls().screen.name().to_owned();
+                let screen = session_panes(app).screen.name().to_owned();
                 app.focus_pane(id);
-                let controls = app.controls();
-                Ok(controls.screen.name() == screen && controls.active() == id)
+                let panes = session_panes(app);
+                Ok(panes.screen.name() == screen && panes.active() == id)
             },
         );
         if matches!(result, Ok(PaneResult::Ignored)) {
@@ -483,17 +502,18 @@ pub trait ConfiguredApplication: Sized {
     /// Poll the settings editor, then the focused content widget. Override this
     /// and [`Self::on_editor_finished`] together for application-owned edits.
     fn editor_request(&mut self) -> Option<crate::editor::Request> {
-        let mut controls = self.controls();
-        if let Some(request) = controls.runtime.take_editor_request() {
+        let (ui, screens) = self.state();
+        if let Some(request) = ui.runtime.take_editor_request() {
             return Some(request);
         }
-        let id = controls.active();
-        if controls.utilities.owns(id)
+        let id = ui.active_pane(screens);
+        if ui.utilities.owns(id)
             || ConfigSession::owns_pane(id)
-            || controls.input.editor_owner().is_some()
+            || screens.input.editor_owner().is_some()
         {
             return None;
         }
+        let mut controls = self.controls();
         let request = controls
             .screen
             .select_widget(id, &mut controls.widgets)
@@ -507,8 +527,9 @@ pub trait ConfiguredApplication: Sized {
 
     /// Return the edit to its original pane. Retain that visit while editing.
     fn on_editor_finished(&mut self, result: io::Result<ExitStatus>) {
-        let mut controls = self.controls();
-        if let Some(id) = controls.input.take_editor_owner() {
+        let (ui, screens) = self.state();
+        if let Some(id) = screens.input.take_editor_owner() {
+            let mut controls = self.controls();
             let outcome = controls
                 .screen
                 .select_widget(id, &mut controls.widgets)
@@ -520,12 +541,11 @@ pub trait ConfiguredApplication: Sized {
                 Err(error) => self.set_error(Some(error.to_string())),
             }
         } else {
-            let error = controls
+            let error = ui
                 .runtime
                 .editor_finished(result)
                 .err()
                 .map(|e| e.to_string());
-            drop(controls);
             self.set_error(error);
         }
     }
@@ -536,13 +556,20 @@ pub trait ConfiguredApplication: Sized {
     }
 }
 
+// The unit type cannot select widgets. Release this borrow before a host
+// callback, which can change the active screen or its conditional panes.
+fn session_panes(app: &mut impl ConfiguredApplication) -> PaneControls<'_, ()> {
+    let (ui, screens) = app.state();
+    ui.screen_controls(screens, "Screen", ())
+}
+
 impl<A: ConfiguredApplication> Application for A {
     fn initialize(&mut self) -> io::Result<()> {
         super::reload::initialize(self)
     }
 
     fn configuration(&mut self) -> Option<ConfigView<'_>> {
-        Some(self.controls().configuration())
+        Some(session_panes(self).configuration())
     }
 
     fn draw(&mut self, frame: &mut Frame) {
@@ -570,14 +597,14 @@ impl<A: ConfiguredApplication> Application for A {
         if self.on_action(action, count) {
             return true;
         }
-        let destination = self.controls().destination(action);
-        if let Some(id) = destination
+        let mut panes = session_panes(self);
+        if let Some(id) = panes.destination(action)
             && !ConfigSession::owns_pane(id)
         {
             self.focus_pane(id);
             return true;
         }
-        let result = self.controls().action(action);
+        let result = panes.session_action(action);
         result.unwrap_or_else(|error| {
             self.set_error(Some(error));
             true
@@ -628,10 +655,10 @@ impl<A: ConfiguredApplication> Application for A {
 
     fn pointer_cancelled(&mut self, pane: PaneId, button: MouseButton) -> bool {
         let outcome = {
-            let mut controls = self.controls();
-            if controls.utilities.owns(pane) || ConfigSession::owns_pane(pane) {
+            if self.session().utilities.owns(pane) || ConfigSession::owns_pane(pane) {
                 return false;
             }
+            let mut controls = self.controls();
             controls
                 .screen
                 .select_widget(pane, &mut controls.widgets)

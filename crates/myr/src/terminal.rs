@@ -1,5 +1,5 @@
 use crate::{
-    event::{Event, KeyEventKind, MouseButton, MouseEventKind, WidgetEvent},
+    event::{Event, MouseButton, WidgetEvent},
     render::Size,
 };
 use crossterm::{
@@ -599,15 +599,13 @@ pub fn draw(app: &mut impl Application, frame: &mut Frame) {
     cancel_pointer(app, true);
     let theme = app.theme();
     #[cfg(feature = "layout-config")]
-    let theme = app.configuration().map_or(theme, |mut view| {
+    let (theme, copy) = app.configuration().map_or((theme, None), |mut view| {
         view.terminal = frame.area().as_size();
         view.sync();
-        view.session.theme()
+        (view.session.theme(), view.copy_request())
     });
     #[cfg(feature = "layout-config")]
-    let copying = crate::clipboard::frame::FrameCopy::begin(
-        app.configuration().and_then(|mut view| view.copy_request()),
-    );
+    let copying = crate::clipboard::frame::FrameCopy::begin(copy);
     let overlays = crate::pane::overlays::FrameOverlays::begin();
     theme.background(frame, frame.area());
     app.draw(frame);
@@ -622,6 +620,19 @@ pub fn draw(app: &mut impl Application, frame: &mut Frame) {
 /// If an app bypasses shared input, pane yank completes on the next [`draw`].
 /// Custom loops must draw changed state before processing another event or tick.
 pub fn dispatch(app: &mut impl Application, event: Event) -> bool {
+    #[cfg(not(feature = "layout-config"))]
+    return app.event(event);
+    #[cfg(feature = "layout-config")]
+    dispatch_configured(app, event)
+}
+
+#[cfg(feature = "layout-config")]
+fn dispatch_configured(app: &mut impl Application, event: Event) -> bool {
+    use crate::{
+        event::{KeyEventKind, MouseEventKind},
+        interaction::InputResult,
+    };
+
     let interrupts = matches!(event, Event::Key(key) if key.kind != KeyEventKind::Release)
         || matches!(
             event,
@@ -629,80 +640,62 @@ pub fn dispatch(app: &mut impl Application, event: Event) -> bool {
         )
         || matches!(event, Event::Mouse(mouse) if matches!(mouse.kind, MouseEventKind::Down(_)));
     let cancelled = cancel_pointer(app, !interrupts);
-    #[cfg(feature = "layout-config")]
-    if let Some(result) = app.configuration().and_then(|mut view| view.event(&event)) {
-        use crate::interaction::InputResult;
-        match result {
-            InputResult::Action(action, count) => {
-                let changed = app.action(action, count);
-                if let Some(mut view) = app.configuration() {
-                    view.sync();
-                }
-                return cancel_pointer(app, true) || changed || cancelled;
-            }
-            InputResult::Focus(_, _) => (),
-            InputResult::Message(never) => match never {},
-            InputResult::Handled | InputResult::Ignored => return true,
+    let mut origin = None;
+    let result = app.configuration().and_then(|mut view| {
+        let result = view.event(&event);
+        if matches!(&event, Event::Key(key) if key.kind != KeyEventKind::Release
+            && key.code == crossterm::event::KeyCode::Char('y') && key.modifiers.is_empty())
+            && matches!(result, None | Some(InputResult::Focus(_, _)))
+        {
+            origin = Some((
+                view.screen.name().to_owned(),
+                view.host.focus(view.focus).context(),
+                view.input.event_serial(),
+            ));
+        }
+        result
+    });
+
+    let mut changed = match result {
+        Some(InputResult::Action(action, count)) => app.action(action, count),
+        Some(InputResult::Message(never)) => match never {},
+        Some(InputResult::Handled | InputResult::Ignored) => return true,
+        Some(InputResult::Focus(_, _)) | None => app.event(event),
+    };
+
+    // Handling the event can change screens. A fallback copy must still
+    // belong to the original pane and an event the dispatcher never saw.
+    if let Some(mut view) = app.configuration() {
+        if let Some((screen, context, serial)) = origin
+            && view.screen.name() == screen
+            && view.host.focus(view.focus).context() == context
+            && view.input.event_serial() == serial
+            && !view.input.delegates_yank(context.pane)
+            && matches!(
+                context.mode,
+                crate::focus::Mode::Normal | crate::focus::Mode::Visual
+            )
+            && view.input.editor_owner().is_none()
+        {
+            view.input.clipboard().request(&screen, context.pane);
+            changed = true;
+        }
+        view.sync();
+        if let Some((pane, button)) = view.take_invalid_pointer() {
+            changed |= app.pointer_cancelled(pane, button);
         }
     }
-    #[cfg(feature = "layout-config")]
-    let yank = matches!(&event, Event::Key(key) if key.kind != KeyEventKind::Release
-        && key.code == crossterm::event::KeyCode::Char('y') && key.modifiers.is_empty());
-    #[cfg(feature = "layout-config")]
-    let origin = yank
-        .then(|| {
-            app.configuration().map(|view| {
-                (
-                    view.screen.name().to_owned(),
-                    view.host.focus(view.focus).context(),
-                    view.input.event_serial(),
-                )
-            })
-        })
-        .flatten();
-    let changed = app.event(event);
-    #[cfg(feature = "layout-config")]
-    let mut changed = changed;
-    #[cfg(feature = "layout-config")]
-    if let Some((screen, context, serial)) = origin
-        && let Some(view) = app.configuration()
-        && view.screen.name() == screen
-        && view.host.focus(view.focus).context() == context
-        && view.input.event_serial() == serial
-        && !view.input.delegates_yank(context.pane)
-        && matches!(
-            context.mode,
-            crate::focus::Mode::Normal | crate::focus::Mode::Visual
-        )
-        && view.input.editor_owner().is_none()
-    {
-        view.input.clipboard().request(&screen, context.pane);
-        changed = true;
-    }
-    #[cfg(feature = "layout-config")]
-    if let Some(mut view) = app.configuration() {
-        view.sync();
-    }
-    cancel_pointer(app, true) || changed || cancelled
+    changed || cancelled
 }
 
 fn cancel_pointer(app: &mut impl Application, invalid_only: bool) -> bool {
     #[cfg(feature = "layout-config")]
     {
         let captured = app.configuration().and_then(|mut view| {
-            let (pane, _) = view.input.captured_pointer()?;
+            view.input.captured_pointer()?;
             view.sync();
-            let in_grid = view
-                .screen
-                .layout()
-                .select(view.terminal)
-                .panes()
-                .any(|p| p.id == pane);
-            let valid = view.input.pointer_is_valid(view.host, view.focus)
-                && view.screen.layout().is_focusable(pane)
-                && (view.host.floating() == Some(pane) || in_grid);
-            if invalid_only && valid {
-                None
+            if invalid_only {
+                view.take_invalid_pointer()
             } else {
                 view.input.take_pointer_capture()
             }

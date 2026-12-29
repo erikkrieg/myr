@@ -1,6 +1,6 @@
 use crate::{
     focus::PaneId,
-    layout::{ArrangeError, PaneControls, PaneWidgets, TooSmall},
+    layout::{ArrangeError, PaneControls, TooSmall},
     pane::PaneFrame,
     render::{Frame, Paragraph, Rect, Wrap},
 };
@@ -23,7 +23,7 @@ pub struct ScreenFrame {
 impl ScreenFrame {
     pub(super) fn prepare(
         frame: &mut Frame,
-        mut controls: PaneControls<'_, impl PaneWidgets>,
+        mut controls: PaneControls<'_, ()>,
         header_rows: u16,
         anchor: Option<PaneId>,
     ) -> Self {

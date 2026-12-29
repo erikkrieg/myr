@@ -109,8 +109,9 @@ Counts reserve leading digits in Normal and Visual shortcuts.
 Use `ScreenSetup::new` for a custom keymap.
 
 In this draft editor the editor pane can receive focus only while a draft
-exists. Set availability in `controls` so shortcuts, clicks and the pane
-chooser all see the same rule. Keep at least one usable pane on the screen.
+exists. Set availability in `state` so shortcuts, clicks and the pane
+chooser all see the same rule. Leave at least one usable pane on the
+screen. Myr can resize a screen or move focus without calling `controls`.
 
 ```rust,ignore
 impl ConfiguredApplication for App {
@@ -121,11 +122,11 @@ impl ConfiguredApplication for App {
     }
 
     fn state(&mut self) -> (&mut AppSession, &mut ScreenSession<impl Sized>) {
+        self.screens.focus.set_available(EDITOR, self.widgets.editor.active);
         (&mut self.ui, &mut self.screens)
     }
 
     fn controls(&mut self) -> PaneControls<'_, impl PaneWidgets<Message = Message>> {
-        self.screens.focus.set_available(EDITOR, self.widgets.editor.active);
         self.ui.screen_controls(&mut self.screens, "Tasks", &mut self.widgets)
     }
 
@@ -173,6 +174,11 @@ longer fits. Myr puts guidance in the body and keeps the active float above it.
 If a layout change moves focus, the footer gets the new pane's actions on
 that same draw. See [custom screen layouts](../concepts/widgets-and-panes.md#share-the-rendering-loop)
 to position a dialog or draw your own header.
+
+If you override `focus_pane`, prepare the destination and then call
+`self.try_focus_pane(id)`. It returns `Ok(false)` if the target cannot open.
+Myr releases the widget borrow before calling your message handler. The
+handler can navigate to another screen. The next event sees the new visit.
 
 Use the same selector for [setup and reload](configuration.md#reload-a-configured-application),
 input and drawing. Myr calls `draw_widgets` to draw the selected widget in each

@@ -199,14 +199,23 @@ pub(super) fn apply<A: ConfiguredApplication>(
 }
 
 pub(super) fn poll(app: &mut impl ConfiguredApplication) -> bool {
-    let ready = app.ready_for_config();
-    let result = {
-        let mut controls = app.controls();
-        let ready = ready && !controls.context().mode.is_text();
-        controls.runtime.poll(ready)
+    let changes = app.state().0.runtime.collect_changes();
+    let result = match changes {
+        Err(error) => Err(error),
+        Ok(true) if app.ready_for_config() => {
+            let mut controls = app.controls();
+            if controls.context().mode.is_text() {
+                return false;
+            }
+            let Some(candidate) = controls.runtime.take_pending() else {
+                return false;
+            };
+            drop(controls);
+            apply(app, candidate)
+        }
+        _ => return false,
     };
-    let Some(result) = result else { return false };
-    if let Err(error) = result.and_then(|candidate| apply(app, candidate)) {
+    if let Err(error) = result {
         app.on_config_error(error);
     }
     true

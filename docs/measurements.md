@@ -92,6 +92,10 @@ and middle matches of an accepted query, including the redraw.
 redrawing. `text/count-wrapped` measures the underlying paragraph's full
 line count in isolation. It bypasses Myr's scroll state.
 
+`directory/resize` alternates between 120×34 and 72×24. It measures
+resize dispatch alone. Use `directory/draw` or `directory/key-and-draw`
+to include the next frame.
+
 `table/refresh-unsorted` supplies 50,000 IDs in shuffled order. The
 records change on each refresh and share 128 distinct primary sort keys.
 The picker labels stay the same.

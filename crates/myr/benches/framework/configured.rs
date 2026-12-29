@@ -81,6 +81,15 @@ pub(super) fn run(suite: &mut Suite) {
         let (mut app, _) = populated();
         move || app.tick(Instant::now())
     });
+    suite.bench("directory/resize", || {
+        let (mut app, _) = populated();
+        let mut wide = true;
+        move || {
+            wide = !wide;
+            let (cols, rows) = if wide { (120, 34) } else { (72, 24) };
+            terminal::dispatch(&mut app, Event::Resize(cols, rows))
+        }
+    });
     suite.bench("directory/key", || {
         let (mut app, _) = populated();
         let mut down = true;

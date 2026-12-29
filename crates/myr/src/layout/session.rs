@@ -40,65 +40,27 @@ impl ConfigView<'_> {
             self.screen.back_to_parent().value,
             self.focus,
         );
-        self.session
-            .chooser
-            .update_available(self.screen, self.terminal, |id| self.focus.is_available(id));
-        if self.session.chooser_open_requested {
-            let origin = self.host.focus(self.focus).context().pane;
-            if origin != PANE_CHOOSER {
-                self.session.chooser_origin = Some(origin);
-            }
-            self.host.open(
-                PANE_CHOOSER,
-                self.screen.layout(),
-                self.terminal,
-                self.focus,
-            );
-            self.session.chooser_open_requested = false;
-        }
-        if self.session.chooser_close_requested {
-            let target = self.session.chooser_target.take();
-            let origin = self.session.chooser_origin.take();
-            self.input.reset();
-            if !target.into_iter().chain(origin).any(|id| {
-                self.host
-                    .open(id, self.screen.layout(), self.terminal, self.focus)
-            }) {
-                self.host.close(self.focus);
-                if self.host.focus(self.focus).context().pane == PANE_CHOOSER {
-                    for pane in self.screen.layout().availability(self.terminal) {
-                        if pane.in_grid
-                            && pane.target.id != PANE_CHOOSER
-                            && self.focus.focus_visible(pane.target.id)
-                        {
-                            break;
-                        }
-                    }
-                }
-            }
-            self.session.chooser_close_requested = false;
+        if let Some(transition) = self.session.transition.take() {
+            self.transition(transition);
         }
         let current = self.host.focus(self.focus).context().pane;
         if current == PANE_CHOOSER && self.session.chooser_origin.is_none() {
             self.session.chooser_origin = self.session.last_pane.filter(|id| *id != PANE_CHOOSER);
         }
         self.session.last_pane = Some(current);
-        if self.session.open_requested {
-            self.session.return_pane = Some(self.host.focus(self.focus).context().pane);
-            self.host
-                .open(THEMES, self.screen.layout(), self.terminal, self.focus);
-            self.session.open_requested = false;
+        if current == PANE_CHOOSER
+            || self
+                .screen
+                .layout()
+                .select(self.terminal)
+                .panes()
+                .any(|pane| pane.id == PANE_CHOOSER)
+        {
+            self.session
+                .chooser
+                .update_available(self.screen, self.terminal, |id| self.focus.is_available(id));
         }
-        if self.session.close_requested {
-            self.host.close(self.focus);
-            if let Some(id) = self.session.return_pane.take() {
-                self.host
-                    .open(id, self.screen.layout(), self.terminal, self.focus);
-            }
-            self.session.close_requested = false;
-            self.session.picker = None;
-        }
-        let focused = self.host.focus(self.focus).context().pane == THEMES;
+        let focused = current == THEMES;
         if focused && !self.session.was_focused && !self.session.active() {
             if self.session.picker.is_none() {
                 self.session.begin();
@@ -113,10 +75,68 @@ impl ConfigView<'_> {
             self.session.previewing = false;
         }
         if !focused && self.session.picker.is_none() {
-            self.session.return_pane = Some(self.host.focus(self.focus).context().pane);
+            self.session.theme_origin = Some(current);
         }
         self.session.was_focused = focused;
     }
+    fn transition(&mut self, transition: PickerTransition) {
+        let layout = self.screen.layout();
+        match transition {
+            PickerTransition::OpenChooser => {
+                let origin = self.host.focus(self.focus).context().pane;
+                if self
+                    .host
+                    .open(PANE_CHOOSER, layout, self.terminal, self.focus)
+                    && origin != PANE_CHOOSER
+                {
+                    self.session.chooser_origin = Some(origin);
+                }
+            }
+            PickerTransition::CloseChooser { target, origin } => {
+                self.input.reset();
+                if target
+                    .into_iter()
+                    .chain(origin)
+                    .any(|id| self.host.open(id, layout, self.terminal, self.focus))
+                {
+                    return;
+                }
+                self.host.close(self.focus);
+                if self.host.focus(self.focus).context().pane == PANE_CHOOSER {
+                    for pane in layout.select(self.terminal).panes() {
+                        if pane.id != PANE_CHOOSER && self.focus.focus_visible(pane.id) {
+                            break;
+                        }
+                    }
+                }
+            }
+            PickerTransition::OpenThemes => {
+                self.session.theme_origin = Some(self.host.focus(self.focus).context().pane);
+                self.host.open(THEMES, layout, self.terminal, self.focus);
+            }
+            PickerTransition::CloseThemes { origin } => {
+                self.host.close(self.focus);
+                if let Some(id) = origin {
+                    self.host.open(id, layout, self.terminal, self.focus);
+                }
+                self.session.picker = None;
+            }
+        }
+    }
+
+    pub(crate) fn take_invalid_pointer(&mut self) -> Option<(PaneId, crate::event::MouseButton)> {
+        let (pane, _) = self.input.captured_pointer()?;
+        let layout = self.screen.layout();
+        if self.input.pointer_is_valid(self.host, self.focus)
+            && layout.is_focusable(pane)
+            && (self.host.floating() == Some(pane)
+                || layout.select(self.terminal).panes().any(|p| p.id == pane))
+        {
+            return None;
+        }
+        self.input.take_pointer_capture()
+    }
+
     pub(crate) fn highlight_deadline(&self) -> Option<Instant> {
         self.session.yank_highlight.deadline()
     }
@@ -232,6 +252,18 @@ impl ConfigView<'_> {
 
 use std::{path::PathBuf, time::Instant};
 
+enum PickerTransition {
+    OpenChooser,
+    CloseChooser {
+        target: Option<PaneId>,
+        origin: Option<PaneId>,
+    },
+    OpenThemes,
+    CloseThemes {
+        origin: Option<PaneId>,
+    },
+}
+
 /// Published configuration plus framework-owned UI state. Domain settings remain host-owned.
 /// Connect through `Application::configuration`; route otherwise unhandled actions here.
 pub struct ConfigSession {
@@ -243,16 +275,12 @@ pub struct ConfigSession {
     picker: Option<ThemePicker>,
     chooser: PaneChooser,
     chooser_origin: Option<PaneId>,
-    chooser_target: Option<PaneId>,
-    chooser_open_requested: bool,
-    chooser_close_requested: bool,
+    transition: Option<PickerTransition>,
     last_pane: Option<PaneId>,
     update: Option<Configuration>,
     error: Option<super::Error>,
     previewing: bool,
-    open_requested: bool,
-    close_requested: bool,
-    return_pane: Option<PaneId>,
+    theme_origin: Option<PaneId>,
     was_focused: bool,
     yank_highlight: crate::animation::YankHighlight,
 }
@@ -363,18 +391,14 @@ impl ConfigSession {
             picker: None,
             chooser: PaneChooser::default(),
             chooser_origin: None,
-            chooser_target: None,
-            chooser_open_requested: false,
-            chooser_close_requested: false,
+            transition: None,
             last_pane: None,
             update: None,
             error: None,
             previewing: false,
-            return_pane: None,
+            theme_origin: None,
             was_focused: false,
             yank_highlight: Default::default(),
-            open_requested: false,
-            close_requested: false,
         }
     }
     /// Return the theme to draw now, including any live preview.
@@ -493,13 +517,16 @@ impl ConfigSession {
                 input
                     .event(host, focus, &mut self.chooser, event, now)
                     .map(|result| {
-                        framework_result(result, |result| match result {
-                            ChoiceResult::Accept(id) => {
-                                self.chooser_target = Some(id);
-                                self.chooser_close_requested = true;
-                            }
-                            ChoiceResult::Close => self.chooser_close_requested = true,
-                            ChoiceResult::None => (),
+                        framework_result(result, |result| {
+                            let target = match result {
+                                ChoiceResult::Accept(id) => Some(id),
+                                ChoiceResult::Close => None,
+                                ChoiceResult::None => return,
+                            };
+                            self.transition = Some(PickerTransition::CloseChooser {
+                                target,
+                                origin: self.chooser_origin.take(),
+                            });
                         })
                     }),
             );
@@ -571,6 +598,10 @@ impl ConfigSession {
             self.picker = None;
         }
     }
+    pub(super) fn has_update(&self) -> bool {
+        self.update.is_some()
+    }
+
     /// A file save can include concurrent edits. Validate the whole candidate and call
     /// `publish` to apply it, or drop it to keep the published settings and palette.
     pub fn take_update(&mut self) -> Option<Configuration> {
@@ -646,7 +677,7 @@ impl ConfigSession {
             action,
             Action::Custom("panes") | Action::FocusPane(PANE_CHOOSER)
         ) {
-            self.chooser_open_requested = true;
+            self.transition = Some(PickerTransition::OpenChooser);
             return true;
         }
         if !matches!(action, Action::Custom("theme") | Action::FocusPane(THEMES)) {
@@ -654,7 +685,7 @@ impl ConfigSession {
         }
         if !self.active() {
             self.begin();
-            self.open_requested = true;
+            self.transition = Some(PickerTransition::OpenThemes);
         }
         true
     }
@@ -711,7 +742,9 @@ impl ConfigSession {
         };
         if finished {
             self.previewing = false;
-            self.close_requested = true;
+            self.transition = Some(PickerTransition::CloseThemes {
+                origin: self.theme_origin.take(),
+            });
         }
     }
 }

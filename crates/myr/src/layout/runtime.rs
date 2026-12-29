@@ -138,6 +138,15 @@ impl ConfigRuntime {
     /// Poll even during input; errors surface immediately, valid updates wait for `ready`.
     /// The framework theme preview also defers updates automatically.
     pub fn poll(&mut self, ready: bool) -> Option<Result<Configuration, Error>> {
+        match self.collect_changes() {
+            Err(error) => Some(Err(error)),
+            Ok(true) if ready => self.take_pending().map(Ok),
+            _ => None,
+        }
+    }
+
+    /// Check the sources before asking the focused widget about text entry.
+    pub(crate) fn collect_changes(&mut self) -> Result<bool, Error> {
         if let Some(result) = self.editor.poll(&self.definition) {
             match result {
                 Ok(true) => {
@@ -166,15 +175,17 @@ impl ConfigRuntime {
             self.request_reload();
         }
         if let Some(error) = self.error.take() {
-            return Some(Err(error));
+            return Err(error);
         }
-        if !ready || self.session.active() {
-            None
-        } else if self.path.is_none() {
+        Ok(!self.session.active() && (self.pending.is_some() || self.session.has_update()))
+    }
+
+    pub(crate) fn take_pending(&mut self) -> Option<Configuration> {
+        if self.path.is_none() {
             // A pathless theme can still change while a navigation command is deferred.
-            self.session.take_update().map(Ok)
+            self.session.take_update()
         } else {
-            self.pending.take().map(Ok)
+            self.pending.take()
         }
     }
     /// Call only after all host validation and presentation staging succeeds.
