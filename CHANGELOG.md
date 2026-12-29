@@ -60,6 +60,11 @@ and roll back. The changes below apply to the development line.
 
 ### Configured applications
 
+- Myr routes configuration, widget and app editor results to the original
+  owner. Replace overrides of `editor_request` and `on_editor_finished`
+  with `app_editor_request` and `on_app_editor_finished` for app-owned
+  edits. Use `on_config_editor_finished` to report settings results.
+
 - Register managed screen setup once at startup. Remove the setup argument
   from `AppSession::navigate`. In `AppSession::switch_screen`, replace it
   with `None` or `Some(preferred_pane)`. For a one-off standalone setup

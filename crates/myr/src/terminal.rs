@@ -447,15 +447,8 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
             }
             dirty = true;
         }
-        if editor.is_none()
-            && pending.is_none()
-            && let Some(request) = app.take_editor_request()
-        {
-            cancel_pointer(app, false);
-            match crate::editor::Job::start(request) {
-                Ok(job) => editor = Some(job),
-                Err(error) => app.editor_finished(Err(error)),
-            }
+        if pending.is_none() {
+            dirty |= start_editor(app, &mut editor);
         }
         if let Some((mut command, is_editor)) = pending
             .take()
@@ -499,15 +492,8 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
                 let event = event::read()?;
                 dirty |= session.performance.dispatch(app, event);
                 pending = app.take_terminal_command().map(|c| (c, false));
-                if editor.is_none()
-                    && pending.is_none()
-                    && let Some(request) = app.take_editor_request()
-                {
-                    cancel_pointer(app, false);
-                    match crate::editor::Job::start(request) {
-                        Ok(job) => editor = Some(job),
-                        Err(error) => app.editor_finished(Err(error)),
-                    }
+                if pending.is_none() {
+                    dirty |= start_editor(app, &mut editor);
                 }
                 if editor.is_some()
                     || pending.is_some()
@@ -538,6 +524,21 @@ pub fn run(app: &mut impl Application) -> io::Result<()> {
     drop(session);
     performance.report();
     Ok(())
+}
+
+fn start_editor(app: &mut impl Application, editor: &mut Option<crate::editor::Job>) -> bool {
+    if editor.is_some() {
+        return false;
+    }
+    let Some(request) = app.take_editor_request() else {
+        return false;
+    };
+    cancel_pointer(app, false);
+    match crate::editor::Job::start(request) {
+        Ok(job) => *editor = Some(job),
+        Err(error) => app.editor_finished(Err(error)),
+    }
+    true
 }
 
 fn poll_timeout(

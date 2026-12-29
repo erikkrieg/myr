@@ -75,7 +75,24 @@ choose `OpenMode::Suspend`. A floating host reconstructs the environment
 from the parent process and explicit variable changes. It cannot detect a
 request to clear inherited variables.
 
-Implement the editor hooks on `Application`.
+With `ConfiguredApplication`, Myr handles configuration and widget editors
+automatically. It takes one request at a time, checking the configuration
+editor first, then the focused widget, then `app_editor_request`. Each
+completion goes to its original owner, including a launch failure.
+
+| If your app needs to | Implement |
+| --- | --- |
+| Offer a separate file or document edit | `app_editor_request` to return a pending `editor::Request` |
+| Refresh a model after that edit | `on_app_editor_finished` with the exit status or I/O error |
+| Log the result of a settings edit | `on_config_editor_finished` after Myr syncs the draft and requests a reload |
+| Display a fallback notice | `on_editor_notice` |
+
+Keep domain checks in your app. For a file chosen earlier, check its identity
+again in `app_editor_request` before handing over the command. If an app-owned
+edit belongs to a particular visit, keep its visit ID and protect the visit
+from eviction until completion. Pane IDs can repeat across visits.
+
+For a custom terminal host, implement the lower-level hooks on `Application`.
 
 | Hook | Host action |
 | --- | --- |
@@ -87,11 +104,6 @@ Implement the editor hooks on `Application`.
 During a floating edit, Myr continues drawing and ticking. Keep the widget alive.
 With the standard widget editor, `ScreenSession` blocks changes of visit until
 the result returns. Focus can move between panes within that visit.
-
-To allow navigation during an app-owned edit, override `editor_request` and
-`on_editor_finished` together. Track the requesting visit ID and pane ID, protect
-that visit from eviction and deliver the result to its widget. Pane IDs can
-repeat across visits. Permit only one editor session at a time.
 
 `Editor::prepare` protects dirty state. Shutdown closes only the editor pane
 or block owned by this request.

@@ -714,13 +714,12 @@ persistence still happen through Apply, `:w`, or `:wq`.
 > form change leaves the form unchanged. The pane shows an error and keeps the
 > editor draft. Retry with `e` / `:edit`, or use `:discardEdit` to discard that draft.
 
-Forward `Application::take_editor_request` to
-`ConfiguredInput::take_editor_request(selector)`, and forward `editor_finished`
-to the same input composition. `InputDispatcher::editor_owner()` identifies an
-active widget editor, so hosts with a configuration editor can route completion
-to the correct session. Retain the originating widget until completion, even if
-focus changes. `WidgetRef`, `#[derive(Widget)]`, and `ActionPanel` forward these
-hooks; custom wrappers forward them to their contained form.
+A `ConfiguredApplication` routes a completion to the widget that requested
+it, even if focus changes. A custom host can pair
+`InputDispatcher::take_editor_request` with `InputDispatcher::editor_finished`.
+Use `InputDispatcher::editor_owner()` to identify the pane to retain while the
+widget editor runs. `WidgetRef`, `#[derive(Widget)]` and `ActionPanel` forward
+the hooks. A custom wrapper must forward them to its contained form.
 
 See [External editors](../recipes/external-editors.md) for `$EDITOR`, multiplexer
 selection, and the suspend fallback.

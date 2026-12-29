@@ -14,6 +14,7 @@ struct Demo {
     draft_available: bool,
     ticks: usize,
     hold_reload: bool,
+    app_edit: bool,
     updates: usize,
     message: Option<(PaneId, usize)>,
     action: Option<(Action, usize)>,
@@ -50,6 +51,7 @@ impl Demo {
             draft_available: true,
             ticks: 0,
             hold_reload: false,
+            app_edit: false,
             updates: 0,
             message: None,
             action: None,
@@ -114,6 +116,11 @@ impl ConfiguredApplication for Demo {
 
     fn message(&mut self, message: Self::Message) {
         self.message = Some(message);
+    }
+
+    fn app_editor_request(&mut self) -> Option<crate::editor::Request> {
+        std::mem::take(&mut self.app_edit)
+            .then(|| crate::editor::Request::new(std::process::Command::new("host-editor")))
     }
 
     fn on_tick(&mut self, _: Instant) -> bool {
@@ -1261,6 +1268,47 @@ fn editor_and_pointer_completions_return_to_the_origin() {
     assert_eq!(demo.message, Some((LIST, 17)));
     assert_eq!(demo.controls().active(), PREVIEW);
     demo.focus_pane(HELP);
+    assert!(demo.take_editor_request().is_none());
+}
+
+#[test]
+fn editor_completion_consumes_only_the_request_that_started() {
+    use std::io;
+    let mut demo = Demo::new();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ui.myr");
+    demo.ui.runtime = ConfigRuntime::load(App::definition(), Some(path), None, false).unwrap();
+
+    demo.app_edit = true;
+    demo.widgets.list.edit = true;
+    let widget = demo.take_editor_request().unwrap();
+    assert_eq!(widget.command.get_program(), "test-editor");
+    demo.ui
+        .runtime
+        .open_editor(crate::layout::EditScope::File, None, "config-editor")
+        .unwrap();
+    assert!(demo.take_editor_request().is_none());
+    assert!(demo.app_edit);
+    demo.focus_pane(PREVIEW);
+    demo.editor_finished(Err(io::Error::other("widget failed")));
+    assert_eq!(demo.message.take(), Some((LIST, 42)));
+    assert!(demo.ui.runtime.editor_active());
+
+    let settings = demo.take_editor_request().unwrap();
+    assert_eq!(settings.command.get_program(), "config-editor");
+    assert!(demo.take_editor_request().is_none());
+    assert!(demo.app_edit);
+    demo.editor_finished(Err(io::Error::other("config failed")));
+    assert!(!demo.ui.runtime.editor_active());
+    assert!(demo.ui.error().unwrap().contains("config failed"));
+
+    demo.focus_pane(HELP);
+    let app = demo.take_editor_request().unwrap();
+    assert_eq!(app.command.get_program(), "host-editor");
+    assert!(demo.take_editor_request().is_none());
+    demo.editor_finished(Err(io::Error::other("app failed")));
+    demo.editor_finished(Err(io::Error::other("duplicate")));
+    assert_eq!(demo.ui.error().as_deref(), Some("app failed"));
     assert!(demo.take_editor_request().is_none());
 }
 

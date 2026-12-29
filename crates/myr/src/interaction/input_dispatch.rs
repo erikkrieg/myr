@@ -97,6 +97,15 @@ struct PointerCapture {
     button: MouseButton,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EditorOwner {
+    Widget(PaneId),
+    #[cfg(feature = "layout-config")]
+    Configuration,
+    #[cfg(feature = "layout-config")]
+    Application,
+}
+
 /// Resolves widget bindings before host bindings and returns unconsumed app actions.
 /// Domain work and selection of the retained widget remain with the host.
 pub struct InputDispatcher {
@@ -105,7 +114,7 @@ pub struct InputDispatcher {
     activation: u64,
     keys: Keys,
     pointer: Option<PointerCapture>,
-    editor_owner: Option<PaneId>,
+    pub(crate) editor: Option<EditorOwner>,
     clipboard: crate::clipboard::Clipboard,
     app_yanks: Vec<PaneId>,
     navigation_keys: NavigationKeys,
@@ -130,7 +139,7 @@ impl InputDispatcher {
             activation: 0,
             keys: Keys::default(),
             pointer: None,
-            editor_owner: None,
+            editor: None,
             clipboard: Default::default(),
             app_yanks: Vec::new(),
             navigation_keys: NavigationKeys::default(),
@@ -165,7 +174,7 @@ impl InputDispatcher {
             && !widget.overlay_active()
             && matches!(context.mode, Mode::Normal | Mode::Pane)
             && self.pointer.is_none()
-            && self.editor_owner.is_none()
+            && self.editor_owner().is_none()
         {
             screen.apply_navigation_keys(self.requested_navigation);
             if self.navigation_keys != self.requested_navigation {
@@ -226,10 +235,10 @@ impl InputDispatcher {
     }
     /// Retain this widget while its editor is active; focus changes do not change the owner.
     pub fn editor_owner(&self) -> Option<PaneId> {
-        self.editor_owner
-    }
-    pub(crate) fn take_editor_owner(&mut self) -> Option<PaneId> {
-        self.editor_owner.take()
+        match self.editor {
+            Some(EditorOwner::Widget(id)) => Some(id),
+            _ => None,
+        }
     }
     /// Takes the widget's external editor request and records `pane` as its owner.
     /// Returns `None` if no request is pending or an editor is already active.
@@ -238,11 +247,11 @@ impl InputDispatcher {
         pane: PaneId,
         widget: &mut W,
     ) -> Option<crate::editor::Request> {
-        if self.editor_owner.is_some() {
+        if self.editor.is_some() {
             return None;
         }
         let request = widget.take_editor_request()?;
-        self.editor_owner = Some(pane);
+        self.editor = Some(EditorOwner::Widget(pane));
         Some(request)
     }
     /// Clears editor ownership and calls `select` with the original pane ID even if
@@ -256,7 +265,8 @@ impl InputDispatcher {
         result: std::io::Result<std::process::ExitStatus>,
         select: impl FnOnce(PaneId) -> W,
     ) -> Option<Outcome<W::Message>> {
-        let owner = self.take_editor_owner()?;
+        let owner = self.editor_owner()?;
+        self.editor = None;
         Some(select(owner).editor_finished(result))
     }
     /// Replaces the host keymap and clears any pending key sequence and repeat count.
@@ -428,7 +438,7 @@ impl InputDispatcher {
         self.prepare(host, screen, widget);
         let focus = host.focus(screen);
         let mut host_context = focus.context();
-        if self.editor_owner == Some(host_context.pane) {
+        if self.editor_owner() == Some(host_context.pane) {
             return Ok(InputResult::Handled);
         }
         let mut context = Self::context_for(host_context, widget);

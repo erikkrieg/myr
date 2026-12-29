@@ -4,7 +4,7 @@ use crate::{
     actions::{ActionCatalog, Hint, hints},
     event::{MouseButton, WidgetEvent},
     focus::{Context, Focus, Mode, PaneId},
-    interaction::{InputDispatcher, UtilityPanes},
+    interaction::{EditorOwner, InputDispatcher, UtilityPanes},
     keys::Action,
     layout::{
         ConfigRuntime, ConfigSession, ConfigView, PaneControls, PaneResult, PaneWidgets,
@@ -505,55 +505,27 @@ pub trait ConfiguredApplication: Sized {
         None
     }
 
-    /// Poll the settings editor, then the focused content widget. Override this
-    /// and [`Self::on_editor_finished`] together for application-owned edits.
-    fn editor_request(&mut self) -> Option<crate::editor::Request> {
-        let (ui, screens) = self.state();
-        if let Some(request) = ui.runtime.take_editor_request() {
-            return Some(request);
-        }
-        let id = ui.active_pane(screens);
-        if ui.utilities.owns(id)
-            || ConfigSession::owns_pane(id)
-            || screens.input.editor_owner().is_some()
-        {
-            return None;
-        }
-        let mut controls = self.controls();
-        let request = controls
-            .screen
-            .select_widget(id, &mut controls.widgets)
-            .map(|mut widget| controls.input.take_editor_request(id, &mut widget));
-        drop(controls);
-        request.unwrap_or_else(|error| {
-            self.set_error(Some(error.to_string()));
-            None
-        })
+    /// Supply an application-owned edit. Myr asks only when no editor is running
+    /// and neither the configuration nor the focused widget has a pending request.
+    /// Keep any domain identity needed by [`Self::on_app_editor_finished`].
+    fn app_editor_request(&mut self) -> Option<crate::editor::Request> {
+        None
     }
 
-    /// Return the edit to its original pane. Retain that visit while editing.
-    fn on_editor_finished(&mut self, result: io::Result<ExitStatus>) {
-        let (ui, screens) = self.state();
-        if let Some(id) = screens.input.take_editor_owner() {
-            let mut controls = self.controls();
-            let outcome = controls
-                .screen
-                .select_widget(id, &mut controls.widgets)
-                .map(|mut widget| widget.editor_finished(result).message());
-            drop(controls);
-            match outcome {
-                Ok(Some(message)) => self.message(message),
-                Ok(None) => (),
-                Err(error) => self.set_error(Some(error.to_string())),
-            }
-        } else {
-            let error = ui
-                .runtime
-                .editor_finished(result)
-                .err()
-                .map(|e| e.to_string());
-            self.set_error(error);
-        }
+    /// Receive the result of this app's request, including a launcher failure.
+    /// By default report unsuccessful exits and clear the error on success.
+    fn on_app_editor_finished(&mut self, result: io::Result<ExitStatus>) {
+        self.set_error(match result {
+            Ok(status) if status.success() => None,
+            Ok(status) => Some(format!("Editor exited with {status}")),
+            Err(error) => Some(error.to_string()),
+        });
+    }
+
+    /// Report the result after Myr has synchronized the configuration draft and
+    /// scheduled a reload. `Ok(true)` means the final sync wrote the user file.
+    fn on_config_editor_finished(&mut self, result: Result<bool, crate::layout::Error>) {
+        self.set_error(result.err().map(|error| error.to_string()));
     }
 
     /// Report a recoverable notice from the terminal's editor launcher.
@@ -695,11 +667,59 @@ impl<A: ConfiguredApplication> Application for A {
     }
 
     fn take_editor_request(&mut self) -> Option<crate::editor::Request> {
-        self.editor_request()
+        let (ui, screens) = self.state();
+        if screens.input.editor.is_some() {
+            return None;
+        }
+        if let Some(request) = ui.runtime.take_editor_request() {
+            screens.input.editor = Some(EditorOwner::Configuration);
+            return Some(request);
+        }
+        let id = ui.active_pane(screens);
+        if !ui.utilities.owns(id) && !ConfigSession::owns_pane(id) {
+            let mut controls = self.controls();
+            let request = controls
+                .screen
+                .select_widget(id, &mut controls.widgets)
+                .map(|mut widget| controls.input.take_editor_request(id, &mut widget));
+            drop(controls);
+            match request {
+                Ok(Some(request)) => return Some(request),
+                Ok(None) => (),
+                Err(error) => {
+                    self.set_error(Some(error.to_string()));
+                    return None;
+                }
+            }
+        }
+        let request = self.app_editor_request()?;
+        self.state().1.input.editor = Some(EditorOwner::Application);
+        Some(request)
     }
 
     fn editor_finished(&mut self, result: io::Result<ExitStatus>) {
-        self.on_editor_finished(result);
+        let (ui, screens) = self.state();
+        match screens.input.editor.take() {
+            Some(EditorOwner::Widget(id)) => {
+                let mut controls = self.controls();
+                let outcome = controls
+                    .screen
+                    .select_widget(id, &mut controls.widgets)
+                    .map(|mut widget| widget.editor_finished(result).message());
+                drop(controls);
+                match outcome {
+                    Ok(Some(message)) => self.message(message),
+                    Ok(None) => (),
+                    Err(error) => self.set_error(Some(error.to_string())),
+                }
+            }
+            Some(EditorOwner::Configuration) => {
+                let result = ui.runtime.editor_finished(result);
+                self.on_config_editor_finished(result);
+            }
+            Some(EditorOwner::Application) => self.on_app_editor_finished(result),
+            None => (),
+        }
     }
 
     fn editor_notice(&mut self, message: &str) {

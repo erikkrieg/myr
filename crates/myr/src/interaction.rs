@@ -3,6 +3,8 @@ mod command_dialog;
 mod input_dispatch;
 mod utilities;
 pub use command_dialog::{CommandDialog, CommandResult, CommandSettings, CommandView};
+#[cfg(feature = "layout-config")]
+pub(crate) use input_dispatch::EditorOwner;
 pub use input_dispatch::{ActiveInput, InputDispatcher, InputResult};
 pub use utilities::{UtilityIntent, UtilityMessage, UtilityPanes, UtilityReturn};
 
