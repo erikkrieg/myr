@@ -224,6 +224,9 @@ impl<S> FilterSession<S> {
             state,
         }
     }
+    pub(crate) fn snapshot(&self) -> (&str, &S) {
+        (&self.original, &self.state)
+    }
     pub(crate) fn update_snapshot<R>(&mut self, update: impl FnOnce(&str, &mut S) -> R) -> R {
         update(&self.original, &mut self.state)
     }

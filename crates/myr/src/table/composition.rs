@@ -397,6 +397,14 @@ impl<Id: Ord + Clone> TableWidget<Id> {
         self.cancel_stale_sort();
         Ok(())
     }
+    pub(super) fn clear_controls(&mut self) {
+        self.keys.reset();
+        self.sort = None;
+        self.body = Rect::default();
+        self.filter_control = Rect::default();
+        self.sort_control = Rect::default();
+        self.sort_area = Rect::default();
+    }
     fn render_controls(&mut self, frame: &mut Frame, view: &mut View) {
         self.filter_control = Rect::default();
         self.sort_control = Rect::default();
@@ -488,7 +496,7 @@ impl<Id: Ord + Clone> TableWidget<Id> {
             frame.render_widget(Paragraph::new(line), row);
         }
     }
-    fn cancel_stale_sort(&mut self) -> bool {
+    pub(super) fn cancel_stale_sort(&mut self) -> bool {
         let Some(picker) = &self.sort else {
             return false;
         };

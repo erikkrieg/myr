@@ -166,7 +166,9 @@ custom settings through their own typed contracts and choose their live-reload p
 
 ## Before changing a boundary
 
-- Keep model state outside pane and visit lifetimes.
+- Keep model state outside pane and visit lifetimes. Panes and visits can
+  [share a table projection](reference/tables.md#share-a-model-between-views)
+  and follow an app-owned selected ID while keeping their own viewports.
 - Route all new screen visits through the router; keep floating focus out of history.
 - Let widgets emit intent; let the app validate and perform I/O.
 - Validate a complete configuration before publishing it.

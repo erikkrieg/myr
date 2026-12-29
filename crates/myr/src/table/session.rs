@@ -10,7 +10,7 @@ use crate::{
     widget::{Event, Outcome, View},
 };
 use ratatui::Frame;
-use std::{collections::BTreeSet, time::Instant};
+use std::{collections::BTreeSet, sync::Arc, time::Instant};
 
 /// Choose whether input filters the local picker or requests a host projection.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -97,7 +97,10 @@ impl<Id: Ord + Clone> TableSession<Id> {
         }
         Ok(())
     }
-    fn contains_rows<'a>(table: &Table<Id>, mut ids: impl Iterator<Item = &'a Id> + Clone) -> bool
+    pub(super) fn contains_rows<'a>(
+        table: &Table<Id>,
+        mut ids: impl Iterator<Item = &'a Id> + Clone,
+    ) -> bool
     where
         Id: 'a,
     {
@@ -203,7 +206,7 @@ impl<Id: Ord + Clone> TableSession<Id> {
         picker: &Picker<Id>,
         visible: Vec<Id>,
     ) -> Result<Rows<Id>, &'static str> {
-        self.validate_sort(table)?;
+        Self::validate_sort(self.sort, table)?;
         let mut rows = self
             .picker
             .rows
@@ -214,8 +217,11 @@ impl<Id: Ord + Clone> TableSession<Id> {
         rows.retain_marks(|id| picker.item(id).is_some());
         Ok(rows)
     }
-    fn validate_sort(&self, table: &Table<Id>) -> Result<(), &'static str> {
-        if let Some(sort) = self.sort
+    pub(super) fn validate_sort(
+        choice: Option<Sort>,
+        table: &Table<Id>,
+    ) -> Result<(), &'static str> {
+        if let Some(sort) = choice
             && table
                 .sort_ranks
                 .get(sort.column)
@@ -265,12 +271,10 @@ impl<Id: Ord + Clone> TableSession<Id> {
         // Move only after validation so a failed refresh leaves both selections intact.
         table.copy_only.clear();
         for id in required {
-            let (id, cells) = self
-                .table
-                .rows
-                .remove_entry(id)
+            let (id, cells) = Arc::get_mut(&mut self.table.rows)
+                .and_then(|rows| rows.remove_entry(id))
                 .or_else(|| self.table.copy_only.remove_entry(id))
-                .expect("Validated retained cells");
+                .unwrap_or_else(|| (id.clone(), self.table.rows[id].clone()));
             table.copy_only.insert(id, cells);
         }
         Ok(())
@@ -304,10 +308,17 @@ impl<Id: Ord + Clone> TableSession<Id> {
         replacement: Option<Table<Id>>,
         items: Vec<Item<Id>>,
     ) -> Result<(), &'static str> {
-        let table = replacement.as_ref().unwrap_or(&self.table);
         let changed = (self.picker.items() != items)
             .then(|| Picker::indexed(items))
             .transpose()?;
+        self.update_index(replacement, changed)
+    }
+    pub(super) fn update_index(
+        &mut self,
+        replacement: Option<Table<Id>>,
+        changed: Option<Picker<Id>>,
+    ) -> Result<(), &'static str> {
+        let table = replacement.as_ref().unwrap_or(&self.table);
         let picker = changed.as_ref().unwrap_or(&self.picker);
         self.validate_index(table, picker)?;
         let query = self.picker.query.value();
@@ -338,7 +349,7 @@ impl<Id: Ord + Clone> TableSession<Id> {
     }
     pub(super) fn refresh_cells(&mut self, table: Table<Id>) -> Result<(), &'static str> {
         self.validate_index(&table, &self.picker)?;
-        self.validate_sort(&table)?;
+        Self::validate_sort(self.sort, &table)?;
         let sort = self.sort.or(table.default_sort());
         if table.sorting_enabled()
             && let Some(choice) = sort
@@ -407,7 +418,7 @@ impl<Id: Ord + Clone> TableSession<Id> {
                     *width = (*width).max(cell.width());
                 }
             }
-            self.table.rows.insert(id, cells);
+            Arc::make_mut(&mut self.table.rows).insert(id, cells);
         }
         self.table.measure_columns();
     }

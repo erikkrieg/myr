@@ -127,6 +127,10 @@ Run `just bench-memory` for the [release allocation probe](../crates/myr/benches
 It uses its own counting allocator in a separate process. Run it on its own
 so allocator instrumentation never affects the other benchmarks.
 The `move`, `draw` and `empty` cases isolate 1,000 repetitions each.
+The `shared-table` case measures one 10,000-row model, then the additional
+live heap for 50 views before and after `take_state`. It excludes the two
+preallocated vectors that hold the views and snapshots, and checks each
+restored cursor, mark and viewport.
 
 One 10,000-row table and 120×34 in-memory terminal survive a warm-up window
 and ten measured windows. Each window moves down 1,000 rows and returns to

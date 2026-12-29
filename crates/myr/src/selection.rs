@@ -99,6 +99,9 @@ impl<Id: Ord + Clone> Rows<Id> {
         rows.marked = self.marked.clone();
         Ok(rows)
     }
+    pub(crate) fn restore_offset(&mut self, offset: usize) {
+        self.view.restore_offset(offset.min(self.cursor));
+    }
     pub(crate) fn visual_endpoints(&self) -> Option<(Id, Id)> {
         Some((self.ids.get(self.anchor?)?.clone(), self.current()?.clone()))
     }

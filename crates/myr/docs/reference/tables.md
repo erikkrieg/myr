@@ -7,6 +7,7 @@
 
 - [Declare the columns](#declare-the-columns)
 - [Apply and display the same sort](#apply-and-display-the-same-sort)
+- [Share a model between views](#share-a-model-between-views)
 - [Retain table interaction](#retain-table-interaction)
 - [Use stable row identities](#use-stable-row-identities)
 - [Refresh cached cells](#refresh-cached-cells)
@@ -90,9 +91,57 @@ should preserve the current record and chosen sort. Equal keys retain their prev
 relative order. `TableSession::replace` and `replace_items` select the first sorted
 row when an empty view receives data; hosts do not need to reset the cursor.
 
+## Share a model between views
+
+Keep the domain records in the application. Build a `TableModel` when those
+records change. Pair each record with one `Item` to supply both its ID and
+search text. Columns can borrow records during formatting. Myr keeps the
+display cells, sort ranks and search index after those borrows end.
+
+```rust
+use myr::{picker::Item, table::{Column, Direction, TableModel}};
+
+let records = [(7, "Orchard"), (9, "Meadow")];
+let model = TableModel::new(
+    vec![Column::text("Place", |name: &&str| (*name).into())
+        .sort_by(|name| name.to_lowercase())
+        .default_sort(Direction::Ascending)],
+    records.iter().map(|&(id, name)| (Item::new(id, name, ""), name)),
+).unwrap();
+
+let mut browse = model.widget();
+let mut compare = model.widget();
+browse.rows_mut().select(&7);
+assert_eq!(compare.rows().current(), Some(&9));
+
+let selected = *browse.rows().current().unwrap();
+assert!(compare.rows_mut().select(&selected));
+```
+
+Each call to `widget()` starts an independent query, sort, cursor, set of
+marks and viewport. A host can keep `selected` above the screens and apply it
+only in panes that should follow the selection. If the ID is filtered out,
+`select` returns `false` and leaves that pane's cursor alone. Use
+[`with_selection_events`](../recipes/pointer-tables.md) to receive changes as
+the user moves. For a dialog, use `ChoiceDialog::from_model(pane, title, &model)`.
+
+| Task | Operation |
+| --- | --- |
+| Publish new data to one or more views | Call `widget.replace_model(&next)?` on each. Surviving IDs keep their local selection. |
+| Share cells with a smaller set of searchable items | Use `TableModel::from_items(model.table().clone(), items)?`. |
+| Copy interaction state into another compatible view | Pass `widget.save_state()`'s snapshot to `other.restore_state(&snapshot)?`. |
+| Leave a visit inactive | Keep the snapshot from `widget.take_state()`. This also releases the visible order, its lookup index and hit areas. |
+| Reactivate a visit | Call `widget.restore_state(&snapshot)?` before using it. Rebuild both the draft filter and the state Esc will restore. |
+
+Snapshots include stable IDs and a scroll offset. They exclude temporary
+menus and prefix keys. Apply a snapshot to a model with the same column
+meanings. Missing IDs lose their marks, and a missing cursor falls back
+to the first match. Application-managed projections return `None` from both
+snapshot methods since the host owns their order and matching rules.
+
 ## Retain table interaction
 
-Use `TableWidget::from_items(table, items)?` for a locally searchable table.
+Use `TableWidget::from_items(table, items)?` if you already have a table and items.
 The items supply stable IDs and search text. Each ID needs a formatted row.
 Myr applies the initial sort and focuses the first visible row. Read the
 selection with `widget.rows().current()` or move it with
@@ -108,6 +157,7 @@ the cursor stays on the selected row when the full list returns.
 
 | When the data changes | Widget method |
 | --- | --- |
+| A shared model changes | `replace_model(&model)` reuses its search index and retains surviving visual endpoints |
 | A setting hides some records or changes search terms | `replace_search_items(items)` keeps the formatted cells and sort ranks |
 | Both records and search terms change | `replace_items(table, items)` rebuilds the index and ends any visual range |
 | Readings change but searchable IDs and terms stay the same | `refresh(table, None)` reuses the index and updates the sort order |

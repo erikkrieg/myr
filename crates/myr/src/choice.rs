@@ -44,6 +44,17 @@ pub struct ChoiceDialog<Id: Ord> {
     settings: ChoiceSettings,
 }
 impl<Id: Ord + Clone> ChoiceDialog<Id> {
+    /// Start a dialog with its own selection and query over the model's items
+    /// in input order. Display-only rows can still be drawn by a custom outline.
+    pub fn from_model(
+        pane: PaneId,
+        title: impl Into<String>,
+        model: &crate::table::TableModel<Id>,
+    ) -> Self {
+        let (picker, table) = model.parts();
+        Self::new(pane, title, picker, table)
+    }
+
     /// Creates a dialog in Normal mode for `pane`, retaining the picker’s query
     /// and selection. Supply a table with a display row for each picker ID.
     pub fn new(

@@ -7,6 +7,11 @@ and roll back. The changes below apply to the development line.
 
 ### Performance
 
+- [`TableModel`](crates/myr/docs/reference/tables.md#share-a-model-between-views)
+  pairs each record with one searchable item. Its views share cells and
+  indexes. Save or release local table state between visits and restore it
+  by ID, including the filter draft and its Escape destination.
+
 - [`terminal::WakeHandle`](crates/myr/docs/concepts/background-work.md#wake-the-ui-from-your-own-worker)
   lets app-owned threads wake the UI after publishing a result or progress update.
   The app still decides when to redraw. The background Kitty writer also

@@ -1,3 +1,7 @@
+mod state;
+pub use state::TableState;
+mod model;
+pub use model::TableModel;
 mod selection_events;
 pub use selection_events::{SelectionEvent, SelectionTable};
 mod composition;
@@ -27,7 +31,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::Paragraph,
 };
-use std::{borrow::Cow, collections::BTreeMap, fmt::Write};
+use std::{borrow::Cow, collections::BTreeMap, fmt::Write, sync::Arc};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
@@ -64,19 +68,20 @@ fn column_widths<'a>(
 }
 
 /// Formatted cells and sort ranks indexed by stable row ID. Supply `Rows` separately
-/// to control display order, cursor position and selection.
+/// to control display order, cursor position and selection. Clones share the
+/// formatted rows and typed ranks until a layout or projection changes them.
 #[derive(Clone, Debug)]
 pub struct Table<Id: Ord> {
     columns: Vec<column::Layout>,
-    rows: BTreeMap<Id, Vec<Cell>>,
+    rows: Arc<BTreeMap<Id, Vec<Cell>>>,
     copy_only: BTreeMap<Id, Vec<Cell>>,
     widths: Vec<usize>,
     footer: Vec<Vec<Cell>>,
     show_header: bool,
     // All sortable columns share this sorted ID order. Restoring hidden
     // display cells on filter cancellation cannot give them typed keys.
-    rank_ids: Vec<Id>,
-    sort_ranks: Vec<Option<Vec<usize>>>,
+    rank_ids: Arc<Vec<Id>>,
+    sort_ranks: Vec<Option<Arc<Vec<usize>>>>,
     default_sort: Option<Sort>,
     sorting_enabled: bool,
     sizing: ColumnSizing,
@@ -133,7 +138,7 @@ impl<Id: Ord + Clone> Table<Id> {
         };
         let sort_ranks = columns
             .iter()
-            .map(|column| column.rank.as_ref().map(|rank| rank(&values)))
+            .map(|column| column.rank.as_ref().map(|rank| Arc::new(rank(&values))))
             .collect();
         let footer: Vec<Vec<Cell>> = footer
             .into_iter()
@@ -160,12 +165,12 @@ impl<Id: Ord + Clone> Table<Id> {
         let columns: Vec<_> = columns.into_iter().map(|column| column.layout).collect();
         Ok(Self {
             columns,
-            rows,
+            rows: Arc::new(rows),
             copy_only: BTreeMap::new(),
             widths,
             footer,
             show_header: true,
-            rank_ids,
+            rank_ids: Arc::new(rank_ids),
             sort_ranks,
             default_sort,
             sorting_enabled: true,
@@ -290,8 +295,7 @@ impl<Id: Ord + Clone> Table<Id> {
             *widths = indices.iter().map(|i| widths[*i]).collect();
         }
         self.sort_ranks = indices.iter().map(|i| self.sort_ranks[*i].take()).collect();
-        for row in self
-            .rows
+        for row in Arc::make_mut(&mut self.rows)
             .values_mut()
             .chain(self.copy_only.values_mut())
             .chain(self.footer.iter_mut())
@@ -418,7 +422,7 @@ impl<Id: Ord + Clone> Table<Id> {
             .ok_or("Unknown sort column")?
             .as_ref()
             .ok_or("Column is not sortable")?;
-        let mut ordered: Vec<_> = if ids == self.rank_ids {
+        let mut ordered: Vec<_> = if ids == self.rank_ids.as_slice() {
             ranks.iter().copied().zip(ids).collect()
         } else {
             ids.iter()

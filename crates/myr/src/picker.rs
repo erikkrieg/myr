@@ -2,7 +2,7 @@ use crate::{
     input::TextInput,
     selection::{Motion, Rows},
 };
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 /// A searchable choice with a stable ID and optional preview text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,29 +76,15 @@ impl SearchText {
     }
 }
 
-/// Matching is independent of rendering. Adapters can supply their own ranking
-/// by setting visible IDs on Rows instead of using this small subsequence matcher.
 #[derive(Debug)]
-pub struct Picker<Id: Ord> {
+pub(crate) struct Index<Id> {
     items: Vec<Item<Id>>,
     search: Vec<SearchText>,
     indices: BTreeMap<Id, usize>,
-    /// Editable search text. Call `refresh` after changing it to update the results.
-    pub query: TextInput,
-    /// Result IDs in display order, with the cursor and marks tracked by ID.
-    pub rows: Rows<Id>,
 }
-impl<Id: Ord + Clone> Picker<Id> {
-    /// Takes ownership of the items and shows them in input order with an empty query.
-    /// Returns an error if two items share an ID.
-    pub fn new(items: Vec<Item<Id>>) -> Result<Self, &'static str> {
-        let mut picker = Self::indexed(items)?;
-        picker
-            .rows
-            .set_visible(picker.items.iter().map(|item| item.id.clone()).collect())?;
-        Ok(picker)
-    }
-    pub(crate) fn indexed(items: Vec<Item<Id>>) -> Result<Self, &'static str> {
+
+impl<Id: Ord + Clone> Index<Id> {
+    pub(crate) fn new(items: Vec<Item<Id>>) -> Result<Arc<Self>, &'static str> {
         let indices: BTreeMap<_, _> = items
             .iter()
             .enumerate()
@@ -108,21 +94,59 @@ impl<Id: Ord + Clone> Picker<Id> {
             return Err("Duplicate row identity");
         }
         let search = items.iter().map(SearchText::new).collect();
-        Ok(Self {
+        Ok(Arc::new(Self {
             items,
             search,
             indices,
+        }))
+    }
+}
+
+/// Matching is independent of rendering. Adapters can supply their own ranking
+/// by setting visible IDs on Rows instead of using this small subsequence matcher.
+#[derive(Debug)]
+pub struct Picker<Id: Ord> {
+    index: Arc<Index<Id>>,
+    /// Editable search text. Call `refresh` after changing it to update the results.
+    pub query: TextInput,
+    /// Result IDs in display order, with the cursor and marks tracked by ID.
+    pub rows: Rows<Id>,
+}
+impl<Id: Ord + Clone> Picker<Id> {
+    /// Takes ownership of the items and shows them in input order with an empty query.
+    /// Returns an error if two items share an ID.
+    pub fn new(items: Vec<Item<Id>>) -> Result<Self, &'static str> {
+        Ok(Self::indexed(items)?.all())
+    }
+    pub(crate) fn all(mut self) -> Self {
+        self.rows
+            .set_visible(
+                self.index
+                    .items
+                    .iter()
+                    .map(|item| item.id.clone())
+                    .collect(),
+            )
+            .expect("Unique indexed item IDs");
+        self
+    }
+    pub(crate) fn indexed(items: Vec<Item<Id>>) -> Result<Self, &'static str> {
+        Ok(Self::from_index(Index::new(items)?))
+    }
+    pub(crate) fn from_index(index: Arc<Index<Id>>) -> Self {
+        Self {
+            index,
             query: TextInput::default(),
             rows: Rows::default(),
-        })
+        }
     }
     /// Borrows all items in input order, including those hidden by the query.
     pub fn items(&self) -> &[Item<Id>] {
-        &self.items
+        &self.index.items
     }
     /// Looks up `id` even when filtered out. Returns `None` for an unknown ID.
     pub fn item(&self, id: &Id) -> Option<&Item<Id>> {
-        self.indices.get(id).map(|i| &self.items[*i])
+        self.index.indices.get(id).map(|i| &self.index.items[*i])
     }
     /// Borrows the item under the cursor, or returns `None` if there is no matching item.
     pub fn current(&self) -> Option<&Item<Id>> {
@@ -145,10 +169,16 @@ impl<Id: Ord + Clone> Picker<Id> {
             .filter(|c| !c.is_whitespace())
             .collect();
         // An empty label still ranks as an exact match for an empty query.
-        if query.is_empty() && self.search.iter().all(|text| text.label_len > 0) {
-            return self.items.iter().map(|item| item.id.clone()).collect();
+        if query.is_empty() && self.index.search.iter().all(|text| text.label_len > 0) {
+            return self
+                .index
+                .items
+                .iter()
+                .map(|item| item.id.clone())
+                .collect();
         }
         let mut matches: Vec<_> = self
+            .index
             .search
             .iter()
             .enumerate()
@@ -157,7 +187,7 @@ impl<Id: Ord + Clone> Picker<Id> {
         matches.sort_by_key(|(i, score)| (std::cmp::Reverse(*score), *i));
         matches
             .into_iter()
-            .map(|(i, _)| self.items[i].id.clone())
+            .map(|(i, _)| self.index.items[i].id.clone())
             .collect()
     }
 }

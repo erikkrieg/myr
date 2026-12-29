@@ -7,7 +7,7 @@ use myr::{
     picker::{Item, Picker},
     render::{Line, Surface},
     scroll::ScrollState,
-    table::{Column, Table, TableSession},
+    table::{Column, Table, TableModel, TableSession},
     text::TextView,
     theme::Theme,
     widget::{Event, Outcome, View},
@@ -229,6 +229,44 @@ fn wrapped_text(count: usize) {
     );
 }
 
+fn shared_table() {
+    const VISITS: usize = 50;
+    let before = heap::live();
+    let model = TableModel::new(
+        vec![Column::text("Record", |id: &usize| id.to_string().into()).unsortable()],
+        (0..ROWS).map(|id| (Item::new(id, format!("Row {id}"), ""), id)),
+    )
+    .unwrap();
+    let model_bytes = heap::live() - before;
+    let mut views = Vec::with_capacity(VISITS);
+    let mut positions = Vec::with_capacity(VISITS);
+    let baseline = heap::live();
+    for n in 0..VISITS {
+        let mut view = model.widget();
+        assert!(view.rows_mut().select(&(n * 100)));
+        view.rows_mut().mark(n);
+        view.rows_mut().viewport(24);
+        views.push(view);
+    }
+    let active_bytes = heap::live() - baseline;
+    for view in &mut views {
+        positions.push(view.take_state().unwrap());
+    }
+    let inactive_bytes = heap::live() - baseline;
+    for (n, (view, state)) in views.iter_mut().zip(&positions).enumerate() {
+        view.restore_state(state).unwrap();
+        assert_eq!(view.rows().current(), Some(&(n * 100)));
+        assert!(view.rows().is_marked(&n));
+        assert_eq!(
+            view.rows_mut().viewport(24).start,
+            (n * 100).saturating_sub(23)
+        );
+    }
+    println!(
+        "case=shared-table rows={ROWS} visits={VISITS} model_bytes={model_bytes} active_bytes={active_bytes} inactive_bytes={inactive_bytes}"
+    );
+}
+
 fn main() {
     if !std::env::args().any(|a| a == "--bench") {
         return;
@@ -268,4 +306,5 @@ fn main() {
     }
     wrapped_text(100);
     wrapped_text(ROWS);
+    shared_table();
 }
