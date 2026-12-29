@@ -173,25 +173,37 @@ impl ScrollState {
             self.metrics.visible = 0;
             return;
         }
+        let text = text.into();
+        let lines = text.height();
+        let visible = usize::from(area.height);
         let paragraph = Paragraph::new(text);
         let paragraph = if wrap {
             paragraph.wrap(Wrap { trim: false })
         } else {
             paragraph
         };
+        // Every source line needs at least one row. If those alone overflow,
+        // only the width beside the scrollbar needs a wrapping pass.
+        let rows = if wrap && lines <= visible {
+            paragraph.line_count(area.width)
+        } else {
+            lines
+        };
         let content = ScrollMetrics {
             offset: self.offset(),
-            visible: usize::from(area.height),
-            total: paragraph.line_count(area.width),
+            visible,
+            total: rows,
         }
         .content_area(area);
         if content.width == 0 {
             return;
         }
-        self.update(
-            paragraph.line_count(content.width),
-            usize::from(content.height),
-        );
+        let total = if wrap && content.width != area.width {
+            paragraph.line_count(content.width)
+        } else {
+            rows
+        };
+        self.update(total, visible);
         self.metrics.offset = self.metrics.offset.min(u16::MAX as usize);
         self.text_area = Some(content);
         frame.render_widget(paragraph.scroll((self.metrics.offset as u16, 0)), content);

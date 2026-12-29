@@ -1926,6 +1926,56 @@ fn scroll_metrics_and_wheel_events_are_bounded_and_directional() {
 }
 
 #[test]
+fn text_scroll_matches_full_measurement_at_scrollbar_boundaries() {
+    use myr::{
+        render::{Paragraph, Surface, Wrap},
+        scroll::{ScrollMetrics, ScrollState},
+    };
+
+    let mut surface = Surface::new(12, 4);
+    for text in [
+        "",
+        "a\nb\nc",
+        "a\nb\nc\n\nd",
+        "中\n\n中\n中",
+        "ab cd ef\n中\n🦀",
+        "abcde fghij klmno",
+    ] {
+        for wrap in [false, true] {
+            let paragraph = Paragraph::new(text);
+            let paragraph = if wrap {
+                paragraph.wrap(Wrap { trim: false })
+            } else {
+                paragraph
+            };
+            for width in 1..=12 {
+                for height in 1..=4 {
+                    let area = Rect::new(0, 0, width, height);
+                    let mut state = ScrollState::default();
+                    state.restore_offset(usize::MAX);
+                    surface.draw(|frame| {
+                        state.render_text_with_wrap(frame, area, text, Theme::new(false), wrap);
+                    });
+                    let visible = usize::from(height);
+                    let mut expected = ScrollMetrics {
+                        offset: 0,
+                        visible,
+                        total: paragraph.line_count(width),
+                    };
+                    let content = expected.content_area(area);
+                    assert_eq!(state.text_area(), (!content.is_empty()).then_some(content));
+                    if !content.is_empty() {
+                        expected.total = paragraph.line_count(content.width);
+                        expected.offset = expected.total.saturating_sub(visible);
+                        assert_eq!(state.metrics(), expected, "{text:?}, {area:?}, wrap={wrap}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn wrapped_text_scroll_stays_at_the_end_and_hides_marker_when_it_fits() {
     use myr::scroll::ScrollState;
     let mut terminal = Terminal::new(TestBackend::new(30, 10)).unwrap();
