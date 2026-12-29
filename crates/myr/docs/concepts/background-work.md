@@ -8,6 +8,7 @@
 - [A read, from click to result](#a-read-from-click-to-result)
 - [Reject results that arrive too late](#reject-results-that-arrive-too-late)
 - [Load only the latest selection](#load-only-the-latest-selection)
+- [Wake the UI from your own worker](#wake-the-ui-from-your-own-worker)
 - [Put activity in the title](#put-activity-in-the-title)
 - [Refresh the right scope](#refresh-the-right-scope)
 - [Save without losing the originating draft](#save-without-losing-the-originating-draft)
@@ -129,6 +130,56 @@ The closure runs on the worker. Name its argument `cancel` and call
 `cancel.check()?` between costly steps to stop early. A blocking call can
 still delay the next read. When the selection clears, call `reader.cancel()`
 and clear the resource with `text.take()`.
+
+## Wake the UI from your own worker
+
+If your worker streams progress or handles saves, keep its queue and use
+`myr::terminal::WakeHandle` to tell Myr when results are ready. A
+`LatestWorker` already does this for replaceable reads.
+
+Capture the handle on the thread that will run the terminal. You can do this
+during app setup or inside a callback. Send the result **before** waking the UI.
+
+```rust
+use myr::terminal::WakeHandle;
+use std::sync::mpsc::{self, Receiver};
+
+fn count_words(pages: Vec<String>) -> Receiver<usize> {
+    let (tx, rx) = mpsc::channel();
+    let ui = WakeHandle::current();
+    std::thread::spawn(move || {
+        let mut total = 0;
+        for page in pages {
+            total += page.split_whitespace().count();
+            if tx.send(total).is_err() {
+                break;
+            }
+            ui.wake();
+        }
+    });
+    rx
+}
+
+fn tick(rx: &Receiver<usize>, displayed: &mut usize) -> bool {
+    let Some(latest) = rx.try_iter().last() else {
+        return false;
+    };
+    let changed = *displayed != latest;
+    *displayed = latest;
+    changed
+}
+```
+
+Call `tick` from `Application::tick` or `ConfiguredApplication::on_tick`.
+Several notifications can share a tick. Here each message contains the
+running total, so only the last value matters. For individual events such
+as save results, process every message. Return `true` when the screen
+needs to change. Keep deadlines for timed events such as the next animation
+frame. A handle expires when its runner exits.
+
+The [background example](../../examples/background/worker.rs) wakes the UI
+for each reply. Its [app](../../examples/background/main.rs) checks request
+IDs and applies the results on the UI thread.
 
 ## Put activity in the title
 

@@ -1,4 +1,4 @@
-use super::{FrameStats, capture_background_unwind};
+use super::{FrameStats, WakeHandle, capture_background_unwind};
 use crate::graphics::{Placements, Renderer};
 use crossterm::SynchronizedUpdate;
 use std::{
@@ -70,7 +70,7 @@ impl Frame {
 
 pub(super) struct Output {
     text: Rc<RefCell<Vec<u8>>>,
-    frames: SyncSender<Frame>,
+    frames: SyncSender<(Frame, WakeHandle)>,
     finished: Receiver<Finished>,
     busy: bool,
 }
@@ -81,17 +81,18 @@ fn closed() -> io::Error {
 
 impl Output {
     pub fn start(writer: impl Write + Send + UnwindSafe + 'static) -> io::Result<Self> {
-        let (frames, work) = mpsc::sync_channel::<Frame>(1);
+        let (frames, work) = mpsc::sync_channel::<(Frame, WakeHandle)>(1);
         let (complete, finished) = mpsc::sync_channel(1);
         thread::Builder::new()
             .name("myr output".into())
             .spawn(move || {
                 capture_background_unwind(move || {
                     let mut out = io::BufWriter::with_capacity(65536, writer);
-                    while let Ok(frame) = work.recv() {
+                    while let Ok((frame, ui)) = work.recv() {
                         if complete.send(frame.present(&mut out)).is_err() {
                             break;
                         }
+                        ui.wake();
                     }
                 });
             })?;
@@ -126,7 +127,9 @@ impl Output {
             images,
             renderer: std::mem::take(renderer),
         };
-        self.frames.try_send(frame).map_err(|_| closed())?;
+        self.frames
+            .try_send((frame, WakeHandle::current()))
+            .map_err(|_| closed())?;
         self.busy = true;
         Ok(())
     }

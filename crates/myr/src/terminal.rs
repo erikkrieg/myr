@@ -50,6 +50,7 @@ mod panic;
 mod performance;
 pub(crate) mod wake;
 pub use panic::{BackgroundOutcome, capture_background_unwind};
+pub use wake::WakeHandle;
 mod program;
 pub use program::Program;
 
@@ -192,7 +193,7 @@ pub trait Application {
     fn action(&mut self, _action: crate::keys::Action, _count: usize) -> bool {
         false
     }
-    /// Advance timers or collect results after input, a worker wakeup or an idle poll.
+    /// Advance timers or collect results after input, a [worker wakeup](WakeHandle) or an idle poll.
     /// `now` is a monotonic timestamp. Return `true` to request a redraw.
     fn tick(&mut self, _now: Instant) -> bool {
         false
@@ -484,11 +485,12 @@ fn run_with_tick<A: Application>(
         if starting_editor {
             std::thread::sleep(Duration::from_millis(30));
         }
-        let poll_interval = if session.busy() {
-            Duration::from_millis(1)
-        } else {
-            poll_timeout(Instant::now(), app.next_tick(), highlight_deadline(app))
-        };
+        let poll_interval = poll_timeout(
+            Instant::now(),
+            app.next_tick(),
+            highlight_deadline(app),
+            dirty,
+        );
         if !starting_editor && wake::poll(poll_interval)? {
             let deadline = Instant::now() + Duration::from_millis(8);
             loop {
@@ -536,9 +538,17 @@ fn run_with_tick<A: Application>(
     Ok(())
 }
 
-fn poll_timeout(now: Instant, next: Option<Instant>, highlight: Option<Instant>) -> Duration {
+fn poll_timeout(
+    now: Instant,
+    next: Option<Instant>,
+    highlight: Option<Instant>,
+    redraw_pending: bool,
+) -> Duration {
+    // A deadline can stay expired until draw. If the next frame is already
+    // requested, wait for the writer or a later timer instead of spinning.
     next.into_iter()
         .chain(highlight)
+        .filter(|&deadline| !redraw_pending || deadline > now)
         .map(|deadline| deadline.saturating_duration_since(now))
         .fold(Duration::from_millis(100), Duration::min)
 }
@@ -795,14 +805,19 @@ mod mouse_tests {
     fn runner_respects_early_deadlines_with_bounded_idle_waits() {
         let now = Instant::now();
         let ms = Duration::from_millis;
-        assert_eq!(poll_timeout(now, None, None), ms(100));
-        assert_eq!(poll_timeout(now, Some(now + ms(38)), None), ms(38));
+        assert_eq!(poll_timeout(now, None, None, false), ms(100));
+        assert_eq!(poll_timeout(now, Some(now + ms(38)), None, false), ms(38));
         assert_eq!(
-            poll_timeout(now, Some(now + ms(82)), Some(now + ms(15))),
+            poll_timeout(now, Some(now + ms(82)), Some(now + ms(15)), false),
             ms(15)
         );
-        assert_eq!(poll_timeout(now, Some(now + ms(200)), None), ms(100));
-        assert_eq!(poll_timeout(now + ms(5), Some(now), None), Duration::ZERO);
+        assert_eq!(poll_timeout(now, Some(now + ms(200)), None, false), ms(100));
+        assert_eq!(
+            poll_timeout(now + ms(5), Some(now), None, false),
+            Duration::ZERO
+        );
+        assert_eq!(poll_timeout(now, Some(now), None, true), ms(100));
+        assert_eq!(poll_timeout(now, Some(now + ms(7)), Some(now), true), ms(7));
     }
 
     #[test]

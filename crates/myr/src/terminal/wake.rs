@@ -1,109 +1,188 @@
 use crossterm::event;
-use std::{cell::Cell, io, time::Duration};
-
-#[derive(Clone, Copy)]
-enum Next {
-    Input,
-    Completion,
-    Immediate,
-}
+use std::{
+    cell::RefCell,
+    io,
+    sync::{
+        Arc, Weak,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 thread_local! {
-    static NEXT: Cell<Next> = const { Cell::new(Next::Input) };
+    static WAIT: RefCell<Option<Wait>> = const { RefCell::new(None) };
 }
 
-pub(super) fn begin_tick() {
-    // Requests from the input batch are served by this tick. Only work
-    // which still needs attention should change the next wait.
-    NEXT.set(Next::Input);
-}
+/// Request a tick from an application-owned worker.
+///
+/// Obtain a handle on the thread that runs [`run`](super::run), before starting
+/// the runner or in one of its callbacks. Clone it for each producer. Publish
+/// the data first, then call [`wake`](Self::wake). Several calls may share a tick,
+/// so drain available results in [`Application::tick`](super::Application::tick)
+/// and return `true` only when a redraw is needed.
+///
+/// ```no_run
+/// use myr::terminal::WakeHandle;
+/// use std::sync::mpsc;
+///
+/// let (tx, rx) = mpsc::channel();
+/// let ui = WakeHandle::current();
+/// std::thread::spawn(move || {
+///     if tx.send("finished").is_ok() {
+///         ui.wake();
+///     }
+/// });
+/// // Store rx in the app and collect messages with rx.try_iter() in tick.
+/// ```
+///
+/// The handle carries no data and becomes inert when the runner exits.
+/// [`LatestWorker`](crate::request::LatestWorker) already wakes the runner.
+#[derive(Clone, Debug)]
+pub struct WakeHandle(Weak<Signal>);
 
-pub(crate) fn request_tick() {
-    NEXT.set(Next::Immediate);
-}
-
-pub(crate) fn waiting() {
-    if matches!(NEXT.get(), Next::Input) {
-        NEXT.set(Next::Completion);
+impl WakeHandle {
+    /// Capture this thread's terminal runner. Pass the handle to the worker.
+    pub fn current() -> Self {
+        WAIT.with_borrow_mut(|slot| slot.get_or_insert_with(Wait::new).handle())
     }
-}
 
-pub(crate) struct OnCompletion {
-    #[cfg(unix)]
-    waker: Option<std::sync::Arc<mio::Waker>>,
-}
-
-impl OnCompletion {
-    pub(crate) fn current() -> Self {
-        Self {
-            #[cfg(unix)]
-            waker: unix::waker(),
+    /// Request a tick without forcing a redraw or waiting for the UI thread.
+    pub fn wake(&self) {
+        let Some(signal) = self.0.upgrade() else {
+            return;
+        };
+        if signal.pending.swap(true, Ordering::Release) {
+            return;
         }
-    }
-
-    pub(crate) fn notify(self) {
         #[cfg(unix)]
-        if let Some(waker) = self.waker {
+        if let Some(waker) = &signal.waker {
             let _ = waker.wake();
         }
     }
 }
 
-pub(super) fn poll(timeout: Duration) -> io::Result<bool> {
-    match NEXT.get() {
-        Next::Input => event::poll(timeout),
-        Next::Immediate => event::poll(Duration::ZERO),
-        Next::Completion => {
-            #[cfg(unix)]
-            if let Some(ready) = unix::poll(timeout) {
-                return ready;
-            }
-            // A backend without a pollable input descriptor only needs
-            // a shorter timeout while a read is outstanding.
-            event::poll(timeout.min(Duration::from_millis(8)))
+#[derive(Default)]
+struct Signal {
+    pending: AtomicBool,
+    #[cfg(unix)]
+    waker: Option<mio::Waker>,
+}
+
+#[derive(Default)]
+struct Wait {
+    signal: Arc<Signal>,
+    #[cfg(unix)]
+    input: Option<unix::Input>,
+}
+
+impl Wait {
+    fn new() -> Self {
+        #[cfg(unix)]
+        if io::IsTerminal::is_terminal(&io::stdin())
+            && let Ok(wait) = Self::with_input(&io::stdin())
+        {
+            return wait;
         }
+        Self::default()
+    }
+
+    fn handle(&self) -> WakeHandle {
+        WakeHandle(Arc::downgrade(&self.signal))
+    }
+
+    fn timeout(&self, timeout: Duration) -> Option<Duration> {
+        // A one-shot worker can finish and drop its last handle before we wait.
+        let listening = Arc::weak_count(&self.signal) != 0;
+        if self.signal.pending.load(Ordering::Acquire) {
+            return Some(Duration::ZERO);
+        }
+        if !listening {
+            return None;
+        }
+        #[cfg(unix)]
+        if self.input.is_some() {
+            return Some(timeout);
+        }
+        // Backends without a pollable input descriptor use a bounded wait.
+        Some(timeout.min(Duration::from_millis(8)))
+    }
+
+    fn poll(&mut self, timeout: Duration) -> io::Result<bool> {
+        let Some(timeout) = self.timeout(timeout) else {
+            return event::poll(timeout);
+        };
+        #[cfg(unix)]
+        if let Some(input) = &mut self.input {
+            return input.wait(timeout);
+        }
+        event::poll(timeout)
     }
 }
 
+pub(super) fn begin_tick() {
+    // Re-arm before the app checks its queues. Results published during
+    // the tick must still wake the next wait.
+    WAIT.with_borrow(|slot| {
+        if let Some(wait) = slot {
+            wait.signal.pending.swap(false, Ordering::Acquire);
+        }
+    });
+}
+
+pub(crate) fn request_tick() {
+    // The UI thread is already awake. Only skip its next blocking wait.
+    WAIT.with_borrow_mut(|slot| {
+        let wait = slot.get_or_insert_with(Wait::new);
+        wait.signal.pending.store(true, Ordering::Release);
+    });
+}
+
+pub(super) fn poll(timeout: Duration) -> io::Result<bool> {
+    WAIT.with_borrow_mut(|slot| match slot {
+        Some(wait) => wait.poll(timeout),
+        None => event::poll(timeout),
+    })
+}
+
 pub(super) fn reset() {
-    NEXT.set(Next::Input);
-    #[cfg(unix)]
-    unix::INPUT.take();
+    WAIT.take();
 }
 
 #[cfg(unix)]
 mod unix {
     use super::*;
     use mio::{Events, Interest, Poll, Token, Waker, unix::SourceFd};
-    use std::{cell::RefCell, os::fd::AsRawFd, sync::Arc};
-
-    thread_local! {
-        pub(super) static INPUT: RefCell<Option<Input>> = const { RefCell::new(None) };
-    }
+    use std::os::fd::AsRawFd;
 
     pub(super) struct Input {
         poll: Poll,
         events: Events,
-        waker: Arc<Waker>,
     }
 
-    impl Input {
-        fn new(source: &impl AsRawFd) -> io::Result<Self> {
+    impl Wait {
+        pub(super) fn with_input(source: &impl AsRawFd) -> io::Result<Self> {
             let poll = Poll::new()?;
             poll.registry().register(
                 &mut SourceFd(&source.as_raw_fd()),
                 Token(0),
                 Interest::READABLE,
             )?;
-            let waker = Arc::new(Waker::new(poll.registry(), Token(1))?);
+            let waker = Waker::new(poll.registry(), Token(1))?;
             Ok(Self {
-                poll,
-                events: Events::with_capacity(2),
-                waker,
+                signal: Arc::new(Signal {
+                    waker: Some(waker),
+                    ..Signal::default()
+                }),
+                input: Some(Input {
+                    poll,
+                    events: Events::with_capacity(2),
+                }),
             })
         }
+    }
 
-        fn wait(&mut self, timeout: Duration) -> io::Result<bool> {
+    impl Input {
+        pub(super) fn wait(&mut self, timeout: Duration) -> io::Result<bool> {
             // Crossterm can have buffered keys even when stdin is empty.
             // It remains the only reader, including for resize events.
             if event::poll(Duration::ZERO)? {
@@ -117,39 +196,22 @@ mod unix {
         }
     }
 
-    pub(super) fn waker() -> Option<Arc<Waker>> {
-        if !super::super::ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
-            return None;
-        }
-        INPUT.with_borrow_mut(|input| {
-            if input.is_none() {
-                *input = Input::new(&io::stdin()).ok();
-            }
-            input.as_ref().map(|input| input.waker.clone())
-        })
-    }
-
-    pub(super) fn poll(timeout: Duration) -> Option<io::Result<bool>> {
-        INPUT.with_borrow_mut(|input| input.as_mut().map(|input| input.wait(timeout)))
-    }
-
     #[test]
-    fn both_input_and_a_completion_before_the_wait_are_observable() {
+    fn input_and_a_cross_thread_wake_are_both_observable() {
         use std::{
             io::{Read, Write},
             os::unix::net::UnixStream,
         };
 
         let (mut reader, mut writer) = UnixStream::pair().unwrap();
-        let mut input = Input::new(&reader).unwrap();
-        OnCompletion {
-            waker: Some(input.waker.clone()),
-        }
-        .notify();
-        input
-            .poll
-            .poll(&mut input.events, Some(Duration::ZERO))
-            .unwrap();
+        let mut wait = Wait::with_input(&reader).unwrap();
+        let handle = wait.handle();
+        let limit = Duration::from_secs(5);
+        assert_eq!(wait.timeout(limit), Some(limit));
+        let worker = std::thread::spawn(move || handle.wake());
+        let input = wait.input.as_mut().unwrap();
+        input.poll.poll(&mut input.events, Some(limit)).unwrap();
+        worker.join().unwrap();
         assert!(input.events.iter().any(|event| event.token() == Token(1)));
         writer.write_all(b"j").unwrap();
         input
@@ -164,13 +226,52 @@ mod unix {
 }
 
 #[test]
-fn queued_work_takes_priority_and_does_not_keep_the_runner_awake() {
+fn wakes_coalesce_and_a_wake_during_a_tick_schedules_another() {
+    WAIT.set(Some(Wait::default()));
+    let ui = WakeHandle::current();
+    let other = ui.clone();
+    let pending = || ui.0.upgrade().unwrap().pending.load(Ordering::Acquire);
+    std::thread::spawn(move || {
+        other.wake();
+        other.wake();
+    })
+    .join()
+    .unwrap();
+    assert!(pending());
+    begin_tick();
+    assert!(!pending());
+    ui.wake();
+    assert!(pending());
+    begin_tick();
+    assert!(!pending());
+    reset();
+}
+
+#[test]
+fn last_wake_survives_worker_exit_but_cannot_reach_another_run() {
+    WAIT.set(Some(Wait::default()));
+    let timeout = |limit| WAIT.with_borrow(|slot| slot.as_ref().unwrap().timeout(limit));
+    let idle = Duration::from_millis(100);
+    let worker = WakeHandle::current();
+    assert_eq!(timeout(idle), Some(Duration::from_millis(8)));
+    let earlier = Duration::from_millis(2);
+    assert_eq!(timeout(earlier), Some(earlier));
+    worker.wake();
+    drop(worker);
+    assert_eq!(timeout(idle), Some(Duration::ZERO));
+    begin_tick();
+    assert_eq!(timeout(idle), None);
     request_tick();
-    waiting();
-    assert!(matches!(NEXT.get(), Next::Immediate));
+    assert_eq!(timeout(idle), Some(Duration::ZERO));
     begin_tick();
-    waiting();
-    assert!(matches!(NEXT.get(), Next::Completion));
-    begin_tick();
-    assert!(matches!(NEXT.get(), Next::Input));
+    assert_eq!(timeout(idle), None);
+
+    let old = WakeHandle::current();
+    reset();
+    WAIT.set(Some(Wait::default()));
+    let next = WakeHandle::current();
+    old.wake();
+    assert!(old.0.upgrade().is_none());
+    assert!(!next.0.upgrade().unwrap().pending.load(Ordering::Acquire));
+    reset();
 }

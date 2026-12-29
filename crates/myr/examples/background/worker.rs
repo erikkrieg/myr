@@ -1,4 +1,4 @@
-use myr::request::RequestId;
+use myr::{request::RequestId, terminal::WakeHandle};
 use std::{
     collections::BTreeMap,
     sync::mpsc::{self, Receiver, Sender},
@@ -53,6 +53,7 @@ impl Worker {
     pub fn start() -> Self {
         let (send, incoming) = mpsc::channel();
         let (outgoing, receive) = mpsc::channel();
+        let ui = WakeHandle::current();
         thread::spawn(move || {
             let mut records: BTreeMap<_, _> = records().into_iter().map(|r| (r.id, r)).collect();
             let mut pending: Vec<(Instant, Job)> = vec![];
@@ -123,6 +124,7 @@ impl Worker {
                     if outgoing.send(reply).is_err() {
                         return;
                     }
+                    ui.wake();
                 }
             }
         });

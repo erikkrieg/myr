@@ -115,6 +115,11 @@ filtering clears the query. Disabling multi-selection clears marks.
   to the app. `PaneControls::draw_widget` draws one such pane.
 - `PaneHost::prepare_anchored` positions the active float inside a visible
   fixed pane. A missing anchor uses the same content area as `prepare`.
+- [`terminal::WakeHandle::current()`](../concepts/background-work.md#wake-the-ui-from-your-own-worker)
+  gives app-owned workers a cloneable handle to this thread's terminal runner.
+  Call `wake()` after publishing data to request a tick. Calls may coalesce.
+  The app decides whether to redraw. When the terminal cannot wait on input
+  and notifications together, Myr uses a short input timeout while a handle exists.
 - `Application::next_tick` requests an earlier wake-up. The runner can still
   handle input first. `Application::background_output` opts into one in-flight
   frame on a graphics-capable terminal. It defaults to synchronous output.

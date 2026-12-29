@@ -387,12 +387,13 @@ pub trait ConfiguredApplication: Sized {
         self.widget_event(event)
     }
 
-    /// Advance application work and request a redraw if necessary.
+    /// Advance timers and collect results after input, a [worker wakeup](super::WakeHandle)
+    /// or an idle poll. Return `true` to request a redraw.
     fn on_tick(&mut self, _now: Instant) -> bool {
         false
     }
 
-    /// Earlier wake-up time for animation or pending work.
+    /// Earlier wake-up time for animation or other scheduled work.
     fn wake_at(&self) -> Option<Instant> {
         None
     }

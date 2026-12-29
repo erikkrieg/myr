@@ -1,4 +1,4 @@
-use crate::terminal::{capture_background_unwind, wake};
+use crate::terminal::{WakeHandle, capture_background_unwind, wake};
 use std::{
     io,
     panic::AssertUnwindSafe,
@@ -35,7 +35,7 @@ type Read<T> = Box<dyn FnOnce(&Cancellation) -> io::Result<T> + Send>;
 struct Job<T> {
     read: Read<T>,
     cancel: Cancellation,
-    wake: wake::OnCompletion,
+    wake: WakeHandle,
 }
 
 /// Runs one replaceable read at a time on a dedicated thread.
@@ -92,7 +92,7 @@ impl<C, T> LatestWorker<C, T> {
                 if outbox.send(result).is_err() {
                     break;
                 }
-                wake.notify();
+                wake.wake();
             }
         })?;
         Ok(Self {
@@ -142,10 +142,7 @@ impl<C, T> LatestWorker<C, T> {
         if let Some(running) = &self.running {
             let result = match self.results.try_recv() {
                 Ok(result) => result,
-                Err(TryRecvError::Empty) => {
-                    wake::waiting();
-                    return None;
-                }
+                Err(TryRecvError::Empty) => return None,
                 Err(TryRecvError::Disconnected) => Err(stopped()),
             };
             let cancelled = running.is_cancelled();
@@ -162,13 +159,12 @@ impl<C, T> LatestWorker<C, T> {
             let job = Job {
                 read,
                 cancel: Cancellation(cancel.clone()),
-                wake: wake::OnCompletion::current(),
+                wake: WakeHandle::current(),
             };
             if self.jobs.try_send(job).is_err() {
                 return Some((self.context.take()?, Err(stopped())));
             }
             self.running = Some(Cancellation(cancel));
-            wake::waiting();
         }
         None
     }

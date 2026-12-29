@@ -7,6 +7,11 @@ and roll back. The changes below apply to the development line.
 
 ### Performance
 
+- [`terminal::WakeHandle`](crates/myr/docs/concepts/background-work.md#wake-the-ui-from-your-own-worker)
+  lets app-owned threads wake the UI after publishing a result or progress update.
+  The app still decides when to redraw. The background Kitty writer also
+  wakes the runner when a frame finishes.
+
 - [`LatestWorker`](crates/myr/docs/concepts/background-work.md#load-only-the-latest-selection)
   runs replaceable reads in the background and wakes the terminal loop for results.
 
