@@ -413,8 +413,11 @@ for in-place effects.
 For animation, return the next frame deadline from `Application::next_tick`.
 In `tick`, request a redraw when the deadline arrives and schedule the next
 frame. Return `None` from `next_tick` while the animation is idle or hidden.
-The optional `kitty-zlib` feature includes `kitty` and compresses uploads of
-at least 32 KiB when compression reduces their size.
+The optional `kitty-zlib` feature includes `kitty` and tries lossless compression
+for RGB uploads of at least 32 KiB. At 512 KiB and above, Myr samples each
+image first. It can skip compression when the sample looks like noise, even
+if some parts of the image would compress. Myr only sends a compressed
+payload when it saves bytes.
 
 If encoding and output delay input, return `true` from
 `Application::background_output`. The runner reads this choice once at

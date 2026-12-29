@@ -2,7 +2,7 @@ use super::Suite;
 use myr::{
     graphics::{Graphic, Image},
     perf::KittyProbe,
-    render::Surface,
+    render::{Rect, Surface},
 };
 
 fn noise(width: u32, height: u32, mut state: u32) -> Image {
@@ -45,6 +45,29 @@ pub(super) fn run(suite: &mut Suite) {
             let mut work = frames(a.clone(), a);
             assert_eq!(work(), 0);
             work
+        },
+        Some,
+    );
+    suite.measure(
+        "kitty/tiles/120",
+        || {
+            let tile = noise(64, 36, 42);
+            let mut surface = Surface::new(120, 34);
+            let mut probe = KittyProbe::default();
+            let mut draw = move || {
+                probe
+                    .draw(&mut surface, |frame| {
+                        for y in 0..10 {
+                            for x in 0..12 {
+                                frame.render_widget(&tile, Rect::new(x * 10, 2 + y * 3, 10, 3));
+                            }
+                        }
+                    })
+                    .unwrap()
+            };
+            assert!(draw() > 0);
+            assert_eq!(draw(), 0);
+            draw
         },
         Some,
     );

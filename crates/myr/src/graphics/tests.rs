@@ -303,7 +303,7 @@ mod backend {
     #[test]
     fn compressed_frames_decode_losslessly_and_incompressible_frames_stay_raw() {
         let mut x = 17_u32;
-        let noise: Vec<u8> = (0..128 * 128 * 3)
+        let noise: Vec<u8> = (0..512 * 512 * 3)
             .map(|_| {
                 x ^= x << 13;
                 x ^= x >> 17;
@@ -311,9 +311,21 @@ mod backend {
                 x as u8
             })
             .collect();
-        for (pixels, compressed) in [(noise[..8192].repeat(6), true), (noise, false)] {
-            let image = Image::rgb(128, 128, pixels.clone()).unwrap();
-            let out = present(&mut Renderer::default(), |buf| image.render(buf.area, buf));
+        let mut mixed = noise.clone();
+        for block in mixed[256 * 1024..512 * 1024].chunks_exact_mut(512) {
+            block.copy_from_slice(&noise[..512]);
+        }
+        let mut renderer = Renderer::default();
+        for (side, pixels, compressed) in [
+            (64, vec![1; 64 * 64 * 3], false),
+            (128, noise[..8192].repeat(6), true),
+            (128, noise[..128 * 128 * 3].to_vec(), false),
+            (512, noise[..8192].repeat(96), true),
+            (512, noise, false),
+            (512, mixed, true),
+        ] {
+            let image = Image::rgb(side, side, pixels.clone()).unwrap();
+            let out = present(&mut renderer, |buf| image.render(buf.area, buf));
             let mut bytes = Vec::new();
             for part in out.split("\x1b_G").skip(1).filter(|s| s.contains("m=")) {
                 let (header, data) = part

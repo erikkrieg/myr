@@ -89,9 +89,15 @@ halfway through the document. `text/edit` replaces one line above the
 last page and draws that page. `text/search-jump` moves between the first
 and middle matches of an accepted query, including the redraw.
 `text/search-input` submits a new query on the same document without
-redrawing. `table/refresh-unsorted` shuffles 50,000 IDs and replaces both
-the records and picker labels with 128 distinct primary sort keys.
+redrawing. `text/count-wrapped` measures the underlying paragraph's full
+line count in isolation. It bypasses Myr's scroll state.
 
+`table/refresh-unsorted` supplies 50,000 IDs in shuffled order. The
+records change on each refresh and share 128 distinct primary sort keys.
+The picker labels stay the same.
+
+Compare `kitty/reused` with `kitty/tiles` for one cached placement versus
+120 cached placements. Both should send zero bytes after the first draw.
 Compare `kitty/mixed` with `kitty/noise` and `kitty/chart`. The mixed image
 has noisy outer bands and a solid middle. Check the byte count as well
 as elapsed time to spot changes that save CPU by sending more data.

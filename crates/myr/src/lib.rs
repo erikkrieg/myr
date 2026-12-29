@@ -60,7 +60,7 @@
 //! - `derive` adds `#[derive(myr::Widget)]` for a struct with one `#[widget]` field.
 //! - `json5` adds `myr::json5` highlighting independently of layout parsing.
 //! - `kitty` lets the terminal runner display images from [`graphics::Graphic`].
-//! - `kitty-zlib` compresses large Kitty uploads when that saves bytes.
+//! - `kitty-zlib` adaptively compresses large Kitty uploads.
 //! - `draw-2d` adds an RGB canvas for drawing into an image.
 //! - `draw-3d` adds an orthographic camera and depth-tested geometry to that canvas.
 //! - `period-picker` adds `period::PeriodPicker` and its calendar types.

@@ -14,7 +14,7 @@ Enable `layout-config` to read `.myr` documents through `myr`.
 | `derive` | `#[derive(myr::Widget)]` delegates to one field marked `#[widget]` |
 | `json5` | `json5::highlight` and `json5::semantic` display even incomplete text |
 | `kitty` | The runner presents images on compatible terminals. See [display preferences](../ui-styling.md#optional-kitty-graphics). |
-| `kitty-zlib` | Enables `kitty` and compresses large uploads when compression saves bytes. |
+| `kitty-zlib` | Enables `kitty` and uses adaptive, lossless compression for large uploads. |
 | `native-clipboard` | `Clipboard::write` can send [text and encoded images](interaction.md#copy-original-content) to the local macOS pasteboard. |
 | `draw-2d` | `graphics::Canvas` provides clipped pixel, line and rectangle drawing. |
 | `draw-3d` | Enables `draw-2d` and adds `graphics::Camera` and depth-tested `graphics::Scene`. |

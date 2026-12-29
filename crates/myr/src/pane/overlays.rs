@@ -1,5 +1,5 @@
 use ratatui::{Frame, buffer::Buffer, layout::Rect, widgets::Clear};
-use std::cell::RefCell;
+use std::{cell::RefCell, ops::Range};
 
 struct Layer {
     cells: Buffer,
@@ -76,14 +76,28 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, render: impl FnOnce(&mut Frame
     PENDING.with_borrow_mut(|pending| pending.as_mut().unwrap().push(layer));
 }
 
+pub(crate) fn row_ranges(
+    buffer: &Buffer,
+    area: Rect,
+) -> impl Iterator<Item = Range<usize>> + Clone {
+    (area.y..area.bottom()).map(move |y| {
+        let start = buffer.index_of(area.x, y);
+        start..start + usize::from(area.width)
+    })
+}
+
 pub(crate) fn snapshot(buffer: &Buffer, area: Rect) -> Buffer {
-    let mut copy = Buffer::empty(area);
-    for y in area.y..area.bottom() {
-        for x in area.x..area.right() {
-            copy[(x, y)] = buffer[(x, y)].clone();
-        }
+    if area.is_empty() {
+        return Buffer::empty(area);
     }
-    copy
+    if area == buffer.area {
+        return buffer.clone();
+    }
+    let mut content = Vec::with_capacity(area.area() as usize);
+    for range in row_ranges(buffer, area) {
+        content.extend_from_slice(&buffer.content[range]);
+    }
+    Buffer { area, content }
 }
 fn paint(buffer: &mut Buffer, layer: &Buffer) {
     let area = layer.area.intersection(buffer.area);

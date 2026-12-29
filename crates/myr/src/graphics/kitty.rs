@@ -1,5 +1,5 @@
 use super::Image;
-use crate::pane::overlays::snapshot;
+use crate::pane::overlays::{row_ranges, snapshot};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use crossterm::{
     cursor::{MoveTo, RestorePosition, SavePosition},
@@ -177,20 +177,32 @@ impl FrameImages {
 
     fn visible(self, final_buffer: &Buffer) -> HashMap<Image, HashSet<Rect>> {
         let mut visible = HashMap::new();
-        let mut covered = HashSet::new();
-        for Request { image, fallback } in PENDING.take().unwrap_or_default().into_iter().rev() {
+        let requests = PENDING.take().unwrap_or_default();
+        let mut covered = (requests.len() > 1).then(|| vec![false; final_buffer.content.len()]);
+        for Request { image, fallback } in requests.into_iter().rev() {
             let area = fallback.area;
-            if area.intersection(final_buffer.area) == area
-                && area
-                    .positions()
-                    .all(|pos| !covered.contains(&pos) && fallback[pos] == final_buffer[pos])
-            {
-                covered.extend(area.positions());
-                visible
-                    .entry(image)
-                    .or_insert_with(HashSet::new)
-                    .insert(area);
+            if area.intersection(final_buffer.area) != area {
+                continue;
             }
+            let ranges = row_ranges(final_buffer, area);
+            let original = fallback.content.chunks_exact(usize::from(area.width));
+            if ranges.clone().zip(original).any(|(range, row)| {
+                covered
+                    .as_ref()
+                    .is_some_and(|mask| mask[range.clone()].contains(&true))
+                    || final_buffer.content[range] != *row
+            }) {
+                continue;
+            }
+            if let Some(mask) = &mut covered {
+                for range in ranges {
+                    mask[range].fill(true);
+                }
+            }
+            visible
+                .entry(image)
+                .or_insert_with(HashSet::new)
+                .insert(area);
         }
         visible
     }
@@ -319,17 +331,53 @@ fn placement(area: Rect) -> u32 {
 fn delete(out: &mut impl Write, id: u32) -> io::Result<()> {
     write!(out, "\x1b_Ga=d,d=I,i={id},q=2;\x1b\\")
 }
+
+#[cfg(feature = "kitty-zlib")]
+fn compressed_upload(pixels: &[u8]) -> Option<Vec<u8>> {
+    use miniz_oxide::deflate::compress_to_vec_zlib;
+
+    if pixels.len() < 32 * 1024 {
+        return None;
+    }
+    if pixels.len() >= 512 * 1024 && !looks_compressible(pixels) {
+        return None;
+    }
+    let encoded = compress_to_vec_zlib(pixels, 1);
+    (encoded.len() < pixels.len()).then_some(encoded)
+}
+
+#[cfg(feature = "kitty-zlib")]
+fn looks_compressible(pixels: &[u8]) -> bool {
+    // Flat runs are common in charts and rendered scenes. Skip the trial
+    // when a probe finds eight identical RGB pixels.
+    let (prefix, rest) = pixels.split_at(64 * 1024);
+    let sections = rest.chunks_exact(rest.len() / 32);
+    if sections
+        .clone()
+        .any(|s| s[..24].chunks_exact(3).all(|rgb| rgb == &s[..3]))
+    {
+        return true;
+    }
+    // Keep two contiguous DEFLATE windows for repeated scanlines. Check
+    // the rest too so noisy edges don't conceal a compressible interior.
+    let mut sample = Vec::with_capacity(96 * 1024);
+    sample.extend_from_slice(prefix);
+    for section in sections {
+        sample.extend_from_slice(&section[..1024]);
+    }
+    miniz_oxide::deflate::compress_to_vec_zlib(&sample, 1).len() < sample.len()
+}
+
 fn upload(out: &mut impl Write, id: u32, image: &Image) -> io::Result<()> {
     #[cfg(feature = "kitty-zlib")]
-    let compressed = (image.pixels.len() >= 32 * 1024)
-        .then(|| miniz_oxide::deflate::compress_to_vec_zlib(&image.pixels, 1))
-        .filter(|data| data.len() < image.pixels.len());
+    let compressed = compressed_upload(&image.pixels);
     #[cfg(not(feature = "kitty-zlib"))]
     let compressed: Option<Vec<u8>> = None;
     let payload = compressed.as_deref().unwrap_or(&image.pixels);
     // Kitty limits each base64 payload to 4096 bytes. Only the last chunk may be padded.
     let chunks = payload.chunks(3072);
     let count = chunks.len();
+    let mut encoded = [0; 4096];
     for (index, chunk) in chunks.enumerate() {
         write!(out, "\x1b_G")?;
         if index == 0 {
@@ -343,7 +391,12 @@ fn upload(out: &mut impl Write, id: u32, image: &Image) -> io::Result<()> {
             }
         }
         let more = u8::from(index + 1 < count);
-        write!(out, "q=2,m={more};{}\x1b\\", STANDARD.encode(chunk))?;
+        let len = STANDARD
+            .encode_slice(chunk, &mut encoded)
+            .expect("3072 bytes fit in 4096 base64 bytes");
+        write!(out, "q=2,m={more};")?;
+        out.write_all(&encoded[..len])?;
+        out.write_all(b"\x1b\\")?;
     }
     Ok(())
 }
@@ -353,6 +406,23 @@ mod tests {
     use super::*;
     use crate::pane::{Placement, clear_overlay};
     use ratatui::{Terminal, backend::TestBackend};
+
+    #[test]
+    fn only_visible_tiles_mask_earlier_requests_in_an_offset_frame() {
+        let mut buffer = Buffer::empty(Rect::new(14, 8, 12, 5));
+        let image = Image::rgb(1, 1, vec![17, 45, 79]).unwrap();
+        let images = FrameImages::begin(true);
+        let left = Rect::new(14, 9, 4, 4);
+        let right = Rect::new(22, 9, 4, 4);
+        for area in [left, right, Rect::new(16, 8, 8, 3)] {
+            queue(area, &buffer, || Some(image.clone()));
+        }
+        buffer[(20, 10)].set_symbol("!");
+        assert_eq!(
+            images.resolve(&buffer).images[&image],
+            HashSet::from([left, right])
+        );
+    }
 
     #[test]
     fn popup_preserves_pixels_outside_its_bounds_even_if_the_popup_is_blank() {
