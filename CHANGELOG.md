@@ -60,6 +60,12 @@ and roll back. The changes below apply to the development line.
 
 ### Configured applications
 
+- Register managed screen setup once at startup. Remove the setup argument
+  from `AppSession::navigate`. In `AppSession::switch_screen`, replace it
+  with `None` or `Some(preferred_pane)`. For a one-off standalone setup
+  use `switch_screen_with`. The low-level `RoutedSession::navigate` still
+  accepts an explicit setup.
+
 - `Focus::set_temporary_panes` and `AppSession::dismiss_pane` restore nested
   interactions by pane ID. `AppSession::set_pane_navigation` lets a configured
   pane dismiss or resume across visits after navigation succeeds.

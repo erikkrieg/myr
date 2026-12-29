@@ -117,7 +117,8 @@ impl AppSession {
         .map(drop)
     }
 
-    /// Switch a standalone session to a named screen in the active configuration.
+    /// Switch a standalone session to a named screen using the setup registered
+    /// at startup. Pass `None` to use its initial focus or `Some(pane)` to override it.
     /// Uses fresh focus, opens a preferred pane even if it floats, and keeps
     /// input policies such as delegated yank. No history entry is created.
     ///
@@ -128,7 +129,43 @@ impl AppSession {
         &mut self,
         state: &mut ScreenSession,
         name: &str,
+        preferred: Option<PaneId>,
+        widgets: impl PaneWidgets,
+    ) -> Result<(), String> {
+        self.switch_using(
+            state,
+            name,
+            |state, screen, has_path| {
+                let make = state.rebuild.as_ref().ok_or(
+                    "Use AppSession::start for managed screen setup or call switch_screen_with",
+                )?;
+                let mut setup = make(&(), screen, has_path)?;
+                if let Some(id) = preferred {
+                    setup.initial_focus = Some(id);
+                }
+                Ok(setup)
+            },
+            widgets,
+        )
+    }
+
+    /// Supply one-off setup for a manually constructed standalone session.
+    /// This does not change the setup registered for configuration reloads.
+    pub fn switch_screen_with(
+        &mut self,
+        state: &mut ScreenSession,
+        name: &str,
         setup: impl FnOnce(&ResolvedScreen, bool) -> Result<ScreenSetup, String>,
+        widgets: impl PaneWidgets,
+    ) -> Result<(), String> {
+        self.switch_using(state, name, |_, screen, path| setup(screen, path), widgets)
+    }
+
+    fn switch_using(
+        &mut self,
+        state: &mut ScreenSession,
+        name: &str,
+        setup: impl FnOnce(&ScreenSession, &ResolvedScreen, bool) -> Result<ScreenSetup, String>,
         widgets: impl PaneWidgets,
     ) -> Result<(), String> {
         let screen = self
@@ -140,7 +177,7 @@ impl AppSession {
         let source = state.focus.origin(previous);
         state.switch_screen(
             screen,
-            || setup(screen, self.runtime.path().is_some()),
+            |state| setup(state, screen, self.runtime.path().is_some()),
             || VisitWidgets::new(&mut self.utilities, screen).configure(widgets),
         )?;
         let initial = state.focus.context().pane;

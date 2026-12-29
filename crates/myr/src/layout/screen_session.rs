@@ -88,6 +88,14 @@ pub struct ScreenSession<V = ()> {
     pub(crate) rebuild: Option<Box<Rebuild<V>>>,
 }
 
+/// The managed route setup stays beside the history, outside the model
+/// and the individual visits. Use [`RoutedSession`] to access the history.
+pub struct RoutedVisits<R, S> {
+    pub(crate) router: Router<R, S, Option<Focus>>,
+    #[cfg(feature = "layout-config")]
+    pub(crate) setup: Option<std::rc::Rc<Rebuild<R>>>,
+}
+
 /// A screen session that owns navigation. The route and history cursor can
 /// only change together with the layout. Application state stays editable.
 ///
@@ -97,7 +105,7 @@ pub struct ScreenSession<V = ()> {
 ///     screens.router().back();
 /// }
 /// ```
-pub type RoutedSession<R, S> = ScreenSession<Router<R, S, Option<Focus>>>;
+pub type RoutedSession<R, S> = ScreenSession<RoutedVisits<R, S>>;
 
 struct Prepared {
     screen: ResolvedScreen,
@@ -152,7 +160,7 @@ impl ScreenSession {
     pub(crate) fn switch_screen(
         &mut self,
         screen: &ResolvedScreen,
-        setup: impl FnOnce() -> Result<ScreenSetup, String>,
+        setup: impl FnOnce(&Self) -> Result<ScreenSetup, String>,
         configure: impl FnOnce() -> Result<(), super::Error>,
     ) -> Result<(), String> {
         if self.input.captured_pointer().is_some() || self.input.editor_owner().is_some() {
@@ -160,7 +168,7 @@ impl ScreenSession {
                 "Finish the pointer gesture or editor request before switching screens".into(),
             );
         }
-        let mut prepared = Prepared::for_screen(screen, None, setup()?)?;
+        let mut prepared = Prepared::for_screen(screen, None, setup(self)?)?;
         prepared.focus.inherit_temporary_panes(&self.focus);
         configure().map_err(|error| error.to_string())?;
         self.install(prepared);
@@ -240,42 +248,52 @@ impl<R: Route, S> RoutedSession<R, S> {
         setup: impl FnOnce(&R, &ResolvedScreen) -> Result<ScreenSetup, String>,
     ) -> Result<Self, String> {
         let prepared = Prepared::new(router.current().route(), config, None, setup)?;
-        Ok(Self::start(prepared, router.with_saved()))
+        Ok(Self::start(
+            prepared,
+            RoutedVisits {
+                router: router.with_saved(),
+                #[cfg(feature = "layout-config")]
+                setup: None,
+            },
+        ))
     }
 
     /// Access titles, ancestry and navigation queries without moving the cursor.
     pub fn router(&self) -> &Router<R, S, Option<Focus>> {
-        &self.visits
+        &self.visits.router
     }
 
     /// Borrow the active route and its state.
     pub fn current(&self) -> &Screen<R, S> {
-        self.visits.current()
+        self.visits.router.current()
     }
 
     /// Stable identity for asynchronous work initiated by this visit.
     pub fn current_id(&self) -> HistoryEntryId {
-        self.visits.current_id()
+        self.visits.router.current_id()
     }
 
     /// Update the active state without replacing the route.
     pub fn current_state_mut(&mut self) -> &mut S {
-        &mut self.visits.current_mut().state
+        &mut self.visits.router.current_mut().state
     }
 
     /// Update a retained visit, or ignore a result whose visit has expired.
     pub fn state_mut(&mut self, id: HistoryEntryId) -> Option<&mut S> {
-        self.visits.screen_mut(id).map(|visit| &mut visit.state)
+        self.visits
+            .router
+            .screen_mut(id)
+            .map(|visit| &mut visit.state)
     }
 
     /// Update the views of shared data across history, including forward visits.
     pub fn states_mut(&mut self) -> impl Iterator<Item = (&R, &mut S)> {
-        self.visits.screens_mut().map(Screen::parts)
+        self.visits.router.screens_mut().map(Screen::parts)
     }
 
     /// Read every retained visit in history order.
     pub fn history(&self) -> impl DoubleEndedIterator<Item = HistoryEntry<'_, Screen<R, S>>> {
-        self.visits.history()
+        self.visits.router.history()
     }
 
     fn check_navigation(input: &InputDispatcher, blocked: bool) -> Result<(), String> {
@@ -329,21 +347,21 @@ impl<R: Route, S> RoutedSession<R, S> {
             Goto(route) | Visit(route) => {
                 Self::check_navigation(&self.input, blocked)?;
                 let prepared = Prepared::new(&route, config, None, setup)?;
-                self.visits.visit_with(route, catalog, |visit| {
+                self.visits.router.visit_with(route, catalog, |visit| {
                     let (route, state) = visit.parts();
                     bind(route, state, &prepared.screen)
                 })?;
                 self.activate(previous, prepared);
                 return Ok(true);
             }
-            Back => self.visits.adjacent(false),
-            Forward => self.visits.adjacent(true),
+            Back => self.visits.router.adjacent(false),
+            Forward => self.visits.router.adjacent(true),
             Jump(id) => Some(id),
         };
         let Some(id) = destination.filter(|&id| id != previous) else {
             return Ok(false);
         };
-        let Some((visit, saved)) = self.visits.retained(id) else {
+        let Some((visit, saved)) = self.visits.router.retained(id) else {
             return Ok(false);
         };
         Self::check_navigation(&self.input, blocked)?;
@@ -351,14 +369,14 @@ impl<R: Route, S> RoutedSession<R, S> {
         let prepared = Prepared::new(route, config, saved.as_ref(), setup)?;
         bind(route, state, &prepared.screen)?;
         *saved = None;
-        self.visits.jump(id);
+        self.visits.router.jump(id);
         self.activate(previous, prepared);
         Ok(true)
     }
 
     fn activate(&mut self, previous: HistoryEntryId, prepared: Prepared) {
         let previous_focus = self.install(prepared);
-        if let Some((_, saved)) = self.visits.retained(previous) {
+        if let Some((_, saved)) = self.visits.router.retained(previous) {
             *saved = Some(previous_focus);
         }
     }

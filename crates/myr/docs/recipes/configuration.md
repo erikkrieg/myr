@@ -373,12 +373,14 @@ For manual reloads, custom timing or explicit color, pass a runtime from
 `ConfigRuntime::load` to `AppSession::start_with_runtime`.
 
 To switch between configured layouts without recording visits, call
-`app.ui.switch_screen(&mut app.screens, "inspector", screen_setup, &mut app.widgets)?`.
-Use the same setup function and widget selector as at startup. Myr reads
+`app.ui.switch_screen(&mut app.screens, "inspector", None, &mut app.widgets)?`.
+`None` uses the initial focus from the registered setup. Pass `Some(DETAILS)`
+to request a specific pane on this transition. Myr reads
 the named screen from the active configuration and opens the preferred pane
 even when a narrow terminal puts it in a float. The previous screen and its
 float stay active if setup or widget validation fails. Finish any pointer
-gesture or external editor request before switching.
+gesture or external editor request before switching. For a manually constructed
+`ScreenSession::standalone`, pass a one-off setup to `switch_screen_with`.
 
 ### Start with a router
 
@@ -404,14 +406,15 @@ the current visit, keeps Back and Forward history intact, and sends Help
 and Commands back to the pane that received focus.
 
 Keep `ui` and `screens` in your app. The `RoutedSession` owns the router.
-Read the current visit through `screens.current()` and use the same setup function
-when following a link or moving through history. This fragment assumes each
+Read the current visit through `screens.current()`. Myr calls your registered
+setup with the proposed route before navigation and with the current route
+on reload. The binding closure can borrow other app fields for just this
+transition. This fragment assumes each
 visit's state implements [`PaneWidgets`](input-routing.md#route-a-configured-screen).
 
 ```rust,ignore
 let moved = self.ui.navigate(
     &mut self.screens, navigation, &self.catalog,
-    |_, screen, has_path| screen_setup(screen, has_path),
     |_, state, settings| settings.configure(state),
 )?;
 ```

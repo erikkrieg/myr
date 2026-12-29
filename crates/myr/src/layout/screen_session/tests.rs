@@ -208,13 +208,7 @@ mod startup {
             ));
             let go =
                 |ui: &mut AppSession, screens: &mut RoutedSession<Location, String>, target| {
-                    ui.navigate(
-                        screens,
-                        target,
-                        &Catalog,
-                        |route, screen, _| setup(route, screen),
-                        |_, _, _| Ok(()),
-                    )
+                    ui.navigate(screens, target, &Catalog, |_, _, _| Ok(()))
                 };
             assert!(go(&mut ui, &mut screens, Goto(Location(1))).is_err());
             ui.set_pane_navigation([DETAILS], policy);
@@ -222,13 +216,9 @@ mod startup {
             assert!(!go(&mut ui, &mut screens, Goto(Location(0))).unwrap());
             assert!(go(&mut ui, &mut screens, Goto(Location(99))).is_err());
             assert!(
-                ui.navigate(
-                    &mut screens,
-                    Goto(Location(2)),
-                    &Catalog,
-                    |route, screen, _| setup(route, screen),
-                    |_, _, _| Err(Error::new(&source, "Invalid widgets"))
-                )
+                ui.navigate(&mut screens, Goto(Location(2)), &Catalog, |_, _, _| Err(
+                    Error::new(&source, "Invalid widgets")
+                ))
                 .is_err()
             );
             assert_eq!(screens.current_id(), first);
@@ -294,7 +284,6 @@ mod startup {
             &mut screens,
             ScreenNavigation::Visit(Location(1)),
             &Catalog,
-            setup,
             |_, _, settings| settings.configure(Selector(false)),
         )
         .unwrap();
@@ -305,7 +294,6 @@ mod startup {
                 &mut screens,
                 ScreenNavigation::Back,
                 &Catalog,
-                setup,
                 |_, _, settings| settings.configure(Selector(false))
             )
             .unwrap()
@@ -316,7 +304,7 @@ mod startup {
             ScreenNavigation::Jump(second),
         ] {
             let error = ui
-                .navigate(&mut screens, target, &Catalog, setup, |_, _, settings| {
+                .navigate(&mut screens, target, &Catalog, |_, _, settings| {
                     settings.configure(Selector(true))
                 })
                 .unwrap_err();
@@ -337,7 +325,6 @@ mod startup {
                 &mut screens,
                 ScreenNavigation::Visit(Location(0)),
                 &Catalog,
-                setup,
                 |_, _, settings| settings.configure(Selector(true))
             )
             .is_err()
@@ -347,7 +334,6 @@ mod startup {
                 &mut screens,
                 ScreenNavigation::Forward,
                 &Catalog,
-                setup,
                 |_, state, settings| {
                     assert_eq!(state, "saved");
                     settings.configure(Selector(false))
@@ -356,6 +342,56 @@ mod startup {
             .unwrap()
         );
         assert_eq!(screens.current_id(), second);
+    }
+
+    #[test]
+    fn managed_setup_sees_the_destination_and_reload_sees_the_current_route() {
+        use ScreenNavigation::*;
+        use std::{cell::RefCell, rc::Rc};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ui.myr");
+        let runtime = ConfigRuntime::load(definition(true), Some(path), None, false).unwrap();
+        let router = Router::new(Location(0), &Catalog).unwrap();
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let log = seen.clone();
+        let (mut ui, mut screens) = AppSession::start_with_router(
+            runtime,
+            router,
+            HELP,
+            COMMANDS,
+            move |route, screen, has_path| {
+                assert!(has_path);
+                assert_eq!(route.screen_id().0, screen.name());
+                log.borrow_mut().push(route.0);
+                if route.0 == 42 {
+                    return Err("Unavailable shortcuts".into());
+                }
+                setup(route, screen)
+            },
+        )
+        .unwrap();
+        let mut go = |screens: &mut RoutedSession<Location, String>, to| {
+            ui.navigate(screens, to, &Catalog, |route, state, _| {
+                assert_eq!(state, &format!("draft {}", route.0));
+                Ok(())
+            })
+        };
+        assert!(!go(&mut screens, Back).unwrap());
+        assert!(!go(&mut screens, Goto(Location(0))).unwrap());
+        for target in [Goto(Location(1)), Visit(Location(1)), Back, Back, Forward] {
+            assert!(go(&mut screens, target).unwrap());
+        }
+        let first_reader = screens.current_id();
+        assert!(go(&mut screens, Goto(Location(42))).is_err());
+        assert!(go(&mut screens, Goto(Location(99))).is_err());
+        assert_eq!(screens.current_id(), first_reader);
+        assert!(screens.router().can_go_forward());
+        let changed = configuration(false);
+        let reader = changed.screen("reader").unwrap();
+        let prepared = screens.prepare_reload(reader, true).unwrap();
+        screens.install_reload(reader, prepared);
+        assert_eq!(screens.current_id(), first_reader);
+        assert_eq!(seen.borrow().as_slice(), [0, 1, 1, 1, 0, 1, 42, 99, 1]);
     }
 
     #[test]

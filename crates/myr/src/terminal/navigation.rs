@@ -1,7 +1,7 @@
 use super::{AppSession, VisitWidgets};
 use crate::{
     focus::PaneId,
-    layout::{self, ResolvedScreen, RoutedSession, ScreenNavigation, ScreenSession, ScreenSetup},
+    layout::{self, RoutedSession, ScreenNavigation, ScreenSession},
     screen::{Route, ScreenCatalog},
 };
 
@@ -60,7 +60,8 @@ impl AppSession {
     /// Prepare a destination's focus, bindings and widgets before changing history.
     /// Returns `Ok(false)` for a missing history entry or the current destination.
     ///
-    /// Reuse the setup function from [`Self::start_with_router`]. The last callback
+    /// Myr calls the setup registered with [`Self::start_with_router`] for the
+    /// destination, including Back and Forward. The binding callback
     /// receives a read-only route and mutable visit state. Use `|_, state, settings|
     /// settings.configure(state)` if the state implements
     /// [`PaneWidgets`](layout::PaneWidgets). Otherwise pass your usual selector
@@ -71,9 +72,11 @@ impl AppSession {
         screens: &mut RoutedSession<R, S>,
         navigation: ScreenNavigation<R>,
         catalog: &impl ScreenCatalog<Route = R, State = S>,
-        setup: impl FnOnce(&R, &ResolvedScreen, bool) -> Result<ScreenSetup, String>,
         bind: impl FnOnce(&R, &mut S, VisitWidgets<'_>) -> Result<(), layout::Error>,
     ) -> Result<bool, String> {
+        let setup = screens.visits.setup.clone().ok_or(
+            "Use AppSession::start_with_router for managed navigation or call RoutedSession::navigate",
+        )?;
         let has_path = self.runtime.path().is_some();
         let previous = screens.current_id();
         let active = self.active_pane(screens);
@@ -96,7 +99,7 @@ impl AppSession {
             },
         )?;
         if changed {
-            if let Some((_, Some(saved))) = screens.visits.retained(previous) {
+            if let Some((_, Some(saved))) = screens.visits.router.retained(previous) {
                 saved.resume_pane = match policy {
                     PaneNavigation::Restore => Some(active),
                     PaneNavigation::DismissTo(pane) if self.host.floating().is_none() => Some(pane),

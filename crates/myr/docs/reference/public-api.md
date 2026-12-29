@@ -39,8 +39,10 @@ when its parameters match. For a meaningful return to the same destination,
 such as revisiting a heading after scrolling, call `Router::visit` or
 `ScreenNavigation::Visit` once the host has ruled out a no-op. Back restores the
 previous visit's state. Both paths check protected forward entries and apply
-the configured history limit. A configured host passes its existing pane
-host and setup closure so layout and focus are validated before navigation.
+the configured history limit. Register screen setup once with
+`AppSession::start_with_router`. Pass the navigation choice, catalog and
+widget binding closure to `AppSession::navigate`. Manually configured hosts
+can still supply a setup closure to `RoutedSession::navigate`.
 
 ## State and validation
 

@@ -348,15 +348,11 @@ fn shared_widgets_receive_settings_when_the_layout_omits_them() {
     assert_eq!(demo.widgets.list.configured, 2);
     assert_eq!(demo.widgets.preview.configured, 1);
     assert_eq!(demo.widgets.draft.configured, 2);
-    for screen in ["home", "other"] {
+    for (screen, preferred) in [("home", Some(PREVIEW)), ("other", None)] {
         demo.ui
-            .switch_screen(
-                &mut demo.state,
-                screen,
-                |_, _| ScreenSetup::standard(ActionCatalog::default()),
-                &mut demo.widgets,
-            )
+            .switch_screen(&mut demo.state, screen, preferred, &mut demo.widgets)
             .unwrap();
+        assert_eq!(demo.controls().active(), preferred.unwrap_or(LIST));
     }
     assert_eq!(demo.widgets.draft.configured, 4);
 }
@@ -368,7 +364,7 @@ fn standalone_switch_replaces_the_float_and_keeps_input_policy() {
     demo.focus_pane(DRAFT);
     assert_eq!(demo.ui.host.floating(), Some(DRAFT));
     demo.ui
-        .switch_screen(
+        .switch_screen_with(
             &mut demo.state,
             "other",
             |screen, has_path| {
@@ -388,7 +384,7 @@ fn standalone_switch_replaces_the_float_and_keeps_input_policy() {
 
     terminal::dispatch(&mut demo, TerminalEvent::Resize(45, 20));
     demo.ui
-        .switch_screen(
+        .switch_screen_with(
             &mut demo.state,
             "home",
             |_, _| Ok(ScreenSetup::standard(ActionCatalog::default())?.focus(PREVIEW)),
@@ -408,7 +404,7 @@ fn failed_standalone_switch_keeps_the_screen_float_and_widgets() {
     let before = demo.widgets.list.configured;
     assert!(
         demo.ui
-            .switch_screen(
+            .switch_screen_with(
                 &mut demo.state,
                 "missing",
                 |_, _| panic!("Missing screen"),
@@ -418,7 +414,7 @@ fn failed_standalone_switch_keeps_the_screen_float_and_widgets() {
     );
     assert!(
         demo.ui
-            .switch_screen(
+            .switch_screen_with(
                 &mut demo.state,
                 "other",
                 |_, _| Err("Invalid binding".into()),
@@ -429,7 +425,7 @@ fn failed_standalone_switch_keeps_the_screen_float_and_widgets() {
     demo.ui.runtime = ConfigRuntime::load(mismatched_preview(), None, None, true).unwrap();
     let error = demo
         .ui
-        .switch_screen(
+        .switch_screen_with(
             &mut demo.state,
             "other",
             |_, _| ScreenSetup::standard(ActionCatalog::default()),
@@ -455,7 +451,7 @@ fn standalone_switch_waits_for_the_current_input_owner() {
         }
         assert!(
             demo.ui
-                .switch_screen(
+                .switch_screen_with(
                     &mut demo.state,
                     "other",
                     |_, _| panic!("Input still owned"),
@@ -1376,7 +1372,7 @@ impl ConfiguredApplication for Guarded {
         if matches!(&event, Event::Key(key) if key.code == KeyCode::Char('y')) {
             self.demo
                 .ui
-                .switch_screen(
+                .switch_screen_with(
                     &mut self.demo.state,
                     "home",
                     |_, _| Ok(ScreenSetup::standard(ActionCatalog::default())?.focus(LIST)),

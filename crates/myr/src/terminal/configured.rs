@@ -171,7 +171,7 @@ impl AppSession {
         scope: &'a str,
         select: impl FnOnce(&'a R, &'a mut S) -> W,
     ) -> PaneControls<'a, W> {
-        let (route, state) = screens.visits.current_mut().parts();
+        let (route, state) = screens.visits.router.current_mut().parts();
         self.controls(
             &screens.screen,
             &mut screens.focus,

@@ -80,8 +80,9 @@ impl AppSession {
     /// `setup` receives the route, its resolved screen and whether the runtime
     /// has a configuration path. The resolved focus becomes the initial return
     /// target for Help and Commands. Use [`super::run`] to apply
-    /// the first visit's settings, then [`Self::navigate`] on the session
-    /// to bind widgets and restore focus across visits.
+    /// the first visit's settings, then call [`Self::navigate`] on the session
+    /// to bind widgets and restore focus across visits. The same `setup` runs
+    /// for each proposed route and for reloads of the active route.
     pub fn start_with_router<R: Route, S>(
         runtime: ConfigRuntime,
         router: Router<R, S>,
@@ -98,8 +99,10 @@ impl AppSession {
             Some(screen) => Error::new(screen.layout_source(), message),
             None => Error::new(&Source::rust(name), message),
         })?;
+        let setup = std::rc::Rc::new(setup);
+        screens.visits.setup = Some(setup.clone());
         screens.rebuild = Some(Box::new(move |visits, screen, path| {
-            setup(visits.current().route(), screen, path)
+            setup(visits.router.current().route(), screen, path)
         }));
         Self::with_screen(runtime, help, commands, screens)
     }
