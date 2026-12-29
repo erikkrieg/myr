@@ -77,7 +77,7 @@ fn clipboard_table_copy_uses_formatted_values_in_display_order_and_keeps_selecti
     );
     assert!(widget.session.picker.rows.is_visual());
     let mut panel = ActionPanel::new(Wrapped { inner: widget }, vec![]);
-    let mapped = WidgetRef::new(&mut panel, |_| ());
+    let mapped = WidgetRef::retained(&mut panel, |_| ());
     assert_eq!(
         mapped.copy_text().unwrap(),
         "second\t42\nlong untruncated name\t42"
@@ -118,7 +118,7 @@ fn clipboard_regions_follow_visible_copied_cells_through_composition() {
     panel.content.inner.session.picker.rows.select(&2);
     assert!(panel.copy_regions().unwrap().iter().all(|area| area.y == 5));
     panel.content.inner.session.picker.rows.mark(2);
-    let mapped = WidgetRef::new(&mut panel, |_| ());
+    let mapped = WidgetRef::retained(&mut panel, |_| ());
     let marked = mapped.copy_regions().unwrap();
     assert_eq!(marked.len(), 2);
     assert!(marked.iter().all(|area| area.y == 5));

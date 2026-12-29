@@ -233,6 +233,21 @@ fn a_fresh_view_uses_one_setting_for_rendering_discovery_and_input() {
 }
 
 #[test]
+fn replacing_the_selected_item_configures_its_view_without_rebinding_the_list() {
+    let mut demo = Demo::new();
+    demo.initialize().unwrap();
+    assert_eq!(demo.widgets.list.configured, 1);
+    let first = std::mem::take(&mut demo.widgets.preview);
+    assert_eq!(first.configured, 1);
+    demo.focus_pane(PREVIEW);
+    demo.current_actions();
+    assert_eq!(demo.widgets.preview.configured, 1);
+    demo.focus_pane(LIST);
+    demo.current_actions();
+    assert_eq!(demo.widgets.list.configured, 1);
+}
+
+#[test]
 fn startup_uses_the_override_once_and_keeps_the_visit_on_reload() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ui.myr");

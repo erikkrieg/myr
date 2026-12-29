@@ -70,14 +70,18 @@ across visits. The [team directory](../tutorials/directory.md) puts the
 following steps together in a runnable example.
 
 Implement `layout::PaneWidgets::select` for your content. Myr selects its own
-pickers and the two utilities. Choose the constructor for each app widget
-by the messages it emits.
+pickers and the two utilities. Choose the constructor by what stays in the pane.
 
-- Return `WidgetRef::direct(widget)` if the widget already emits your app's message type.
-- Return `WidgetRef::without_messages(widget)` if its message type is
-  `std::convert::Infallible`. A text view can still scroll and search.
-- Use `WidgetRef::new(widget, map)` to [convert messages](../concepts/widgets-and-panes.md#compose-different-widget-types),
-  for example to wrap a selected row ID in an app action.
+| Contents | Return from `select` | When Myr applies settings |
+| --- | --- | --- |
+| The same table | `WidgetRef::retained(&mut self.table, Message::Open)` | When binding the pane and on accepted changes |
+| A fresh text view | `WidgetRef::view(text, myr::widget::no_message)` | On each selection |
+| A form for the current row | `WidgetRef::view(note, Message::Form)` | On each selection, even when `note` is a mutable reference |
+
+The second argument [converts messages](../concepts/widgets-and-panes.md#compose-different-widget-types).
+Use `std::convert::identity` if the message type already matches. Use
+`myr::widget::no_message` for a widget whose message type is
+`std::convert::Infallible`. A text view can still scroll and search.
 
 ### Use the configured defaults
 
@@ -184,11 +188,9 @@ handler can navigate to another screen. The next event sees the new visit.
 Use the same selector for [setup and reload](configuration.md#reload-a-configured-application),
 input and drawing. Myr calls `draw_widgets` to draw the selected widget in each
 visible pane, then the active float. It applies the configured title, border and focus.
-If `select` constructs a fresh view each time, return the `WidgetRef` with
-`.configure_on_select()`. Myr applies that pane's settings each time it needs
-the view, including for shortcut hints, input and drawing. Store selection,
-scroll position and other mutable state in the app or visit so each view can
-borrow them. Retained widgets keep their settings between frames.
+With `WidgetRef::view`, shortcut discovery, input and drawing see the same
+settings. Store selection, scroll position and other persistent state in the
+app or visit so each view can borrow them.
 
 To add a status or footer, implement `decorate` on your `PaneWidgets` type.
 For example, this method adds a hint only to the editor.

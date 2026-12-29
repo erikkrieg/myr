@@ -56,10 +56,10 @@ impl PaneWidgets for Directory {
 
     fn select(&mut self, id: PaneId) -> WidgetRef<'_, Message> {
         match id {
-            PEOPLE => WidgetRef::new(&mut self.table, |_| Message::OpenDetails),
+            PEOPLE => WidgetRef::retained(&mut self.table, |_| Message::OpenDetails),
             DETAILS => match self.current_note() {
-                Some(note) => WidgetRef::new(note, Message::Form).configure_on_select(),
-                None => WidgetRef::direct(NoSelection),
+                Some(note) => WidgetRef::view(note, Message::Form),
+                None => WidgetRef::view(NoSelection, std::convert::identity),
             },
             _ => unreachable!("Myr owns the utility panes"),
         }

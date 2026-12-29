@@ -69,7 +69,7 @@ fn configured_input_uses_one_lazy_selector_and_preserves_typed_messages_and_acti
     let active = input
         .active(|id| {
             assert_eq!(id, PaneId("body"));
-            WidgetRef::direct(&mut widget)
+            WidgetRef::retained(&mut widget, std::convert::identity)
         })
         .unwrap();
     assert_eq!(active.context, input.context(|_| &mut widget));
@@ -86,7 +86,7 @@ fn configured_input_uses_one_lazy_selector_and_preserves_typed_messages_and_acti
             |id| {
                 assert_eq!(id, PaneId("body"));
                 selected.set(selected.get() + 1);
-                WidgetRef::direct(&mut widget)
+                WidgetRef::retained(&mut widget, std::convert::identity)
             },
         )
         .unwrap();

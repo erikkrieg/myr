@@ -70,47 +70,7 @@ fn expand(mut input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
         impl #impl_generics #runtime::Widget for #name #ty_generics #where_clause {
             type Settings = <#ty as #runtime::Widget>::Settings;
             type Message = <#ty as #runtime::Widget>::Message;
-            fn render(&mut self, frame: &mut #runtime::render::Frame, view: #runtime::widget::View) {
-                #runtime::Widget::render(&mut self.#member, frame, view);
-            }
-            fn event(&mut self, event: #runtime::widget::Event, now: ::std::time::Instant) -> #runtime::widget::Outcome<Self::Message> {
-                #runtime::Widget::event(&mut self.#member, event, now)
-            }
-            fn copy_text(&self) -> ::core::option::Option<::std::string::String> {
-                #runtime::Widget::copy_text(&self.#member)
-            }
-            fn copy_regions(&self) -> ::core::option::Option<::std::vec::Vec<#runtime::render::Rect>> {
-                #runtime::Widget::copy_regions(&self.#member)
-            }
-            fn overlay_active(&self) -> ::core::primitive::bool {
-                #runtime::Widget::overlay_active(&self.#member)
-            }
-            fn captures_pointer(&self, button: #runtime::crossterm::event::MouseButton) -> ::core::primitive::bool {
-                #runtime::Widget::captures_pointer(&self.#member, button)
-            }
-            fn context(&self, pane: #runtime::focus::PaneId) -> ::core::option::Option<#runtime::focus::Context> {
-                #runtime::Widget::context(&self.#member, pane)
-            }
-            fn bindings(&self, pane: #runtime::focus::PaneId) -> ::std::vec::Vec<#runtime::keys::Binding> {
-                #runtime::Widget::bindings(&self.#member, pane)
-            }
-            fn commands(&self) -> ::std::vec::Vec<#runtime::commands::Command> {
-                #runtime::Widget::commands(&self.#member)
-            }
-            fn take_editor_request(&mut self) -> ::core::option::Option<#runtime::editor::Request> {
-                #runtime::Widget::take_editor_request(&mut self.#member)
-            }
-            fn editor_finished(&mut self, result: ::std::io::Result<::std::process::ExitStatus>) -> #runtime::widget::Outcome<Self::Message> {
-                #runtime::Widget::editor_finished(&mut self.#member, result)
-            }
-            fn validate_settings(&self, settings: &#runtime::layout::ResolvedWidgetSettings) -> ::core::result::Result<(), #runtime::layout::Error>
-            where Self::Settings: 'static {
-                #runtime::Widget::validate_settings(&self.#member, settings)
-            }
-            fn apply_validated(&mut self, settings: &#runtime::layout::ResolvedWidgetSettings)
-            where Self::Settings: 'static {
-                #runtime::Widget::apply_validated(&mut self.#member, settings)
-            }
+            #runtime::__myr_forward_widget!(self => self.#member);
             fn configure(&mut self, settings: &Self::Settings) {
                 #runtime::Widget::configure(&mut self.#member, settings);
             }

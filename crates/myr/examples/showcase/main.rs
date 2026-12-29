@@ -348,13 +348,17 @@ impl App {
             .config
             .input(&mut self.input, &mut self.access, &mut self.focus);
         (input, |pane| match pane {
-            REQUESTS => WidgetRef::new(self.table.view(&mut self.rows), |_| None),
-            RESPONSE => {
-                WidgetRef::without_messages(TextView::new(&self.response, &mut self.scroll))
-            }
-            SETTINGS => WidgetRef::new(&mut self.form, Some),
-            DIAGNOSTICS => WidgetRef::new(&mut self.logs, Some),
-            _ => WidgetRef::without_messages(Draw(|_: &mut Frame, _: myr::widget::View| {})),
+            REQUESTS => WidgetRef::view(self.table.view(&mut self.rows), |_| None),
+            RESPONSE => WidgetRef::view(
+                TextView::new(&self.response, &mut self.scroll),
+                myr::widget::no_message,
+            ),
+            SETTINGS => WidgetRef::retained(&mut self.form, Some),
+            DIAGNOSTICS => WidgetRef::retained(&mut self.logs, Some),
+            _ => WidgetRef::view(
+                Draw(|_: &mut Frame, _: myr::widget::View| {}),
+                myr::widget::no_message,
+            ),
         })
     }
 

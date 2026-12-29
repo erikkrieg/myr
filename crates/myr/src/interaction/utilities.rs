@@ -176,9 +176,12 @@ impl UtilityPanes {
     /// Returns `None` for any other pane ID.
     pub fn widget(&mut self, id: PaneId) -> Option<WidgetRef<'_, UtilityMessage>> {
         if id == self.help_id {
-            Some(WidgetRef::new(&mut self.help, UtilityMessage::Help))
+            Some(WidgetRef::retained(&mut self.help, UtilityMessage::Help))
         } else if id == self.commands_id {
-            Some(WidgetRef::new(&mut self.commands, UtilityMessage::Command))
+            Some(WidgetRef::retained(
+                &mut self.commands,
+                UtilityMessage::Command,
+            ))
         } else {
             None
         }

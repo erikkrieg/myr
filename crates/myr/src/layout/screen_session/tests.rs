@@ -163,9 +163,12 @@ mod startup {
             type Message = ();
             fn select(&mut self, id: PaneId) -> WidgetRef<'_, ()> {
                 if id == DETAILS && self.0 {
-                    WidgetRef::direct(Wrong)
+                    WidgetRef::view(Wrong, std::convert::identity)
                 } else {
-                    WidgetRef::without_messages(crate::widget::Draw(|_: &mut Frame, _: View| {}))
+                    WidgetRef::view(
+                        crate::widget::Draw(|_: &mut Frame, _: View| {}),
+                        crate::widget::no_message,
+                    )
                 }
             }
         }

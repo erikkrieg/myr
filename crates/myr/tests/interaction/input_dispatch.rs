@@ -581,7 +581,7 @@ fn sort_overlay_routes_mouse_outside_owner_and_bypasses_parent_buttons() {
         })
     };
     {
-        let mut adapted = WidgetRef::direct(&mut panel);
+        let mut adapted = WidgetRef::retained(&mut panel, std::convert::identity);
         assert!(adapted.overlay_active());
         assert_eq!(adapted.copy_text().unwrap(), "Amount ↑ · ascending");
         assert_eq!(

@@ -308,7 +308,10 @@ mod tests {
         let mut dispatcher = InputDispatcher::new(Keymap::new(vec![]).unwrap());
         let owner = PaneId("origin");
         let request = dispatcher
-            .take_editor_request(owner, &mut WidgetRef::direct(&mut session))
+            .take_editor_request(
+                owner,
+                &mut WidgetRef::retained(&mut session, std::convert::identity),
+            )
             .unwrap();
         let path = std::path::PathBuf::from(request.command.get_args().last().unwrap());
         for mode in [SubmissionMode::All, SubmissionMode::Changes] {
@@ -320,7 +323,7 @@ mod tests {
         std::fs::write(&path, "not JSON").unwrap();
         dispatcher.editor_finished(Ok(ExitStatus::from_raw(0)), |id| {
             assert_eq!(id, owner);
-            WidgetRef::direct(&mut session)
+            WidgetRef::retained(&mut session, std::convert::identity)
         });
         assert!(dispatcher.editor_owner().is_none());
         assert!(session.editor_error().unwrap().contains("Draft kept"));

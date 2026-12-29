@@ -24,8 +24,8 @@ pub trait PaneWidgets {
     type Message;
 
     /// Select the widget for this pane, mapping its messages to app intent.
-    /// For a view built here afresh, use [`WidgetRef::configure_on_select`] so
-    /// discovery, input and drawing all see the same settings.
+    /// Use [`WidgetRef::retained`] for a stable widget or [`WidgetRef::view`]
+    /// for a fresh view or a different widget per item.
     fn select(&mut self, id: PaneId) -> WidgetRef<'_, Self::Message>;
 
     /// Also configure this registered pane when it is absent from every grid

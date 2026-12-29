@@ -468,19 +468,21 @@ descriptions also accept owned strings.
 When a screen chooses between a table, text, help, or custom content, return a
 `widget::WidgetRef<AppMessage>` from that selection. It forwards rendering,
 context, bindings, events and decoded settings to the selected widget, mapping
-its messages into one application type:
+its messages into one application type. A low-level host configures the
+selected widget explicitly.
 
 ```rust,ignore
-let mut selected = myr::widget::WidgetRef::new(&mut table, AppMessage::Open);
+let mut selected = myr::widget::WidgetRef::retained(&mut table, AppMessage::Open);
 screen.pane(records_id).unwrap().widget.configure(&mut selected)?;
 let active = input.active_for(focus.context(), &selected)?;
 let available_actions = active.actions(&app_actions);
 ```
 
 Use the same selection function when passing a widget to `InputDispatcher::event`.
-Retained widgets are borrowed; temporary views can borrow app models. The adapter
-boxes only the view and message mapping. It does not create a model registry or
-own the app's data. Configuration reaches the underlying widget's typed
+The adapter boxes only the selected widget or borrow and the message mapping.
+Use [`WidgetRef::view`](../recipes/input-routing.md#route-a-configured-screen)
+when you construct the view for each call or switch between different items'
+widgets. Configuration reaches the underlying widget's typed
 `configure` method, including through nested `WidgetRef`, `ActionPanel`, and
 `#[derive(Widget)]` wrappers. A mismatched settings registration returns a
 source-located error before calling that method.

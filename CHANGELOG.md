@@ -26,10 +26,6 @@ and roll back. The changes below apply to the development line.
 - [Form actions](crates/myr/docs/reference/public-api.md#state-and-validation)
   have public constants such as `form::SUBMIT`. Existing action values and
   command names stay the same.
-- Mark [temporary views](crates/myr/docs/recipes/input-routing.md) with
-  `WidgetRef::configure_on_select()` to use the same settings for discovery,
-  input and drawing. `configure_on_draw()` remains available as an alias.
-  Widget type errors now identify the screen, pane and expected Rust type.
 - [Widget editors](crates/myr/docs/recipes/external-editors.md) keep their
   original visit during an edit. `ScreenSession` now rejects navigation to
   another visit while a widget edit is pending. Apps that allow concurrent
@@ -58,6 +54,14 @@ and roll back. The changes below apply to the development line.
   `terminal::window_size()` still exposes the raw window dimensions.
 
 ### Configured applications
+
+- [Select widgets](crates/myr/docs/recipes/input-routing.md#route-a-configured-screen)
+  with `WidgetRef::retained(&mut widget, map)` for a stable instance or
+  `WidgetRef::view(widget, map)` for a fresh view or a per-item form.
+  These replace `WidgetRef::new` and the `configure_on_select` and
+  `configure_on_draw` flags. Pass `std::convert::identity` for the old
+  `direct` case and `myr::widget::no_message` for `without_messages`.
+  Widget type errors identify the screen, pane and expected Rust type.
 
 - Replace `PaneWidgets::filter_actions` with
   [`action_availability`](crates/myr/docs/recipes/input-routing.md#disable-an-action).
@@ -111,9 +115,6 @@ and roll back. The changes below apply to the development line.
 - [`ConfigArgs::export_catalog`](docs/catalogs.md#export-from-your-app) lets apps
   offer `--export-catalog PATH` without starting the TUI. The starter example
   now requires a new destination and leaves existing files untouched.
-- [Select widgets](crates/myr/docs/recipes/input-routing.md#route-a-configured-screen)
-  with `WidgetRef::direct` when messages already match the app or
-  `WidgetRef::without_messages` when the widget emits none.
 - Use [`AppSession::standard_hints`](crates/myr/docs/reference/interaction.md#shortcut-hints)
   for screen navigation, Help, Commands, pickers and prompts. Combine
   `actions::hints::TEXT_SEARCH` with app actions using `ActionCatalog::hint_groups`.

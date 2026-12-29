@@ -409,7 +409,7 @@ fn mapped_widget_ref_borrows_state_and_preserves_typed_configuration() {
     let screen = counter_settings_screen();
     let settings = &screen.pane(PaneId("counter")).unwrap().widget;
     {
-        let mut mapped = WidgetRef::new(&mut counter, |n| format!("Count {n}"));
+        let mut mapped = WidgetRef::retained(&mut counter, |n| format!("Count {n}"));
         settings.validate(&mapped).unwrap();
         settings.configure(&mut mapped).unwrap();
         let context = mapped.context(PaneId("counter")).unwrap();
@@ -473,9 +473,9 @@ fn widget_ref_keeps_discovery_and_dispatch_on_the_selected_widget() {
         InputDispatcher::new(Keymap::new(Keymap::defaults([DefaultBindings::Common])).unwrap());
     for use_text in [false, true] {
         let mut selected = if use_text {
-            WidgetRef::without_messages(TextView::new(&[], &mut scroll))
+            WidgetRef::view(TextView::new(&[], &mut scroll), myr::widget::no_message)
         } else {
-            WidgetRef::direct(&mut counter)
+            WidgetRef::retained(&mut counter, std::convert::identity)
         };
         let active = input.active_for(focus.context(), &selected).unwrap();
         assert_eq!(
@@ -555,8 +555,8 @@ fn mapped_settings_reject_the_wrong_contract_without_mutating_borrowed_state() {
         last_area: Rect::default(),
     };
     {
-        let inner = WidgetRef::direct(&mut counter);
-        let mut outer = WidgetRef::new(inner, |n| n.to_string());
+        let inner = WidgetRef::retained(&mut counter, std::convert::identity);
+        let mut outer = WidgetRef::view(inner, |n| n.to_string());
         let validation = wrong.validate(&outer).unwrap_err();
         let application = wrong.configure(&mut outer).unwrap_err();
         assert!(validation.message.contains("different Rust type"));
@@ -579,9 +579,9 @@ fn action_panel_forwards_settings_through_nested_borrowed_views() {
         last_area: Rect::default(),
     };
     {
-        let inner = WidgetRef::direct(&mut counter);
+        let inner = WidgetRef::retained(&mut counter, std::convert::identity);
         let mut panel = ActionPanel::new(inner, vec![]);
-        let mut outer = WidgetRef::direct(&mut panel);
+        let mut outer = WidgetRef::retained(&mut panel, std::convert::identity);
         settings.validate(&outer).unwrap();
         settings.configure(&mut outer).unwrap();
     }
@@ -692,8 +692,12 @@ fn widget_adapters_preserve_the_full_interaction_contract() {
     }
 
     check(&mut Probe::default(), 0);
-    check(WidgetRef::direct(Probe::default()), 0);
-    check(WidgetRef::new(Probe::default(), |n| n + 10), 10);
+    let mut retained = Probe::default();
+    check(WidgetRef::retained(&mut retained, |n| n + 5), 5);
+    let erased: &mut dyn Widget<Settings = String, Message = usize> = &mut retained;
+    check(WidgetRef::retained(erased, std::convert::identity), 0);
+    check(WidgetRef::view(Probe::default(), std::convert::identity), 0);
+    check(WidgetRef::view(Probe::default(), |n| n + 10), 10);
     #[cfg(feature = "derive")]
     {
         #[derive(myr::Widget)]
@@ -716,7 +720,7 @@ fn derived_widget_forwards_resolved_settings_to_its_erased_delegate() {
         last_area: Rect::default(),
     };
     {
-        let mut wrapper = Wrapper(WidgetRef::direct(&mut counter));
+        let mut wrapper = Wrapper(WidgetRef::retained(&mut counter, std::convert::identity));
         settings.validate(&wrapper).unwrap();
         settings.configure(&mut wrapper).unwrap();
     }

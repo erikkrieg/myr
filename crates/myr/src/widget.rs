@@ -158,78 +158,139 @@ pub trait Widget {
     }
 }
 
+// Keep the derive and the built-in adapters on the same set of hooks.
+// The target is a place, so each hook can borrow it with the right mutability.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __myr_forward_widget {
+    ($this:ident => $widget:expr $(, map = $map:expr)?) => {
+        fn render(&mut $this, frame: &mut $crate::render::Frame, view: $crate::widget::View) {
+            $crate::Widget::render(&mut $widget, frame, view);
+        }
+
+        fn copy_text(&$this) -> ::core::option::Option<::std::string::String> {
+            $crate::Widget::copy_text(&$widget)
+        }
+
+        fn copy_regions(&$this) -> ::core::option::Option<::std::vec::Vec<$crate::render::Rect>> {
+            $crate::Widget::copy_regions(&$widget)
+        }
+
+        fn event(
+            &mut $this,
+            event: $crate::widget::Event,
+            now: ::std::time::Instant,
+        ) -> $crate::widget::Outcome<Self::Message> {
+            $crate::Widget::event(&mut $widget, event, now)$(.map(&mut $map))?
+        }
+
+        fn overlay_active(&$this) -> ::core::primitive::bool {
+            $crate::Widget::overlay_active(&$widget)
+        }
+
+        fn captures_pointer(&$this, button: $crate::event::MouseButton) -> ::core::primitive::bool {
+            $crate::Widget::captures_pointer(&$widget, button)
+        }
+
+        fn context(
+            &$this,
+            pane: $crate::focus::PaneId,
+        ) -> ::core::option::Option<$crate::focus::Context> {
+            $crate::Widget::context(&$widget, pane)
+        }
+
+        fn bindings(&$this, pane: $crate::focus::PaneId) -> ::std::vec::Vec<$crate::keys::Binding> {
+            $crate::Widget::bindings(&$widget, pane)
+        }
+
+        fn commands(&$this) -> ::std::vec::Vec<$crate::commands::Command> {
+            $crate::Widget::commands(&$widget)
+        }
+
+        fn take_editor_request(&mut $this) -> ::core::option::Option<$crate::editor::Request> {
+            $crate::Widget::take_editor_request(&mut $widget)
+        }
+
+        fn editor_finished(
+            &mut $this,
+            result: ::std::io::Result<::std::process::ExitStatus>,
+        ) -> $crate::widget::Outcome<Self::Message> {
+            $crate::Widget::editor_finished(&mut $widget, result)$(.map(&mut $map))?
+        }
+
+        fn validate_settings(
+            &$this,
+            settings: &$crate::layout::ResolvedWidgetSettings,
+        ) -> ::core::result::Result<(), $crate::layout::Error>
+        where
+            Self::Settings: 'static,
+        {
+            $crate::Widget::validate_settings(&$widget, settings)
+        }
+
+        fn apply_validated(&mut $this, settings: &$crate::layout::ResolvedWidgetSettings)
+        where
+            Self::Settings: 'static,
+        {
+            $crate::Widget::apply_validated(&mut $widget, settings)
+        }
+    };
+}
+
 impl<W: Widget + ?Sized> Widget for &mut W {
     type Settings = W::Settings;
     type Message = W::Message;
-    fn render(&mut self, frame: &mut Frame, view: View) {
-        (**self).render(frame, view);
-    }
-    fn event(&mut self, event: Event, now: Instant) -> Outcome<Self::Message> {
-        (**self).event(event, now)
-    }
-    fn copy_text(&self) -> Option<String> {
-        (**self).copy_text()
-    }
-    fn copy_regions(&self) -> Option<Vec<Rect>> {
-        (**self).copy_regions()
-    }
-    fn overlay_active(&self) -> bool {
-        (**self).overlay_active()
-    }
-    fn captures_pointer(&self, button: MouseButton) -> bool {
-        (**self).captures_pointer(button)
-    }
-    fn context(&self, pane: PaneId) -> Option<Context> {
-        (**self).context(pane)
-    }
-    fn bindings(&self, pane: PaneId) -> Vec<Binding> {
-        (**self).bindings(pane)
-    }
-    fn commands(&self) -> Vec<crate::commands::Command> {
-        (**self).commands()
-    }
-    fn take_editor_request(&mut self) -> Option<crate::editor::Request> {
-        (**self).take_editor_request()
-    }
-    fn editor_finished(
-        &mut self,
-        result: std::io::Result<std::process::ExitStatus>,
-    ) -> Outcome<Self::Message> {
-        (**self).editor_finished(result)
-    }
+
+    __myr_forward_widget!(self => **self);
+
     fn configure(&mut self, settings: &Self::Settings) {
         (**self).configure(settings);
     }
-    fn validate_settings(&self, settings: &ResolvedWidgetSettings) -> Result<(), Error>
-    where
-        Self::Settings: 'static,
-    {
-        (**self).validate_settings(settings)
-    }
-    fn apply_validated(&mut self, settings: &ResolvedWidgetSettings)
-    where
-        Self::Settings: 'static,
-    {
-        (**self).apply_validated(settings)
-    }
 }
 
-/// A short-lived, type-erased view over a widget and an application message mapping.
+/// A widget selected for one pane, with its messages mapped to the app's type.
 ///
-/// Pass retained widgets by mutable reference, or pass a temporary widget that borrows
-/// app data. [`ResolvedWidgetSettings::configure`] forwards decoded settings to
-/// that widget, retaining its settings type even through nested adapters.
-/// Rendering, input context, bindings and configuration all use the same selection.
+/// Use [`retained`](Self::retained) for a stable widget and [`view`](Self::view)
+/// when constructing a view or switching the widget behind a pane. Both
+/// forward typed settings, including through nested adapters. Only
+/// [`Outcome::Message`] calls the mapper, including after an editor finishes.
+///
+/// Pass an enum constructor to wrap a message, [`std::convert::identity`]
+/// to keep it, or [`no_message`] for widgets that emit [`Infallible`].
 pub struct WidgetRef<'a, M> {
     inner: Box<dyn Widget<Settings = (), Message = M> + 'a>,
     #[cfg(feature = "layout-config")]
-    configure_on_select: bool,
+    is_view: bool,
 }
+
 impl<'a, M: 'a> WidgetRef<'a, M> {
-    /// Maps widget messages to `M`, including messages from `editor_finished`.
-    /// Pass the widget by value to transfer ownership or use `&mut widget` to borrow it.
-    /// `Handled` and `Ignored` pass through without calling `map`.
-    pub fn new<W, F>(widget: W, map: F) -> Self
+    /// Borrow the same widget each time the pane is selected. The configured
+    /// screen applies settings when binding the widget and on accepted changes.
+    ///
+    /// A new value cannot be passed as a retained widget.
+    ///
+    /// ```compile_fail,E0308
+    /// use myr::{render::Frame, widget::{Draw, View, WidgetRef}};
+    /// let fresh = Draw(|_: &mut Frame, _: View| {});
+    /// let _ = WidgetRef::retained(fresh, std::convert::identity);
+    /// ```
+    pub fn retained<W, F>(widget: &'a mut W, map: F) -> Self
+    where
+        W: Widget + ?Sized,
+        W::Settings: 'static,
+        F: FnMut(W::Message) -> M + 'a,
+    {
+        Self {
+            inner: Box::new(Mapped { widget, map }),
+            #[cfg(feature = "layout-config")]
+            is_view: false,
+        }
+    }
+
+    /// Select a fresh view or a different widget for the current item.
+    /// The configured screen applies settings on every selection, including
+    /// discovery, input and drawing. Keep lasting state in the app or visit.
+    pub fn view<W, F>(widget: W, map: F) -> Self
     where
         W: Widget + 'a,
         W::Settings: 'static,
@@ -238,153 +299,49 @@ impl<'a, M: 'a> WidgetRef<'a, M> {
         Self {
             inner: Box::new(Mapped { widget, map }),
             #[cfg(feature = "layout-config")]
-            configure_on_select: false,
+            is_view: true,
         }
-    }
-
-    /// Forwards messages unchanged when the widget already emits `M`.
-    pub fn direct<W>(widget: W) -> Self
-    where
-        W: Widget<Message = M> + 'a,
-        W::Settings: 'static,
-    {
-        Self::new(widget, std::convert::identity)
-    }
-
-    /// Selects a widget whose message type is [`Infallible`].
-    /// It can still handle input, such as scrolling or searching a text view.
-    pub fn without_messages<W>(widget: W) -> Self
-    where
-        W: Widget<Message = Infallible> + 'a,
-        W::Settings: 'static,
-    {
-        Self::new(widget, |never| match never {})
-    }
-
-    /// For a temporary view built by a pane selector, apply its resolved
-    /// settings every time Myr selects it for drawing, input or discovery.
-    /// Keep interaction state outside the temporary view. Retained widgets
-    /// already receive settings at startup and on accepted changes.
-    #[cfg(feature = "layout-config")]
-    pub fn configure_on_select(mut self) -> Self {
-        self.configure_on_select = true;
-        self
-    }
-
-    /// Compatibility alias for [`Self::configure_on_select`].
-    #[cfg(feature = "layout-config")]
-    pub fn configure_on_draw(self) -> Self {
-        self.configure_on_select()
     }
 
     #[cfg(feature = "layout-config")]
     pub(crate) fn prepare(&mut self, settings: &ResolvedWidgetSettings) -> Result<(), Error> {
-        if self.configure_on_select {
+        if self.is_view {
             settings.configure(self)?;
         }
         Ok(())
     }
 }
+
+/// Map a widget with no messages into any app. Such widgets can still
+/// handle input locally, for example scrolling or searching a text view.
+pub fn no_message<M>(never: Infallible) -> M {
+    match never {}
+}
+
 struct Mapped<W, F> {
     widget: W,
     map: F,
 }
+
 impl<W: Widget, F: FnMut(W::Message) -> M, M> Widget for Mapped<W, F>
 where
     W::Settings: 'static,
 {
     type Settings = ();
     type Message = M;
-    fn render(&mut self, frame: &mut Frame, view: View) {
-        self.widget.render(frame, view);
-    }
-    fn event(&mut self, event: Event, now: Instant) -> Outcome<M> {
-        self.widget.event(event, now).map(&mut self.map)
-    }
-    fn copy_text(&self) -> Option<String> {
-        self.widget.copy_text()
-    }
-    fn copy_regions(&self) -> Option<Vec<Rect>> {
-        self.widget.copy_regions()
-    }
-    fn overlay_active(&self) -> bool {
-        self.widget.overlay_active()
-    }
-    fn captures_pointer(&self, button: MouseButton) -> bool {
-        self.widget.captures_pointer(button)
-    }
-    fn context(&self, pane: PaneId) -> Option<Context> {
-        self.widget.context(pane)
-    }
-    fn bindings(&self, pane: PaneId) -> Vec<Binding> {
-        self.widget.bindings(pane)
-    }
-    fn commands(&self) -> Vec<crate::commands::Command> {
-        self.widget.commands()
-    }
-    fn take_editor_request(&mut self) -> Option<crate::editor::Request> {
-        self.widget.take_editor_request()
-    }
-    fn editor_finished(
-        &mut self,
-        result: std::io::Result<std::process::ExitStatus>,
-    ) -> Outcome<Self::Message> {
-        self.widget.editor_finished(result).map(&mut self.map)
-    }
+
+    __myr_forward_widget!(self => self.widget, map = self.map);
+
     fn configure(&mut self, _: &()) {}
-    fn validate_settings(&self, settings: &ResolvedWidgetSettings) -> Result<(), Error> {
-        self.widget.validate_settings(settings)
-    }
-    fn apply_validated(&mut self, settings: &ResolvedWidgetSettings) {
-        self.widget.apply_validated(settings)
-    }
 }
+
 impl<M> Widget for WidgetRef<'_, M> {
     type Settings = ();
     type Message = M;
-    fn render(&mut self, frame: &mut Frame, view: View) {
-        self.inner.render(frame, view);
-    }
-    fn event(&mut self, event: Event, now: Instant) -> Outcome<M> {
-        self.inner.event(event, now)
-    }
-    fn copy_text(&self) -> Option<String> {
-        self.inner.copy_text()
-    }
-    fn copy_regions(&self) -> Option<Vec<Rect>> {
-        self.inner.copy_regions()
-    }
-    fn overlay_active(&self) -> bool {
-        self.inner.overlay_active()
-    }
-    fn captures_pointer(&self, button: MouseButton) -> bool {
-        self.inner.captures_pointer(button)
-    }
-    fn context(&self, pane: PaneId) -> Option<Context> {
-        self.inner.context(pane)
-    }
-    fn bindings(&self, pane: PaneId) -> Vec<Binding> {
-        self.inner.bindings(pane)
-    }
-    fn commands(&self) -> Vec<crate::commands::Command> {
-        self.inner.commands()
-    }
-    fn take_editor_request(&mut self) -> Option<crate::editor::Request> {
-        self.inner.take_editor_request()
-    }
-    fn editor_finished(
-        &mut self,
-        result: std::io::Result<std::process::ExitStatus>,
-    ) -> Outcome<Self::Message> {
-        self.inner.editor_finished(result)
-    }
+
+    __myr_forward_widget!(self => *self.inner);
+
     fn configure(&mut self, _: &()) {}
-    fn validate_settings(&self, settings: &ResolvedWidgetSettings) -> Result<(), Error> {
-        self.inner.validate_settings(settings)
-    }
-    fn apply_validated(&mut self, settings: &ResolvedWidgetSettings) {
-        self.inner.apply_validated(settings)
-    }
 }
 
 /// Adapt custom rendering without forcing the host to introduce a persistent view object.

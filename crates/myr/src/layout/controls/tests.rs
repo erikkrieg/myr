@@ -103,10 +103,9 @@ impl PaneWidgets for Widgets {
     }
     fn select(&mut self, id: PaneId) -> WidgetRef<'_, Self::Message> {
         if self.temporary && id == LIST {
-            return WidgetRef::new(configured::Temporary(false), move |enabled| {
+            return WidgetRef::view(configured::Temporary(false), move |enabled| {
                 (id, usize::from(enabled))
-            })
-            .configure_on_select();
+            });
         }
         let widget = match id {
             LIST => &mut self.list,
@@ -114,11 +113,11 @@ impl PaneWidgets for Widgets {
             DRAFT => &mut self.draft,
             _ => panic!("Unexpected app selector for {id:?}"),
         };
-        let selected = WidgetRef::new(widget, move |count| (id, count));
+        let map = move |count| (id, count);
         if id == PREVIEW {
-            selected.configure_on_draw()
+            WidgetRef::view(widget, map)
         } else {
-            selected
+            WidgetRef::retained(widget, map)
         }
     }
     fn decorate<'a>(&mut self, render: PaneRender, pane: Pane<'a>) -> Pane<'a> {

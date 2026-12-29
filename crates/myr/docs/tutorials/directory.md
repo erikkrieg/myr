@@ -107,7 +107,8 @@ back to that pane when you close the palette. [Check both copies](../../examples
 The [current row ID selects a retained form](../../examples/directory/people.rs#L44-L46).
 Each person keeps their own draft. The Details pane can show a different form
 after each keystroke, so its [selector](../../examples/directory/directory.rs#L57-L66)
-uses `configure_on_select()` to give the selected form the current settings.
+uses `WidgetRef::view(note, Message::Form)` to apply the current settings.
+The table stays in place, so its selector uses `WidgetRef::retained`.
 Moving focus leaves screen history alone.
 
 [Check focus and draft retention](../../examples/directory/tests.rs#L91-L131)
