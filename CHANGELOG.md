@@ -60,6 +60,10 @@ and roll back. The changes below apply to the development line.
 
 ### Configured applications
 
+- `Focus::set_temporary_panes` and `AppSession::dismiss_pane` restore nested
+  interactions by pane ID. `AppSession::set_pane_navigation` lets a configured
+  pane dismiss or resume across visits after navigation succeeds.
+
 - After a resize, Myr waits for the next drawing pass before accepting
   mouse input. A deferred pane copy expires when you leave a visit, even
   when the next visit uses the same screen and pane names.

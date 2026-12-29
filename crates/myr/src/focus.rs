@@ -176,6 +176,9 @@ impl Scope {
 #[derive(Clone, Debug)]
 pub struct Focus {
     scopes: Vec<Scope>,
+    temporary: std::collections::BTreeMap<PaneId, Option<PaneId>>,
+    #[cfg(feature = "layout-config")]
+    pub(crate) resume_pane: Option<PaneId>,
     navigation_keys: Option<NavigationKeys>,
 }
 impl Focus {
@@ -186,6 +189,9 @@ impl Focus {
     pub fn new(targets: Vec<Target>, active: PaneId) -> Result<Self, &'static str> {
         Ok(Self {
             scopes: vec![Scope::new(targets, active, Mode::Normal)?],
+            temporary: Default::default(),
+            #[cfg(feature = "layout-config")]
+            resume_pane: None,
             navigation_keys: None,
         })
     }
@@ -253,11 +259,55 @@ impl Focus {
         self.scope_mut().mode = mode;
         true
     }
+    /// Track the opener of each temporary pane, such as a draft or a confirmation.
+    /// A temporary pane can open another one. Only the visible pane needs a float.
+    pub fn set_temporary_panes(&mut self, panes: impl IntoIterator<Item = PaneId>) {
+        self.temporary = panes.into_iter().map(|id| (id, self.origin(id))).collect();
+    }
+
+    /// The pane to return to after dismissing `id`, independent of its placement.
+    pub fn origin(&self, id: PaneId) -> Option<PaneId> {
+        self.temporary.get(&id).copied().flatten()
+    }
+
+    pub(crate) fn remember_origin(&mut self, id: PaneId, from: Option<PaneId>) {
+        let Some(from) = from.filter(|&from| from != id) else {
+            return;
+        };
+        if !self.temporary.contains_key(&id) {
+            return;
+        }
+        let mut source = from;
+        for _ in 0..self.temporary.len() {
+            let Some(parent) = self.origin(source) else {
+                break;
+            };
+            if parent == id {
+                return;
+            }
+            source = parent;
+        }
+        self.temporary.insert(id, Some(from));
+    }
+
+    #[cfg(feature = "layout-config")]
+    pub(crate) fn inherit_temporary_panes(&mut self, previous: &Self) {
+        self.temporary.clone_from(&previous.temporary);
+    }
+
+    #[cfg(feature = "layout-config")]
+    pub(crate) fn take_origin(&mut self, id: PaneId) -> Option<PaneId> {
+        self.temporary.get_mut(&id)?.take()
+    }
+
     /// Focuses `id` even if the pane is hidden. Returns `false` for absent or passive
     /// targets and `true` for a pane that already has focus. Switching panes keeps
     /// `Mode::Pane` and resets other modes to `Mode::Normal`. Unavailable targets
     /// return `false` even if they are still in the layout.
     pub fn focus(&mut self, id: PaneId) -> bool {
+        self.focus_from(id, Some(self.context().pane))
+    }
+    pub(crate) fn focus_from(&mut self, id: PaneId, from: Option<PaneId>) -> bool {
         if !self.is_available(id) {
             return false;
         }
@@ -271,6 +321,7 @@ impl Focus {
                 scope.mode = Mode::Normal;
             }
         }
+        self.remember_origin(id, from);
         true
     }
     /// Focuses `id` only if it has a nonempty area in the current scope.
@@ -375,7 +426,7 @@ impl Focus {
                 .find(|target| !target.area.is_empty() && self.is_available(target.id))
                 .map(|target| target.id)
         {
-            self.focus(id);
+            self.focus_from(id, None);
         }
     }
     /// Moves focus in `direction`, preferring panes that overlap on the perpendicular axis.

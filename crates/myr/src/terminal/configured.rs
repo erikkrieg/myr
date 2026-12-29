@@ -30,6 +30,7 @@ pub struct AppSession {
     pub host: PaneHost,
     /// Help and Commands, including the origin of an open palette.
     pub utilities: UtilityPanes,
+    pub(super) pane_navigation: std::collections::BTreeMap<PaneId, super::PaneNavigation>,
     pub(super) initialized: bool,
     terminal: Cell<Size>,
     finished: Cell<bool>,
@@ -51,6 +52,7 @@ impl AppSession {
             runtime,
             host: PaneHost::default(),
             utilities,
+            pane_navigation: Default::default(),
             initialized: false,
             terminal: Cell::default(),
             finished: Cell::default(),

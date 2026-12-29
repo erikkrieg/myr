@@ -41,6 +41,23 @@ impl<W> PaneHost<W> {
         terminal: Size,
         screen: &mut Focus,
     ) -> bool {
+        let from = self.focus(screen).context().pane;
+        self.open_from(id, layout, terminal, screen, Some(from))
+    }
+    #[cfg(feature = "layout-config")]
+    pub(crate) fn has_modal(&self) -> bool {
+        self.floating
+            .as_ref()
+            .is_some_and(|pane| !pane.follows_layout)
+    }
+    pub(crate) fn open_from(
+        &mut self,
+        id: PaneId,
+        layout: &Layout,
+        terminal: Size,
+        screen: &mut Focus,
+        from: Option<PaneId>,
+    ) -> bool {
         let Some(target) = layout.focus_target(screen, id) else {
             return false;
         };
@@ -48,7 +65,7 @@ impl<W> PaneHost<W> {
             return true;
         }
         if layout.select(terminal).panes().any(|pane| pane.id == id) {
-            if !screen.focus(id) {
+            if !screen.focus_from(id, from) {
                 return false;
             }
             self.floating = None;
@@ -57,6 +74,7 @@ impl<W> PaneHost<W> {
                 focus: Focus::new(vec![target], id).expect("One focusable pane"),
                 follows_layout: true,
             });
+            screen.remember_origin(id, from);
         }
         true
     }

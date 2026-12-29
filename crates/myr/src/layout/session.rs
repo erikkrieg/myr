@@ -94,11 +94,13 @@ impl ConfigView<'_> {
             }
             PickerTransition::CloseChooser { target, origin } => {
                 self.input.reset();
-                if target
-                    .into_iter()
-                    .chain(origin)
-                    .any(|id| self.host.open(id, layout, self.terminal, self.focus))
-                {
+                if target.is_some_and(|id| {
+                    self.host
+                        .open_from(id, layout, self.terminal, self.focus, origin)
+                }) || origin.is_some_and(|id| {
+                    self.host
+                        .open_from(id, layout, self.terminal, self.focus, None)
+                }) {
                     return;
                 }
                 self.host.close(self.focus);
@@ -117,7 +119,8 @@ impl ConfigView<'_> {
             PickerTransition::CloseThemes { origin } => {
                 self.host.close(self.focus);
                 if let Some(id) = origin {
-                    self.host.open(id, layout, self.terminal, self.focus);
+                    self.host
+                        .open_from(id, layout, self.terminal, self.focus, None);
                 }
                 self.session.picker = None;
             }

@@ -153,10 +153,26 @@ a change of route also prepares the layout, actions, focus and widget settings.
 | Deliver a result by visit ID | `screens.state_mut(id)` returns `None` after eviction |
 | Inspect the path or Back availability | `screens.router().ancestry(catalog)` or `screens.router().can_go_back()` |
 
-Pass the navigation choice to `AppSession::navigate`. Close floating tasks,
-finish or cancel captured pointer input and complete any pending widget edit
-first. A failed setup or catalog load leaves the route and UI intact.
-Each saved focus belongs to its own visit. Discarding that visit drops both.
+Pass the navigation choice to `AppSession::navigate`. Finish or cancel a
+captured pointer gesture and complete any pending widget edit first. Each
+saved focus belongs to one visit. Discarding that visit drops both.
+
+Floating panes block navigation by default. After startup, use
+`ui.set_pane_navigation([DETAILS], PaneNavigation::Restore)` to allow a drill
+down from Details. Back opens Details in the grid if it fits now, or as a
+float if it is still available elsewhere in the layout. Use
+`PaneNavigation::Dismiss` for a picker that should close on departure.
+`DismissTo(LIST)` also returns focus to the list when the picker occupied a
+grid cell. The policy takes effect only after successful navigation. An
+independent modal opened with `open_floating` always blocks navigation.
+
+For a temporary interaction within one screen, call
+`screens.focus.set_temporary_panes([EDITOR, CONFIRM])` before opening either
+pane. Open each pane normally. After cancelling the confirmation, call
+`ui.dismiss_pane(&mut screens, CONFIRM)` to resume the draft. Dismissing
+`EDITOR` then restores the pane that opened it. Myr tracks pane IDs even
+when the confirmation replaces the editor in the only floating slot.
+The app still owns the draft, the decision to save and the list selection.
 
 A host that manages its own widget settings can use `RoutedSession::new` and
 `RoutedSession::navigate` with an explicit binding callback. A standalone

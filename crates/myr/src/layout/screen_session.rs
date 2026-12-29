@@ -160,7 +160,8 @@ impl ScreenSession {
                 "Finish the pointer gesture or editor request before switching screens".into(),
             );
         }
-        let prepared = Prepared::for_screen(screen, None, setup()?)?;
+        let mut prepared = Prepared::for_screen(screen, None, setup()?)?;
+        prepared.focus.inherit_temporary_panes(&self.focus);
         configure().map_err(|error| error.to_string())?;
         self.install(prepared);
         Ok(())
@@ -277,8 +278,8 @@ impl<R: Route, S> RoutedSession<R, S> {
         self.visits.history()
     }
 
-    fn check_navigation(input: &InputDispatcher, host: &PaneHost<()>) -> Result<(), String> {
-        if host.floating().is_some() {
+    fn check_navigation(input: &InputDispatcher, blocked: bool) -> Result<(), String> {
+        if blocked {
             return Err("Close the floating pane before navigating".into());
         }
         if input.captured_pointer().is_some() {
@@ -302,12 +303,31 @@ impl<R: Route, S> RoutedSession<R, S> {
         setup: impl FnOnce(&R, &ResolvedScreen) -> Result<ScreenSetup, String>,
         bind: impl FnOnce(&R, &mut S, &ResolvedScreen) -> Result<(), String>,
     ) -> Result<bool, String> {
+        self.navigate_inner(
+            navigation,
+            catalog,
+            config,
+            host.floating().is_some(),
+            setup,
+            bind,
+        )
+    }
+
+    pub(crate) fn navigate_inner(
+        &mut self,
+        navigation: ScreenNavigation<R>,
+        catalog: &impl ScreenCatalog<Route = R, State = S>,
+        config: &Configuration,
+        blocked: bool,
+        setup: impl FnOnce(&R, &ResolvedScreen) -> Result<ScreenSetup, String>,
+        bind: impl FnOnce(&R, &mut S, &ResolvedScreen) -> Result<(), String>,
+    ) -> Result<bool, String> {
         use ScreenNavigation::*;
         let previous = self.current_id();
         let destination = match navigation {
             Goto(route) if &route == self.current().route() => return Ok(false),
             Goto(route) | Visit(route) => {
-                Self::check_navigation(&self.input, host)?;
+                Self::check_navigation(&self.input, blocked)?;
                 let prepared = Prepared::new(&route, config, None, setup)?;
                 self.visits.visit_with(route, catalog, |visit| {
                     let (route, state) = visit.parts();
@@ -326,7 +346,7 @@ impl<R: Route, S> RoutedSession<R, S> {
         let Some((visit, saved)) = self.visits.retained(id) else {
             return Ok(false);
         };
-        Self::check_navigation(&self.input, host)?;
+        Self::check_navigation(&self.input, blocked)?;
         let (route, state) = visit.parts();
         let prepared = Prepared::new(route, config, saved.as_ref(), setup)?;
         bind(route, state, &prepared.screen)?;

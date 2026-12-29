@@ -44,6 +44,8 @@ mod reload;
 pub use reload::VisitWidgets;
 #[cfg(feature = "layout-config")]
 mod navigation;
+#[cfg(feature = "layout-config")]
+pub use navigation::PaneNavigation;
 #[cfg(feature = "kitty")]
 mod output;
 mod panic;

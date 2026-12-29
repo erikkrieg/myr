@@ -143,6 +143,116 @@ mod startup {
     const COMMANDS: PaneId = PaneId("commands");
     const DETAILS: PaneId = PaneId("details");
 
+    fn managed() -> (AppSession, RoutedSession<Location, String>) {
+        let panes = PaneCatalog::new(
+            ["body", "details", "confirm"]
+                .map(|name| PaneSpec::new(PaneId(name), Kind::Rows, Size::new(1, 1)))
+                .to_vec(),
+        )
+        .unwrap();
+        let definition = parse("test.myr", "screen library { floating: ['details', 'confirm'] } [body]\nscreen reader [body details]")
+            .unwrap().application(&panes).unwrap();
+        let runtime = ConfigRuntime::load(definition, None, None, false).unwrap();
+        let router = Router::new(Location(0), &Catalog).unwrap();
+        AppSession::start_with_router(runtime, router, HELP, COMMANDS, |route, screen, _| {
+            setup(route, screen)
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn dismiss_reopens_an_outer_float_and_skips_unavailable_openers() {
+        const CONFIRM: PaneId = PaneId("confirm");
+        let (mut ui, mut screens) = managed();
+        screens.focus.set_temporary_panes([DETAILS, CONFIRM]);
+        for available in [true, false] {
+            for id in [DETAILS, CONFIRM] {
+                assert!(
+                    ui.host
+                        .open(id, screens.screen.layout(), ui.size(), &mut screens.focus)
+                );
+            }
+            assert_eq!(screens.focus.origin(CONFIRM), Some(DETAILS));
+            assert_eq!(screens.focus.origin(DETAILS), Some(PaneId("body")));
+            assert!(!ui.host.open(
+                PaneId("missing"),
+                screens.screen.layout(),
+                ui.size(),
+                &mut screens.focus
+            ));
+            screens.focus.set_available(DETAILS, available);
+            ui.dismiss_pane(&mut screens, CONFIRM);
+            if available {
+                assert_eq!(ui.host.floating(), Some(DETAILS));
+                ui.dismiss_pane(&mut screens, DETAILS);
+            }
+            assert_eq!(ui.host.floating(), None);
+            assert_eq!(ui.active_pane(&screens), PaneId("body"));
+            assert_eq!(screens.focus.origin(DETAILS), None);
+        }
+    }
+
+    #[test]
+    fn only_a_completed_navigation_dismisses_an_opted_in_float() {
+        use crate::terminal::PaneNavigation;
+        use ScreenNavigation::*;
+        for policy in [PaneNavigation::Restore, PaneNavigation::Dismiss] {
+            let (mut ui, mut screens) = managed();
+            let first = screens.current_id();
+            let source = screens.screen().layout_source().clone();
+            assert!(ui.host.open(
+                DETAILS,
+                screens.screen.layout(),
+                ui.size(),
+                &mut screens.focus
+            ));
+            let go =
+                |ui: &mut AppSession, screens: &mut RoutedSession<Location, String>, target| {
+                    ui.navigate(
+                        screens,
+                        target,
+                        &Catalog,
+                        |route, screen, _| setup(route, screen),
+                        |_, _, _| Ok(()),
+                    )
+                };
+            assert!(go(&mut ui, &mut screens, Goto(Location(1))).is_err());
+            ui.set_pane_navigation([DETAILS], policy);
+            assert!(!go(&mut ui, &mut screens, Back).unwrap());
+            assert!(!go(&mut ui, &mut screens, Goto(Location(0))).unwrap());
+            assert!(go(&mut ui, &mut screens, Goto(Location(99))).is_err());
+            assert!(
+                ui.navigate(
+                    &mut screens,
+                    Goto(Location(2)),
+                    &Catalog,
+                    |route, screen, _| setup(route, screen),
+                    |_, _, _| Err(Error::new(&source, "Invalid widgets"))
+                )
+                .is_err()
+            );
+            assert_eq!(screens.current_id(), first);
+            assert_eq!(ui.host.floating(), Some(DETAILS));
+            assert!(go(&mut ui, &mut screens, Goto(Location(1))).unwrap());
+            assert_eq!(ui.host.floating(), None);
+            ui.set_pane_navigation([DETAILS], PaneNavigation::DismissTo(PaneId("body")));
+            assert!(screens.focus.focus(DETAILS));
+            assert!(go(&mut ui, &mut screens, Back).unwrap());
+            assert_eq!(
+                ui.host.floating(),
+                (policy == PaneNavigation::Restore).then_some(DETAILS)
+            );
+            assert!(go(&mut ui, &mut screens, Forward).unwrap());
+            assert_eq!(ui.active_pane(&screens), PaneId("body"));
+            assert!(
+                ui.host
+                    .open_floating(crate::focus::Target::new(DETAILS, Kind::Rows))
+            );
+            assert!(go(&mut ui, &mut screens, Back).is_err());
+            assert_eq!(ui.host.floating(), Some(DETAILS));
+        }
+    }
+
     #[test]
     fn failed_destination_binding_preserves_focus_and_the_forward_branch() {
         use crate::{

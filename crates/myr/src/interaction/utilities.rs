@@ -64,7 +64,7 @@ impl UtilityReturn {
         layout: &Layout,
         terminal: Size,
     ) -> Option<UtilityIntent> {
-        if !host.open(self.origin, layout, terminal, focus) {
+        if !host.open_from(self.origin, layout, terminal, focus, None) {
             host.close(focus);
             focus.ensure_visible();
             return None;

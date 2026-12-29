@@ -136,15 +136,27 @@ impl AppSession {
             .configuration()
             .screen(name)
             .ok_or_else(|| format!("Missing configured screen: {name}"))?;
+        let previous = self.active_pane(state);
+        let source = state.focus.origin(previous);
         state.switch_screen(
             screen,
             || setup(screen, self.runtime.path().is_some()),
             || VisitWidgets::new(&mut self.utilities, screen).configure(widgets),
         )?;
         let initial = state.focus.context().pane;
-        self.host = Default::default();
-        self.host
-            .open(initial, screen.layout(), self.size(), &mut state.focus);
+        self.host.close(&mut state.focus);
+        let from = if previous == initial {
+            source
+        } else {
+            Some(previous)
+        };
+        self.host.open_from(
+            initial,
+            screen.layout(),
+            self.size(),
+            &mut state.focus,
+            from,
+        );
         self.utilities.reset_origin(initial);
         Ok(())
     }
