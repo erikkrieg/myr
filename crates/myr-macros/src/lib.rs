@@ -107,9 +107,9 @@ fn expand(mut input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
             where Self::Settings: 'static {
                 #runtime::Widget::validate_settings(&self.#member, settings)
             }
-            fn configure_resolved(&mut self, settings: &#runtime::layout::ResolvedWidgetSettings) -> ::core::result::Result<(), #runtime::layout::Error>
+            fn apply_validated(&mut self, settings: &#runtime::layout::ResolvedWidgetSettings)
             where Self::Settings: 'static {
-                #runtime::Widget::configure_resolved(&mut self.#member, settings)
+                #runtime::Widget::apply_validated(&mut self.#member, settings)
             }
             fn configure(&mut self, settings: &Self::Settings) {
                 #runtime::Widget::configure(&mut self.#member, settings);

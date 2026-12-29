@@ -120,6 +120,10 @@ impl ConfiguredApplication for App {
         &self.ui
     }
 
+    fn state(&mut self) -> (&mut AppSession, &mut ScreenSession<impl Sized>) {
+        (&mut self.ui, &mut self.screens)
+    }
+
     fn controls(&mut self) -> PaneControls<'_, impl PaneWidgets<Message = Message>> {
         self.screens.focus.set_available(EDITOR, self.widgets.editor.active);
         self.ui.screen_controls(&mut self.screens, "Tasks", &mut self.widgets)
@@ -195,9 +199,8 @@ fn decorate<'a>(&mut self, render: PaneRender, pane: Pane<'a>) -> Pane<'a> {
 *Method fragment. Import `Footer`, `Pane` and `PaneRender` from `myr::pane`.
 Use a hint that matches your editor's bindings.*
 
-Implement [`Reloadable`](configuration.md#reload-a-configured-application)
-and pass the app to `terminal::run_configured(&mut app)` for automatic setup
-and reload. Use `terminal::run` if you manage configuration yourself. Myr supplies
+Call `terminal::run(&mut app)` for [automatic setup and reload](configuration.md#reload-a-configured-application).
+Myr supplies
 `Application`, including the active theme, terminal size, widget input and
 editor completion.
 `draw_screen` calls `current_actions()` to refresh Help and Commands and supply

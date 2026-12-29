@@ -15,12 +15,11 @@ choose the concepts and interactions you need.
 | For this app | Implement | Start with |
 | --- | --- | --- |
 | Small keyboard app or display | [`Program`](getting-started.md) | `draw`, then `mode` and `update` as needed |
-| Panes, focus, commands and Help | [`ConfiguredApplication`](tutorials/directory.md) with `layout-config` | Choose `Message` and implement `session`, `controls`, `render` and `message` |
+| Panes, focus, commands and Help | [`ConfiguredApplication`](tutorials/directory.md) with `layout-config` | Choose `Message` and implement `session`, `state`, `controls`, `render` and `message` |
 | Raw events or a custom input protocol | [`Application`](reference/public-api.md#input-ownership) | Input ownership and redraw rules |
 
-Myr already implements `Application` for configured apps. Add
-[`Reloadable`](recipes/configuration.md#reload-a-configured-application) and call
-`terminal::run_configured` for automatic widget setup and live configuration.
+Myr implements `Application` for configured apps. Call `terminal::run` for
+[widget setup and live configuration](recipes/configuration.md#reload-a-configured-application).
 
 ## Learn the concepts
 

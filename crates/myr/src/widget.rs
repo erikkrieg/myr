@@ -142,13 +142,19 @@ pub trait Widget {
     {
         settings.require::<Self::Settings>().map(|_| ())
     }
-    /// Apply decoded configuration, including through a type-erased widget view.
-    fn configure_resolved(&mut self, settings: &ResolvedWidgetSettings) -> Result<(), Error>
+    /// Forward validated settings through an adapter. Ordinary widgets
+    /// implement [`Self::configure`]. Call [`ResolvedWidgetSettings::configure`]
+    /// to validate untrusted settings before applying them.
+    #[doc(hidden)]
+    fn apply_validated(&mut self, settings: &ResolvedWidgetSettings)
     where
         Self::Settings: 'static,
     {
-        self.configure(settings.require::<Self::Settings>()?);
-        Ok(())
+        self.configure(
+            settings
+                .get()
+                .expect("a selector must keep its validated settings type"),
+        );
     }
 }
 
@@ -200,11 +206,11 @@ impl<W: Widget + ?Sized> Widget for &mut W {
     {
         (**self).validate_settings(settings)
     }
-    fn configure_resolved(&mut self, settings: &ResolvedWidgetSettings) -> Result<(), Error>
+    fn apply_validated(&mut self, settings: &ResolvedWidgetSettings)
     where
         Self::Settings: 'static,
     {
-        (**self).configure_resolved(settings)
+        (**self).apply_validated(settings)
     }
 }
 
@@ -329,8 +335,8 @@ where
     fn validate_settings(&self, settings: &ResolvedWidgetSettings) -> Result<(), Error> {
         self.widget.validate_settings(settings)
     }
-    fn configure_resolved(&mut self, settings: &ResolvedWidgetSettings) -> Result<(), Error> {
-        self.widget.configure_resolved(settings)
+    fn apply_validated(&mut self, settings: &ResolvedWidgetSettings) {
+        self.widget.apply_validated(settings)
     }
 }
 impl<M> Widget for WidgetRef<'_, M> {
@@ -376,8 +382,8 @@ impl<M> Widget for WidgetRef<'_, M> {
     fn validate_settings(&self, settings: &ResolvedWidgetSettings) -> Result<(), Error> {
         self.inner.validate_settings(settings)
     }
-    fn configure_resolved(&mut self, settings: &ResolvedWidgetSettings) -> Result<(), Error> {
-        self.inner.configure_resolved(settings)
+    fn apply_validated(&mut self, settings: &ResolvedWidgetSettings) {
+        self.inner.apply_validated(settings)
     }
 }
 

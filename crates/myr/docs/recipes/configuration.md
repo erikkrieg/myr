@@ -343,22 +343,22 @@ let (ui, screens) = AppSession::start(
     definition, config.path, HELP, COMMANDS, screen_setup,
 )?;
 let mut app = App { ui, screens, widgets };
-terminal::run_configured(&mut app)?;
+terminal::run(&mut app)?;
 ```
 
-*Startup fragment for an app that implements `ConfiguredApplication` and
-`Reloadable`. Supply your pane IDs, definition, widgets and any extra flags.*
+*Startup fragment for an app that implements `ConfiguredApplication`.
+Supply your pane IDs, definition, widgets and any extra flags.*
 
 Myr opens `app.startScreen`. With a single screen you can omit this setting.
 With multiple screens, set it explicitly. If the preferred pane cannot take
 focus, Myr picks the first focusable pane and uses it as the return target
 for Help and Commands.
 
-Before entering the terminal, `run_configured` uses your `controls()`
+Before entering the terminal, `terminal::run` uses your `controls()`
 selector to check every widget on the initial screen, including size variants
 and closed floats, before applying settings. A settings type mismatch stops
 startup. If the user file is invalid, the app starts with
-the embedded defaults and receives the diagnostic through `config_result`.
+the embedded defaults and receives the diagnostic through `on_config_error`.
 Its default implementation stores the message in `AppSession`. You can
 [show the error](input-routing.md#show-an-application-error) in your header
 or footer.
@@ -427,48 +427,56 @@ destination, for example to follow a link back to the top of a document.
 
 ### Reload a configured application
 
-Keep the same `ScreenSession` and reuse `screen_setup` from startup. Pass
-the same selector to `ui.screen_controls` for input and drawing and to `reload_screen`
-below. Reloading keeps the current screen even if `startScreen` changes.
+Keep the `AppSession` and `ScreenSession` returned by startup. Myr reuses
+the setup function and widget selector. It keeps the current screen even if
+`startScreen` changes. Most apps need no reload code.
+
+`terminal::run` checks for changes before each `on_tick`. Background work
+runs even when a reload requested a redraw. Valid changes wait for text
+input and theme preview to finish. Return `false` from `ready_for_config`
+to extend that wait, for example during video playback. Errors still reach
+`on_config_error` immediately.
+
+Use `prepare_config` to check app constraints and stage owned values.
+For example, a monitor might change its sampling interval. Read the new
+interval from your decoded settings, then return a closure that applies it.
 
 ```rust,ignore
-use myr::{layout::Configuration, terminal::Reloadable};
-
-impl Reloadable for App {
-    fn reconfigure(&mut self, candidate: &Configuration) -> Result<(), String> {
-        self.ui.reload_screen(
-            &mut self.screens, candidate, screen_setup, &mut self.widgets,
-        )
-    }
+fn prepare_config(
+    &self,
+    candidate: &layout::Configuration,
+) -> Result<impl FnOnce(&mut Self) + use<>, layout::Error> {
+    let options = &candidate.app().custom;
+    let interval = options.get::<Settings>()
+        .ok_or_else(|| options.values.error("Expected monitor settings"))?
+        .interval;
+    Ok(move |app: &mut Self| app.sampler.set_interval(interval))
 }
 ```
 
-*Implementation fragment. The app supplies its widgets and a `screen_setup`
-function that takes the resolved screen and whether a config path is available.
-It returns `Result<ScreenSetup, String>`.*
+*Method fragment inside `impl ConfiguredApplication for App`. The app
+registers a `Settings` decoder with a copyable interval. The sampler's
+`set_interval` method accepts the validated interval without failing.*
 
-`run_configured` polls before each `on_tick` and runs your app work even
-when a reload already requested a redraw. Leave `on_tick` out if you have no
-background work. Valid changes wait for text input and theme preview to finish.
-Return `false` from `ready_for_config` to extend that wait during an app-specific
-interaction. Errors still arrive immediately. Return the same widget type for
-each pane during validation and application.
+For a routed app, call `self.screens.prepare_inactive(candidate, prepare)?`
+inside this hook. For each other visit, `prepare` receives its state and
+resolved screen and returns an update to that state. Move the result into
+your closure and call it with `&mut app.screens`. Myr binds the current
+visit through `controls()`. Return the same widget type for each pane
+during validation and application.
 
-Check domain constraints first. Make `reload_screen` the last fallible step
-before applying prepared changes to your model. With a router, use
-`screens.refresh_visits(candidate, setup, prepare)?` instead.
-For each retained visit, `prepare` takes its state and resolved screen and
-returns an infallible closure to update that same state. A rejection leaves
-the old configuration active. After success Myr ends any captured pointer
-gesture and publishes the candidate. Retain the gesture owner through this step.
+Myr finishes all checks before ending a captured gesture. It installs the
+active widgets, focus and bindings, publishes the configuration and runs
+your update before calling `on_config_applied`. A rejection leaves the
+previous settings and gesture in place. Use `app.apply_config(candidate)?`
+for an explicit change, such as a temporary theme.
 
 ### Manage updates yourself
 
-For a test or custom loop with `Reloadable`, call `app.apply_initial_config()?`
-before drawing and `terminal::tick_configured(&mut app, now)` on each tick.
-For manual polling with `terminal::run`, initialize once and call
-`self.poll_config()` in `on_tick`. Do not combine either approach with
-`run_configured`, which already handles both steps.
+For tests or your own event loop, import `myr::terminal::Application`,
+call `app.initialize()?` before drawing and use `app.tick(now)` on each
+tick. A configured app automatically polls for settings in this method.
+Use a raw `Application` with `ConfigRuntime` for full control of publication.
 
 When using `ConfigRuntime` directly, call `config.poll(ready)` even while
 typing. Errors arrive immediately. Valid candidates wait until `ready` and

@@ -11,7 +11,7 @@ use std::{
 
 fn ready(path: Option<PathBuf>) -> App {
     let mut app = App::new(path).unwrap();
-    app.apply_initial_config().unwrap();
+    app.initialize().unwrap();
     app
 }
 
@@ -132,7 +132,7 @@ fn focus_and_save_a_note_by_person() {
 
 fn next_reload(app: &mut App) {
     let deadline = Instant::now() + Duration::from_secs(3);
-    while !terminal::tick_configured(app, Instant::now()) {
+    while !app.tick(Instant::now()) {
         assert!(
             Instant::now() < deadline,
             "Missing directory override update"

@@ -70,6 +70,9 @@ pub enum ScreenNavigation<R> {
     Jump(HistoryEntryId),
 }
 
+#[cfg(feature = "layout-config")]
+type Rebuild<V> = dyn Fn(&V, &ResolvedScreen, bool) -> Result<ScreenSetup, String>;
+
 /// Active layout, focus, input and actions. Standalone screens carry no history.
 /// Use [`RoutedSession`] when moving between visits.
 pub struct ScreenSession<V = ()> {
@@ -81,6 +84,8 @@ pub struct ScreenSession<V = ()> {
     /// Actions supplied by the host for the current screen.
     pub actions: ActionCatalog,
     pub(crate) visits: V,
+    #[cfg(feature = "layout-config")]
+    pub(crate) rebuild: Option<Box<Rebuild<V>>>,
 }
 
 /// A screen session that owns navigation. The route and history cursor can
@@ -175,23 +180,44 @@ impl<V> ScreenSession<V> {
             input: InputDispatcher::new(prepared.setup.keymap),
             actions: prepared.setup.actions,
             visits,
+            #[cfg(feature = "layout-config")]
+            rebuild: None,
         }
     }
     #[cfg(feature = "layout-config")]
-    pub(crate) fn refresh_screen(
+    pub(crate) fn prepare_reload(
+        &self,
+        screen: &ResolvedScreen,
+        has_path: bool,
+    ) -> Result<(Focus, Option<ScreenSetup>), String> {
+        let setup = self
+            .rebuild
+            .as_ref()
+            .map(|make| make(&self.visits, screen, has_path))
+            .transpose()?;
+        let mut focus = self.focus.clone();
+        focus.replace_targets(screen.layout().panes())?;
+        Ok((focus, setup))
+    }
+
+    #[cfg(feature = "layout-config")]
+    pub(crate) fn install_reload(
         &mut self,
-        config: &Configuration,
-        setup: impl FnOnce(&ResolvedScreen) -> Result<ScreenSetup, String>,
-        configure: impl FnOnce(&ResolvedScreen) -> Result<(), super::Error>,
-    ) -> Result<(), String> {
-        let name = self.screen.name();
-        let screen = config
-            .screen(name)
-            .ok_or_else(|| format!("Missing configured screen: {name}"))?;
-        let prepared = Prepared::for_screen(screen, Some(&self.focus), setup(screen)?)?;
-        configure(screen).map_err(|error| error.to_string())?;
-        self.install(prepared);
-        Ok(())
+        screen: &ResolvedScreen,
+        (focus, setup): (Focus, Option<ScreenSetup>),
+    ) {
+        if let Some(setup) = setup {
+            self.install(Prepared {
+                screen: screen.clone(),
+                focus,
+                setup,
+            });
+        } else {
+            // Standalone sessions keep their manually installed bindings.
+            self.screen = screen.clone();
+            self.focus = focus;
+            self.input.reset();
+        }
     }
 
     fn install(&mut self, prepared: Prepared) -> Focus {
@@ -326,28 +352,65 @@ impl<R: Route, S> RoutedSession<R, S> {
         Ok(())
     }
 
+    /// Stage updates to visits on both sides of the current one. A configured
+    /// application calls this from `prepare_config`. The runner takes care of
+    /// the active widgets. Apply the result to the same session after acceptance.
+    pub fn prepare_inactive<F, P>(
+        &self,
+        config: &Configuration,
+        prepare: P,
+    ) -> Result<impl FnOnce(&mut Self) + use<R, S, F, P>, super::Error>
+    where
+        F: FnOnce(&mut S),
+        P: FnMut(&S, &ResolvedScreen) -> Result<F, super::Error>,
+    {
+        let updates = self.stage_visits(config, false, prepare)?;
+        Ok(move |session: &mut Self| session.apply_visits(updates))
+    }
+
+    fn stage_visits<F>(
+        &self,
+        config: &Configuration,
+        include_current: bool,
+        mut prepare: impl FnMut(&S, &ResolvedScreen) -> Result<F, super::Error>,
+    ) -> Result<Vec<(HistoryEntryId, F)>, super::Error> {
+        self.history()
+            .filter(|visit| include_current || !visit.is_current)
+            .map(|visit| {
+                let screen = visit.screen;
+                let name = screen.route().screen_id().0;
+                let resolved = config.screen(name).ok_or_else(|| {
+                    super::Error::new(
+                        &config.app().start_screen.source,
+                        format!("Missing configured screen: {name}"),
+                    )
+                })?;
+                prepare(&screen.state, resolved).map(|update| (visit.id, update))
+            })
+            .collect()
+    }
+
+    fn apply_visits(&mut self, updates: Vec<(HistoryEntryId, impl FnOnce(&mut S))>) {
+        for (id, update) in updates {
+            if let Some(state) = self.state_mut(id) {
+                update(state);
+            }
+        }
+    }
+
     /// Validate all retained visits before applying any changes. A failed
     /// setting or setup preserves the screen, input and both history branches.
     pub fn refresh_visits<F: FnOnce(&mut S)>(
         &mut self,
         config: &Configuration,
         setup: impl FnOnce(&R, &ResolvedScreen) -> Result<ScreenSetup, String>,
-        mut prepare: impl FnMut(&S, &ResolvedScreen) -> Result<F, super::Error>,
+        prepare: impl FnMut(&S, &ResolvedScreen) -> Result<F, super::Error>,
     ) -> Result<(), String> {
         let updates = self
-            .history()
-            .map(|visit| {
-                let name = visit.screen.route().screen_id().0;
-                let screen = config
-                    .screen(name)
-                    .ok_or_else(|| format!("Missing configured screen: {name}"))?;
-                prepare(&visit.screen.state, screen).map_err(|error| error.to_string())
-            })
-            .collect::<Result<Vec<_>, String>>()?;
+            .stage_visits(config, true, prepare)
+            .map_err(|error| error.to_string())?;
         self.refresh(config, setup)?;
-        for ((_, state), update) in self.states_mut().zip(updates) {
-            update(state);
-        }
+        self.apply_visits(updates);
         Ok(())
     }
 }

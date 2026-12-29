@@ -14,16 +14,13 @@ impl AppSession {
     /// file with [`ConfigRuntime::watched`] and use the configured `startScreen`
     /// or the only screen in the layout. Multiple screens need an explicit choice.
     ///
-    /// Pass the same setup function to [`Self::reload_screen`]. Its second
-    /// argument says whether the app has a configuration path, even if the
-    /// file does not exist yet. The resolved focus is the initial Help and
-    /// Commands return target.
+    /// Myr reuses `setup` on reload. The second argument says whether the
+    /// app has a configuration path, even if the file does not exist yet.
+    /// The initial focus is the Help and Commands return target.
     ///
-    /// Pass the constructed app to [`super::run_configured`] to apply widget
-    /// settings, report rejected overrides and watch for changes. In tests or
-    /// a custom loop, call [`super::Reloadable::apply_initial_config`] once
-    /// before drawing. Hosts without live reload can use [`Self::configure_widgets`]
-    /// and [`ConfigRuntime::take_error`] directly.
+    /// Pass the constructed app to [`super::run`] to bind widgets, report
+    /// rejected overrides and watch for changes. In a custom loop, call
+    /// [`super::Application::initialize`] before drawing.
     ///
     /// ```
     /// use myr::{
@@ -53,7 +50,7 @@ impl AppSession {
         path: Option<PathBuf>,
         help: PaneId,
         commands: PaneId,
-        setup: impl FnOnce(&ResolvedScreen, bool) -> Result<ScreenSetup, String>,
+        setup: impl Fn(&ResolvedScreen, bool) -> Result<ScreenSetup, String> + 'static,
     ) -> Result<(Self, ScreenSession), Error> {
         let runtime = ConfigRuntime::watched(definition, path)?;
         Self::start_with_runtime(runtime, help, commands, setup)
@@ -66,12 +63,13 @@ impl AppSession {
         runtime: ConfigRuntime,
         help: PaneId,
         commands: PaneId,
-        setup: impl FnOnce(&ResolvedScreen, bool) -> Result<ScreenSetup, String>,
+        setup: impl Fn(&ResolvedScreen, bool) -> Result<ScreenSetup, String> + 'static,
     ) -> Result<(Self, ScreenSession), Error> {
         let screen = initial_screen(runtime.configuration())?;
-        let screens = setup(screen, runtime.path().is_some())
+        let mut screens = setup(screen, runtime.path().is_some())
             .and_then(|setup| ScreenSession::standalone(screen, setup))
             .map_err(|message| Error::new(screen.layout_source(), message))?;
+        screens.rebuild = Some(Box::new(move |(), screen, path| setup(screen, path)));
         Self::with_screen(runtime, help, commands, screens)
     }
 
@@ -81,7 +79,7 @@ impl AppSession {
     ///
     /// `setup` receives the route, its resolved screen and whether the runtime
     /// has a configuration path. The resolved focus becomes the initial return
-    /// target for Help and Commands. Use [`super::run_configured`] to apply
+    /// target for Help and Commands. Use [`super::run`] to apply
     /// the first visit's settings, then [`Self::navigate`] on the session
     /// to bind widgets and restore focus across visits.
     pub fn start_with_router<R: Route, S>(
@@ -89,17 +87,20 @@ impl AppSession {
         router: Router<R, S>,
         help: PaneId,
         commands: PaneId,
-        setup: impl FnOnce(&R, &ResolvedScreen, bool) -> Result<ScreenSetup, String>,
+        setup: impl Fn(&R, &ResolvedScreen, bool) -> Result<ScreenSetup, String> + 'static,
     ) -> Result<(Self, RoutedSession<R, S>), Error> {
         let config = runtime.configuration();
         let name = router.current().route().screen_id().0;
-        let screens = RoutedSession::new(router, config, |route, screen| {
+        let mut screens = RoutedSession::new(router, config, |route, screen| {
             setup(route, screen, runtime.path().is_some())
         })
         .map_err(|message| match config.screen(name) {
             Some(screen) => Error::new(screen.layout_source(), message),
             None => Error::new(&Source::rust(name), message),
         })?;
+        screens.rebuild = Some(Box::new(move |visits, screen, path| {
+            setup(visits.current().route(), screen, path)
+        }));
         Self::with_screen(runtime, help, commands, screens)
     }
 

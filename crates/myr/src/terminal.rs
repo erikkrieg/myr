@@ -41,7 +41,7 @@ pub use screen_frame::ScreenFrame;
 #[cfg(feature = "layout-config")]
 mod reload;
 #[cfg(feature = "layout-config")]
-pub use reload::{Reloadable, VisitWidgets, run_configured, tick_configured};
+pub use reload::VisitWidgets;
 #[cfg(feature = "layout-config")]
 mod navigation;
 #[cfg(feature = "kitty")]
@@ -133,6 +133,11 @@ pub struct FrameStats {
 ///
 /// State updates return whether the frame changed. Idle polling never redraws.
 pub trait Application {
+    /// Prepare the first frame before entering raw mode. A custom event loop
+    /// calls this once before drawing and then calls [`Self::tick`] as usual.
+    fn initialize(&mut self) -> io::Result<()> {
+        Ok(())
+    }
     /// Shared configuration and framework interactions, when the app uses layouts.
     #[cfg(feature = "layout-config")]
     fn configuration(&mut self) -> Option<crate::layout::ConfigView<'_>> {
@@ -376,16 +381,11 @@ impl Drop for Session {
 /// returns `true` or the session is interrupted. The runner attempts to restore
 /// the terminal on exit.
 ///
-/// Requires interactive standard input and output. Returns an error if either
-/// is redirected or if signal setup or terminal I/O fails.
+/// Calls [`Application::initialize`] before terminal setup. Configured apps
+/// bind their widgets here and poll for settings in [`Application::tick`].
+/// Requires interactive standard input and output.
 pub fn run(app: &mut impl Application) -> io::Result<()> {
-    run_with_tick(app, Application::tick)
-}
-
-fn run_with_tick<A: Application>(
-    app: &mut A,
-    tick: impl Fn(&mut A, Instant) -> bool,
-) -> io::Result<()> {
+    app.initialize()?;
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err(io::Error::other("An interactive terminal is required"));
     }
@@ -525,7 +525,7 @@ fn run_with_tick<A: Application>(
         }
         flush_clipboard(app, &mut session)?;
         wake::begin_tick();
-        dirty |= session.performance.tick(app, &tick);
+        dirty |= session.performance.tick(app);
         dirty |= highlight_deadline(app).is_some_and(|deadline| Instant::now() >= deadline);
         dirty |= cancel_pointer(app, true);
     }

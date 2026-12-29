@@ -411,6 +411,35 @@ fn refreshing_visits_checks_forward_history_before_changing_the_current_screen()
 }
 
 #[test]
+fn inactive_settings_cover_both_directions_without_rebinding_the_current_widget() {
+    let config = configuration(true);
+    let mut router = Router::new(Location(0), &Catalog).unwrap();
+    router.visit(Location(1), &Catalog).unwrap();
+    router.visit(Location(2), &Catalog).unwrap();
+    assert!(router.back());
+    let mut screens = RoutedSession::new(router, &config, setup).unwrap();
+    let apply = screens
+        .prepare_inactive(&config, |state, _| {
+            assert_ne!(state, "draft 1");
+            Ok(|value: &mut String| value.push('!'))
+        })
+        .unwrap();
+    assert!(
+        screens
+            .history()
+            .all(|visit| !visit.screen.state.ends_with('!'))
+    );
+    apply(&mut screens);
+    assert_eq!(
+        screens
+            .history()
+            .map(|visit| visit.screen.state.as_str())
+            .collect::<Vec<_>>(),
+        ["draft 0!", "draft 1", "draft 2!"]
+    );
+}
+
+#[test]
 fn screen_visits_restore_focus_and_modes_without_reloading_widgets() {
     let config = configuration(true);
     let router = Router::new(Location(0), &Catalog).unwrap();

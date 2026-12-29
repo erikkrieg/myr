@@ -30,6 +30,7 @@ pub struct AppSession {
     pub host: PaneHost,
     /// Help and Commands, including the origin of an open palette.
     pub utilities: UtilityPanes,
+    pub(super) initialized: bool,
     terminal: Cell<Size>,
     finished: Cell<bool>,
     error: RefCell<Option<String>>,
@@ -50,6 +51,7 @@ impl AppSession {
             runtime,
             host: PaneHost::default(),
             utilities,
+            initialized: false,
             terminal: Cell::default(),
             finished: Cell::default(),
             error: RefCell::default(),
@@ -175,13 +177,13 @@ impl AppSession {
 
 /// A configured pane application with standard input, theme and quit behavior.
 ///
-/// Myr implements [`Application`] for you. Use [`super::run_configured`] with
-/// [`super::Reloadable`] or [`super::run`] for manual lifecycle control.
+/// Myr implements [`Application`] for you. [`super::run`] initializes widgets
+/// before the first draw, then polls configuration on each tick.
 ///
 /// # Implement
 ///
-/// Choose [`Message`](Self::Message) and implement four methods. Return shared
-/// state from [`session`](Self::session), borrow the current screen and widgets
+/// Choose [`Message`](Self::Message) and implement five methods. Return shared
+/// state from [`session`](Self::session) and [`state`](Self::state), borrow widgets
 /// in [`controls`](Self::controls), draw in [`render`](Self::render) and apply
 /// widget intent in [`message`](Self::message).
 ///
@@ -202,6 +204,44 @@ pub trait ConfiguredApplication: Sized {
 
     /// Retained state shared by all visits.
     fn session(&self) -> &AppSession;
+
+    /// Lend the session and its screen without selecting any widgets.
+    /// Return the same pair used by [`Self::controls`].
+    fn state(&mut self) -> (&mut AppSession, &mut ScreenSession<impl Sized>);
+
+    /// Check app-specific constraints without mutating the live app. Return
+    /// an owned, infallible update to run immediately after publication.
+    /// Myr already stages the active screen and widgets. For other visits,
+    /// use [`crate::layout::RoutedSession::prepare_inactive`].
+    fn prepare_config(
+        &self,
+        _candidate: &crate::layout::Configuration,
+    ) -> Result<impl FnOnce(&mut Self) + use<Self>, crate::layout::Error> {
+        Ok(|_: &mut Self| {})
+    }
+
+    /// Pause valid watcher changes during a private interaction. Text input
+    /// and theme preview already defer updates. Diagnostics still arrive.
+    fn ready_for_config(&self) -> bool {
+        true
+    }
+
+    /// Report a rejected override with its source location.
+    fn on_config_error(&mut self, error: crate::layout::Error) {
+        self.set_error(Some(error.to_string()));
+    }
+
+    /// A new configuration and all its updates are now visible.
+    fn on_config_applied(&mut self) {
+        self.set_error(None);
+    }
+
+    /// Apply a resolved configuration immediately, for instance a temporary
+    /// theme. The caller handles any rejection. The runner reports errors from
+    /// the watcher automatically through [`Self::on_config_error`].
+    fn apply_config(&mut self, candidate: crate::layout::Configuration) -> Result<(), String> {
+        super::reload::apply(self, candidate).map_err(|error| error.to_string())
+    }
 
     /// Borrow this session and the current screen. Set conditional pane
     /// availability here before returning [`AppSession::screen_controls`].
@@ -497,6 +537,10 @@ pub trait ConfiguredApplication: Sized {
 }
 
 impl<A: ConfiguredApplication> Application for A {
+    fn initialize(&mut self) -> io::Result<()> {
+        super::reload::initialize(self)
+    }
+
     fn configuration(&mut self) -> Option<ConfigView<'_>> {
         Some(self.controls().configuration())
     }
@@ -541,7 +585,8 @@ impl<A: ConfiguredApplication> Application for A {
     }
 
     fn tick(&mut self, now: Instant) -> bool {
-        self.on_tick(now)
+        let changed = super::reload::poll(self);
+        self.on_tick(now) || changed
     }
 
     fn next_tick(&self) -> Option<Instant> {

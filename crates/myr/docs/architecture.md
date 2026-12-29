@@ -111,9 +111,9 @@ without changing its route. The app supplies its header and footer content.
 [`draw_screen`](concepts/widgets-and-panes.md#share-the-rendering-loop) fits the panes
 between them and shows resize guidance when needed. The app retains its
 screen state, history and data.
-With [`Reloadable`](recipes/configuration.md#reload-a-configured-application),
-Myr polls and publishes updates after the app accepts them. The app checks
-its own invariants and prepares changes to retained visits.
+The [runner](recipes/configuration.md#reload-a-configured-application) checks
+the screen and widgets before publishing a configuration. The app can
+validate its own constraints and stage updates to inactive visits.
 
 ```text
 Screen

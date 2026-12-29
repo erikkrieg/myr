@@ -63,10 +63,10 @@ Look for **People**, **Details** and **Note for Ada**. Press `j` to move to Bo.
 The note changes to **Check the icons**. Type `/zzz` to empty the list.
 **No matching person** replaces the note. Press Esc to get Bo back.
 
-Find [the four required methods](../../examples/directory/directory.rs#L99-L136)
-in `main.rs`. `session` gives Myr the shared UI state. `controls` borrows the
-screen and directory. `render` calls `draw_screen` with an empty header and
-a footer. `message` handles opening and saving a note.
+Find [the required methods](../../examples/directory/directory.rs#L99-L140)
+in `main.rs`. `session` reads the shared UI state. `state` lends Myr the UI
+and screen sessions. `controls` also borrows the directory for widget input
+and drawing. `render` calls `draw_screen` with an empty header and a footer. `message` handles opening and saving a note.
 
 [Check how the details follow the cursor](../../examples/directory/tests.rs#L34-L49)
 
@@ -146,11 +146,11 @@ Type `:w` and press Enter. The star disappears. Press `q` to quit. Notes live
 in memory for this run. Empty `directory.myr` before repeating the lesson.
 
 [`AppSession::start`](../../examples/directory/directory.rs#L88-L97) opens
-the screen and watches your override. [`run_configured`](../../examples/directory/directory.rs#L158-L162)
-applies the first settings and checks for changes. The [`Reloadable`
-implementation](../../examples/directory/directory.rs#L143-L156) prepares the
-new screen with the same selector, keeping the table and drafts in place.
-It also shortens configuration errors to fit the footer.
+the screen and watches your override. [`terminal::run`](../../examples/directory/directory.rs#L151-L155)
+applies the first settings and checks for changes. Myr reuses the screen setup
+and widget selector, keeping the table and drafts in place. The app's
+[`on_config_error` hook](../../examples/directory/directory.rs#L142-L145)
+shortens configuration errors to fit the footer.
 
 [Check rejection and recovery](../../examples/directory/tests.rs#L144-L189)
 

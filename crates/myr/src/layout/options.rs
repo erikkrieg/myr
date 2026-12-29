@@ -195,7 +195,9 @@ impl ResolvedSettings {
     where
         W::Settings: 'static,
     {
-        widget.configure_resolved(self)
+        self.validate(widget)?;
+        widget.apply_validated(self);
+        Ok(())
     }
 }
 

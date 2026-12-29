@@ -58,9 +58,9 @@ fn main() -> Result<()> {
     let mut generic = Generic { inner: Leaf };
     for result in [
         plain.validate_settings(settings),
-        plain.configure_resolved(settings),
+        settings.configure(&mut plain),
         generic.validate_settings(settings),
-        generic.configure_resolved(settings),
+        settings.configure(&mut generic),
     ] {
         let None(error): std::result::Result<(), layout::Error> = result else {
             panic!("The delegate requires u8 settings");

@@ -7,12 +7,12 @@ use myr::{
     form::{self, FormSettings},
     keys::Action,
     layout::{
-        self, Configuration, PaneCatalog, PaneControls, PaneSpec, PaneWidgets, ResolvedScreen,
+        self, PaneCatalog, PaneControls, PaneSpec, PaneWidgets, ResolvedScreen,
         ScreenSession, ScreenSetup,
     },
     render::{Frame, Paragraph, Size},
     table::TableOptions,
-    terminal::{self, AppSession, Application, ConfiguredApplication, Reloadable},
+    terminal::{self, AppSession, Application, ConfiguredApplication},
     widget::{View, WidgetRef},
 };
 use people::Directory;
@@ -103,6 +103,10 @@ impl ConfiguredApplication for App {
         &self.ui
     }
 
+    fn state(&mut self) -> (&mut AppSession, &mut ScreenSession<impl Sized>) {
+        (&mut self.ui, &mut self.screens)
+    }
+
     fn controls(&mut self) -> PaneControls<'_, impl PaneWidgets<Message = Message>> {
         self.ui
             .screen_controls(&mut self.screens, "Directory", &mut self.directory)
@@ -135,28 +139,17 @@ impl ConfiguredApplication for App {
         }
     }
 
+    fn on_config_error(&mut self, error: layout::Error) {
+        self.set_error(Some(format!("Config error: {}:{}: {}", error.source.line, error.source.column, error.message)));
+    }
+
     fn tracking(&self) -> terminal::MouseTracking {
         terminal::MouseTracking::Disabled
     }
 }
 
-impl Reloadable for App {
-    fn reconfigure(&mut self, candidate: &Configuration) -> Result<(), String> {
-        self.ui
-            .reload_screen(&mut self.screens, candidate, setup, &mut self.directory)
-    }
-
-    fn config_result(&mut self, result: Result<Configuration, layout::Error>) {
-        let error = result
-            .map_err(|e| format!("{}:{}: {}", e.source.line, e.source.column, e.message))
-            .and_then(|candidate| self.apply_config(candidate))
-            .err();
-        self.set_error(error.map(|message| format!("Config error: {message}")));
-    }
-}
-
 fn main() -> Result<(), Box<dyn Error>> {
     let path = std::env::args_os().nth(1).map(PathBuf::from);
-    terminal::run_configured(&mut App::new(path)?)?;
+    terminal::run(&mut App::new(path)?)?;
     Ok(())
 }

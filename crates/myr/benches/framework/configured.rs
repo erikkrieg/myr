@@ -4,7 +4,7 @@ use myr::{
     focus::{Kind, PaneId},
     layout::{self, PaneCatalog, PaneSpec, WidgetSettings},
     render::{Size, Surface},
-    terminal,
+    terminal::{self, Application},
 };
 use std::{hint::black_box, time::Instant};
 
@@ -15,9 +15,9 @@ use std::{hint::black_box, time::Instant};
 mod directory {
     include!("../../examples/directory/directory.rs");
 
-    pub(super) fn ready() -> impl Reloadable {
+    pub(super) fn ready() -> impl Application {
         let mut app = App::new(None).unwrap();
-        app.apply_initial_config().unwrap();
+        app.initialize().unwrap();
         app
     }
 }
@@ -33,12 +33,12 @@ fn config(screens: usize) -> String {
     text
 }
 
-fn key(app: &mut impl terminal::Application, down: bool) -> bool {
+fn key(app: &mut impl Application, down: bool) -> bool {
     let code = KeyCode::Char(if down { 'j' } else { 'k' });
     terminal::dispatch(app, Event::Key(code.into()))
 }
 
-fn populated() -> (impl terminal::Reloadable, Surface) {
+fn populated() -> (impl Application, Surface) {
     let mut app = directory::ready();
     let mut surface = Surface::new(120, 34);
     surface.draw(|frame| terminal::draw(&mut app, frame));
@@ -79,7 +79,7 @@ pub(super) fn run(suite: &mut Suite) {
     suite.bench("directory/start", || directory::ready);
     suite.bench("directory/tick", || {
         let (mut app, _) = populated();
-        move || terminal::tick_configured(&mut app, Instant::now())
+        move || app.tick(Instant::now())
     });
     suite.bench("directory/key", || {
         let (mut app, _) = populated();

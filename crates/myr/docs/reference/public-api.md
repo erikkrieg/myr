@@ -10,7 +10,7 @@ Enable `layout-config` to read `.myr` documents through `myr`.
 | Feature on `myr` | Public entry points |
 | --- | --- |
 | Default (empty) | `Widget`, `PaneHost`, `InputDispatcher`, forms, tables, `event`, `terminal::Program`, `terminal::Application`, `terminal::run`, `terminal::cell_size`, `terminal::window_size`, `graphics::Graphic`, `graphics::Image`, `graphics::Rgb`, `graphics::Mode`, `ScreenSession`, `RoutedSession`, `SettingsContract::new` |
-| `layout-config` | `terminal::ConfiguredApplication`, `terminal::AppSession`, `terminal::Reloadable`, `terminal::run_configured`, `terminal::tick_configured`, `layout::PaneControls`, `layout::parse`, Serde decoders, `ConfigSession` (including `graphics` and `set_graphics`), `Application::configuration`, `ConfigRuntime`, scoped editing and catalog export |
+| `layout-config` | `terminal::ConfiguredApplication`, `terminal::AppSession`, `terminal::run`, `layout::PaneControls`, `layout::parse`, Serde decoders, `ConfigSession` (including `graphics` and `set_graphics`), `Application::configuration`, `ConfigRuntime`, scoped editing and catalog export |
 | `derive` | `#[derive(myr::Widget)]` delegates to one field marked `#[widget]` |
 | `json5` | `json5::highlight` and `json5::semantic` display even incomplete text |
 | `kitty` | The runner presents images on compatible terminals. See [display preferences](../ui-styling.md#optional-kitty-graphics). |
@@ -67,11 +67,10 @@ host and setup closure so layout and focus are validated before navigation.
   `true` or continue parsing the original arguments on `false`.
 - [`AppSession::start`](../recipes/configuration.md#start-a-configured-screen)
   returns an `AppSession` and `ScreenSession` for the selected screen.
-  `start_with_runtime` accepts a preloaded `ConfigRuntime`. Both take the
-  same setup function as `reload_screen`. `terminal::run_configured` applies
-  the initial settings, reports startup diagnostics and polls before each app
-  tick. Manual hosts can call `Reloadable::apply_initial_config` once, then
-  `terminal::tick_configured` per tick.
+  `start_with_runtime` accepts a preloaded `ConfigRuntime`. Both retain the
+  setup function for live updates. `terminal::run` binds widgets before
+  terminal setup and polls before each app tick. Custom loops use
+  `Application::initialize` once, then `Application::tick` per tick.
 - [`AppSession::start_with_router`](../recipes/configuration.md#start-with-a-router)
   takes the router by value and returns an `AppSession` and a `RoutedSession`.
   Its setup function receives the route, resolved screen and whether a
@@ -139,11 +138,10 @@ See [application controls](interaction.md#application-controls) for overrides.
 
 For [configured screens](../recipes/input-routing.md#use-the-configured-defaults),
 implement `terminal::ConfiguredApplication`. Myr supplies `terminal::Application`
-for that type. Use `AppSession::screen_controls` with a `ScreenSession`
-or `AppSession::controls` for separate borrows. The `AppSession::visit`
-alias only borrows controls.
-[Reloadable](../recipes/configuration.md#reload-a-configured-application) coordinates validation,
-input deferral and publication.
+for that type. Return the UI and screen sessions from `state`.
+Use `AppSession::screen_controls` with shared widgets or `visit_controls`
+to borrow from a visit. The [runner](../recipes/configuration.md#reload-a-configured-application)
+handles validation, input deferral and publication.
 
 Implement `terminal::Application` directly for a host that needs raw events or
 its own input protocol. `InputDispatcher::default()`
@@ -190,7 +188,7 @@ public API diff for the default build and the features you enable.
 
 | Surface | What counts as a compatibility change |
 | --- | --- |
-| Traits | Required methods and tighter bounds affect implementors of `Widget`, `terminal::Program`, `terminal::ConfiguredApplication`, `terminal::Reloadable`, `terminal::Application`, `screen::Route`, `screen::ScreenCatalog` and `text::TextLine`. |
+| Traits | Required methods and tighter bounds affect implementors of `Widget`, `terminal::Program`, `terminal::ConfiguredApplication`, `terminal::Application`, `screen::Route`, `screen::ScreenCatalog` and `text::TextLine`. |
 | Enums and structs | New variants break exhaustive matches on `Action`, `Mode`, `widget::Event`, `Outcome`, `InputResult` or `layout::Value`. Required fields break struct literals. |
 | Identifiers | Preserve documented command names, aliases, settings and emitted `Action::Custom` tokens such as `"submit"`. Labels and error prose can change. |
 | Cargo and derive | Existing feature combinations, default exports, derive paths and helper attributes must keep compiling. |

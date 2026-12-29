@@ -120,14 +120,11 @@ impl<W: Widget> Widget for ActionPanel<W> {
     {
         self.content.validate_settings(settings)
     }
-    fn configure_resolved(
-        &mut self,
-        settings: &crate::layout::ResolvedWidgetSettings,
-    ) -> Result<(), crate::layout::Error>
+    fn apply_validated(&mut self, settings: &crate::layout::ResolvedWidgetSettings)
     where
         Self::Settings: 'static,
     {
-        self.content.configure_resolved(settings)
+        self.content.apply_validated(settings)
     }
     fn context(&self, pane: PaneId) -> Option<Context> {
         if self.buttons_focused && !self.content.overlay_active() {

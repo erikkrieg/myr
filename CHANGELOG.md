@@ -59,10 +59,15 @@ and roll back. The changes below apply to the development line.
 
 ### Configured applications
 
-- [`terminal::run_configured`](crates/myr/docs/recipes/configuration.md#reload-a-configured-application)
-  handles widget startup and polling for `Reloadable` apps. Remove manual calls
-  to `apply_initial_config` and `poll_config` when adopting it. Use
-  `AppSession::screen_controls` for shared widgets and `visit_controls` for a visit.
+- [`terminal::run`](crates/myr/docs/recipes/configuration.md#reload-a-configured-application)
+  now binds widgets and polls configuration for every `ConfiguredApplication`.
+  Replace `run_configured` and the `Reloadable` implementation with `run`
+  and `ConfiguredApplication::state`. Startup retains the setup function.
+  Move extra checks to `prepare_config` and return an infallible update.
+  Use `on_config_error` and `on_config_applied` for notifications.
+  In custom loops, call `Application::initialize` and `Application::tick`.
+- Use `settings.configure(&mut widget)` in place of `widget.configure_resolved`.
+  Adapters forward validation and infallible application separately.
 - [Routed apps](crates/myr/docs/recipes/configuration.md#start-with-a-router)
   move the router into `AppSession::start_with_router` and keep the returned
   `RoutedSession`. Remove the router argument from `AppSession::navigate` and
@@ -103,8 +108,7 @@ and roll back. The changes below apply to the development line.
   `actions::hints::TEXT_SEARCH` with app actions using `ActionCatalog::hint_groups`.
 - [`AppSession::start`](crates/myr/docs/recipes/configuration.md#start-a-configured-screen)
   sets up a watched configuration, the initial screen, focus, Help and Commands.
-  Use `start_with_runtime` for custom loading and `Reloadable::apply_initial_config`
-  to configure widgets and report startup diagnostics.
+  Use `start_with_runtime` for custom loading.
 - [`PaneSpec::new`](crates/myr/docs/recipes/configuration.md#register-the-available-panes)
   uses the pane ID as its layout name. Use `with_settings` to supply a widget
   contract, including `TextSettings::layout_settings` for wrapping.
@@ -117,10 +121,6 @@ and roll back. The changes below apply to the development line.
   connects the terminal runner to `PaneControls`. Use `draw_widgets` to draw
   the widgets you already select for input. Add controls and footers with
   `PaneWidgets::decorate` or keep a custom callback with `draw_panes`.
-- [`Reloadable`](crates/myr/docs/recipes/configuration.md#reload-a-configured-application)
-  coordinates validation and publication. A failed reload leaves the
-  last good configuration active. Valid changes wait during text input
-  and theme previews.
 - `ConfigArgs` handles `--config PATH` and `--no-config` in your argument
   loop. `ConfigRuntime::watched` honors `NO_COLOR` and can watch for the
   first creation of an override file.

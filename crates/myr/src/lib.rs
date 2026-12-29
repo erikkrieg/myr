@@ -9,7 +9,7 @@
 //!   `draw` and add `mode` and `update` as needed.
 //! - `terminal::ConfiguredApplication` with `layout-config` for panes, focus,
 //!   commands and Help. Implement `session`, `controls`, `render` and `message`.
-//!   Add `terminal::Reloadable` and use `terminal::run_configured` for live settings.
+//!   `terminal::run` binds configured widgets and handles live settings.
 //! - [`terminal::Application`] for raw events or a custom input protocol.
 //!   Configured applications already implement this trait.
 //!

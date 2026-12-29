@@ -80,14 +80,10 @@ impl Recorder {
         redraw
     }
 
-    pub(super) fn tick<A: Application>(
-        &mut self,
-        app: &mut A,
-        tick: impl FnOnce(&mut A, Instant) -> bool,
-    ) -> bool {
+    pub(super) fn tick(&mut self, app: &mut impl Application) -> bool {
         let measuring = self.enabled(app);
         let now = Instant::now();
-        let redraw = tick(app, now);
+        let redraw = app.tick(now);
         if measuring {
             self.observe(
                 app,
@@ -149,6 +145,9 @@ mod tests {
         fn event(&mut self, event: Event) -> bool {
             matches!(event, Event::Paste(_))
         }
+        fn tick(&mut self, _: Instant) -> bool {
+            self.metrics.is_some()
+        }
         fn finished(&self) -> bool {
             false
         }
@@ -178,7 +177,7 @@ mod tests {
         };
         assert!(!recorder.dispatch(&mut app, Event::FocusGained));
         assert!(recorder.dispatch(&mut app, Event::Resize(40, 20)));
-        assert!(recorder.tick(&mut app, |_, _| true));
+        assert!(recorder.tick(&mut app));
         recorder.drawn(Some(Duration::from_millis(2)));
         assert!(recorder.dispatch(&mut app, Event::Paste("one".into())));
         let first = recorder.pending.first.unwrap();
@@ -218,7 +217,7 @@ mod tests {
         let mut app = App::default();
         assert!(!recorder.enabled(&mut app));
         assert!(recorder.dispatch(&mut app, Event::Resize(80, 24)));
-        assert!(!recorder.tick(&mut app, |_, _| false));
+        assert!(!recorder.tick(&mut app));
         app.metrics = Some(Metrics::default());
         assert!(recorder.dispatch(&mut app, Event::Paste("anything".into())));
         app.metrics = None;
