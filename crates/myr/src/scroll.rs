@@ -6,10 +6,18 @@ use crossterm::event::{MouseEvent, MouseEventKind};
 use ratatui::{
     Frame,
     layout::Rect,
-    text::Text,
+    text::{Line, Text},
     widgets::{Paragraph, Wrap},
 };
-use std::ops::Range;
+use std::{borrow::Cow, ops::Range};
+
+mod wrap;
+
+pub(crate) struct TextLayout {
+    area: Rect,
+    pub(crate) content: Rect,
+    pub(crate) reflow: bool,
+}
 
 /// A vertical viewport measured in rows. For wrapped text, each display row counts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -72,11 +80,15 @@ impl ScrollMetrics {
 
 /// Retains a vertical scroll position across draws. Call `update` when row counts
 /// change, or use `render_text` to measure and draw in one step.
+///
+/// Wrapped text keeps row offsets and copies the span contents of lines that
+/// might wrap. Reuse this state between frames and drop it with the document.
 #[derive(Clone, Debug, Default)]
 pub struct ScrollState {
     metrics: ScrollMetrics,
     text_area: Option<Rect>,
     pub(crate) text_wrap: bool,
+    wrapped: wrap::WrapIndex,
     pub(crate) search: Option<Box<crate::text::search::Search>>,
 }
 impl ScrollState {
@@ -167,25 +179,40 @@ impl ScrollState {
         theme: Theme,
         wrap: bool,
     ) {
-        self.text_area = None;
+        let mut text = text.into();
+        let Some(layout) =
+            self.layout_text(area, wrap, text.height(), |i| Cow::Borrowed(&text.lines[i]))
+        else {
+            return;
+        };
+        let range = self.visible_lines(text.height());
+        text.lines.truncate(range.end);
+        text.lines.drain(..range.start);
+        self.draw_text(frame, layout, text, theme);
+    }
+
+    pub(crate) fn layout_text<'a, 'text: 'a>(
+        &mut self,
+        area: Rect,
+        wrap: bool,
+        lines: usize,
+        line_at: impl Fn(usize) -> Cow<'a, Line<'text>>,
+    ) -> Option<TextLayout> {
+        let previous = self.text_area.take();
+        let changed_wrap = self.text_wrap != wrap;
         self.text_wrap = wrap;
+        if !wrap {
+            self.wrapped = wrap::WrapIndex::default();
+        }
         if area.is_empty() {
             self.metrics.visible = 0;
-            return;
+            return None;
         }
-        let text = text.into();
-        let lines = text.height();
         let visible = usize::from(area.height);
-        let paragraph = Paragraph::new(text);
-        let paragraph = if wrap {
-            paragraph.wrap(Wrap { trim: false })
-        } else {
-            paragraph
-        };
-        // Every source line needs at least one row. If those alone overflow,
-        // only the width beside the scrollbar needs a wrapping pass.
+        // Each source line needs at least one row, even when it is blank.
         let rows = if wrap && lines <= visible {
-            paragraph.line_count(area.width)
+            self.wrapped
+                .measure(area.width, area.width, lines, &line_at)
         } else {
             lines
         };
@@ -196,18 +223,68 @@ impl ScrollState {
         }
         .content_area(area);
         if content.width == 0 {
-            return;
+            return None;
         }
         let total = if wrap && content.width != area.width {
-            paragraph.line_count(content.width)
+            self.wrapped
+                .measure(area.width, content.width, lines, line_at)
         } else {
             rows
         };
         self.update(total, visible);
         self.metrics.offset = self.metrics.offset.min(u16::MAX as usize);
         self.text_area = Some(content);
-        frame.render_widget(paragraph.scroll((self.metrics.offset as u16, 0)), content);
-        self.metrics.render(frame, area, theme);
+        let reflow = changed_wrap
+            || previous
+                .is_some_and(|old| old.width != content.width || old.height != content.height);
+        Some(TextLayout {
+            area,
+            content,
+            reflow,
+        })
+    }
+
+    pub(crate) fn first_line(&self) -> (usize, usize) {
+        if self.text_wrap {
+            self.wrapped.at(self.offset())
+        } else {
+            (self.offset(), 0)
+        }
+    }
+
+    pub(crate) fn line_start(&self, line: usize) -> usize {
+        if self.text_wrap {
+            self.wrapped.start(line)
+        } else {
+            line
+        }
+    }
+
+    pub(crate) fn visible_lines(&self, count: usize) -> Range<usize> {
+        let first = self.first_line().0;
+        let end = if self.text_wrap {
+            self.wrapped.at(self.offset() + self.visible() - 1).0 + 1
+        } else {
+            first + self.visible()
+        };
+        first..end.min(count)
+    }
+
+    pub(crate) fn draw_text(
+        &self,
+        frame: &mut Frame,
+        layout: TextLayout,
+        text: Text<'_>,
+        theme: Theme,
+    ) {
+        let mut paragraph = Paragraph::new(text);
+        if self.text_wrap {
+            paragraph = paragraph
+                .wrap(Wrap { trim: false })
+                .scroll((self.first_line().1 as u16, 0));
+        }
+        frame.render_widget(paragraph, layout.content);
+        self.metrics.render(frame, layout.area, theme);
     }
 }
 

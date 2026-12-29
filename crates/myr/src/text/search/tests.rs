@@ -203,6 +203,21 @@ fn searching_starts_inside_a_wrapped_line_and_can_reveal_clipped_text() {
 }
 
 #[test]
+fn search_maps_expanded_and_repeated_hits_to_whole_glyphs_in_order() {
+    let source = "Kİa 👩‍👩‍👧‍👦 Kİab";
+    let matched = |query| {
+        let mut values = Vec::new();
+        matches(source, query, false, |range| values.push(&source[range]));
+        values
+    };
+    assert_eq!(matched("ki"), ["Kİ", "Kİ"]);
+    assert_eq!(matched("\u{307}a"), ["İa", "İa"]);
+    assert_eq!(matched("👩"), ["👩‍👩‍👧‍👦"]);
+    assert_eq!(matched("ab"), ["ab"]);
+    assert_eq!(matched("👦 k"), ["👩‍👩‍👧‍👦 K"]);
+}
+
+#[test]
 fn matches_are_document_local_and_keep_display_graphemes_intact() {
     let lines = [Line::raw("Kk k"), Line::raw("👩‍🔬e\u{301}")];
     let mut first = ScrollState::default();

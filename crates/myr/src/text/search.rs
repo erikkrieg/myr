@@ -136,39 +136,58 @@ impl Query {
 }
 
 fn matches(line: &str, needle: &str, exact: bool, mut emit: impl FnMut(Range<usize>)) {
-    if line.is_ascii() {
-        let text = if exact || !line.bytes().any(|b| b.is_ascii_uppercase()) {
-            Cow::Borrowed(line)
-        } else {
-            Cow::Owned(line.to_ascii_lowercase())
-        };
-        for (start, text) in text.match_indices(needle) {
+    let ascii = line.is_ascii();
+    let text = if exact || (ascii && !line.bytes().any(|b| b.is_ascii_uppercase())) {
+        Cow::Borrowed(line)
+    } else if ascii {
+        Cow::Owned(line.to_ascii_lowercase())
+    } else {
+        let mut folded = String::with_capacity(line.len());
+        for ch in line.chars() {
+            if ch.is_ascii() {
+                folded.push(ch.to_ascii_lowercase());
+            } else {
+                folded.extend(ch.to_lowercase());
+            }
+        }
+        Cow::Owned(folded)
+    };
+    let mut found = text.match_indices(needle);
+    if ascii {
+        for (start, text) in found {
             emit(start..start + text.len());
         }
         return;
     }
 
-    // Case conversion can change byte lengths. Keep whole terminal graphemes
-    // together even when the search matches only part of one.
-    let mut folded = String::with_capacity(line.len());
-    let mut boundaries = Vec::new();
+    // Folded byte offsets can differ from source offsets. Walk only as far
+    // as the last hit and emit each terminal grapheme at most once.
+    let Some(mut hit) = found.next() else {
+        return;
+    };
+    let mut start = None;
+    let mut folded_end = 0;
     for (byte, glyph) in line.grapheme_indices(true) {
-        boundaries.push((folded.len(), byte));
-        if exact {
-            folded.push_str(glyph);
+        folded_end += if exact || glyph.is_ascii() {
+            glyph.len()
         } else {
-            folded.extend(glyph.chars().flat_map(char::to_lowercase));
+            glyph
+                .chars()
+                .flat_map(char::to_lowercase)
+                .map(char::len_utf8)
+                .sum()
+        };
+        if hit.0 >= folded_end {
+            continue;
         }
-    }
-    boundaries.push((folded.len(), line.len()));
-    let mut end = 0;
-    for (start, text) in folded.match_indices(needle) {
-        let first = boundaries.partition_point(|&(at, _)| at <= start) - 1;
-        let last = boundaries.partition_point(|&(at, _)| at < start + text.len());
-        let from = boundaries[first].1;
-        if from >= end {
-            end = boundaries[last].1;
-            emit(from..end);
+        let from = *start.get_or_insert(byte);
+        if hit.0 + hit.1.len() <= folded_end {
+            emit(from..byte + glyph.len());
+            let Some(next) = found.find(|(at, _)| *at >= folded_end) else {
+                break;
+            };
+            hit = next;
+            start = None;
         }
     }
 }
@@ -240,22 +259,20 @@ impl Search {
         self.editing() || !self.query.input.value().is_empty()
     }
 
-    fn refresh(&mut self, lines: &[impl TextLine], rendered: &[Line<'_>]) {
-        let unchanged = self.source.len() == rendered.len()
+    fn refresh(&mut self, lines: &[impl TextLine], theme: crate::theme::Theme) {
+        let unchanged = self.source.len() == lines.len()
             && self
                 .source
                 .iter()
                 .zip(lines)
-                .zip(rendered)
-                .all(|((old, line), resolved)| old.matches(resolved, line.searchable()));
+                .all(|(old, line)| old.matches(&line.layout_line(theme), line.searchable()));
         if unchanged {
             return;
         }
-        self.source = rendered
+        self.source = lines
             .iter()
-            .zip(lines)
-            .map(|(line, input)| SourceLine {
-                text: line.to_string(),
+            .map(|input| SourceLine {
+                text: input.layout_line(theme).to_string(),
                 searchable: input.searchable(),
             })
             .collect();

@@ -2,7 +2,7 @@ use super::{Hit, Position, Search};
 use crate::{
     input_area::{InputLine, InputPresentation},
     render::{Frame, Line, Modifier, Paragraph, Rect, Span, Wrap},
-    scroll::{ScrollMetrics, ScrollState},
+    scroll::ScrollState,
     text::TextLine,
     theme::{Role, Theme},
     widget::View,
@@ -33,24 +33,17 @@ fn wrapped_row(text: &str, byte: usize, width: u16) -> usize {
 impl Search {
     pub(super) fn first_visible(&self, scroll: &ScrollState) -> Position {
         let width = scroll.text_area().map_or(0, |area| area.width);
-        let mut offset = scroll.offset();
         if !scroll.text_wrap || width == 0 {
-            return (offset, 0);
+            return (scroll.offset(), 0);
         }
-        for (line, value) in self.source.iter().enumerate() {
-            if offset == 0 {
-                return (line, 0);
-            }
-            let height = rows(&value.text, width);
-            if height > offset {
-                let bytes: Vec<_> = value.text.grapheme_indices(true).map(|(i, _)| i).collect();
-                let first =
-                    bytes.partition_point(|&byte| wrapped_row(&value.text, byte, width) < offset);
-                return (line, bytes.get(first).copied().unwrap_or(value.text.len()));
-            }
-            offset -= height;
+        let (line, offset) = scroll.first_line();
+        if offset == 0 || line >= self.source.len() {
+            return (line, 0);
         }
-        (self.source.len(), 0)
+        let text = &self.source[line].text;
+        let bytes: Vec<_> = text.grapheme_indices(true).map(|(i, _)| i).collect();
+        let first = bytes.partition_point(|&byte| wrapped_row(text, byte, width) < offset);
+        (line, bytes.get(first).copied().unwrap_or(text.len()))
     }
 
     fn prompt(&self, frame: &mut Frame, area: Rect, view: View) {
@@ -112,57 +105,36 @@ impl Search {
         }
     }
 
-    fn center_and_measure(&mut self, area: Rect, scroll: &mut ScrollState, wrap: bool) -> usize {
+    pub(in crate::text) fn center_match(
+        &mut self,
+        scroll: &mut ScrollState,
+        area: Rect,
+        reflow: bool,
+    ) {
+        if !(self.center || reflow) {
+            return;
+        }
         let Some(hit) = self.query.selected() else {
-            return 0;
+            return;
         };
-        let visible = usize::from(area.height);
-        let mut total = self.source.len();
-        if wrap && total <= visible {
-            for line in &self.source {
-                total += rows(&line.text, area.width) - 1;
-                if total > visible {
-                    break;
-                }
-            }
+        let mut row = scroll.line_start(hit.line);
+        if scroll.text_wrap {
+            row += wrapped_row(&self.source[hit.line].text, hit.bytes.start, area.width);
         }
-        let width = ScrollMetrics {
-            offset: 0,
-            visible,
-            total,
-        }
-        .content_area(area)
-        .width;
-        let reflow = scroll.text_wrap != wrap
-            || scroll
-                .text_area()
-                .is_some_and(|old| old.width != width || old.height != area.height);
-        if (self.center || reflow) && width > 0 && visible > 0 {
-            let row = if wrap {
-                let before: usize = self.source[..hit.line]
-                    .iter()
-                    .map(|line| rows(&line.text, width))
-                    .sum();
-                before + wrapped_row(&self.source[hit.line].text, hit.bytes.start, width)
-            } else {
-                hit.line
-            };
-            scroll.restore_offset(row.saturating_sub(visible / 2));
-            self.center = false;
-        }
-        usize::from(width)
+        let offset = row
+            .saturating_sub(scroll.visible() / 2)
+            .min(u16::MAX as usize);
+        scroll.move_view(crate::selection::Motion::Line(offset + 1));
+        self.center = false;
     }
 
-    pub(in crate::text) fn paint(
+    pub(in crate::text) fn prepare(
         &mut self,
         frame: &mut Frame,
         view: View,
         lines: &[impl TextLine],
-        rendered: &mut [Line<'static>],
-        scroll: &mut ScrollState,
-        wrap: bool,
     ) -> Rect {
-        self.refresh(lines, rendered);
+        self.refresh(lines, view.theme);
         let mut area = view.area;
         if area.is_empty() {
             return area;
@@ -171,30 +143,37 @@ impl Search {
             area.height -= 1;
             self.prompt(frame, Rect::new(area.x, area.bottom(), area.width, 1), view);
         }
-        let width = self.center_and_measure(area, scroll, wrap);
-        let mut hits = self.query.hits.as_slice();
+        area
+    }
+
+    pub(in crate::text) fn highlight_visible(
+        &self,
+        rendered: &mut [Line<'static>],
+        first: usize,
+        wrap: bool,
+        width: u16,
+        theme: Theme,
+    ) {
+        let hits = &self.query.hits;
+        let mut hits = &hits[hits.partition_point(|hit| hit.line < first)..];
         let current = self.query.selected();
         while let Some(hit) = hits.first() {
             let index = hit.line;
+            let Some(line) = rendered.get_mut(index - first) else {
+                break;
+            };
             let end = hits.partition_point(|item| item.line == index);
             let mut skip = 0;
             if !wrap
                 && let Some(selected) = current
                 && selected.line == index
-                && self.source[index].text[..selected.bytes.end].width() > width
+                && self.source[index].text[..selected.bytes.end].width() > usize::from(width)
             {
                 skip = selected.bytes.start;
             }
-            highlight(
-                &mut rendered[index],
-                skip,
-                &hits[..end],
-                current,
-                view.theme,
-            );
+            highlight(line, skip, &hits[..end], current, theme);
             hits = &hits[end..];
         }
-        area
     }
 }
 

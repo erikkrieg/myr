@@ -3,6 +3,7 @@ use ratatui::{
     style::Style,
     text::{Line, Span},
 };
+use std::borrow::Cow;
 
 /// Formatted content whose semantic colors are resolved only when drawn.
 #[derive(Clone, Debug, Default)]
@@ -94,10 +95,18 @@ pub trait TextLine: std::fmt::Display {
     fn searchable(&self) -> bool {
         true
     }
+    /// Text and span boundaries for wrapping and search. Borrow the source if
+    /// resolving the theme changes only its style.
+    fn layout_line(&self, theme: Theme) -> Cow<'_, Line<'static>> {
+        Cow::Owned(self.resolve(theme))
+    }
     /// Returns a line ready to draw with `theme`. Fixed-style lines can return a clone.
     fn resolve(&self, theme: Theme) -> Line<'static>;
 }
 impl TextLine for SemanticLine {
+    fn layout_line(&self, _: Theme) -> Cow<'_, Line<'static>> {
+        Cow::Borrowed(&self.line)
+    }
     fn searchable(&self) -> bool {
         !self.skip_search
     }
@@ -106,6 +115,9 @@ impl TextLine for SemanticLine {
     }
 }
 impl TextLine for Line<'static> {
+    fn layout_line(&self, _: Theme) -> Cow<'_, Line<'static>> {
+        Cow::Borrowed(self)
+    }
     fn resolve(&self, _: Theme) -> Line<'static> {
         self.clone()
     }

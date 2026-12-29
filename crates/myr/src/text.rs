@@ -48,7 +48,9 @@ impl TextSettings {
 /// Scrollable, searchable text with pane-scoped bindings for keyboard and help.
 ///
 /// Rebuild the view as needed. The borrowed [`ScrollState`] keeps the query,
-/// current match and viewport across draws. Use fresh state for a new document.
+/// current match and viewport across draws. It also remembers line heights
+/// for wrapping, so only visible lines need their colors resolved. Use fresh
+/// state for a new document.
 pub struct TextView<'a, L = Line<'static>> {
     /// Source lines in display order. Copying includes lines outside the viewport.
     pub lines: &'a [L],
@@ -93,27 +95,39 @@ impl<L: TextLine> Widget for TextView<'_, L> {
         )
     }
     fn render(&mut self, frame: &mut Frame, view: View) {
-        let mut lines = self
-            .lines
-            .iter()
-            .map(|line| line.resolve(view.theme))
-            .collect::<Vec<_>>();
-        let mut area = view.area;
-        if let Some(mut search) = self.scroll.search.take()
-            && self.lines.iter().any(TextLine::searchable)
-        {
-            area = search.paint(
-                frame,
-                view,
-                self.lines,
-                &mut lines,
-                self.scroll,
-                self.settings.wrap,
-            );
-            self.scroll.search = Some(search);
+        let mut search = self
+            .scroll
+            .search
+            .take()
+            .filter(|_| self.lines.iter().any(TextLine::searchable));
+        let area = search
+            .as_mut()
+            .map_or(view.area, |state| state.prepare(frame, view, self.lines));
+        let wrap = self.settings.wrap;
+        if let Some(layout) = self.scroll.layout_text(area, wrap, self.lines.len(), |i| {
+            self.lines[i].layout_line(view.theme)
+        }) {
+            if let Some(state) = &mut search {
+                state.center_match(self.scroll, layout.content, layout.reflow);
+            }
+            let range = self.scroll.visible_lines(self.lines.len());
+            let mut lines = self.lines[range.clone()]
+                .iter()
+                .map(|line| line.resolve(view.theme))
+                .collect::<Vec<_>>();
+            if let Some(state) = &search {
+                state.highlight_visible(
+                    &mut lines,
+                    range.start,
+                    wrap,
+                    layout.content.width,
+                    view.theme,
+                );
+            }
+            self.scroll
+                .draw_text(frame, layout, lines.into(), view.theme);
         }
-        self.scroll
-            .render_text_with_wrap(frame, area, lines, view.theme, self.settings.wrap);
+        self.scroll.search = search;
     }
     fn event(&mut self, event: Event, _: Instant) -> Outcome<Infallible> {
         if search::handle(&event, self.lines, self.scroll) {
