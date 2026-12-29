@@ -428,10 +428,14 @@ pub trait ConfiguredApplication: Sized {
             Instant::now(),
             |app, event, now| app.controls().route(event, now),
             |app, id| {
-                let screen = session_panes(app).screen.name().to_owned();
+                let panes = session_panes(app);
+                let screen = panes.screen.name().to_owned();
+                let activation = panes.input.activation();
                 app.focus_pane(id);
                 let panes = session_panes(app);
-                Ok(panes.screen.name() == screen && panes.active() == id)
+                Ok(panes.input.activation() == activation
+                    && panes.screen.name() == screen
+                    && panes.active() == id)
             },
         );
         if matches!(result, Ok(PaneResult::Ignored)) {
@@ -628,7 +632,12 @@ impl<A: ConfiguredApplication> Application for A {
     }
 
     fn resized(&mut self, size: Size) {
-        self.session().terminal.set(size);
+        let (ui, screens) = self.state();
+        ui.terminal.set(size);
+        screens.focus.clear_areas();
+        if ui.host.floating().is_some() {
+            ui.host.focus_mut(&mut screens.focus).clear_areas();
+        }
         self.on_resize(size);
     }
 

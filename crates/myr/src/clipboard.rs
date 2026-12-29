@@ -65,11 +65,25 @@ pub struct Clipboard {
     scope: String,
     #[cfg(feature = "layout-config")]
     requested: Option<CopyOrigin>,
+    #[cfg(feature = "layout-config")]
+    pub(crate) highlight: crate::animation::YankHighlight,
     panes: BTreeMap<PaneId, String>,
     pending: Option<String>,
     yanked: Option<(PaneId, Option<Vec<Rect>>)>,
 }
 impl Clipboard {
+    pub(crate) fn activate(&mut self, scope: &str) {
+        // A completed write belongs to the user even after leaving its view.
+        scope.clone_into(&mut self.scope);
+        self.panes.clear();
+        self.yanked = None;
+        #[cfg(feature = "layout-config")]
+        {
+            self.requested = None;
+            self.highlight.clear();
+        }
+    }
+
     #[cfg(feature = "layout-config")]
     pub(crate) fn requested(&self) -> bool {
         self.requested.as_ref().is_some_and(|r| r.needs_frame)
@@ -103,9 +117,7 @@ impl Clipboard {
     /// while a command/help float covers them so commands can copy their original content.
     pub fn capture(&mut self, scope: &str, regions: Vec<(PaneId, Rect)>, buffer: &Buffer) {
         if self.scope != scope {
-            self.panes.clear();
-            self.yanked = None;
-            self.scope = scope.to_owned();
+            self.activate(scope);
         }
         for (id, area) in regions {
             self.panes

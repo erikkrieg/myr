@@ -217,6 +217,7 @@ impl<V> ScreenSession<V> {
             self.screen = screen.clone();
             self.focus = focus;
             self.input.reset();
+            self.input.activate(screen.name());
         }
     }
 
@@ -224,6 +225,7 @@ impl<V> ScreenSession<V> {
         self.screen = prepared.screen;
         self.actions = prepared.setup.actions;
         self.input.set_keymap(prepared.setup.keymap);
+        self.input.activate(self.screen.name());
         std::mem::replace(&mut self.focus, prepared.focus)
     }
 }

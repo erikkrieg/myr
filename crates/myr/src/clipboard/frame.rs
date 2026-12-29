@@ -13,6 +13,7 @@ thread_local! {
 }
 pub(crate) struct CopyRequest {
     pub scope: String,
+    pub activation: u64,
     pub context: Context,
     area: Option<Rect>,
     pub text: Option<String>,
@@ -20,9 +21,15 @@ pub(crate) struct CopyRequest {
     pub allowed: bool,
 }
 impl CopyRequest {
-    pub(crate) fn new(scope: String, context: Context, area: Option<Rect>) -> Self {
+    pub(crate) fn new(
+        scope: String,
+        activation: u64,
+        context: Context,
+        area: Option<Rect>,
+    ) -> Self {
         Self {
             scope,
+            activation,
             context,
             area,
             text: None,
@@ -106,7 +113,7 @@ mod tests {
     fn clipboard_uses_the_area_registered_during_a_manual_draw() {
         let id = PaneId("bookmarks");
         let mut focus = Focus::new(vec![Target::new(id, Kind::Rows)], id).unwrap();
-        let copy = CopyRequest::new("home".into(), focus.context(), None);
+        let copy = CopyRequest::new("home".into(), 0, focus.context(), None);
         let frame = FrameCopy::begin(Some(copy));
         let widget = CountCopies(Cell::new(0));
         let area = Rect::new(1, 2, 20, 5);
@@ -132,7 +139,7 @@ mod tests {
             kind: Kind::Display,
             mode: Mode::Normal,
         };
-        let copy = CopyRequest::new("home".into(), context, Some(area));
+        let copy = CopyRequest::new("home".into(), 0, context, Some(area));
         let outer = FrameCopy::begin(Some(copy));
         let _ = std::panic::catch_unwind(|| {
             let _inner = FrameCopy::begin(None);

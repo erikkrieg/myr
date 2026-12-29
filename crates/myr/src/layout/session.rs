@@ -137,8 +137,8 @@ impl ConfigView<'_> {
         self.input.take_pointer_capture()
     }
 
-    pub(crate) fn highlight_deadline(&self) -> Option<Instant> {
-        self.session.yank_highlight.deadline()
+    pub(crate) fn highlight_deadline(&mut self) -> Option<Instant> {
+        self.input.clipboard().highlight.deadline()
     }
     pub(crate) fn copy_request(&mut self) -> Option<CopyRequest> {
         let focus = self.host.focus(self.focus);
@@ -150,7 +150,12 @@ impl ConfigView<'_> {
         let area = focus
             .areas()
             .find_map(|(id, area)| (id == context.pane).then_some(area));
-        Some(CopyRequest::new(scope, context, area))
+        Some(CopyRequest::new(
+            scope,
+            self.input.activation(),
+            context,
+            area,
+        ))
     }
     pub(crate) fn finish_frame(
         &mut self,
@@ -180,9 +185,12 @@ impl ConfigView<'_> {
             .copied()
             .find(|(id, _)| *id == focused)
             .map(|(id, area)| (id, area.intersection(frame.area())));
+        self.session.resizing = false;
+        let activation = self.input.activation();
         let clipboard = self.input.clipboard();
         clipboard.capture(self.screen.name(), regions, frame.buffer_mut());
         if let Some(copied) = copied
+            && copied.activation == activation
             && copied.scope == self.screen.name()
             && copied.context == focus.context()
             && copied.allowed
@@ -200,13 +208,9 @@ impl ConfigView<'_> {
         if let Some((pane, regions)) = yanked
             && let Some(region) = region.filter(|(id, _)| *id == pane)
         {
-            self.session.yank_highlight.start(
-                self.screen.name(),
-                region,
-                regions,
-                frame.buffer_mut(),
-                now,
-            );
+            clipboard
+                .highlight
+                .start(self.screen.name(), region, regions, frame.buffer_mut(), now);
         }
         let theme = self.session.theme();
         if self.session.configuration.app().floating_overlay.value
@@ -220,16 +224,18 @@ impl ConfigView<'_> {
         {
             theme.floating_overlay(frame.buffer_mut(), outer);
         }
-        self.session.yank_highlight.render(
-            frame.buffer_mut(),
-            self.screen.name(),
-            region,
-            theme,
-            now,
-        );
+        clipboard
+            .highlight
+            .render(frame.buffer_mut(), self.screen.name(), region, theme, now);
     }
     pub(crate) fn event(&mut self, event: &Event) -> Option<InputResult<std::convert::Infallible>> {
         self.sync();
+        match event {
+            Event::Resize(..) => self.session.resizing = true,
+            // Overlays and custom handlers may use their own last-frame hit regions.
+            Event::Mouse(_) if self.session.resizing => return Some(InputResult::Handled),
+            _ => {}
+        }
         let event = WidgetEvent::from_terminal(event.clone())?;
         let result =
             self.session
@@ -282,7 +288,7 @@ pub struct ConfigSession {
     previewing: bool,
     theme_origin: Option<PaneId>,
     was_focused: bool,
-    yank_highlight: crate::animation::YankHighlight,
+    resizing: bool,
 }
 impl ConfigSession {
     /// Start from a configuration already resolved against this definition.
@@ -398,7 +404,7 @@ impl ConfigSession {
             previewing: false,
             theme_origin: None,
             was_focused: false,
-            yank_highlight: Default::default(),
+            resizing: false,
         }
     }
     /// Return the theme to draw now, including any live preview.

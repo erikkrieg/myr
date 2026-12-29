@@ -1076,6 +1076,33 @@ fn direct_discovery_sees_availability_changes_before_a_redraw() {
 }
 
 #[test]
+fn resize_cancels_capture_and_waits_for_reordered_hit_areas() {
+    let mut demo = Demo::new();
+    let override_ = parse(
+        "swap.myr",
+        "screen home [list preview] cols < 90 [preview list]",
+    )
+    .unwrap();
+    demo.apply_config(App::definition().resolve(&override_.overrides).unwrap())
+        .unwrap();
+    Surface::new(100, 30).draw(|frame| terminal::draw(&mut demo, frame));
+    let Event::Mouse(mouse) = press(10, MouseButton::Left) else {
+        unreachable!()
+    };
+    demo.widgets.list.capture = true;
+    terminal::dispatch(&mut demo, TerminalEvent::Mouse(mouse));
+    assert_eq!(demo.message.take(), Some((LIST, 1)));
+    terminal::dispatch(&mut demo, TerminalEvent::Resize(80, 30));
+    assert_eq!(demo.message.take(), Some((LIST, 17)));
+    assert!(demo.state.focus.areas().next().is_none());
+    terminal::dispatch(&mut demo, TerminalEvent::Mouse(mouse));
+    assert!(demo.message.is_none());
+    Surface::new(80, 30).draw(|frame| terminal::draw(&mut demo, frame));
+    terminal::dispatch(&mut demo, TerminalEvent::Mouse(mouse));
+    assert_eq!(demo.message, Some((PREVIEW, 1)));
+}
+
+#[test]
 fn resize_idle_tick_and_pane_placement_do_not_borrow_widgets() {
     let mut demo = Demo::new();
     demo.initialize().unwrap();
@@ -1345,6 +1372,22 @@ impl ConfiguredApplication for Guarded {
         self.demo.render(frame);
     }
 
+    fn on_input(&mut self, event: Event) -> bool {
+        if matches!(&event, Event::Key(key) if key.code == KeyCode::Char('y')) {
+            self.demo
+                .ui
+                .switch_screen(
+                    &mut self.demo.state,
+                    "home",
+                    |_, _| Ok(ScreenSetup::standard(ActionCatalog::default())?.focus(LIST)),
+                    &mut self.demo.widgets,
+                )
+                .unwrap();
+            return true;
+        }
+        self.widget_event(event)
+    }
+
     fn message(&mut self, _: Self::Message) {
         panic!("Redirected press reached a widget")
     }
@@ -1371,6 +1414,19 @@ impl ConfiguredApplication for Guarded {
             .clone();
         self.demo.focus_pane(id);
     }
+}
+
+#[test]
+fn fallback_yank_cannot_start_again_after_a_same_name_switch_during_input() {
+    let mut app = Guarded {
+        demo: Demo::new(),
+        diagnostic: None,
+    };
+    let context = app.demo.state.focus.context();
+    terminal::dispatch(&mut app, TerminalEvent::Key(KeyCode::Char('y').into()));
+    assert_eq!(app.demo.state.focus.context(), context);
+    assert!(app.demo.widgets.list.configured > 0);
+    assert!(!app.demo.state.input.clipboard().requested());
 }
 
 #[test]

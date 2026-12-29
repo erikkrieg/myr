@@ -102,6 +102,7 @@ struct PointerCapture {
 pub struct InputDispatcher {
     keymap: Keymap,
     event_serial: u64,
+    activation: u64,
     keys: Keys,
     pointer: Option<PointerCapture>,
     editor_owner: Option<PaneId>,
@@ -126,6 +127,7 @@ impl InputDispatcher {
         Self {
             keymap,
             event_serial: 0,
+            activation: 0,
             keys: Keys::default(),
             pointer: None,
             editor_owner: None,
@@ -197,6 +199,16 @@ impl InputDispatcher {
     pub(crate) fn event_serial(&self) -> u64 {
         self.event_serial
     }
+    pub(crate) fn activate(&mut self, scope: &str) {
+        self.activation = self.activation.wrapping_add(1);
+        self.clipboard.activate(scope);
+    }
+
+    #[cfg(feature = "layout-config")]
+    pub(crate) fn activation(&self) -> u64 {
+        self.activation
+    }
+
     /// Pane snapshots and queued clipboard writes. The configured terminal runner manages this.
     pub fn clipboard(&mut self) -> &mut crate::clipboard::Clipboard {
         &mut self.clipboard

@@ -695,6 +695,45 @@ fn navigation_requires_the_host_to_finish_its_floating_task() {
     assert!(host.navigate(&mut session.focus, Action::Escape));
 }
 
+#[cfg(feature = "layout-config")]
+#[test]
+fn only_successful_navigation_expires_deferred_copies_and_preserves_committed_writes() {
+    let config = configuration(true);
+    let router = Router::new(Location(1), &Catalog).unwrap();
+    let mut session = RoutedSession::new(router, &config, setup).unwrap();
+    let host = PaneHost::default();
+    let navigate = |session: &mut RoutedSession<Location, String>, to| {
+        session.navigate(to, &Catalog, &config, &host, setup, |_, _, _| Ok(()))
+    };
+    let body = PaneId("body");
+    let activation = session.input.activation();
+    let clipboard = session.input.clipboard();
+    clipboard.yank(body, || Some("already copied".into()));
+    clipboard.request("reader", body);
+    assert!(navigate(&mut session, ScreenNavigation::Visit(Location(99))).is_err());
+    assert!(!navigate(&mut session, ScreenNavigation::Goto(Location(1))).unwrap());
+    assert_eq!(session.input.activation(), activation);
+    assert!(session.input.clipboard().requested());
+
+    for step in [
+        ScreenNavigation::Visit(Location(1)),
+        ScreenNavigation::Back,
+        ScreenNavigation::Forward,
+    ] {
+        let activation = session.input.activation();
+        session.input.clipboard().request("reader", body);
+        assert!(navigate(&mut session, step).unwrap());
+        assert_ne!(session.input.activation(), activation);
+        assert_eq!(session.screen().name(), "reader");
+        assert!(!session.input.clipboard().requested());
+        assert!(session.input.clipboard().take_yanked().is_none());
+    }
+    assert_eq!(
+        session.input.clipboard().take_copy().as_deref(),
+        Some("already copied")
+    );
+}
+
 #[test]
 fn explicit_repeat_visits_keep_navigation_guards_and_independent_state() {
     let config = configuration(true);

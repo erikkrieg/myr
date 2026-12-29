@@ -586,7 +586,7 @@ fn highlight_deadline(app: &mut impl Application) -> Option<Instant> {
     #[cfg(feature = "layout-config")]
     return app
         .configuration()
-        .and_then(|view| view.highlight_deadline());
+        .and_then(|mut view| view.highlight_deadline());
     #[cfg(not(feature = "layout-config"))]
     {
         let _ = app;
@@ -619,6 +619,8 @@ pub fn draw(app: &mut impl Application, frame: &mut Frame) {
 /// Framework panes consume their input before it reaches application widgets.
 /// If an app bypasses shared input, pane yank completes on the next [`draw`].
 /// Custom loops must draw changed state before processing another event or tick.
+/// Configured hosts ignore mouse input after resize until the next draw.
+/// Register size-dependent hit areas during drawing.
 pub fn dispatch(app: &mut impl Application, event: Event) -> bool {
     #[cfg(not(feature = "layout-config"))]
     return app.event(event);
@@ -633,6 +635,7 @@ fn dispatch_configured(app: &mut impl Application, event: Event) -> bool {
         interaction::InputResult,
     };
 
+    let resized = matches!(event, Event::Resize(..));
     let interrupts = matches!(event, Event::Key(key) if key.kind != KeyEventKind::Release)
         || matches!(
             event,
@@ -650,6 +653,7 @@ fn dispatch_configured(app: &mut impl Application, event: Event) -> bool {
             origin = Some((
                 view.screen.name().to_owned(),
                 view.host.focus(view.focus).context(),
+                view.input.activation(),
                 view.input.event_serial(),
             ));
         }
@@ -666,7 +670,9 @@ fn dispatch_configured(app: &mut impl Application, event: Event) -> bool {
     // Handling the event can change screens. A fallback copy must still
     // belong to the original pane and an event the dispatcher never saw.
     if let Some(mut view) = app.configuration() {
-        if let Some((screen, context, serial)) = origin
+        changed |= resized;
+        if let Some((screen, context, activation, serial)) = origin
+            && view.input.activation() == activation
             && view.screen.name() == screen
             && view.host.focus(view.focus).context() == context
             && view.input.event_serial() == serial

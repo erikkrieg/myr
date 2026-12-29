@@ -55,6 +55,10 @@ and roll back. The changes below apply to the development line.
 
 ### Configured applications
 
+- After a resize, Myr waits for the next drawing pass before accepting
+  mouse input. A deferred pane copy expires when you leave a visit, even
+  when the next visit uses the same screen and pane names.
+
 - [Check screen layouts](crates/myr/docs/concepts/widgets-and-panes.md)
   with `PaneCatalog::check_screens`, `require_focus` and `allow_only`.
   Keys, hints and commands skip absent and passive pane destinations.
