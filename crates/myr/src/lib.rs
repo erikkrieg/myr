@@ -113,7 +113,7 @@ pub mod picker;
 /// Render picker results, optional previews and single-choice lists.
 pub mod picker_view;
 pub mod render;
-/// Track pending requests and reject stale results while the host performs I/O.
+/// Track requests, reject stale results and run replaceable reads off the UI thread.
 pub mod request;
 /// Define typed routes, resolve destinations and navigate between screens.
 pub mod screen;

@@ -7,6 +7,9 @@ and roll back. The changes below apply to the development line.
 
 ### Performance
 
+- [`LatestWorker`](crates/myr/docs/concepts/background-work.md#load-only-the-latest-selection)
+  runs replaceable reads in the background and wakes the terminal loop for results.
+
 - [Measure input, ticks and frame output](crates/myr/docs/recipes/performance.md)
   with `MYR_PERF=1`, `MYR_PERF=json` or an app-owned `perf::Observer`.
   The [release benchmarks](docs/measurements.md) run separately from unit tests.

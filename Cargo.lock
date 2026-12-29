@@ -485,6 +485,7 @@ dependencies = [
  "crossterm",
  "json5",
  "miniz_oxide",
+ "mio",
  "myr-language",
  "myr-layout",
  "myr-macros",

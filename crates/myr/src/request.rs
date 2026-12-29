@@ -4,6 +4,9 @@ use std::{
     time::{Instant, SystemTime},
 };
 
+mod latest;
+pub use latest::{Cancellation, LatestWorker};
+
 /// Scope of a refresh action. The application decides which resources to reload.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RefreshTarget {

@@ -48,6 +48,7 @@ mod navigation;
 mod output;
 mod panic;
 mod performance;
+pub(crate) mod wake;
 pub use panic::{BackgroundOutcome, capture_background_unwind};
 mod program;
 pub use program::Program;
@@ -191,7 +192,7 @@ pub trait Application {
     fn action(&mut self, _action: crate::keys::Action, _count: usize) -> bool {
         false
     }
-    /// Advance timers or collect background results after input or an idle poll.
+    /// Advance timers or collect results after input, a worker wakeup or an idle poll.
     /// `now` is a monotonic timestamp. Return `true` to request a redraw.
     fn tick(&mut self, _now: Instant) -> bool {
         false
@@ -362,6 +363,7 @@ fn restore() {
 }
 impl Drop for Session {
     fn drop(&mut self) {
+        wake::reset();
         self.leave();
         for id in &self.signals {
             signal_hook::low_level::unregister(*id);
@@ -487,7 +489,7 @@ fn run_with_tick<A: Application>(
         } else {
             poll_timeout(Instant::now(), app.next_tick(), highlight_deadline(app))
         };
-        if !starting_editor && event::poll(poll_interval)? {
+        if !starting_editor && wake::poll(poll_interval)? {
             let deadline = Instant::now() + Duration::from_millis(8);
             loop {
                 let event = event::read()?;
@@ -520,6 +522,7 @@ fn run_with_tick<A: Application>(
             dirty = false;
         }
         flush_clipboard(app, &mut session)?;
+        wake::begin_tick();
         dirty |= session.performance.tick(app, &tick);
         dirty |= highlight_deadline(app).is_some_and(|deadline| Instant::now() >= deadline);
         dirty |= cancel_pointer(app, true);

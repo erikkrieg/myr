@@ -7,6 +7,7 @@
 
 - [A read, from click to result](#a-read-from-click-to-result)
 - [Reject results that arrive too late](#reject-results-that-arrive-too-late)
+- [Load only the latest selection](#load-only-the-latest-selection)
 - [Put activity in the title](#put-activity-in-the-title)
 - [Refresh the right scope](#refresh-the-right-scope)
 - [Save without losing the originating draft](#save-without-losing-the-originating-draft)
@@ -15,8 +16,9 @@
 
 </details>
 
-**Keep the UI responsive while the app does the work.** Myr tracks whether a
-result still belongs to the current request; your app runs workers and owns data.
+**Keep the UI responsive while the app does the work.** Your app owns the data
+and chooses which reads can be replaced. Myr can run those reads on a worker
+and track which results still matter.
 
 ## A read, from click to result
 
@@ -75,6 +77,58 @@ assert!(resource.complete(current_request, Ok("Current result".into())));
 > [!WARNING]
 > **Cancel is not rollback.** It does not stop a thread or undo a dispatched write.
 > Request IDs also do not replace service-side revision checks.
+
+## Load only the latest selection
+
+If you move through twenty files while a preview loads, you want the twentieth
+file next. Give that preview a `myr::request::LatestWorker`. Keep independent
+workers for unrelated selections. Keep saves and shared queries separate so
+changing the selection cannot discard their results.
+
+```rust
+use myr::request::{LatestWorker, RequestId, Resource};
+use std::{fs, io, path::PathBuf};
+
+struct Preview {
+    reader: LatestWorker<RequestId, String>,
+    text: Resource<String>,
+}
+
+impl Preview {
+    fn new() -> io::Result<Self> {
+        Ok(Self {
+            reader: LatestWorker::new("preview")?,
+            text: Resource::default(),
+        })
+    }
+
+    fn select(&mut self, path: PathBuf) {
+        self.reader.submit(self.text.begin(), move |_| fs::read_to_string(path));
+    }
+
+    fn tick(&mut self) -> bool {
+        let Some((id, result)) = self.reader.poll() else {
+            return false;
+        };
+        self.text.complete(id, result.map_err(|error| error.to_string()))
+    }
+}
+```
+
+Call `select` when the row changes. Call `tick` from every `Application::tick`
+or `ConfiguredApplication::on_tick` and include its return value in the redraw
+decision. The first poll starts the newest queued read. Later polls collect its
+result, or start the next read if the running one was superseded. Myr's terminal
+runner wakes for this work. A custom event loop must arrange its own ticks.
+
+The first argument to `submit` stays on the UI thread. It can hold a request ID,
+a visit ID, or an action. For example, if Enter should open the file already
+being previewed, use `pending_mut()` to change the action and reuse the read.
+
+The closure runs on the worker. Name its argument `cancel` and call
+`cancel.check()?` between costly steps to stop early. A blocking call can
+still delay the next read. When the selection clears, call `reader.cancel()`
+and clear the resource with `text.take()`.
 
 ## Put activity in the title
 
