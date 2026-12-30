@@ -3,6 +3,11 @@ use crate::focus::{Kind, PaneId};
 use ratatui::layout::Size;
 use std::collections::BTreeMap;
 
+#[cfg(feature = "layout-config")]
+mod files;
+#[cfg(feature = "layout-config")]
+pub use files::ConfigFiles;
+
 /// A pane registration linking a layout name to a runtime ID and widget settings.
 #[derive(Clone, Debug)]
 pub struct PaneSpec {
@@ -172,7 +177,7 @@ impl PaneCatalog {
         self.panes.values().find(|pane| pane.id == id)
     }
 }
-pub use myr_layout::{Overrides, ScreenOverride, ScreenPatch, ScreenSpec};
+pub use myr_layout::{Overrides, Preferences, ScreenOverride, ScreenPatch, ScreenSpec};
 /// Application declarations over registered widget capabilities and defaults.
 /// Screens here are complete definitions; settings-only inheritance belongs to user overrides.
 #[derive(Clone, Debug)]
@@ -255,7 +260,21 @@ impl ApplicationDefinition {
     /// Merge user overrides, load the selected theme, and decode app and widget settings.
     /// An error on any screen, even for a hidden pane, rejects the whole configuration.
     pub fn resolve(&self, user: &Overrides) -> Result<Configuration, Error> {
-        resolve_with_settings(&self.panes, &self.screens, &self.settings, user)
+        self.resolve_with_preferences(&Preferences::default(), user)
+    }
+    /// Apply shared preferences before the app's user overrides. Neither layer is persisted.
+    pub fn resolve_with_preferences(
+        &self,
+        preferences: &Preferences,
+        user: &Overrides,
+    ) -> Result<Configuration, Error> {
+        resolve_with_settings(
+            &self.panes,
+            &self.screens,
+            &self.settings,
+            preferences,
+            user,
+        )
     }
 }
 
@@ -381,7 +400,7 @@ pub struct AppSettings {
 /// A complete set of resolved application settings and screens ready for the host to apply.
 #[derive(Clone, Debug)]
 pub struct Configuration {
-    theme_definitions: Options,
+    pub(super) theme_definitions: Options,
     app: AppSettings,
     screens: BTreeMap<String, ResolvedScreen>,
 }
@@ -482,6 +501,7 @@ pub fn resolve(
         catalog,
         applications,
         &SettingsContract::open(Options::default()),
+        &Preferences::default(),
         user,
     )
 }
@@ -489,12 +509,14 @@ fn resolve_with_settings(
     catalog: &PaneCatalog,
     applications: &[ScreenSpec],
     contract: &SettingsContract,
+    preferences: &Preferences,
     user: &Overrides,
 ) -> Result<Configuration, Error> {
-    let model = myr_layout::resolve_with_settings(
+    let model = myr_layout::resolve_with_preferences(
         &catalog.model()?,
         applications,
         &contract.defaults,
+        preferences,
         user,
     )?;
     let palette = crate::theme::load_source(&model.app().theme.source)?;

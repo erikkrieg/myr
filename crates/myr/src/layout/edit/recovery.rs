@@ -11,6 +11,26 @@ pub(super) struct Recovery {
     lock: File,
     owner: String,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PreferenceSource {
+    path: PathBuf,
+    destination: PathBuf,
+}
+
+impl ConfigFiles {
+    pub(super) fn preference_source(&self) -> Result<Option<PreferenceSource>, Error> {
+        let Some(path) = &self.preferences else {
+            return Ok(None);
+        };
+        Ok(Some(PreferenceSource {
+            path: path.clone(),
+            destination: buffer::destination(path)?,
+        }))
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Metadata {
@@ -18,12 +38,23 @@ struct Metadata {
     owner: String,
     directory: PathBuf,
     destination: PathBuf,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preferences: Option<PreferenceSource>,
     scope: EditScope,
     original: Option<String>,
     synced: String,
     repair: bool,
     pending: Option<Pending>,
 }
+
+impl Metadata {
+    fn matches(&self, buffer: &EditBuffer) -> bool {
+        self.destination == buffer.destination
+            && self.scope == buffer.scope
+            && self.preferences == buffer.preferences
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Pending {
@@ -180,6 +211,10 @@ impl Recovery {
     }
 
     fn read(&self) -> Result<Option<Metadata>, Error> {
+        // A shared link may have been redirected into an already-open recovery directory.
+        if let Some(shared) = ConfigFiles::shared_path() {
+            separate(&self.root, &buffer::destination(&shared)?)?;
+        }
         let path = self.root.join("state.json");
         let source = Source::rust(path.display().to_string());
         let error = |e: io::Error| Error::new(&source, e.to_string());
@@ -215,13 +250,14 @@ impl Recovery {
     }
     fn write(
         &self,
-        metadata: &Metadata,
+        buffer: &EditBuffer,
+        pending: Option<Pending>,
         initial: Option<tempfile::NamedTempFile>,
     ) -> Result<(), Error> {
         let source = Source::rust(self.root.display().to_string());
         let error = |e: io::Error| Error::new(&source, e.to_string());
         let mut temporary = tempfile::NamedTempFile::new_in(&self.root).map_err(error)?;
-        serde_json::to_writer(&mut temporary, metadata)
+        serde_json::to_writer(&mut temporary, &buffer.metadata(self, pending))
             .map_err(|e| Error::new(&source, e.to_string()))?;
         if temporary.as_file().metadata().map_err(error)?.len() > MAX_METADATA {
             return Err(Error::new(&source, "Recovery metadata exceeds 12 MiB"));
@@ -238,7 +274,7 @@ impl Recovery {
                 .map_err(|e| error(e.error))?;
         } else {
             let previous = self.read()?.ok_or_else(|| Error::new(&source, RESCUE))?;
-            if previous.destination != metadata.destination || previous.scope != metadata.scope {
+            if !previous.matches(buffer) {
                 return Err(Error::new(&source, RESCUE));
             }
             temporary.persist(path).map_err(|e| error(e.error))?;
@@ -252,7 +288,7 @@ impl Recovery {
         };
         let source = Source::rust(self.root.display().to_string());
         if let Some(buffer) = buffer
-            && (state.destination != buffer.destination || state.scope != buffer.scope)
+            && !state.matches(buffer)
         {
             return Err(Error::new(&source, RESCUE));
         }
@@ -263,11 +299,20 @@ impl Recovery {
     }
 }
 impl EditBuffer {
+    pub(super) fn verify_preferences(&self) -> Result<(), Error> {
+        if self.preferences != self.files.preference_source()? {
+            return Err(Error::new(
+                &Source::rust(self.path().display().to_string()),
+                "Preferences destination changed. Restore it to resume this draft.",
+            ));
+        }
+        Ok(())
+    }
+
     pub(super) fn verify_session(&self) -> Result<(), Error> {
+        self.verify_preferences()?;
         if let Some(recovery) = &self.recovery
-            && !recovery.read()?.is_some_and(|state| {
-                state.destination == self.destination && state.scope == self.scope
-            })
+            && !recovery.read()?.is_some_and(|state| state.matches(self))
         {
             let source = Source::rust(self.path().display().to_string());
             return Err(Error::new(&source, RESCUE));
@@ -281,6 +326,7 @@ impl EditBuffer {
             owner: recovery.owner.clone(),
             directory: recovery.root.clone(),
             destination: self.destination.clone(),
+            preferences: self.preferences.clone(),
             scope: self.scope.clone(),
             original: self.original.clone(),
             synced: self.synced.clone(),
@@ -295,7 +341,7 @@ impl EditBuffer {
     ) -> Result<(), Error> {
         if let Some(recovery) = &self.recovery {
             let pending = pending.map(|(original, synced)| Pending { original, synced });
-            recovery.write(&self.metadata(recovery, pending), None)?;
+            recovery.write(self, pending, None)?;
         }
         Ok(())
     }
@@ -308,21 +354,32 @@ impl EditBuffer {
 }
 impl ApplicationDefinition {
     /// Reopen a retained draft or prepare one in a host-selected private directory.
+    /// Reopening requires the same scope, app destination, preferences path and target.
     /// Only one app may edit that directory at a time. Dropping the buffer retains it.
     pub fn prepare_recoverable_buffer(
         &self,
-        path: impl AsRef<Path>,
+        files: impl Into<ConfigFiles>,
         scope: EditScope,
         context: Option<&str>,
         root: impl AsRef<Path>,
     ) -> Result<EditBuffer, Error> {
-        let path = buffer::absolute(path.as_ref())?;
-        let destination = buffer::destination(&path)?;
-        separate(&buffer::destination(root.as_ref())?, &destination)?;
+        let files = files.into().absolute()?;
+        let destination = files.edit_destination()?;
+        let directory = buffer::destination(root.as_ref())?;
+        separate(&directory, &destination)?;
+        for shared in files.protected_preferences() {
+            separate(&directory, &buffer::destination(&shared)?)?;
+        }
         let recovery = Recovery::open(root.as_ref(), true)?;
         separate(&recovery.root, &destination)?;
         let source = Source::rust(root.as_ref().display().to_string());
         if let Some(mut state) = recovery.read()? {
+            if state.preferences != files.preference_source()? {
+                return Err(Error::new(
+                    &source,
+                    "Retained draft uses different preferences. Restore the original selection or use :discardConfig.",
+                ));
+            }
             if state.destination != destination || state.scope != scope {
                 return Err(Error::new(
                     &source,
@@ -350,8 +407,9 @@ impl ApplicationDefinition {
             let buffer = EditBuffer {
                 temporary: buffer::temporary().map_err(|e| Error::new(&source, e.to_string()))?,
                 recovery: Some(recovery),
-                declaring_path: path,
+                files,
                 destination,
+                preferences: state.preferences,
                 scope,
                 original: state.original,
                 synced: state.synced,
@@ -365,14 +423,14 @@ impl ApplicationDefinition {
             }
             return Ok(buffer);
         }
-        let mut buffer = self.new_edit_buffer(&path, destination, scope, context)?;
+        let mut buffer = self.new_edit_buffer(files, destination, scope, context)?;
         separate(&recovery.root, &buffer.destination)?;
         let mut file = tempfile::NamedTempFile::new_in(&recovery.root)
             .map_err(|e| Error::new(&source, e.to_string()))?;
         file.write_all(buffer.synced.as_bytes())
             .and_then(|_| file.as_file().sync_all())
             .map_err(|e| Error::new(&source, e.to_string()))?;
-        recovery.write(&buffer.metadata(&recovery, None), Some(file))?;
+        recovery.write(&buffer, None, Some(file))?;
         buffer.recovery = Some(recovery);
         Ok(buffer)
     }

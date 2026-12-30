@@ -33,19 +33,21 @@ impl ConfigEditor {
     pub fn buffer(&self) -> Option<&EditBuffer> {
         self.buffer.as_ref()
     }
-    /// Prepare a draft for the user file at `path` and queue `editor` for `take_command`.
+    /// Prepare a draft for the app file and queue `editor` for `take_command`.
     /// For pane defaults, `context` names the screen shown in the draft's guidance.
     ///
-    /// Reopening a retained draft requires the same destination and scope. Returns an
-    /// error for an active request, a malformed command, or a draft preparation failure.
+    /// Reopening a retained draft requires the same destination, scope and preferences.
+    /// Returns an error for an active request, malformed command or preparation failure.
     pub fn open(
         &mut self,
         application: &ApplicationDefinition,
-        path: &Path,
+        files: impl Into<ConfigFiles>,
         scope: EditScope,
         context: Option<&str>,
         editor: &str,
     ) -> Result<(), Error> {
+        let files = files.into().absolute()?;
+        let path = &files.app;
         let source = Source::rust(path.display().to_string());
         if self.active {
             return Err(Error::new(&source, "An external editor is already open"));
@@ -53,7 +55,9 @@ impl ConfigEditor {
         crate::editor::command_at(editor, path, 1, 1)
             .map_err(|e| Error::new(&source, e.to_string()))?;
         if let Some(buffer) = &self.buffer
-            && (buffer.scope() != &scope || buffer.destination != buffer::destination(path)?)
+            && (buffer.scope() != &scope
+                || buffer.destination != files.edit_destination()?
+                || buffer.files.preferences != files.preferences)
         {
             return Err(Error::new(
                 &source,
@@ -65,8 +69,10 @@ impl ConfigEditor {
         }
         if self.buffer.is_none() {
             self.buffer = Some(match &self.recovery {
-                Some(root) => application.prepare_recoverable_buffer(path, scope, context, root)?,
-                None => application.prepare_buffer(path, scope, context)?,
+                Some(root) => {
+                    application.prepare_recoverable_buffer(files, scope, context, root)?
+                }
+                None => application.prepare_buffer(files, scope, context)?,
             });
         }
         self.command = Some(

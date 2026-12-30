@@ -152,47 +152,85 @@ impl EditFile {
     }
 }
 
+impl ConfigFiles {
+    fn protected_preferences(&self) -> impl Iterator<Item = PathBuf> {
+        let standard = Self::shared_path().filter(|path| Some(path) != self.preferences.as_ref());
+        self.preferences.clone().into_iter().chain(standard)
+    }
+
+    fn edit_destination(&self) -> Result<PathBuf, Error> {
+        let destination = buffer::destination(&self.app)?;
+        for shared in self.protected_preferences() {
+            if buffer::destination(&shared)? == destination {
+                return Err(Error::new(
+                    &Source::rust(shared.display().to_string()),
+                    "Shared preferences are read-only in application commands",
+                ));
+            }
+        }
+        Ok(destination)
+    }
+
+    fn verify_destination(&self, destination: &Path) -> Result<(), Error> {
+        if self.edit_destination()? != destination {
+            return Err(Error::new(
+                &Source::rust(self.app.display().to_string()),
+                "Configuration destination changed during editing",
+            ));
+        }
+        Ok(())
+    }
+}
+
 impl ApplicationDefinition {
     /// Build a command to edit the user file directly. Preparing `scope` can create
-    /// `path` or insert a missing override block before the editor runs.
+    /// the app file or insert a missing override block before the editor runs.
     ///
     /// For a parse or validation error, the command targets the diagnostic location
     /// for repair. Malformed commands, file access failures, and invalid new overrides
     /// return an error.
     pub fn editor_command(
         &self,
-        path: impl AsRef<Path>,
+        files: impl Into<ConfigFiles>,
         scope: EditScope,
         editor: &str,
     ) -> Result<std::process::Command, Error> {
-        let path = path.as_ref();
+        let files = files.into();
+        let path = &files.app;
         let error = |e: std::io::Error| {
             Error::new(&Source::rust(path.display().to_string()), e.to_string())
         };
         crate::editor::command_at(editor, path, 1, 1).map_err(error)?;
-        self.prepare_edit(path, scope)?
+        self.prepare_edit(&files, scope)?
             .command(editor)
             .map_err(error)
     }
 
     /// Validate with the same catalog, layers and widget contracts as live reload.
-    pub fn validate_file(&self, path: impl AsRef<Path>) -> Result<Reload, Error> {
-        self.reload_document(read(path)?)
+    /// Pass [`ConfigFiles::isolated`] to ignore shared preferences for this check.
+    pub fn validate_file(&self, files: impl Into<ConfigFiles>) -> Result<Reload, Error> {
+        let files = files.into();
+        self.reload_document(read(&files.app)?, &files.read_preferences()?)
     }
     /// Open real user configuration; create only missing override blocks, never merged defaults.
     /// Invalid files are left untouched and opened at their diagnostic location for repair.
     pub fn prepare_edit(
         &self,
-        path: impl AsRef<Path>,
+        files: impl Into<ConfigFiles>,
         scope: EditScope,
     ) -> Result<EditFile, Error> {
-        let path = path.as_ref();
-        let source = Source::rust(path.display().to_string());
+        let files = files.into();
+        let destination = files.edit_destination()?;
+        let preferences = files.read_preferences()?;
+        let source = Source::rust(files.app.display().to_string());
         let io_error = |e: std::io::Error| Error::new(&source, e.to_string());
-        let path = match fs::canonicalize(path) {
-            Ok(path) => path,
+        let (path, original) = match fs::metadata(&destination) {
+            Ok(_) => {
+                let text = parser::read_text(&destination)?;
+                (destination.clone(), Some(text))
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                std::path::absolute(path).map_err(io_error)?
+                (buffer::absolute(&files.app)?, None)
             }
             Err(e) => return Err(io_error(e)),
         };
@@ -204,16 +242,11 @@ impl ApplicationDefinition {
                 location,
             }
         };
-        let original = match fs::metadata(&path) {
-            Ok(_) => Some(parser::read_text(&path)?),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => return Err(io_error(e)),
-        };
         let document = match parse(name, original.as_deref().unwrap_or("")) {
             Ok(document) => document,
             Err(e) => return Ok(opened(e.source)),
         };
-        if let Err(e) = self.resolve(&document.overrides) {
+        if let Err(e) = self.resolve_with_preferences(&preferences, &document.overrides) {
             let error = myr_language::diagnostics::editable_error(&document, e);
             return Ok(opened(if error.source.name == name {
                 error.source
@@ -223,12 +256,13 @@ impl ApplicationDefinition {
         }
         let text = document.edit_text(&scope)?;
         let edited = parse(name, &text)?;
-        self.resolve(&edited.overrides)?;
+        self.resolve_with_preferences(&preferences, &edited.overrides)?;
         let location = edited
             .edit_location(&scope)
             .unwrap_or_else(|| Source::rust(name));
         if original.as_deref() != Some(&text) {
-            write_config(&path, original.as_deref(), &text).map_err(io_error)?;
+            files.verify_destination(&destination)?;
+            write_config(&destination, original.as_deref(), &text).map_err(io_error)?;
         }
         Ok(opened(location))
     }

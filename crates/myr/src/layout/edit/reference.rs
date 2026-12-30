@@ -236,18 +236,17 @@ fn screen_options(
 }
 pub(super) fn options(
     app: &ApplicationDefinition,
+    preferences: &Preferences,
     user: &Overrides,
     scope: &EditScope,
 ) -> Result<Options, Error> {
     match scope {
-        EditScope::Application => Ok(myr_layout::resolve_with_settings(
-            &app.panes.model()?,
-            &app.screens,
-            &app.settings.defaults,
-            user,
-        )?
-        .app()
-        .options()),
+        EditScope::Application => {
+            Ok(
+                myr_layout::AppSettings::resolve(&app.settings.defaults, preferences, user)?
+                    .options(),
+            )
+        }
         EditScope::Pane(name) => pane_options(app, user, name, None),
         EditScope::Screen(name) => screen_options(app, user, name),
         EditScope::ScreenPane { screen, pane } => Ok(Options::object([(
@@ -308,11 +307,11 @@ pub(super) fn effective_layout<'a>(
 
 pub(super) fn render(
     app: &ApplicationDefinition,
+    preferences: &Preferences,
     user: &Document,
     scope: &EditScope,
     context: Option<&str>,
 ) -> Result<String, Error> {
-    app.resolve(&user.overrides)?;
     let mut scopes = match scope {
         EditScope::File => std::iter::once(EditScope::Application)
             .chain(
@@ -349,7 +348,7 @@ pub(super) fn render(
         body.push_str(&format!(
             "{} {}",
             splice::heading(&scope),
-            pretty(&options(app, &user.overrides, &scope)?, 0)
+            pretty(&options(app, preferences, &user.overrides, &scope)?, 0)
         ));
         if let EditScope::Screen(name) = &scope {
             body.push(' ');

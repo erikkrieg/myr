@@ -1,7 +1,7 @@
 mod input;
 pub use input::ConfiguredInput;
 
-use super::{ApplicationDefinition, Configuration};
+use super::{ApplicationDefinition, ConfigFiles, Configuration};
 use crate::{
     actions::ActionCatalog,
     choice::ChoiceResult,
@@ -277,7 +277,7 @@ enum PickerTransition {
 /// Connect through `Application::configuration`; route otherwise unhandled actions here.
 pub struct ConfigSession {
     definition: ApplicationDefinition,
-    path: Option<PathBuf>,
+    pub(super) files: Option<ConfigFiles>,
     configuration: Configuration,
     graphics: crate::graphics::Mode,
     selection: ThemeSelection,
@@ -296,6 +296,8 @@ pub struct ConfigSession {
 impl ConfigSession {
     /// Start from a configuration already resolved against this definition.
     /// The constructor takes both by value without reading or watching `path`.
+    /// Saves use the app file alone. Use [`Self::with_files`] when the supplied
+    /// configuration includes shared preferences.
     /// Use [`ConfigRuntime::load`](super::ConfigRuntime::load) for file loading
     /// and startup fallback. Both APIs require `layout-config`.
     ///
@@ -384,6 +386,22 @@ impl ConfigSession {
         path: Option<PathBuf>,
         color: bool,
     ) -> Self {
+        Self::with_files(
+            definition,
+            configuration,
+            path.map(ConfigFiles::isolated),
+            color,
+        )
+    }
+
+    /// Use explicit file selections for theme and navigation saves. The supplied
+    /// configuration must already be resolved against the same preferences.
+    pub fn with_files(
+        definition: ApplicationDefinition,
+        configuration: Configuration,
+        files: Option<ConfigFiles>,
+        color: bool,
+    ) -> Self {
         Self {
             graphics: if color {
                 crate::graphics::Mode::detect().with_preference(configuration.app().graphics.value)
@@ -395,7 +413,7 @@ impl ConfigSession {
                 theme: configuration.theme(color),
             },
             definition,
-            path,
+            files,
             configuration,
             picker: None,
             chooser: PaneChooser::default(),
@@ -654,9 +672,9 @@ impl ConfigSession {
                 )
             })?,
         };
-        let candidate = if let Some(path) = &self.path {
+        let candidate = if let Some(files) = &self.files {
             self.definition
-                .save_navigation_keys(path, keys)?
+                .save_navigation_keys(files, keys)?
                 .configuration
         } else {
             let mut config = base.clone();
@@ -726,10 +744,10 @@ impl ConfigSession {
     }
     fn result(&mut self, result: ThemePickerResult) {
         let finished = result.finished();
-        self.selection = match (result, &self.path) {
-            (ThemePickerResult::Accept(selection), Some(path)) => {
+        self.selection = match (result, &self.files) {
+            (ThemePickerResult::Accept(selection), Some(files)) => {
                 let picker = self.picker.as_mut().unwrap();
-                match self.definition.save_theme(path, &selection.name) {
+                match self.definition.save_theme(files, &selection.name) {
                     Ok(reload) => self.update = Some(reload.configuration),
                     Err(error) => {
                         picker.set_error(error.to_string());

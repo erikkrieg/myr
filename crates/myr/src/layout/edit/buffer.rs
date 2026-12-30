@@ -14,8 +14,9 @@ pub struct EditBuffer {
     pub(super) temporary: tempfile::TempDir,
     pub(super) recovery: Option<super::recovery::Recovery>,
     // Resolve palette references beside the declaration, but replace the symlink target.
-    pub(super) declaring_path: PathBuf,
+    pub(super) files: ConfigFiles,
     pub(super) destination: PathBuf,
+    pub(super) preferences: Option<super::recovery::PreferenceSource>,
     pub(super) scope: EditScope,
     pub(super) original: Option<String>,
     pub(super) synced: String,
@@ -127,27 +128,33 @@ impl EditBuffer {
         application: &ApplicationDefinition,
         text: &str,
     ) -> Result<bool, Error> {
+        self.verify_preferences()?;
         if text == self.synced {
             return Ok(false);
         }
         let source = Source::rust(self.path().display().to_string());
         let clean = reference::clean(text);
         let draft = parse(&source.name, &clean)?;
+        let preferences = self.files.read_preferences()?;
         let candidate = if self.repair {
             draft.text.clone()
         } else {
             let before = parse(&source.name, &reference::clean(&self.synced))?;
             delta::merge(
                 application,
+                &preferences,
                 self.original.as_deref().unwrap_or(""),
                 &before,
                 &draft,
                 &self.scope,
             )?
         };
-        let document = parse(&self.declaring_path.display().to_string(), &candidate)?;
-        application.resolve(&document.overrides)?;
+        let document = parse(&self.files.app.display().to_string(), &candidate)?;
+        application.resolve_with_preferences(&preferences, &document.overrides)?;
         let changed = self.original.as_deref().unwrap_or("") != candidate;
+        if changed {
+            self.files.verify_destination(&self.destination)?;
+        }
         self.checkpoint(Some((
             if changed {
                 Some(candidate.clone())
@@ -180,25 +187,30 @@ impl ApplicationDefinition {
     /// `context` identifies the screen referenced by cross-screen pane-edit guidance.
     pub fn prepare_buffer(
         &self,
-        path: impl AsRef<Path>,
+        files: impl Into<ConfigFiles>,
         scope: EditScope,
         context: Option<&str>,
     ) -> Result<EditBuffer, Error> {
-        let path = absolute(path.as_ref())?;
-        let buffer = self.new_edit_buffer(&path, destination(&path)?, scope, context)?;
-        fs::write(buffer.path(), &buffer.synced)
-            .map_err(|e| Error::new(&Source::rust(path.display().to_string()), e.to_string()))?;
+        let files = files.into().absolute()?;
+        let destination = files.edit_destination()?;
+        let buffer = self.new_edit_buffer(files, destination, scope, context)?;
+        fs::write(buffer.path(), &buffer.synced).map_err(|e| {
+            Error::new(
+                &Source::rust(buffer.files.app.display().to_string()),
+                e.to_string(),
+            )
+        })?;
         Ok(buffer)
     }
 
     pub(super) fn new_edit_buffer(
         &self,
-        path: &Path,
+        files: ConfigFiles,
         destination: PathBuf,
         scope: EditScope,
         context: Option<&str>,
     ) -> Result<EditBuffer, Error> {
-        let source = Source::rust(path.display().to_string());
+        let source = Source::rust(files.app.display().to_string());
         let io_error = |e: std::io::Error| Error::new(&source, e.to_string());
         let original = match fs::metadata(&destination) {
             Ok(_) => Some(parser::read_text(&destination)?),
@@ -206,13 +218,15 @@ impl ApplicationDefinition {
             Err(e) => return Err(io_error(e)),
         };
         let mut repair = false;
+        let preference_source = files.preference_source()?;
+        let preferences = files.read_preferences()?;
         let validated =
             parse(&source.name, original.as_deref().unwrap_or("")).and_then(|document| {
-                self.resolve(&document.overrides)?;
+                self.resolve_with_preferences(&preferences, &document.overrides)?;
                 Ok(document)
             });
         let text = match validated {
-            Ok(document) => reference::render(self, &document, &scope, context)?,
+            Ok(document) => reference::render(self, &preferences, &document, &scope, context)?,
             Err(_) if scope == EditScope::File => {
                 repair = true;
                 format!("{}{}", reference::HEADER, original.as_deref().unwrap_or(""))
@@ -227,8 +241,9 @@ impl ApplicationDefinition {
         Ok(EditBuffer {
             temporary: temporary().map_err(io_error)?,
             recovery: None,
-            declaring_path: path.to_owned(),
+            files,
             destination,
+            preferences: preference_source,
             scope,
             original,
             repair,
@@ -236,6 +251,15 @@ impl ApplicationDefinition {
             seen: text,
             next_poll: Instant::now(),
             pending: None,
+        })
+    }
+}
+
+impl ConfigFiles {
+    pub(super) fn absolute(self) -> Result<Self, Error> {
+        Ok(Self {
+            app: absolute(&self.app)?,
+            preferences: self.preferences.as_deref().map(absolute).transpose()?,
         })
     }
 }
@@ -262,28 +286,37 @@ pub(super) fn absolute(path: &Path) -> Result<PathBuf, Error> {
 }
 
 pub(super) fn destination(path: &Path) -> Result<PathBuf, Error> {
-    let source = Source::rust(path.display().to_string());
-    let error = |e: std::io::Error| Error::new(&source, e.to_string());
-    let absolute = absolute(path)?;
-    let mut ancestor = absolute.as_path();
-    loop {
+    resolve_destination(&absolute(path)?, 40)
+        .map_err(|e| Error::new(&Source::rust(path.display().to_string()), e.to_string()))
+}
+
+fn resolve_destination(path: &Path, links_left: u8) -> std::io::Result<PathBuf> {
+    let mut ancestor = path;
+    let mut base = loop {
         match fs::canonicalize(ancestor) {
-            Ok(mut base) => {
-                for component in absolute.strip_prefix(ancestor).unwrap().components() {
-                    match component {
-                        std::path::Component::ParentDir => {
-                            base.pop();
-                        }
-                        std::path::Component::CurDir => (),
-                        component => base.push(component.as_os_str()),
-                    }
-                }
-                return Ok(base);
-            }
+            Ok(base) => break base,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                ancestor = ancestor.parent().ok_or_else(|| error(e))?;
+                // A dangling link still reserves its target, including missing parents.
+                if ancestor.is_symlink() {
+                    if links_left == 0 {
+                        return Err(std::io::Error::other("Too many symbolic links"));
+                    }
+                    let target = ancestor.with_file_name(fs::read_link(ancestor)?);
+                    break resolve_destination(&target, links_left - 1)?;
+                }
+                ancestor = ancestor.parent().ok_or(e)?;
             }
-            Err(e) => return Err(error(e)),
+            Err(e) => return Err(e),
+        }
+    };
+    for component in path.strip_prefix(ancestor).unwrap().components() {
+        match component {
+            std::path::Component::ParentDir => {
+                base.pop();
+            }
+            std::path::Component::CurDir => (),
+            component => base.push(component.as_os_str()),
         }
     }
+    Ok(base)
 }

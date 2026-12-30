@@ -12,6 +12,8 @@ pub enum Layer {
     Framework,
     /// An app-wide default declared by the application.
     Application,
+    /// A user preference shared by Myr applications.
+    Preferences,
     /// An app-wide option supplied by the user.
     User,
     /// An application default shared by all uses of a pane.

@@ -291,7 +291,25 @@ pub fn resolve_with_settings(
     defaults: &Options,
     user: &Overrides,
 ) -> Result<Configuration, Error> {
-    let app_settings = AppSettings::resolve(defaults, user.app.as_ref().map(|a| &a.value))?;
+    resolve_with_preferences(
+        catalog,
+        applications,
+        defaults,
+        &Preferences::default(),
+        user,
+    )
+}
+
+/// Resolve with shared app preferences between the application defaults and user file.
+/// Pane and screen declarations come only from the application and the user file.
+pub fn resolve_with_preferences(
+    catalog: &PaneCatalog,
+    applications: &[ScreenSpec],
+    defaults: &Options,
+    preferences: &Preferences,
+    user: &Overrides,
+) -> Result<Configuration, Error> {
+    let app_settings = AppSettings::resolve(defaults, preferences, user)?;
     for (name, patch) in &user.panes {
         if catalog.get(name).is_none() {
             return Err(Error::new(&patch.source, format!("Unknown pane {name:?}")));

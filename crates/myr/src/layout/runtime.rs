@@ -1,6 +1,6 @@
 use super::{
-    ApplicationDefinition, ConfigEditor, ConfigSession, ConfigWatcher, Configuration, EditScope,
-    Error, Overrides, Source, WatchOptions, read,
+    ApplicationDefinition, ConfigEditor, ConfigFiles, ConfigSession, ConfigWatcher, Configuration,
+    EditScope, Error, Overrides, Source, WatchOptions, read,
 };
 use std::{
     path::{Path, PathBuf},
@@ -12,7 +12,6 @@ use std::{
 /// A pathless theme choice applies immediately to this session.
 pub struct ConfigRuntime {
     definition: ApplicationDefinition,
-    path: Option<PathBuf>,
     session: ConfigSession,
     watcher: Option<ConfigWatcher>,
     editor: ConfigEditor,
@@ -20,8 +19,8 @@ pub struct ConfigRuntime {
     error: Option<Error>,
 }
 impl ConfigRuntime {
-    /// Load an optional override file with Myr's interactive defaults. An absent
-    /// file is watched for creation. Passing `None` skips file I/O and watching.
+    /// Watch the app file and, for standard [`ConfigFiles`] paths, shared preferences.
+    /// Watch missing files for creation. Passing `None` skips both files and watching.
     /// The presence of `NO_COLOR` disables color. For manual reloads, custom
     /// timing or explicit color control, use [`Self::load`].
     pub fn watched(
@@ -39,9 +38,10 @@ impl ConfigRuntime {
         )
     }
 
-    /// Resolve embedded defaults first, then load an optional override file.
+    /// Resolve embedded defaults first, then shared preferences for standard
+    /// [`ConfigFiles`] paths, then the app's optional override file.
     ///
-    /// An absent file uses the defaults. A read, parse or binding failure also
+    /// An absent file inherits earlier layers. A read, parse or binding failure
     /// starts with defaults and reports the problem through [`Self::take_error`]
     /// or [`Self::poll`]. Later reload failures leave the published configuration
     /// active. Stage a successful candidate before calling [`Self::publish`].
@@ -59,32 +59,41 @@ impl ConfigRuntime {
         watch: Option<WatchOptions>,
         color: bool,
     ) -> Result<Self, Error> {
+        Self::load_files(definition, path.map(ConfigFiles::from), watch, color)
+    }
+
+    /// Like [`Self::load`], with explicit file selection for isolation or a custom
+    /// preferences path. `None` skips both files and the watcher.
+    pub fn load_files(
+        definition: ApplicationDefinition,
+        files: Option<ConfigFiles>,
+        watch: Option<WatchOptions>,
+        color: bool,
+    ) -> Result<Self, Error> {
         let defaults = definition.resolve(&Overrides::default())?;
-        let mut error = None;
-        let published = match path.as_deref() {
-            Some(path) if !path.try_exists().is_ok_and(|exists| !exists) => {
-                match read(path).and_then(|doc| definition.resolve(&doc.overrides)) {
-                    Ok(config) => config,
-                    Err(e) => {
-                        error = Some(e);
-                        defaults
-                    }
-                }
-            }
-            _ => defaults,
+        let initial = files
+            .as_ref()
+            .map_or(Ok(None), |files| files.initial(&definition));
+        let (published, error) = match initial {
+            Ok(config) => (config.unwrap_or(defaults), None),
+            Err(error) => (defaults, Some(error)),
         };
-        let watcher = match (path.as_ref(), watch) {
-            (Some(path), Some(options)) => Some(
-                ConfigWatcher::spawn(path, definition.clone(), options).map_err(|e| {
-                    Error::new(&Source::rust(path.display().to_string()), e.to_string())
-                })?,
+        let watcher = match (files.as_ref(), watch) {
+            (Some(files), Some(options)) => Some(
+                ConfigWatcher::spawn_files(files.clone(), definition.clone(), options).map_err(
+                    |e| {
+                        Error::new(
+                            &Source::rust(files.app.display().to_string()),
+                            e.to_string(),
+                        )
+                    },
+                )?,
             ),
             _ => None,
         };
         Ok(Self {
-            session: ConfigSession::new(definition.clone(), published, path.clone(), color),
+            session: ConfigSession::with_files(definition.clone(), published, files, color),
             definition,
-            path,
             watcher,
             editor: ConfigEditor::default(),
             pending: None,
@@ -109,7 +118,11 @@ impl ConfigRuntime {
     }
     /// Borrow the user configuration path supplied at load time, even if the file is absent.
     pub fn path(&self) -> Option<&Path> {
-        self.path.as_deref()
+        self.files().map(|files| files.app.as_path())
+    }
+    /// Both file selections, including the optional preferences path before creation.
+    pub fn files(&self) -> Option<&ConfigFiles> {
+        self.session.files.as_ref()
     }
     /// Borrow the session for the current theme preview and framework pane state.
     pub fn session(&self) -> &ConfigSession {
@@ -168,7 +181,7 @@ impl ConfigRuntime {
         if let Some(error) = self.session.take_error() {
             self.error = Some(error);
         }
-        if self.path.is_some()
+        if self.path().is_some()
             && let Some(candidate) = self.session.take_update()
         {
             self.pending = Some(candidate);
@@ -181,7 +194,7 @@ impl ConfigRuntime {
     }
 
     pub(crate) fn take_pending(&mut self) -> Option<Configuration> {
-        if self.path.is_none() {
+        if self.path().is_none() {
             // A pathless theme can still change while a navigation command is deferred.
             self.session.take_update()
         } else {
@@ -202,11 +215,11 @@ impl ConfigRuntime {
         context: Option<&str>,
         editor: &str,
     ) -> Result<(), Error> {
-        let path = self.path.as_deref().ok_or_else(|| {
+        let files = self.session.files.as_ref().ok_or_else(|| {
             Error::new(&Source::rust("configuration"), "No user configuration path")
         })?;
         self.editor
-            .open(&self.definition, path, scope, context, editor)
+            .open(&self.definition, files, scope, context, editor)
     }
     /// Handle the shared scoped edit commands; unknown commands return false.
     pub fn edit_command(&mut self, command: &str, screen: &str, pane: &str) -> Result<bool, Error> {
@@ -246,8 +259,29 @@ impl ConfigRuntime {
     }
 }
 
+impl ConfigFiles {
+    fn initial(&self, definition: &ApplicationDefinition) -> Result<Option<Configuration>, Error> {
+        let shared = self.preferences_text()?;
+        let missing = matches!(self.app.try_exists(), Ok(false));
+        if missing && shared.is_none() {
+            return Ok(None);
+        }
+        let preferences = self.parse_preferences(shared.as_deref())?;
+        let user = if missing {
+            Overrides::default()
+        } else {
+            read(&self.app)?.0.overrides
+        };
+        definition
+            .resolve_with_preferences(&preferences, &user)
+            .map(Some)
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    mod preferences;
+
     use super::*;
     use crate::{
         focus::{Focus, Kind, PaneId},

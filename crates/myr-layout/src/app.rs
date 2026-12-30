@@ -1,4 +1,4 @@
-use crate::{Error, Layer, Options, Setting, Value};
+use crate::{Error, Layer, Options, Overrides, Setting, Value};
 
 /// Keyboard profile for moving between panes and interacting with the focused widget.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -72,6 +72,45 @@ impl GraphicsPreference {
     }
 }
 
+/// Portable user preferences, applied after application defaults and before local overrides.
+#[derive(Clone, Debug, Default)]
+pub struct Preferences(Options);
+
+impl Preferences {
+    /// Accept an optional `app` block containing only a built-in theme and navigation profile.
+    pub fn from_overrides(declarations: &Overrides) -> Result<Self, Error> {
+        if let Some(pane) = declarations.panes.values().next() {
+            return Err(Error::new(
+                &pane.source,
+                "Shared preferences cannot declare panes",
+            ));
+        }
+        if let Some(screen) = declarations.screens.first() {
+            return Err(Error::new(
+                &screen.name.source,
+                "Shared preferences cannot declare screens",
+            ));
+        }
+        let Some(app) = &declarations.app else {
+            return Ok(Self::default());
+        };
+        for (key, value) in app.value.fields()? {
+            match key.as_str() {
+                "theme" => {
+                    if crate::theme::BuiltinTheme::named(&value.string()?.value).is_none() {
+                        return Err(value.error("Shared preferences require a built-in theme"));
+                    }
+                }
+                "navigationKeys" => {
+                    NavigationKeys::from_options(value)?;
+                }
+                _ => return Err(value.error(format!("Unsupported shared preference {key:?}"))),
+            }
+        }
+        Ok(Self(app.value.clone()))
+    }
+}
+
 /// Application defaults merged with user overrides, which take precedence.
 #[derive(Clone, Debug)]
 pub struct AppSettings {
@@ -89,13 +128,19 @@ pub struct AppSettings {
     pub theme: crate::theme::ThemeSettings,
 }
 impl AppSettings {
-    pub(crate) fn resolve(defaults: &Options, user: Option<&Options>) -> Result<Self, Error> {
+    /// Merge the application settings without resolving screens or opening theme files.
+    pub fn resolve(
+        defaults: &Options,
+        preferences: &Preferences,
+        user: &Overrides,
+    ) -> Result<Self, Error> {
         defaults.fields()?;
         let mut custom = Options::default();
         custom.overlay(defaults, Layer::Application);
-        if let Some(user) = user {
-            user.fields()?;
-            custom.overlay(user, Layer::User);
+        custom.overlay(&preferences.0, Layer::Preferences);
+        if let Some(app) = &user.app {
+            app.value.fields()?;
+            custom.overlay(&app.value, Layer::User);
         }
         let theme = crate::theme::ThemeSettings::from_options(&custom)?;
         let Value::Object(fields) = &mut custom.value else {
@@ -211,5 +256,41 @@ impl AppSettings {
             source: self.custom.source.clone(),
             layer: self.custom.layer,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Source;
+
+    fn app(entries: impl IntoIterator<Item = (&'static str, Options)>) -> Overrides {
+        Overrides {
+            app: Some(Options::object(entries).into()),
+            ..Overrides::default()
+        }
+    }
+
+    #[test]
+    fn preferences_override_application_defaults_but_keep_per_setting_origins() {
+        let defaults = Options::object([("theme", "slate".into()), ("custom", true.into())]);
+        let source = Source::rust("preferences.myr");
+        let preferences = Preferences::from_overrides(&app([
+            ("theme", Options::from("paper").at(source.clone())),
+            ("navigationKeys", "hl".into()),
+        ]))
+        .unwrap();
+        let user = app([("navigationKeys", "escapeEnter".into())]);
+        let resolved = AppSettings::resolve(&defaults, &preferences, &user).unwrap();
+        assert_eq!(resolved.theme.name.value, "paper");
+        assert_eq!(resolved.theme.name.layer, Layer::Preferences);
+        assert_eq!(resolved.theme.name.source, source);
+        assert_eq!(resolved.navigation_keys.value, NavigationKeys::EscapeEnter);
+        assert_eq!(resolved.navigation_keys.layer, Layer::User);
+        assert_eq!(
+            resolved.custom.get("custom").unwrap().layer,
+            Layer::Application
+        );
+        assert_eq!(resolved.graphics.layer, Layer::Framework);
     }
 }

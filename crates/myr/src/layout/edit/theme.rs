@@ -3,20 +3,20 @@ use super::*;
 impl ApplicationDefinition {
     /// Save only `app.theme`, preserving other settings and comments.
     /// Validates the latest file before an atomic write; previews must not call this.
-    pub fn save_theme(&self, path: impl AsRef<Path>, name: &str) -> Result<Reload, Error> {
-        self.save_app_string(path.as_ref(), "theme", name)
+    pub fn save_theme(&self, files: impl Into<ConfigFiles>, name: &str) -> Result<Reload, Error> {
+        self.save_app_string(files.into(), "theme", name)
     }
     /// Save the navigation profile without replacing sibling settings or comments.
     pub fn save_navigation_keys(
         &self,
-        path: impl AsRef<Path>,
+        files: impl Into<ConfigFiles>,
         keys: crate::focus::NavigationKeys,
     ) -> Result<Reload, Error> {
-        self.save_app_string(path.as_ref(), "navigationKeys", keys.name())
+        self.save_app_string(files.into(), "navigationKeys", keys.name())
     }
-    fn save_app_string(&self, path: &Path, key: &str, value: &str) -> Result<Reload, Error> {
-        let source = Source::rust(path.display().to_string());
-        let destination = buffer::destination(path)?;
+    fn save_app_string(&self, files: ConfigFiles, key: &str, value: &str) -> Result<Reload, Error> {
+        let source = Source::rust(files.app.display().to_string());
+        let destination = files.edit_destination()?;
         let io_error = |error: std::io::Error| Error::new(&source, error.to_string());
         let original = match fs::metadata(&destination) {
             Ok(_) => Some(parser::read_text(&destination)?),
@@ -47,8 +47,9 @@ impl ApplicationDefinition {
             )
         };
         let document = parse(&source.name, &text)?;
-        let reload = self.reload_document(document)?;
+        let reload = self.reload_document(document, &files.read_preferences()?)?;
         if original.as_deref() != Some(&text) {
+            files.verify_destination(&destination)?;
             write_config(&destination, original.as_deref(), &text).map_err(io_error)?;
         }
         Ok(reload)

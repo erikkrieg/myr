@@ -144,6 +144,7 @@ fn layout_text(layout: Option<&LayoutSpec>) -> Option<String> {
 }
 fn inherited(
     app: &ApplicationDefinition,
+    preferences: &Preferences,
     user: &Document,
     scope: &EditScope,
 ) -> Result<Options, Error> {
@@ -169,7 +170,7 @@ fn inherited(
         }
         EditScope::File => unreachable!(),
     }
-    reference::options(app, &overrides, scope)
+    reference::options(app, preferences, &overrides, scope)
 }
 
 fn patch_object(
@@ -302,6 +303,7 @@ fn update(
 
 pub(super) fn merge(
     app: &ApplicationDefinition,
+    preferences: &Preferences,
     original: &str,
     before: &Document,
     after: &Document,
@@ -360,7 +362,7 @@ pub(super) fn merge(
             &object(&user, &scope)?,
             &editable_object(before, &scope)?,
             &editable_object(after, &scope)?,
-            &inherited(app, &user, &scope)?,
+            &inherited(app, preferences, &user, &scope)?,
         );
         let layout_changed =
             layout_text(layout(before, &scope)) != layout_text(layout(after, &scope));

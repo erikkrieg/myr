@@ -46,7 +46,8 @@ impl ConfigArgs {
     /// Call this before opening app data or starting any workers. Return early
     /// on `Ok(true)`. Ordinary arguments are left untouched and do not build
     /// the definition. The check runs the app's real settings decoders on the
-    /// supplied file and embedded defaults, without a terminal or watcher.
+    /// supplied file and embedded defaults, without shared preferences, a
+    /// terminal or a watcher.
     /// Catalog export describes the compiled defaults only.
     ///
     /// # Errors
@@ -60,7 +61,7 @@ impl ConfigArgs {
     ) -> Result<bool, Box<dyn Error>> {
         if let Some(path) = standalone_path(args, "--check-config")? {
             let checked = definition()
-                .and_then(|app| app.validate_file(path))
+                .and_then(|app| app.validate_file(super::ConfigFiles::isolated(path)))
                 .map_err(|error| error.to_string())?;
             for warning in &checked.document.warnings {
                 eprintln!("{warning}");

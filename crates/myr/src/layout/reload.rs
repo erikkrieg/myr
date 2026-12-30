@@ -1,5 +1,6 @@
 use super::{
-    ApplicationDefinition, Configuration, Document, Error, Source, parse, parser::read_text,
+    ApplicationDefinition, ConfigFiles, Configuration, Document, Error, Options, Preferences,
+    Source, parse, parser::read_text,
 };
 use std::{
     io,
@@ -44,12 +45,13 @@ pub struct Reload {
 }
 
 impl ApplicationDefinition {
-    pub(super) fn reload_document(&self, mut document: Document) -> Result<Reload, Error> {
-        let configuration = self.resolve(&document.overrides)?;
-        let mut settings = self.settings.defaults.clone();
-        if let Some(app) = &document.overrides.app {
-            settings.overlay(&app.value, super::Layer::User);
-        }
+    pub(super) fn reload_document(
+        &self,
+        mut document: Document,
+        preferences: &Preferences,
+    ) -> Result<Reload, Error> {
+        let configuration = self.resolve_with_preferences(preferences, &document.overrides)?;
+        let settings = Options::object([("themes", configuration.theme_definitions.clone())]);
         document
             .0
             .warnings
@@ -71,13 +73,23 @@ pub struct ConfigWatcher {
     updates: Mailbox,
 }
 impl ConfigWatcher {
-    /// Start a worker that owns `application` and reads `path` and any selected theme
-    /// file on startup, even when automatic polling is disabled.
+    /// Read the application file, optional preferences and selected theme file on
+    /// startup, even when automatic polling is disabled. Use [`Self::spawn_files`]
+    /// for isolation or a custom preferences file.
     ///
     /// Returns an I/O error for a zero polling interval or a failure to start the thread.
     /// Use `take_update` for read errors, validation errors, and successful candidates.
     pub fn spawn(
         path: impl Into<PathBuf>,
+        application: ApplicationDefinition,
+        options: WatchOptions,
+    ) -> io::Result<Self> {
+        Self::spawn_files(ConfigFiles::from(path.into()), application, options)
+    }
+
+    /// Watch explicit file selections with the same timing and behavior as [`Self::spawn`].
+    pub fn spawn_files(
+        files: ConfigFiles,
         application: ApplicationDefinition,
         options: WatchOptions,
     ) -> io::Result<Self> {
@@ -90,7 +102,6 @@ impl ConfigWatcher {
                 "Polling interval must be positive",
             ));
         }
-        let path = path.into();
         let (requests, receiver) = mpsc::sync_channel(1);
         let updates = Arc::new(Mutex::new(None));
         let output = updates.clone();
@@ -98,11 +109,11 @@ impl ConfigWatcher {
             .name("layout-config".into())
             .spawn(move || {
                 let result = crate::terminal::capture_background_unwind(|| {
-                    watch(&path, &application, options, receiver, &output)
+                    watch(&files, &application, options, receiver, &output)
                 });
                 if result.result.is_err() {
                     *output.lock().unwrap_or_else(|p| p.into_inner()) = Some(Err(Error::new(
-                        &Source::rust(path.display().to_string()),
+                        &Source::rust(files.app.display().to_string()),
                         format!("Configuration worker failed: {}", result.panics.join("\n")),
                     )));
                 }
@@ -128,8 +139,22 @@ impl ConfigWatcher {
 
 #[derive(Clone, Debug, PartialEq)]
 struct Snapshot {
-    text: String,
+    text: ConfigText,
     theme: Option<PaletteSnapshot>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct ConfigText {
+    app: String,
+    preferences: Option<String>,
+}
+
+impl ConfigText {
+    fn parse(&self, files: &ConfigFiles) -> Result<(Document, Preferences), Error> {
+        let preferences = files.parse_preferences(self.preferences.as_deref())?;
+        let document = parse(&files.app.display().to_string(), &self.app)?;
+        Ok((document, preferences))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -161,16 +186,16 @@ impl PaletteSnapshot {
 
 fn theme_path(
     application: &ApplicationDefinition,
-    path: &std::path::Path,
-    text: &str,
+    files: &ConfigFiles,
+    text: &ConfigText,
 ) -> Result<Option<(PathBuf, Source)>, Error> {
-    let document = parse(&path.display().to_string(), text)?;
-    let mut settings = application.settings.defaults.clone();
-    if let Some(app) = &document.overrides.app {
-        settings.overlay(&app.value, super::Layer::User);
-    }
-    let theme = myr_layout::theme::ThemeSettings::from_options(&settings)?;
-    match theme.source {
+    let (document, preferences) = text.parse(files)?;
+    let settings = myr_layout::AppSettings::resolve(
+        &application.settings.defaults,
+        &preferences,
+        &document.overrides,
+    )?;
+    match settings.theme.source {
         myr_layout::theme::ThemeSource::Palette(_) => Ok(None),
         myr_layout::theme::ThemeSource::File(file) => {
             Ok(Some((myr_language::themes::path(&file)?, file.source)))
@@ -179,7 +204,7 @@ fn theme_path(
 }
 
 fn watch(
-    path: &std::path::Path,
+    files: &ConfigFiles,
     application: &ApplicationDefinition,
     options: WatchOptions,
     requests: Receiver<()>,
@@ -191,23 +216,23 @@ fn watch(
     let mut force = true;
     let mut seen_file = false;
     let mut read_snapshot = || -> Result<Snapshot, Error> {
-        let snapshot = if options.allow_initial_missing
+        let app = if options.allow_initial_missing
             && !seen_file
-            && path.try_exists().is_ok_and(|exists| !exists)
+            && files.app.try_exists().is_ok_and(|exists| !exists)
         {
-            Ok(String::new())
+            String::new()
         } else {
             seen_file = true;
-            read_text(path)
+            read_text(&files.app)?
         };
-        if config_text.as_ref() != Some(&snapshot) {
-            selected_file = snapshot
-                .as_ref()
-                .map_err(Clone::clone)
-                .and_then(|text| theme_path(application, path, text));
-            config_text = Some(snapshot.clone());
+        let text = ConfigText {
+            app,
+            preferences: files.preferences_text()?,
+        };
+        if config_text.as_ref() != Some(&text) {
+            selected_file = theme_path(application, files, &text);
+            config_text = Some(text.clone());
         }
-        let text = snapshot?;
         let theme = match selected_file.as_ref().map_err(Clone::clone)? {
             Some((path, declaration)) => Some(PaletteSnapshot {
                 text: read_text(path)?,
@@ -226,8 +251,12 @@ fn watch(
         if let Some(source) = edits.observe(snapshot, Instant::now(), options.debounce, force) {
             let (result, palette_matches) = match source {
                 Ok(snapshot) => {
-                    let result = parse(&path.display().to_string(), &snapshot.text)
-                        .and_then(|document| application.reload_document(document));
+                    let result = snapshot
+                        .text
+                        .parse(files)
+                        .and_then(|(document, preferences)| {
+                            application.reload_document(document, &preferences)
+                        });
                     let matches = snapshot.theme.is_none_or(|theme| theme.matches(&result));
                     (result, matches)
                 }
@@ -303,19 +332,47 @@ impl<T: Clone + PartialEq> Edits<T> {
 mod tests {
     use super::*;
     use crate::layout::{PaneCatalog, SettingsContract};
-    use std::{fs, path::Path};
+    use std::fs;
 
     fn application(settings: SettingsContract) -> ApplicationDefinition {
         ApplicationDefinition::new(PaneCatalog::new(vec![]).unwrap(), vec![])
             .with_app_settings(settings)
     }
 
-    fn first_check(path: &Path, app: &ApplicationDefinition) -> Option<Result<Reload, Error>> {
+    fn first_check(
+        files: impl Into<ConfigFiles>,
+        app: &ApplicationDefinition,
+    ) -> Option<Result<Reload, Error>> {
         // Disconnect before starting so the worker exits at its first wait.
         let (_, requests) = mpsc::channel();
         let updates = Mailbox::default();
-        watch(path, app, WatchOptions::default(), requests, &updates);
+        watch(
+            &files.into(),
+            app,
+            WatchOptions::default(),
+            requests,
+            &updates,
+        );
         updates.lock().unwrap().take()
+    }
+
+    #[test]
+    fn preferences_changed_during_validation_discard_the_obsolete_candidate() {
+        let dir = tempfile::tempdir().unwrap();
+        let shared = dir.path().join("preferences.myr");
+        let files = ConfigFiles {
+            app: dir.path().join("ui.myr"),
+            preferences: Some(shared.clone()),
+        };
+        fs::write(&files.app, "").unwrap();
+        fs::write(&shared, "app {theme:'paper'}").unwrap();
+        let app = application(SettingsContract::new(Default::default(), move |_| {
+            fs::write(&shared, "app {theme:'slate'}").unwrap();
+            Ok(())
+        }));
+        assert!(first_check(&files, &app).is_none());
+        let reload = first_check(&files, &app).unwrap().unwrap();
+        assert_eq!(reload.configuration.app().theme_name.value, "slate");
     }
 
     #[test]
