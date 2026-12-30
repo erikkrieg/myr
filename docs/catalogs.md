@@ -18,13 +18,19 @@ and source locations. Keep personal data out of the defaults you export.
 
 ## Export from your app
 
-To offer `--export-catalog PATH`, call `ConfigArgs::export_catalog` before
-parsing other arguments, loading user settings or starting the terminal.
-Pass a function that builds a catalog from your compiled `ApplicationDefinition`.
-If the first argument is different, the helper returns `false`, leaves the
-arguments intact and skips the build. On `true`, exit the app.
+[`App::run`](../crates/myr/docs/getting-started.md) already accepts two standalone commands.
 
-Use the flag alone with a new file path in an existing directory. The path
+| Command | What runs |
+| --- | --- |
+| `--check-config PATH` | Resolve the named override against compiled defaults and run the app’s settings decoders. |
+| `--export-catalog PATH` | Write the defaults and constraints for the CLI and editor without running the decoders. |
+
+For a custom startup, call `ConfigArgs::tools` before loading data or
+starting the terminal. If you use `AppSession::start`, pass the same setup
+function to `ConfigArgs::screen_tools` to check initial focus and key bindings
+too. Both helpers leave ordinary arguments untouched and return `false`.
+
+Pass either flag alone. For export, choose a new path in an existing directory. The path
 need not be UTF-8. If a filename starts with a hyphen, write `./-name.json`.
 
 To try the exporter separately, create a project with Rust 1.90 or later.
@@ -54,8 +60,7 @@ screen home [logs]
 ## Describe application settings
 
 `banner` is an app-defined string. Its descriptor tells tools how to check
-and describe it. The value comes from `app.myr` or an override. If neither
-supplies a value, `explain` reports `Missing setting "banner"`.
+and describe it. The Rust decoder requires a string in `app.myr` or an override.
 Myr already describes the [reserved application settings](../crates/myr/docs/layout.md#application-settings)
 and rejects descriptors that redefine them.
 
@@ -67,27 +72,29 @@ without running the app's decoders.
 use myr::{
     focus::PaneId,
     layout::{self, ConfigArgs, Options, PaneCatalog, SettingsContract},
-    layout::catalog::{Catalog, Kind, Setting},
+    layout::catalog::{Kind, Setting},
     logs::LogPane,
 };
 
-fn catalog() -> Result<Catalog, Box<dyn std::error::Error>> {
+fn definition() -> Result<layout::ApplicationDefinition, layout::Error> {
     let panes = PaneCatalog::new(vec![LogPane::spec("logs", PaneId("logs"))])?;
-    let settings = SettingsContract::open(Options::default()).with_catalog_settings([
+    let settings = SettingsContract::new(Options::default(), |values| {
+        Ok(values.get("banner")?.string()?.value)
+    }).with_catalog_settings([
         Setting::new("banner", Kind::String, "Heading above the logs"),
     ]);
     let definition = layout::parse("app.myr", include_str!("../app.myr"))?
         .application(&panes)?
         .with_app_settings(settings);
-    Ok(definition.tooling_catalog("Log viewer")?)
+    Ok(definition)
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1).peekable();
-    if ConfigArgs::export_catalog(&mut args, catalog)? {
+    if ConfigArgs::tools(&mut args, "Log viewer", definition)? {
         return Ok(());
     }
-    Err("Usage: banner-catalog --export-catalog PATH".into())
+    Err("Use --check-config PATH or --export-catalog PATH".into())
 }
 ```
 
@@ -96,7 +103,9 @@ Use the same `with_catalog_settings` method on a pane's `WidgetSettings`.
 already describe `filtering`, `sorting` and `wrap`. Remove any manual export
 steps that append these same keys. Each path can appear only once per scope.
 For a custom table decoder, add `TableOptions::filter_sort_descriptors()`
-alongside your own descriptors.
+alongside your own descriptors. For an integer, use
+`.with_integer("rows", 20, 1..=100, "Rows per page")?` on the contract.
+It sets the default and enforces the same bounds in the app and both tools.
 
 Run the exporter in the project directory.
 
@@ -153,8 +162,8 @@ myr-config explain ui.myr --catalog my-app.catalog.json \
 ```
 
 Rust paths are vectors of literal keys. In CLI paths, escape `/` as `~1` and
-`~` as `~0`. Descriptors constrain declared paths by kind and optional string
-choices. They leave undescribed custom keys open. The CLI cannot run your
+`~` as `~0`. Descriptors constrain declared paths by kind, optional string
+choices and integer bounds. They leave undescribed custom keys open. The CLI cannot run your
 [runtime app and widget decoders](../crates/myr/docs/recipes/configuration.md#expose-application-settings).
 
 To try a new default, empty `ui.myr` again and change `Activity` to `Events`
@@ -198,7 +207,6 @@ or rejected. `myr-config check` labels that distinction explicitly.
 
 ## Catalog compatibility
 
-The current format is **version 6**. It stores flat cells and terminal-size
-variants. CLI and LSP readers reject older versions with a request to re-export;
-they never silently drop old sizing or group data. Re-export the catalog with the
-updated application and update the CLI/LSP together.
+The current format is **version 7**. It includes bounded integers. Update
+the CLI and LSP together and re-export with the matching app. Older catalogs
+are rejected with a diagnostic identifying the required version.

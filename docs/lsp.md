@@ -89,6 +89,17 @@ the new file is invalid, the server logs the error and continues without
 catalog features until the file changes again. Re-export the catalog and
 request completion or hover to check the replacement.
 
+To include [shared preferences](../crates/myr/docs/layout.md#shared-preferences),
+pass `--preferences PATH` alongside `--catalog`. The tools do no automatic
+discovery. A missing file contributes no settings. The language server
+checks for changes before each incoming message.
+
+```sh
+myr-config check ui.myr --catalog app.catalog.json --preferences preferences.myr
+myr-config explain ui.myr --catalog app.catalog.json --preferences preferences.myr --app --setting /theme
+myr-lsp --stdio --catalog app.catalog.json --preferences preferences.myr
+```
+
 The server never runs application code. Custom host validators remain
 authoritative, and undescribed JSON5 settings stay open.
 

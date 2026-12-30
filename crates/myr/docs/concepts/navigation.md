@@ -134,9 +134,8 @@ defines where that request goes.
 At startup the host chooses the first route and focused pane. It can use
 `configuration.start_screen()` and choose a fallback for `None`. The layout
 demo tries the configured name, then `Overview`, then the first available screen.
-The [starter](../getting-started.md) opens `home` directly and sends keys to
-its form. To see a profile change affect input, use a
-[configured dispatcher](../recipes/input-routing.md#configure-navigation).
+The [starter](../getting-started.md) uses `App` to start its single `home` screen.
+The [directory](../tutorials/directory.md) shows pane navigation with the same defaults.
 
 For a configured app, move your router into
 [`AppSession::start_with_router`](../recipes/configuration.md#start-with-a-router).

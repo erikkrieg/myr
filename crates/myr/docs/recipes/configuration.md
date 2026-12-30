@@ -5,6 +5,7 @@
 <details>
 <summary>Table of contents</summary>
 
+- [Choose how much to configure](#choose-how-much-to-configure)
 - [Start with the runnable example](#start-with-the-runnable-example)
 - [Register the available panes](#register-the-available-panes)
 - [Bind typed widget settings](#bind-typed-widget-settings)
@@ -22,10 +23,29 @@
 
 </details>
 
-Ship defaults with your app and let users override them in a `.myr` file.
-`ConfiguredApplication` watches the file and keeps the last good layout if an
-edit fails. Start with [one screen](#start-a-configured-screen) or a
-[router](#start-with-a-router) for navigation history.
+## Choose how much to configure
+
+Start with [`App::new` and a form](../getting-started.md). Myr creates
+a `home` screen from the widgets in registration order. With one pane, the
+widget fills the screen. With several, each gets an equal share of one row.
+Myr keeps the last working layout if an edit fails.
+
+| When you need to… | Add |
+| --- | --- |
+| Change a title, style or grid | [`.layout(include_str!("app.myr"))`](first-layout.md) |
+| Route a table selection to another pane | [`.map_widget` and `Action::FocusPane`](../tutorials/directory.md) |
+| Switch a view as the selected record changes | `.pane(spec, selector)` with a borrowed `WidgetRef::view` |
+| Receive your own message enum | `App::with_messages(name, state, handle)` and a mapping for each widget |
+| Add a shortcut or command | `.setup` to define it, `.on_action` to handle it, `.on_command` for arguments |
+| Keep history, run a worker or control the frame | [`ConfiguredApplication`](#coordinate-the-config-lifecycle) with the same widgets |
+
+In an embedded layout, Help and Commands float by default unless placed in a
+grid. The user's file inherits the floating list independently of the grid.
+To dock Help alongside the starter form, set both in `ui.myr`.
+
+```text
+screen home { floating: ['commands'] } [profile help]
+```
 
 ## Start with the runnable example
 
@@ -232,6 +252,11 @@ passing custom keys to the decoder. Use `SettingsContract::typed::<T>(defaults)`
 for a Serde contract or `SettingsContract::open(defaults)` to retain untyped JSON5.
 Without registration, application settings remain open. Existing widget contracts
 use the same machinery through the `WidgetSettings` alias.
+
+To use the same default and inclusive bounds in Rust, editor hovers and
+the config CLI, add `.with_integer("rows", 20, 1..=100, "Rows per page")?`
+to the contract. Leave `rows` out of its defaults object. Myr supplies the
+value before decoding the merged settings.
 
 After resolving, read `configuration.app().custom.get::<Preferences>()` to obtain
 the typed settings. All app and widget decoding succeeds before a candidate is
@@ -562,6 +587,13 @@ with a width and height, or `fill` for the available area.
 
 ## Validate without starting the TUI
 
+The starter accepts `cargo run -- --check-config ui.myr`. It runs the app’s
+settings decoders and verifies the startup screen, focus and key bindings
+using embedded defaults and the specified file. [Catalogs](../../../../docs/catalogs.md)
+let a separate CLI or editor check the constraints the app exports.
+
+For the layout demo above, run its own check command.
+
 ```sh
 nix run "$MYR_FLAKE#demo-layout" -- --check --user-config "$PWD/ui.myr"
 ```
@@ -570,8 +602,5 @@ In Rust, `ApplicationDefinition::validate_file` uses the same catalog, merge
 rules and decoders as reload. It returns the document, warnings and resolved
 configuration without reading domain data or writing files. A missing file
 at an explicit path fails validation. Warnings alone let it pass.
-
-The standalone [config CLI and LSP](../../../../docs/lsp.md) can use an exported
-[application catalog](../../../../docs/catalogs.md) for app-aware tooling.
 
 To edit one pane or screen from inside the app, see [scoped editor buffers](editing-config.md).

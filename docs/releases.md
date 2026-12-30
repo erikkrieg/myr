@@ -43,7 +43,7 @@ choose a retrievable revision explicitly. Avoid global Git URL rewrites.
 - **Tools.** Match `myr-config`, `myr-lsp` and the Neovim runtime to the
   framework revision. The plugin contains no server. Re-export the app's
   [catalog](catalogs.md#catalog-compatibility) after changing defaults or
-  declared settings. Readers expect **format 6**. Without a catalog, syntax checks
+  declared settings. Readers expect **format 7**. Without a catalog, syntax checks
   cannot validate the app's settings.
 - **Drafts.** Optional configuration recovery uses **version 2** metadata.
   Preserve version 1, unknown or mismatched state for

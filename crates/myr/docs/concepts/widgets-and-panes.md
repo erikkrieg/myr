@@ -70,7 +70,7 @@ line to `pane.controls(line)`. The pane reserves that row when it draws.
 The derive forwards this behavior to the marked field. It does not generate a data
 model, persistence, or application routing. Implement `Widget` directly for custom
 behavior, or compose an existing widget as [the starter](../getting-started.md)
-does with `FormSession`.
+does with `ModelForm`.
 
 > [!IMPORTANT]
 > Retain widgets or their state between frames. Recreating a widget on every draw

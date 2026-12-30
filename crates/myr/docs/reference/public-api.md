@@ -23,7 +23,7 @@ input, navigation, background work and performance diagnostics. Enable
 | Feature on `myr` | Public entry points |
 | --- | --- |
 | Default (empty) | `terminal::Program`, `terminal::Application`, `terminal::run`, `Widget`, `pane::PaneHost`, `layout::ScreenSession` and `layout::RoutedSession` |
-| `layout-config` | `terminal::ConfiguredApplication`, `terminal::AppSession`, `layout::PaneControls`, parsing, typed settings, reload, scoped editing and catalog export |
+| `layout-config` | `App`, `widget::PaneWidget`, `terminal::ConfiguredApplication`, `terminal::AppSession`, `layout::PaneControls`, parsing, typed settings, reload, scoped editing and catalog export |
 | `derive` | `#[derive(myr::Widget)]` delegates to one field marked `#[widget]` |
 | `json5` | `json5::highlight` and `json5::semantic` display even incomplete text |
 | `kitty` | The runner presents images on compatible terminals. See [display preferences](../ui-styling.md#optional-kitty-graphics). |
@@ -59,6 +59,11 @@ can still supply a setup closure to `RoutedSession::navigate`.
 
 ## State and validation
 
+- [`App::widget`](../recipes/configuration.md#choose-how-much-to-configure) uses
+  `PaneWidget` to register presentation and input together. `ApplicationDefinition::home`
+  supplies the same default row with Help and Commands for an explicit host.
+- `ModelForm::new` binds `TextField` accessors to a draft. `apply` validates a
+  cloned candidate before updating the saved model and the draft baseline.
 - `FormSession::new` takes the submit button's ID and shortcut. Handle
   `form::SUBMIT` alongside `Action::Save` and `Action::SaveClose`. Validate
   and save the draft, then mark it saved only after success. Use
@@ -83,9 +88,11 @@ can still supply a setup closure to `RoutedSession::navigate`.
 - `ConfigArgs` selects the user layout path. Pass it to
   [`ConfigRuntime::watched`](../recipes/configuration.md#coordinate-the-config-lifecycle)
   to watch for edits and file creation. Passing `None` skips file access.
-- [`ConfigArgs::export_catalog`](../../../../docs/catalogs.md#export-from-your-app)
-  optionally handles `--export-catalog PATH` before startup. Return early on
-  `true` or continue parsing the original arguments on `false`.
+- [`ConfigArgs::tools`](../../../../docs/catalogs.md#export-from-your-app) handles
+  `--check-config PATH` and `--export-catalog PATH` before startup. Use
+  `screen_tools` with the same setup as `AppSession::start` for a standalone screen.
+- [`ConfigFiles`](../layout.md#shared-preferences) pairs an app override path
+  with optional read-only preferences. `ConfigFiles::isolated(path)` disables discovery.
 - [`AppSession::start`](../recipes/configuration.md#start-a-configured-screen)
   returns the UI and screen sessions. Use `start_with_router` for history
   or `start_with_runtime` for a preloaded `ConfigRuntime`. Myr reuses the

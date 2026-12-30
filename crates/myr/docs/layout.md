@@ -8,6 +8,7 @@
 - [Read your first layout](#read-your-first-layout)
 - [Embedded screens and overrides](#embedded-screens-and-overrides)
 - [Application settings](#application-settings)
+  - [Shared preferences](#shared-preferences)
 - [Grids](#grids)
   - [Adapt to terminal size](#adapt-to-terminal-size)
 - [Optional floating panes](#optional-floating-panes)
@@ -111,7 +112,8 @@ The app owns all other keys, including `banner` in this example. Their values
 can be any JSON5 that the app's settings contract accepts. Application settings
 do not become pane or widget defaults.
 
-**Priority:** Rust contract defaults → embedded `app` block → user `app` block.
+**Priority** runs from Rust defaults through the embedded `app` block and shared
+preferences to the app’s own user file.
 Objects merge recursively; arrays and scalars replace. Omission inherits. A missing
 `startScreen` defaults to `null`; an explicit `null` clears an inherited screen
 choice. Names are checked against the complete resolved screen catalog, including
@@ -135,6 +137,25 @@ use the terminal's dim attribute.
 Use [`:editAppConfig`](recipes/editing-config.md) to edit only application settings.
 [`SettingsContract`](recipes/configuration.md#expose-application-settings) connects
 these values to Rust types without giving configuration ownership of app data.
+
+### Shared preferences
+
+To choose a theme and navigation keys for several apps, save this as
+`$XDG_CONFIG_HOME/myr/preferences.myr` or `~/.config/myr/preferences.myr`
+when `XDG_CONFIG_HOME` is unset.
+
+```text
+app { theme: 'paper', navigationKeys: 'shiftHjkl' }
+```
+
+Only built-in themes and `navigationKeys` are accepted here. Apps using
+the standard `<config-root>/<app>/ui.myr` path watch both files. The app's
+file wins for any setting it specifies. Commands such as `:theme` write
+only that app's file. A missing preferences file contributes no settings.
+
+A different path such as `--config ./ui.myr` uses only that file and the
+embedded defaults. `--no-config` skips both files. See [language tools](../../../docs/lsp.md#add-app-knowledge)
+to include the shared file explicitly in a check.
 
 ## Grids
 

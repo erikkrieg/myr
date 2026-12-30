@@ -449,8 +449,8 @@ at runtime.
 ## Configure navigation
 
 The library defaults to `shiftHjkl`. Hosts choose the initial route and focused
-pane. The [starter form](../getting-started.md) uses a single pane and
-`Program`. Add a dispatcher to move focus between multiple panes.
+pane. The [starter form](../getting-started.md) uses `App`, which routes focus
+automatically as you add panes. For a custom host, follow these steps.
 
 1. Give each embedded screen a grid. Use a [settings-only override](../layout.md#embedded-screens-and-overrides)
    to change `backToParent` on an existing screen. Set `navigationKeys` in `app`.

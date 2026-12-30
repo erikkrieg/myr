@@ -55,7 +55,7 @@ on the running application.
 | Check Neovim syntax and terminal colors | `just test-syntax` |
 | Check Markdown links and compile standalone Rust blocks | `just check-docs` |
 | Check default, minimal, optional and external consumers | `just check-features` |
-| Run the starter, showcase and layout example tests | `just test-examples` |
+| Run the starter, directory, showcase and layout example tests | `just test-examples` |
 
 ## Inspect captures separately
 

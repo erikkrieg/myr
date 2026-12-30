@@ -9,9 +9,11 @@ The layout playground uses `ui.myr-draft` beside its user layout file.
 No recovery files are created until an edit command is used.
 
 The same scoped command reopens a draft after restart, including invalid edits.
-A draft for a different scope or destination is retained with an explanation;
-finish it or use `:discardConfig` before changing scope. Discard removes only the
-draft and metadata, not valid changes already synchronized to the user file.
+Myr checks the scope, writable destination and the path and resolved target
+of the shared preferences file. If any differ, the draft stays in place.
+Restore the original paths and scope to finish the edit. After saving a copy,
+`:discardConfig` can remove the draft and metadata. Valid changes already
+synchronized to the user file remain in place.
 `ConfigEditor::recovery_path()` lets the host display a retained-draft notice.
 An OS lock prevents a second Myr session from editing or discarding that draft.
 If the editor fails to start, fix the editor command and retry the same scope.

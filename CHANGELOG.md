@@ -74,6 +74,16 @@ and roll back. The changes below apply to the development line.
 
 ### Configured applications
 
+- [Start with a model and a save handler](crates/myr/docs/getting-started.md).
+  `App` registers `PaneWidget` defaults, generates a home screen and shows
+  contextual hints. The [directory](crates/myr/docs/tutorials/directory.md)
+  adds a second pane and a draft per record.
+- Set [shared preferences](crates/myr/docs/layout.md#shared-preferences)
+  for theme and navigation. App overrides still win. Tools opt in with
+  `--preferences PATH` and a catalog.
+- Use the [live inspector](crates/myr/docs/reference/interaction.md#inspect-a-running-screen)
+  to check layout, focus and shortcut routing with `MYR_INSPECT=1`.
+
 - Myr routes configuration, widget and app editor results to the original
   owner. Replace overrides of `editor_request` and `on_editor_finished`
   with `app_editor_request` and `on_app_editor_finished` for app-owned
@@ -156,9 +166,9 @@ and roll back. The changes below apply to the development line.
 - [`AppSession::start_with_router`](crates/myr/docs/recipes/configuration.md#start-with-a-router)
   starts the UI on the current visit and preserves navigation history.
   Help and Commands return to the initially focused pane.
-- [`ConfigArgs::export_catalog`](docs/catalogs.md#export-from-your-app) lets apps
-  offer `--export-catalog PATH` without starting the TUI. The starter example
-  now requires a new destination and leaves existing files untouched.
+- [`ConfigArgs::tools`](docs/catalogs.md#export-from-your-app) handles
+  `--check-config PATH` and `--export-catalog PATH`. `SettingsContract::with_integer`
+  shares defaults, bounds and descriptions with both language tools.
 - Use [`AppSession::standard_hints`](crates/myr/docs/reference/interaction.md#shortcut-hints)
   for screen navigation, Help, Commands, pickers and prompts. Combine
   `actions::hints::TEXT_SEARCH` with app actions using `ActionCatalog::hint_groups`.
@@ -193,9 +203,17 @@ and roll back. The changes below apply to the development line.
 
 ### Migration notes
 
+- **Settings and tools.** When matching configuration sources or catalog
+  kinds exhaustively, handle `Layer::Preferences` and
+  `catalog::Kind::Integer { min, max }`. Standard `ui.myr` paths now pick up
+  [shared preferences](crates/myr/docs/layout.md#shared-preferences). Use
+  `ConfigRuntime::load_files` with `ConfigFiles::isolated(path)` for an app-only file.
+- **Directory example.** Pass its override with `--config PATH`. The
+  example now uses the same flags as the profile editor.
 - **Catalog exports.** `TableOptions::filter_sort_settings()` now describes
   `filtering` and `sorting`. `TextSettings::layout_settings()` describes
-  `wrap`. Remove manual exports of these keys to avoid duplicate paths.
+  `wrap`. Form and choice settings also include their editor and filter
+  descriptors. Remove manual exports of these keys to avoid duplicate paths.
   Register [custom settings](docs/catalogs.md#describe-application-settings)
   on the corresponding contract with `with_catalog_settings`.
 - **Command metadata.** If you construct `Command`, `CommandName` or `Binding`
@@ -244,7 +262,7 @@ and roll back. The changes below apply to the development line.
 - **Native paths.** Handle `file_browser::Outcome::Directory(PathBuf)`
   separately from typed `Browse(String)` requests. Keep the native path
   intact. See [file selection](crates/myr/docs/reference/interaction.md#selection-and-files).
-- **Tools and recovery.** Re-export [catalogs in format 6](docs/catalogs.md#catalog-compatibility)
+- **Tools and recovery.** Re-export [catalogs in format 7](docs/catalogs.md#catalog-compatibility)
   and update the CLI, server and plugin together. Opt-in [draft recovery](docs/config-recovery.md)
   uses version 2. Preserve older drafts and transfer edits to a new buffer.
 

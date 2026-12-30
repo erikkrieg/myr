@@ -40,6 +40,7 @@ and call `terminal::run`. Myr supplies the `Application` implementation.
 | Add help, commands, logs, or history | [Utility panes](reference/utility-panes.md) · [layout](../examples/layout/main.rs) |
 | Keep a preview up to date | [LatestWorker](concepts/background-work.md#load-only-the-latest-selection) · [WakeHandle](concepts/background-work.md#wake-the-ui-from-your-own-worker) |
 | Load and save without blocking | [Background work](concepts/background-work.md) · [background](../examples/background/main.rs) |
+| Inspect focus, pane sizes and available shortcuts | [Live inspector](reference/interaction.md#inspect-a-running-screen) · `MYR_INSPECT=1` |
 | Measure input latency and slow frames | [Performance diagnostics](recipes/performance.md) · `MYR_PERF` and `perf::Observer` |
 | Share data across panes and screens | [Shared queries](concepts/background-work.md#share-a-query-between-views) · [shared-data](../examples/shared-data/main.rs) |
 | Open an external editor | [Editor hosts](recipes/external-editors.md) · [layout](../examples/layout/main.rs) |

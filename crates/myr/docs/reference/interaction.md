@@ -10,6 +10,7 @@
 - [Know which mode receives the key](#know-which-mode-receives-the-key)
 - [Choose navigation keys](#choose-navigation-keys)
 - [Describe actions once](#describe-actions-once)
+  - [Inspect a running screen](#inspect-a-running-screen)
   - [Shortcut hints](#shortcut-hints)
   - [Override a default in one context](#override-a-default-in-one-context)
 - [Place input where it belongs](#place-input-where-it-belongs)
@@ -242,7 +243,26 @@ controls where help appears. Validate derived bindings with `Keymap::new` and
 commands with `commands()`. Destinations remain in `ScreenCatalog` and `:go`
 completion; they need no individual action definitions.
 
+### Inspect a running screen
+
+Run a configured app with `MYR_INSPECT=1 cargo run`. The inspector shows
+the screen, active pane, dimensions, hidden panes and effective actions.
+Change focus or resize the terminal to see what changed. It uses pane IDs
+and action names and leaves the focused widget in control of the keyboard.
+
+- `:inspect 2` shows the second page. `:inspect 1` returns to the first.
+- `:inspect` toggles the panel. Click × to close it.
+- An app's own command keeps its name. Look for `:myrInspect` or
+  `:myrInspector` in Commands if `:inspect` is already taken.
+
+The panel and its commands are absent unless you enable the environment variable.
+
 ### Shortcut hints
+
+`App` suggests shortcuts from the active widget's actions. For the same
+behavior in a custom footer, pass `&actions.contextual_hints()` to
+`actions.hint_line`. Supply your own ordered list when the next step
+depends on application state.
 
 Use `hint_key(action)` on the effective catalog returned by
 [`current_actions()`](../recipes/input-routing.md#use-the-configured-defaults).
