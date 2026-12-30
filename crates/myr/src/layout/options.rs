@@ -312,6 +312,39 @@ mod tests {
 
     #[cfg(feature = "layout-config")]
     #[test]
+    fn built_in_settings_match_their_catalog_choices() -> Result<(), Error> {
+        use crate::{
+            focus::{Kind, PaneId},
+            form::FormSettings,
+            layout::{self, ApplicationDefinition, PaneSpec},
+            logs::LogPane,
+            render::Size,
+        };
+
+        let panes = [
+            LogPane::spec("logs", PaneId("logs")),
+            PaneSpec::new(PaneId("edit"), Kind::Input, Size::new(20, 8))
+                .with_settings(FormSettings::layout_settings()),
+        ];
+        let app = ApplicationDefinition::home(panes)?;
+        let catalog = app.tooling_catalog("Test")?;
+        for (source, valid) in [
+            ("pane logs { filter: { location: 'screen' } }", true),
+            ("pane logs { filter: { location: 'window' } }", false),
+            ("pane logs { input: 'invalid' }", false),
+            ("pane edit { editor: { mode: 'rex', open: 'form' } }", true),
+            ("pane edit { editor: { mode: 'invalid' } }", false),
+            ("pane edit { editor: { enabled: 1 } }", false),
+        ] {
+            let document = layout::parse("ui.myr", source)?;
+            assert_eq!(app.resolve(&document.overrides).is_ok(), valid, "{source}");
+            assert_eq!(catalog.resolve(&document).is_ok(), valid, "{source}");
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "layout-config")]
+    #[test]
     fn catalog_uses_registered_names_and_descriptors_without_decoding() {
         use crate::{
             focus::{Kind, PaneId},

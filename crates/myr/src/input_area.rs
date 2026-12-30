@@ -408,21 +408,66 @@ impl InputArea {
     }
 }
 
+const INPUT_STYLES: &[(&str, InputPresentation)] = &[
+    ("reserved", InputPresentation::Reserved),
+    ("bottomBorder", InputPresentation::BottomBorder),
+    (
+        "bottomOverlay",
+        InputPresentation::Overlay(OverlayStyle::Bottom),
+    ),
+    (
+        "floating",
+        InputPresentation::Overlay(OverlayStyle::Floating),
+    ),
+];
+
+#[cfg(feature = "layout-config")]
+pub(crate) fn input_descriptor() -> crate::layout::catalog::Setting {
+    crate::layout::catalog::Setting::choice("input", INPUT_STYLES, "How to display the input")
+}
+
 pub(crate) fn input_presentation(
     values: &crate::layout::Options,
 ) -> Result<InputPresentation, crate::layout::Error> {
-    Ok(values
-        .choice(&[
-            ("reserved", InputPresentation::Reserved),
-            ("bottomBorder", InputPresentation::BottomBorder),
+    Ok(values.choice(INPUT_STYLES)?.value)
+}
+
+pub(crate) fn filter_settings<T: Send + Sync + 'static>(
+    make: fn(bool, InputPlacement) -> T,
+) -> crate::layout::WidgetSettings {
+    use crate::layout::{Options, WidgetSettings};
+    const LOCATIONS: &[(&str, InputScope)] =
+        &[("pane", InputScope::Pane), ("screen", InputScope::Screen)];
+    let settings = WidgetSettings::new(
+        Options::object([
             (
-                "bottomOverlay",
-                InputPresentation::Overlay(OverlayStyle::Bottom),
+                "filter",
+                Options::object([("enable", true.into()), ("location", "pane".into())]),
             ),
-            (
-                "floating",
-                InputPresentation::Overlay(OverlayStyle::Floating),
-            ),
-        ])?
-        .value)
+            ("input", "bottomBorder".into()),
+        ]),
+        move |values| {
+            values.only(&["filter", "input"])?;
+            let filter = values.get("filter")?;
+            filter.only(&["enable", "location"])?;
+            Ok(make(
+                filter.get("enable")?.boolean()?.value,
+                InputPlacement {
+                    scope: filter.get("location")?.choice(LOCATIONS)?.value,
+                    presentation: input_presentation(values.get("input")?)?,
+                },
+            ))
+        },
+    );
+    #[cfg(feature = "layout-config")]
+    let settings = {
+        use crate::layout::catalog::{Kind, Setting};
+        settings.with_catalog_settings([
+            Setting::new("filter", Kind::Object, "Filter controls"),
+            Setting::new("enable", Kind::Boolean, "Allow filtering").under("filter"),
+            Setting::choice("location", LOCATIONS, "Where to show the filter").under("filter"),
+            input_descriptor(),
+        ])
+    };
+    settings
 }

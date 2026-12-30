@@ -3,10 +3,10 @@ use crate::{
     Widget,
     focus::{Kind, Mode, PaneId},
     input::TextInput,
-    input_area::{InputArea, InputPlacement, InputScope},
+    input_area::{InputArea, InputPlacement},
     interaction::FilterSession,
     keys::{Action, Binding},
-    layout::{Error, Options, PanePatch, PaneSettings, PaneSpec, WidgetSettings},
+    layout::{Error, PanePatch, PaneSettings, PaneSpec, WidgetSettings},
     pane::Presentation,
     theme::Theme,
     widget::{Draw, Event, Outcome, View},
@@ -37,30 +37,10 @@ impl Default for HelpSettings {
 impl HelpSettings {
     /// Provide defaults and validation for `filter.enable`, `filter.location` and `input`.
     pub fn registration() -> WidgetSettings {
-        WidgetSettings::new(
-            Options::object([
-                (
-                    "filter",
-                    Options::object([("enable", true.into()), ("location", "pane".into())]),
-                ),
-                ("input", "bottomBorder".into()),
-            ]),
-            |values| {
-                values.only(&["filter", "input"])?;
-                let filter = values.get("filter")?;
-                filter.only(&["enable", "location"])?;
-                Ok(Self {
-                    filter_enabled: filter.get("enable")?.boolean()?.value,
-                    input: InputPlacement {
-                        scope: filter
-                            .get("location")?
-                            .choice(&[("pane", InputScope::Pane), ("screen", InputScope::Screen)])?
-                            .value,
-                        presentation: crate::input_area::input_presentation(values.get("input")?)?,
-                    },
-                })
-            },
-        )
+        crate::input_area::filter_settings(|filter_enabled, input| Self {
+            filter_enabled,
+            input,
+        })
     }
 }
 

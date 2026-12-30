@@ -2,9 +2,9 @@ use super::{ChoiceDialog, ChoiceResult};
 use crate::{
     Widget,
     focus::{Context, Kind, Mode, PaneId},
-    input_area::{InputArea, InputPlacement, InputScope},
+    input_area::{InputArea, InputPlacement},
     keys::{Action, Binding, CommandScope, Dispatch, Key, Keymap, KeymapOptions},
-    layout::{Options, WidgetSettings},
+    layout::WidgetSettings,
     widget::{Event, Outcome, View},
 };
 use crossterm::event::{KeyCode, KeyEventKind, MouseButton, MouseEventKind};
@@ -34,30 +34,10 @@ impl Default for ChoiceSettings {
 impl ChoiceSettings {
     /// Returns the defaults and validator for `filter.enable`, `filter.location`, and `input`.
     pub fn registration() -> WidgetSettings {
-        WidgetSettings::new(
-            Options::object([
-                (
-                    "filter",
-                    Options::object([("enable", true.into()), ("location", "pane".into())]),
-                ),
-                ("input", "bottomBorder".into()),
-            ]),
-            |values| {
-                values.only(&["filter", "input"])?;
-                let filter = values.get("filter")?;
-                filter.only(&["enable", "location"])?;
-                Ok(Self {
-                    filter_enabled: filter.get("enable")?.boolean()?.value,
-                    input: InputPlacement {
-                        scope: filter
-                            .get("location")?
-                            .choice(&[("pane", InputScope::Pane), ("screen", InputScope::Screen)])?
-                            .value,
-                        presentation: crate::input_area::input_presentation(values.get("input")?)?,
-                    },
-                })
-            },
-        )
+        crate::input_area::filter_settings(|filter_enabled, input| Self {
+            filter_enabled,
+            input,
+        })
     }
 }
 

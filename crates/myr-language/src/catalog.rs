@@ -70,6 +70,24 @@ impl Setting {
         }
     }
 
+    /// Use the names from the same choice table passed to [`Options::choice`].
+    pub fn choice<T>(
+        key: impl Into<String>,
+        choices: &[(&str, T)],
+        description: impl Into<String>,
+    ) -> Self {
+        let mut setting = Self::new(key, Kind::String, description);
+        setting.choices = choices.iter().map(|(name, _)| (*name).to_owned()).collect();
+        setting
+    }
+
+    /// Nest this setting inside an object with the given literal key.
+    #[must_use]
+    pub fn under(mut self, parent: impl Into<String>) -> Self {
+        self.path.insert(0, parent.into());
+        self
+    }
+
     /// Help for completions, hover and explanations, including the inclusive integer bounds.
     pub fn help(&self) -> String {
         match self.kind {

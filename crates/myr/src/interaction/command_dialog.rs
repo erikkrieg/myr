@@ -316,7 +316,7 @@ impl CommandSettings {
     /// Defines the `input` setting for a pane catalog. It defaults to `reserved`
     /// and also accepts `bottomBorder`, `bottomOverlay`, or `floating`.
     pub fn registration() -> crate::layout::WidgetSettings {
-        crate::layout::WidgetSettings::new(
+        let settings = crate::layout::WidgetSettings::new(
             crate::layout::Options::object([("input", "reserved".into())]),
             |values| {
                 values.only(&["input"])?;
@@ -324,7 +324,10 @@ impl CommandSettings {
                     input: crate::input_area::input_presentation(values.get("input")?)?,
                 })
             },
-        )
+        );
+        #[cfg(feature = "layout-config")]
+        let settings = settings.with_catalog_settings([crate::input_area::input_descriptor()]);
+        settings
     }
 }
 impl<R: Clone + PartialEq> CommandDialog<R> {

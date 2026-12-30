@@ -27,7 +27,15 @@ pub struct FormSettings {
 impl FormSettings {
     /// Register on a form pane; app and user `.myr` layers use the same contract.
     pub fn layout_settings() -> WidgetSettings {
-        WidgetSettings::new(
+        const ENTRY: &[(&str, FormOpen)] =
+            &[("form", FormOpen::Form), ("editor", FormOpen::Editor)];
+        const MODES: &[(&str, OpenMode)] = &[
+            ("auto", OpenMode::Auto),
+            ("suspend", OpenMode::Suspend),
+            ("zellij", OpenMode::Zellij),
+            ("rex", OpenMode::Rex),
+        ];
+        let settings = WidgetSettings::new(
             Options::object([(
                 "editor",
                 Options::object([
@@ -42,22 +50,23 @@ impl FormSettings {
                 editor.only(&["enabled", "open", "mode"])?;
                 Ok(Self {
                     editor_enabled: editor.get("enabled")?.boolean()?.value,
-                    open: editor
-                        .get("open")?
-                        .choice(&[("form", FormOpen::Form), ("editor", FormOpen::Editor)])?
-                        .value,
-                    mode: editor
-                        .get("mode")?
-                        .choice(&[
-                            ("auto", OpenMode::Auto),
-                            ("suspend", OpenMode::Suspend),
-                            ("zellij", OpenMode::Zellij),
-                            ("rex", OpenMode::Rex),
-                        ])?
-                        .value,
+                    open: editor.get("open")?.choice(ENTRY)?.value,
+                    mode: editor.get("mode")?.choice(MODES)?.value,
                 })
             },
-        )
+        );
+        #[cfg(feature = "layout-config")]
+        let settings = {
+            use crate::layout::catalog::{Kind, Setting};
+            settings.with_catalog_settings([
+                Setting::new("editor", Kind::Object, "External editor settings"),
+                Setting::new("enabled", Kind::Boolean, "Allow editing the form as JSON")
+                    .under("editor"),
+                Setting::choice("open", ENTRY, "Where to start editing the form").under("editor"),
+                Setting::choice("mode", MODES, "How to launch the external editor").under("editor"),
+            ])
+        };
+        settings
     }
 }
 impl Form {
