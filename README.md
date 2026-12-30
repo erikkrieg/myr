@@ -27,12 +27,11 @@
 
 </div>
 
-**Myr** is a Rust framework for **modal, highly configurable terminal apps**.
-Built on [Ratatui](https://github.com/ratatui/ratatui), it brings Vim-style interaction
-modes to widgets, panes, and screens. Apps can expose layouts and settings through
-`.myr` files, letting users rearrange screens and customize panes and widgets with
-live reload. Myr gives apps a common set of controls and styles. You can override
-them where your app needs a different convention.
+**Myr** is a Rust framework for **modal, configurable terminal apps** built on
+[Ratatui](https://github.com/ratatui/ratatui). Widgets share Vim-style controls
+for moving, selecting and editing. Users can rearrange panes, switch themes
+and change settings live in a `.myr` file. Your app owns the data and decides
+when to save.
 
 ## Quickstart
 
@@ -198,8 +197,8 @@ Run the editor from `hello-myr`.
 cargo run
 ```
 
-The **profile** pane opens in **NORMAL** mode with **name** focused. Its footer
-shows **Saved: Ada · platform**.
+Use at least 28 columns and 12 rows. The **profile** pane opens in **NORMAL**
+mode with **name** focused. Its footer shows **Saved: Ada · platform**.
 
 | Try | What happens |
 | --- | --- |
@@ -209,9 +208,7 @@ shows **Saved: Ada · platform**.
 | `:w`, then `Enter` | Apply the draft. The footer becomes **Saved: Ada · jupiter** |
 | `q` | Quit from Normal mode |
 
-`terminal::Program` supplies `q` and Ctrl-C. The form reports its mode so you
-can type `q` in a field. In multi-pane apps, [Shift+H/J/K/L](crates/myr/docs/reference/interaction.md#choose-navigation-keys)
-moves focus by default.
+You can type `q` in a field. `Program` checks the form's mode before quitting.
 
 Add `app { theme: 'paper' }` as the first line of `src/app.myr` and run
 `cargo run` again. With color enabled, look for a warm light background and a
@@ -230,25 +227,19 @@ mode changes, how the layout works and where your save logic belongs.
 | [Navigation](crates/myr/docs/concepts/navigation.md) | Open record screens, follow parent links, and revisit history |
 | [Background work](crates/myr/docs/concepts/background-work.md) | Keep the UI responsive while your app loads and saves data |
 
-> [!IMPORTANT]
-> **Your app owns its data.** Myr handles presentation and interaction. Your app
-> supplies models, queries, validation and persistence. Multiple panes can share
-> one model.
-
-Use the [guide index](crates/myr/docs/guide.md) to find an interaction, or
-[generate the API reference](crates/myr/docs/guide.md#api-reference) for your dependency.
-Check [compatibility](docs/releases.md) when updating your dependency.
+Next, [add a table beside the form](crates/myr/docs/tutorials/directory.md)
+or [choose an application interface](crates/myr/docs/guide.md#choose-an-application-interface).
 
 ## Configure with .myr
 
-The quickstart embeds `.myr` as application defaults. JSON5 settings describe
-the pane, and `[profile]` places it in a screen grid. Rust supplies the widget
-and its behavior.
+In the quickstart, `[profile]` puts the pane on the home screen. The JSON5
+block sets its title and border. [Change the frame](crates/myr/docs/recipes/first-layout.md)
+and rebuild to see how embedded defaults work.
 
-Apps can also load user overrides so people can rearrange screens and change
-exposed settings while the app runs. Start with
-[customizing the starter pane](crates/myr/docs/recipes/first-layout.md), then explore
-[the language](crates/myr/docs/layout.md) and [live user configuration](crates/myr/docs/recipes/configuration.md).
+For changes while the app runs, [load a user override](crates/myr/docs/recipes/configuration.md).
+Rust defines the available widgets and settings. The
+[layout language](crates/myr/docs/layout.md) describes where panes fit as
+the terminal changes size.
 
 [Neovim highlighting](docs/neovim.md) and a standalone [language server and formatter](docs/lsp.md)
 are available for editing `.myr` files.
@@ -261,29 +252,16 @@ Try the workbench pictured above with Nix and flakes enabled.
 nix run 'git+https://github.com/erikkrieg/myr.git?ref=main#demo-showcase'
 ```
 
-The first run builds the demo if it is not cached. Demos use synthetic data.
-The [demo guide](crates/myr/docs/playground.md) covers interactions and the
-other available examples.
+The [five packaged demos](crates/myr/docs/playground.md) use synthetic data.
+For larger examples, [watch the Myr apps tour](https://github.com/erikkrieg/myr-apps)
+or [browse all seven apps](https://github.com/erikkrieg/myr-apps#choose-an-app).
 
 ## Contribute
 
-Start with the [contributor guide](CONTRIBUTING.md) and
+See [Contributing](CONTRIBUTING.md) and [development setup](docs/contributing.md)
+to run examples and checks from a checkout. Follow the
 [code of conduct](CODE_OF_CONDUCT.md). For questions, see [Support](SUPPORT.md).
-To report a vulnerability, follow the [security policy](SECURITY.md).
-
-To run the same profile editor from a source checkout, clone Myr and run the
-[starter example](crates/myr/examples/starter).
-
-```sh
-git clone https://github.com/erikkrieg/myr.git
-cd myr
-cargo run --locked -p myr --no-default-features --features layout-config --example starter
-```
-
-[Development setup and tests](docs/contributing.md) ·
-[Workspace map](docs/architecture.md) ·
-[Dependency checks](docs/dependencies.md) ·
-[Distribution maintenance](docs/distributions.md)
+Report vulnerabilities through the [security policy](SECURITY.md).
 
 ## License
 

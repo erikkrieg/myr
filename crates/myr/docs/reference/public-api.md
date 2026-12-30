@@ -2,15 +2,28 @@
 
 [Documentation](../guide.md) / Reference
 
-The Myr 0.1 development line supports panes, input and Rust layouts with **no optional features**.
-Enable `layout-config` to read `.myr` documents through `myr`.
+Myr's default build includes widgets, Rust layouts, keyboard and mouse
+input, navigation, background work and performance diagnostics. Enable
+`layout-config` to load `.myr` files and run a configured application.
+
+<details>
+<summary>Table of contents</summary>
+
+- [Cargo features](#cargo-features)
+- [Navigation and history](#navigation-and-history)
+- [State and validation](#state-and-validation)
+- [Drawing and output](#drawing-and-output)
+- [Input ownership](#input-ownership)
+- [Compatibility](#compatibility)
+
+</details>
 
 ## Cargo features
 
 | Feature on `myr` | Public entry points |
 | --- | --- |
-| Default (empty) | `Widget`, `PaneHost`, `InputDispatcher`, forms, tables, `event`, `terminal::Program`, `terminal::Application`, `terminal::run`, `terminal::cell_size`, `terminal::window_size`, `graphics::Graphic`, `graphics::Image`, `graphics::Rgb`, `graphics::Mode`, `ScreenSession`, `RoutedSession`, `SettingsContract::new` |
-| `layout-config` | `terminal::ConfiguredApplication`, `terminal::AppSession`, `terminal::run`, `layout::PaneControls`, `layout::parse`, Serde decoders, `ConfigSession` (including `graphics` and `set_graphics`), `Application::configuration`, `ConfigRuntime`, scoped editing and catalog export |
+| Default (empty) | `terminal::Program`, `terminal::Application`, `terminal::run`, `Widget`, `pane::PaneHost`, `layout::ScreenSession` and `layout::RoutedSession` |
+| `layout-config` | `terminal::ConfiguredApplication`, `terminal::AppSession`, `layout::PaneControls`, parsing, typed settings, reload, scoped editing and catalog export |
 | `derive` | `#[derive(myr::Widget)]` delegates to one field marked `#[widget]` |
 | `json5` | `json5::highlight` and `json5::semantic` display even incomplete text |
 | `kitty` | The runner presents images on compatible terminals. See [display preferences](../ui-styling.md#optional-kitty-graphics). |
@@ -51,9 +64,15 @@ can still supply a setup closure to `RoutedSession::navigate`.
   and save the draft, then mark it saved only after success. Use
   `form::EDIT`, `form::DISCARD_EDIT`, `form::CLEAR_FIELD` and
   `form::RESET_FIELD` for the other built-in form actions.
-- `TableSession::new` requires matching picker and cell IDs. Initial focus
-  goes to the first row after sorting. Use `replace_items` or `replace` to
-  refresh the data and retain state.
+- [`TableModel::new`](tables.md#share-a-model-between-views) pairs each
+  record with a searchable item. Call `widget()` for each view and
+  `replace_model` on each widget to publish an update. For a custom
+  projection, `TableSession::new` needs matching picker and cell IDs.
+  Initial focus goes to the first row after sorting.
+- [`request::LatestWorker`](../concepts/background-work.md#load-only-the-latest-selection)
+  keeps only the newest pending request. Reserve it for replaceable reads.
+  Track [writes](../concepts/background-work.md#save-without-losing-the-originating-draft)
+  until completion, even after the user leaves a screen.
 - [`PaneSpec::new(id, kind, minimum)`](../recipes/configuration.md#register-the-available-panes)
   uses the ID as the layout name. Call `with_settings` to expose widget options
   such as `TextSettings::default().layout_settings()` for text wrapping.
@@ -68,25 +87,14 @@ can still supply a setup closure to `RoutedSession::navigate`.
   optionally handles `--export-catalog PATH` before startup. Return early on
   `true` or continue parsing the original arguments on `false`.
 - [`AppSession::start`](../recipes/configuration.md#start-a-configured-screen)
-  returns an `AppSession` and `ScreenSession` for the selected screen.
-  `start_with_runtime` accepts a preloaded `ConfigRuntime`. Both retain the
-  setup function for live updates. `terminal::run` binds widgets before
-  terminal setup and polls before each app tick. Custom loops use
-  `Application::initialize` once, then `Application::tick` per tick.
-- [`AppSession::start_with_router`](../recipes/configuration.md#start-with-a-router)
-  takes the router by value and returns an `AppSession` and a `RoutedSession`.
-  Its setup function receives the route, resolved screen and whether a
-  configuration path is set. Reuse it with `AppSession::navigate` and
-  call `VisitWidgets::configure` with the destination selector
-  before changing history.
-- `ConfigRuntime::load` fails at startup if the embedded defaults are invalid.
-  A bad override at startup reports an error and falls back to the defaults.
-  Failed reloads leave the active configuration in place.
-
-Keep models and pending work in the host. Borrow retained widgets for drawing
-and dispatch. Validate widgets and stage focus and bindings before publishing
-[configuration](../recipes/configuration.md). Disabling [table](tables.md)
-filtering clears the query. Disabling multi-selection clears marks.
+  returns the UI and screen sessions. Use `start_with_router` for history
+  or `start_with_runtime` for a preloaded `ConfigRuntime`. Myr reuses the
+  setup function on reload.
+- Invalid embedded defaults stop startup. A bad user file reports an error
+  and falls back to the defaults. Failed reloads preserve the last good
+  configuration. `terminal::run` binds widgets before entering the terminal
+  and polls for changes before each app tick. Custom loops call
+  `Application::initialize` once and `Application::tick` per tick.
 
 ## Drawing and output
 
@@ -134,44 +142,23 @@ filtering clears the query. Disabling multi-selection clears marks.
 
 ## Input ownership
 
-For a small keyboard app, implement `terminal::Program` and call `run()`.
-Only `draw` is required. Report the current `mode` when accepting text.
-See [application controls](interaction.md#application-controls) for overrides.
+Choose [one entry point](../guide.md) for the event loop.
 
-For [configured screens](../recipes/input-routing.md#use-the-configured-defaults),
-implement `terminal::ConfiguredApplication`. Myr supplies `terminal::Application`
-for that type. Return the UI and screen sessions from `state`.
-Use `AppSession::screen_controls` with shared widgets or `visit_controls`
-to borrow from a visit. The [runner](../recipes/configuration.md#reload-a-configured-application)
-handles validation, input deferral and publication.
+| Host | Who handles input |
+| --- | --- |
+| [`Program`](interaction.md#application-controls) | Myr handles quit. Report the current mode while accepting text. Only `draw` is required. |
+| [`ConfiguredApplication`](../recipes/input-routing.md#use-the-configured-defaults) | Myr dispatches through the active pane, then calls your message or action handler. Use `screen_controls` for shared widgets or `visit_controls` for state owned by a visit. |
+| [`Application`](../recipes/input-routing.md#dispatch-to-the-retained-widget) | Your host controls raw events. `InputDispatcher::default()` provides Shift+H/J/K/L and returns `Action::QUIT` for quit keys. |
 
-Implement `terminal::Application` directly for a host that needs raw events or
-its own input protocol. `InputDispatcher::default()`
-supplies Shift+H/J/K/L and returns `Action::QUIT` to that host. An app that
-already handles `Action::Custom("quit")` can keep that handler.
+On a focused table in Normal mode, the widget binding for **j** takes
+precedence over a host shortcut. The table handles `Action::Down` and
+moves the cursor. Dispatch the key once. For an unhandled action, pass
+the action and count to the app. In Pane mode, navigation bypasses the
+widget unless an overlay is active.
 
-Consider **j** in Normal mode on a focused `TableWidget` with default controls.
-
-1. `terminal::dispatch` checks the optional `ConfigView`. Framework panes
-   handle their input and forward unconsumed actions to `Application::action`.
-   The [default event handler](interaction.md#terminal-input) delivers the
-   table key to `Application::input` as a `WidgetEvent::Key`.
-2. The host passes the key once to
-   [`PaneControls::event`](../recipes/input-routing.md#route-a-configured-screen),
-   `ConfigSession::input(...).event(...)` or `InputDispatcher::event`.
-   `PaneHost::focus` gives an active float priority over the screen.
-3. Widget bindings shadow overlapping host sequences. **j** resolves to
-   `Action::Down`. `PaneHost::route_event` offers it to the table first.
-   The table moves its cursor and returns `Outcome::Handled`.
-   The host requests a redraw and stops routing.
-
-Pane mode bypasses the widget unless an overlay is active. A declined action
-can fall back to pane navigation. `PaneControls` returns `PaneResult` after
-handling mouse focus and utility completion. With the lower-level dispatcher,
-handle a returned `InputResult::Action`
-with its count or a `Message` as typed intent. Never replay the key. For
-`Focus`, forward the mouse press once if the host switches panes.
-See [input routing](../recipes/input-routing.md).
+`PaneControls` handles mouse focus and utility completion. With the lower-level
+dispatcher, forward a press once after a successful `InputResult::Focus`
+transition. See [input routing](../recipes/input-routing.md).
 
 Normal and Visual modes reserve **y** for copy. `Widget::copy_text` can supply
 text, return `None` for the captured interior or return an empty string to skip

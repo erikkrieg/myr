@@ -22,8 +22,10 @@
 
 </details>
 
-**Ship app defaults in the binary; read user overrides from disk.** Both resolve
-to the same layout model, whether their declarations started in Rust or `.myr`.
+Ship defaults with your app and let users override them in a `.myr` file.
+`ConfiguredApplication` watches the file and keeps the last good layout if an
+edit fails. Start with [one screen](#start-a-configured-screen) or a
+[router](#start-with-a-router) for navigation history.
 
 ## Start with the runnable example
 
@@ -46,11 +48,6 @@ Save to change the table title to **my records**. Add `screen Overview [unknown]
 and save again. The demo displays a configuration error and keeps the last good
 view. Remove the invalid line and save to recover. Press `q` in Normal mode to quit.
 
-| Configuration | Lifetime | To see an edit |
-| --- | --- | --- |
-| App's embedded defaults | Part of its binary | Rebuild the app |
-| `ui.myr` | User file read from disk | Save while the app runs |
-
 <details>
 <summary><strong>Other layout-demo launch options</strong></summary>
 
@@ -63,8 +60,9 @@ Choose options after `--` in the launch command.
 | `--rust-defaults` | Use the Rust composition instead of embedded declarations |
 | `--help` | Show all options and default paths |
 
-An explicit user file can also override `--rust-defaults`. Without a path, the demo
-uses `myr-demo.myr` in the current working directory. `--config` aliases `--user-config`.
+By default the demo looks for `myr-demo.myr` in the current directory.
+With `--rust-defaults`, pass `--user-config PATH` explicitly to layer user
+settings over the Rust layout. `--config` is an alias for `--user-config`.
 
 </details>
 
@@ -100,25 +98,15 @@ fn main() -> Result<(), myr::layout::Error> {
 }
 ```
 
-Use `PaneCatalog::new(vec![...])` when you only need your own panes.
-To give a pane a different layout name, set `spec.name` before registering
-it. The catalog checks names and IDs for duplicates across all the panes.
+Use `PaneCatalog::new` if you supply all your own panes. Each `PaneSpec`
+sets the focus ID, interaction kind and minimum outer size in cells.
+The case-sensitive layout name defaults to the ID. Set `spec.name` to
+change it. Keep names and IDs unique. Empty names and the keywords `app`,
+`pane`, `screen` and `empty` (in any case) are invalid.
 
-| Field | Purpose |
-| --- | --- |
-| Name | Case-sensitive identifier used by grids/settings |
-| `PaneId` | Stable identity used by focus and input |
-| `Kind` | Interaction capabilities, not the widget implementation |
-| Minimum size | Required outer size, in terminal cells |
-| Widget settings | Defaults and a decoder for the final merged JSON5 |
-| Pane defaults | Appearance such as title and border |
-
-Names must be nonempty; `app`, `pane`, `screen`, and `empty` are reserved case-insensitively.
-Myr owns both the names and the `PaneId` values `themes` and `panes`.
-Both application constructors add these panes automatically. To supply presentation
-defaults in Rust, reuse `ThemePicker::spec()` or `PaneChooser::spec()` and change
-its `defaults`. `PaneCatalog::new` rejects a conflicting name, ID, kind, minimum
-size or widget contract and identifies both registrations.
+Myr registers `themes` and `panes` when you build an application. To change
+their appearance, set `defaults` on `ThemePicker::spec()` or
+`PaneChooser::spec()`. Conflicting registrations fail catalog validation.
 
 Register hidden and floating panes too. Widget validators are pure/thread-safe and
 run for resolved settings even when a pane is absent from the current grid.
@@ -267,29 +255,17 @@ the next launch. Filters, selection, and retained visits survive a valid reload.
 
 ## Resolve before rendering
 
-```text
-Rust pane catalog + embedded app.myr
-                ↓
-       ApplicationDefinition
-                + user overrides
-                ↓
-      complete validated configuration
-                ↓
-    host stages widget updates → publish
-```
+`layout::parse(...).application(&catalog)` combines Rust widget defaults with
+the embedded pane settings and screens. Give each embedded screen a grid.
+`ApplicationDefinition::resolve` then applies user overrides. The
+[configured runner](#reload-a-configured-application) checks the result
+before the first draw and on reload.
 
-`layout::parse(...).application(&catalog)` combines Rust widget defaults with the
-embedded pane defaults and complete app screens. Each app screen needs a grid;
-the embedded application does not implicitly inherit the Rust screen catalog.
-Then `ApplicationDefinition::resolve` applies user overrides.
-
-For Rust-only construction, use `ScreenSpec` and validated grids without enabling
-`layout-config`. `Layout::arrange` supplies targets and focus recovery. Select a
-variant using terminal size, then arrange it into the available content rectangle.
-
-> [!IMPORTANT]
-> Clear stale focus and row hit areas before arranging. On `TooSmall`, show a useful
-> resize message; don't leave invisible panes clickable.
+For Rust-only layouts, build `ScreenSpec` values and validated grids without
+`layout-config`. If you arrange panes yourself, choose a variant using the
+terminal size and call `Layout::arrange` with the available content area.
+Clear old focus targets and row hit areas first so a `TooSmall` message
+never hides a clickable pane.
 
 ## Route user-defined screens
 
@@ -567,26 +543,22 @@ may choose different removed-screen policies, while protecting drafts and writes
 
 ## Place utility panes
 
+Using the [catalog above](#register-the-available-panes), dock Help beside
+the document list and let readers open Preview on demand.
+
 ```text
-pane help { floating: {position: 'center', width: 90, height: 26} }
-pane logs { floating: {position: 'bottom', height: 12} }
-screen overview [table help]
+pane preview { floating: {position: 'bottom', height: 12} }
+screen overview { floating: ['preview', 'commands'] } [documents help]
 ```
 
-Grid placement takes priority. Opening Help focuses its fixed instance here;
-opening Logs uses floating defaults. A pane without its required record context
-shows an empty state.
+Press `?` to focus Help in the grid. Commands and Preview start closed.
+Run [`:panes`](omitted-panes.md) and choose Preview. It opens across the
+bottom of the screen.
 
-| Floating position | Sizing |
-| --- | --- |
-| `center` | Positive width/height, clamped to available space |
-| `bottom` | Full width, configured height |
-| `fill` | Full available area |
-
-Use [`PaneCatalog::with_utilities`](#register-the-available-panes) to register
-both utilities using their pane IDs as layout names.
-Use individual `spec` helpers for other names or just one utility.
-`render_content` avoids a second border when the host draws the frame.
+The screen's [`floating` list](../layout.md#optional-floating-panes)
+makes Preview and Commands available. Set the size and position in
+`pane preview`. Choose `bottom` for a full-width strip, `center` for a box
+with a width and height, or `fill` for the available area.
 
 ## Validate without starting the TUI
 
@@ -594,12 +566,12 @@ Use individual `spec` helpers for other names or just one utility.
 nix run "$MYR_FLAKE#demo-layout" -- --check --user-config "$PWD/ui.myr"
 ```
 
-`ApplicationDefinition::validate_file` uses the same catalog, merge rules, and app/widget
-decoders as reload. It returns the document, warnings, and resolved configuration.
-It reads no domain models and writes no files. An explicitly requested missing
-file fails; warnings alone do not fail validation.
+In Rust, `ApplicationDefinition::validate_file` uses the same catalog, merge
+rules and decoders as reload. It returns the document, warnings and resolved
+configuration without reading domain data or writing files. A missing file
+at an explicit path fails validation. Warnings alone let it pass.
 
 The standalone [config CLI and LSP](../../../../docs/lsp.md) can use an exported
 [application catalog](../../../../docs/catalogs.md) for app-aware tooling.
 
-**Next:** [Scoped editor buffers](editing-config.md).
+To edit one pane or screen from inside the app, see [scoped editor buffers](editing-config.md).

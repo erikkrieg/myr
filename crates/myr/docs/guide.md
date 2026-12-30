@@ -1,25 +1,19 @@
 # Myr documentation
 
-**Build your own terminal application.** Start with a complete Rust app, then
-choose the concepts and interactions you need.
-
-| I want to… | Start with |
-| --- | --- |
-| Build an app using Myr | [Your first Myr app](getting-started.md) — add the dependency, write the app, and run it |
-| Connect a table to a details pane | [Build a directory](tutorials/directory.md) with filtering, drafts and live configuration |
-| Understand the design before coding | [Understand Myr](architecture.md) — widgets, panes, screens, and data ownership |
-| Try the available interactions | [Explore the playground](playground.md) — selection, navigation, forms, and loading |
+[Build a profile editor](getting-started.md) in a new Rust app. Then
+[add a table beside the form](tutorials/directory.md) and try live settings.
+To explore first, [run a packaged demo](playground.md) without a checkout.
 
 ## Choose an application interface
 
-| For this app | Implement | Start with |
+| What your app needs | Implement | Example |
 | --- | --- | --- |
-| Small keyboard app or display | [`Program`](getting-started.md) | `draw`, then `mode` and `update` as needed |
-| Panes, focus, commands and Help | [`ConfiguredApplication`](tutorials/directory.md) with `layout-config` | Choose `Message` and implement `session`, `state`, `controls`, `render` and `message` |
-| Raw events or a custom input protocol | [`Application`](reference/public-api.md#input-ownership) | Input ownership and redraw rules |
+| One view with keyboard input | [`Program`](getting-started.md) | [Profile editor](../examples/starter/main.rs) |
+| Panes, focus, Help, commands and live settings | [`ConfiguredApplication`](recipes/input-routing.md#route-a-configured-screen) with `layout-config` | [Team directory](../examples/directory/directory.rs) |
+| Raw terminal events or a custom input protocol | [`Application`](reference/public-api.md#input-ownership) | [Input dispatcher](recipes/input-routing.md#dispatch-to-the-retained-widget) |
 
-Myr implements `Application` for configured apps. Call `terminal::run` for
-[widget setup and live configuration](recipes/configuration.md#reload-a-configured-application).
+For configured apps, [register the screen setup](recipes/configuration.md#coordinate-the-config-lifecycle)
+and call `terminal::run`. Myr supplies the `Application` implementation.
 
 ## Learn the concepts
 
@@ -35,19 +29,19 @@ Myr implements `Application` for configured apps. Call `terminal::run` for
 
 | Task | Guide · Example source |
 | --- | --- |
-| Build a modal form with a `.myr` layout | [First app](getting-started.md) · [starter](../examples/starter/main.rs) |
 | Display and sort records | [Tables](reference/tables.md) · [playground](../examples/playground/main.rs) |
+| Filter the same data in two panes | [Shared table models](reference/tables.md#share-a-model-between-views) · [Pointer input and copying](recipes/pointer-tables.md) |
 | Explore incoming and outgoing hierarchies | [Flow diagrams](reference/flow.md) · [flow](../examples/flow.rs) |
 | Show images with a text fallback | [Optional Kitty graphics](ui-styling.md#optional-kitty-graphics) · [color swatches](../examples/kitty.rs) |
 | Edit several selected records | [Batch editing](recipes/batch-editing.md) · `Form::changes` + `FormSession` |
+| Map keys to actions and Help | [Input routing](recipes/input-routing.md) · [Action catalog](reference/interaction.md#describe-actions-once) |
 | Add keyboard, mouse, or form input | [Interaction](reference/interaction.md) · [playground](../examples/playground/main.rs) |
 | Add help, commands, logs, or history | [Utility panes](reference/utility-panes.md) · [layout](../examples/layout/main.rs) |
+| Keep a preview up to date | [LatestWorker](concepts/background-work.md#load-only-the-latest-selection) · [WakeHandle](concepts/background-work.md#wake-the-ui-from-your-own-worker) |
 | Load and save without blocking | [Background work](concepts/background-work.md) · [background](../examples/background/main.rs) |
 | Measure input latency and slow frames | [Performance diagnostics](recipes/performance.md) · `MYR_PERF` and `perf::Observer` |
 | Share data across panes and screens | [Shared queries](concepts/background-work.md#share-a-query-between-views) · [shared-data](../examples/shared-data/main.rs) |
 | Open an external editor | [Editor hosts](recipes/external-editors.md) · [layout](../examples/layout/main.rs) |
-
-[Route pointer input and copy selections](recipes/pointer-tables.md) shows how two tables share a screen while keeping independent focus, marks and filters.
 
 ## Configure an app
 
@@ -60,28 +54,22 @@ Myr implements `Application` for configured apps. Call `terminal::run` for
 | Register panes and apply user edits live | [Configuration integration](recipes/configuration.md) |
 | Reach panes hidden by a narrow layout | [Temporary pane access](recipes/omitted-panes.md) |
 | Edit one pane, one screen, or the whole config | [Scoped editing](recipes/editing-config.md) |
-| Validate or format a file; connect Neovim | [Editor tools](../../../docs/neovim.md) · [LSP capabilities](../../../docs/lsp.md) |
+| Validate or format a file in Neovim | [Editor tools](../../../docs/neovim.md) · [LSP capabilities](../../../docs/lsp.md) |
 | Provide app-aware completion and validation | [Application catalogs](../../../docs/catalogs.md) |
 | Recover a config draft after a crash | [Durable drafts](../../../docs/config-recovery.md) |
 
 ## API reference
 
-See [Public API contracts](reference/public-api.md) for features, input ownership and compatibility.
-
-From your application's directory, generate the API reference for its Myr dependency:
+See [public API contracts](reference/public-api.md) for features, input ownership
+and [compatibility](../../../docs/releases.md). For drawing and colors,
+see [visual style](ui-styling.md). Generate Rustdoc for the version your app
+uses from its directory.
 
 ```sh
 cargo doc -p myr --open
 ```
 
-[Visual style](ui-styling.md) · [Compatibility](../../../docs/releases.md)
-
 ## Contribute to Myr
 
-Use the [contributor guide](../../../docs/contributing.md) for source setup,
-workspace commands, example development, and tests. The source links above are
-implementation references; [packaged demos](playground.md) can be run without a checkout.
-
-> [!NOTE]
-> Guides explain how the pieces work together. Rustdoc documents individual types
-> and methods; the runnable examples show complete event loops.
+[Set up a checkout](../../../docs/contributing.md) to change Myr or its examples
+and run the project checks.

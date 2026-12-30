@@ -60,10 +60,11 @@ scratch=$(mktemp -d) && just ui-layout --user-config "$scratch/ui.myr"
 User-file saves reload live. Embedded `app.myr` changes need a rebuild.
 See the [demo tour](../crates/myr/docs/playground.md).
 
-For the smallest configured example, run the starter.
+For the profile editor in the [quickstart](../README.md#quickstart), run
+the [starter](../crates/myr/examples/starter) with just `layout-config`.
 
 ```sh
-cargo run --locked -p myr --features layout-config --example starter
+cargo run --locked -p myr --no-default-features --features layout-config --example starter
 ```
 
 Change the title in [app.myr](../crates/myr/examples/starter/app.myr)
@@ -116,8 +117,9 @@ opt-out, settings preservation and synchronization. Test the
 Follow [documentation style](documentation-style.md). Check local links
 and inspect the rendered page at reading width. Use
 [synthetic terminal captures](assets/README.md) for illustrations.
-Run `just docs-palettes` to regenerate swatches and `just check-palettes`
-to detect drift.
+For visual changes, check alignment and contrast in color and monochrome.
+Keep focus and selection visible without color. Regenerate palette swatches
+with `just docs-palettes` and check for drift with `just check-palettes`.
 
 For a changed quickstart, compare the starter and guides with
 `just build` followed by `"${CARGO_TARGET_DIR:-target}/debug/myr-checks" guides`. The [API review](api-review.md)

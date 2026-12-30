@@ -2,9 +2,10 @@
 
 [Documentation](../guide.md) / [Widgets and panes](../concepts/widgets-and-panes.md) / Input routing
 
-Use `InputDispatcher` when widgets and application shortcuts share one event loop.
-For a small keyboard app, [`terminal::Program`](../reference/interaction.md#application-controls)
-can handle quitting for you.
+For a [configured screen](#route-a-configured-screen), register each widget
+once. Myr uses its bindings for input, Help and Commands. A small keyboard
+app can use [`terminal::Program`](../reference/interaction.md#application-controls).
+If you handle events yourself, [set up a dispatcher](#set-up-once).
 
 <details>
 <summary>Contents</summary>
@@ -25,6 +26,9 @@ can handle quitting for you.
 </details>
 
 ## Set up once
+
+Use this setup for a custom event loop. The [configured defaults](#use-the-configured-defaults)
+already include the common and pane navigation bindings.
 
 ```rust
 use myr::{interaction::InputDispatcher, keys::{DefaultBindings, Keymap}};
@@ -52,11 +56,9 @@ all application shortcuts yourself. `set_keymap` cancels pending sequences.
 | `ScreenNavigation` | In the `hl` profile, `h` opens the parent screen or closes a floating pane |
 | `Rows`, `List`, `Input`, `Preview`, `Button` | Existing defaults scoped to that widget kind |
 
-Retained widgets supply their own bindings to the dispatcher. Leave widget-kind
-sets out of the host keymap when using these widgets, so disabled table controls
-and unsupported actions stay out of help and commands. The widget-kind sets are
-available for hosts composing lower-level controls. `Keymap::standard()` continues
-to return every set. Repeating or reordering sets does not duplicate bindings.
+Leave widget-kind sets out of the host keymap for retained widgets. They
+supply their own bindings so disabled controls stay out of Help and Commands.
+`Keymap::standard()` includes every set.
 
 ## Route a configured screen
 
@@ -167,30 +169,15 @@ The app supplies its widgets, draft state and confirmation dialog.
 [Start a configured screen](configuration.md#start-a-configured-screen)
 to get `ui` and `screens`. On confirmation, call `self.ui.finish()`.*
 
-Open Help, then start filtering it. `standard_hints` switches from
-`/ filter · Esc close` to `Enter apply filter · Esc cancel` with the default
-bindings. Close Help to return to your local actions. Put the most useful
-ones first so they fit on a narrow screen. See [shortcut hints](../reference/interaction.md#shortcut-hints)
-to combine text search with your own actions.
+Filter Help to see `standard_hints` switch from `/ filter · Esc close`
+to `Enter apply filter · Esc cancel`. Close Help to restore the app's hints.
+Put the [most useful actions](../reference/interaction.md#shortcut-hints)
+first so they fit on a narrow screen.
 
-`draw_screen` takes one row per header line and reserves the last row for
-the footer. Pass `&[]` for no header. Resize the terminal until a pane no
-longer fits. Myr puts guidance in the body and keeps the active float above it.
-If a layout change moves focus, the footer gets the new pane's actions on
-that same draw. See [custom screen layouts](../concepts/widgets-and-panes.md#share-the-rendering-loop)
-to position a dialog or draw your own header.
-
-If you override `focus_pane`, prepare the destination and then call
-`self.try_focus_pane(id)`. It returns `Ok(false)` if the target cannot open.
-Myr releases the widget borrow before calling your message handler. The
-handler can navigate to another screen. The next event sees the new visit.
-
-Use the same selector for [setup and reload](configuration.md#reload-a-configured-application),
-input and drawing. Myr calls `draw_widgets` to draw the selected widget in each
-visible pane, then the active float. It applies the configured title, border and focus.
-With `WidgetRef::view`, shortcut discovery, input and drawing see the same
-settings. Store selection, scroll position and other persistent state in the
-app or visit so each view can borrow them.
+`draw_screen` reserves one row per header line and one for the footer.
+Pass `&[]` for no header. If a pane no longer fits, Myr shows resize guidance
+and keeps the active float visible. See [custom screen layouts](../concepts/widgets-and-panes.md#share-the-rendering-loop)
+for other arrangements.
 
 To add a status or footer, implement `decorate` on your `PaneWidgets` type.
 For example, this method adds a hint only to the editor.
@@ -208,16 +195,16 @@ fn decorate<'a>(&mut self, render: PaneRender, pane: Pane<'a>) -> Pane<'a> {
 *Method fragment. Import `Footer`, `Pane` and `PaneRender` from `myr::pane`.
 Use a hint that matches your editor's bindings.*
 
-Call `terminal::run(&mut app)` for [automatic setup and reload](configuration.md#reload-a-configured-application).
-Myr supplies
-`Application`, including the active theme, terminal size, widget input and
-editor completion.
-`draw_screen` calls `current_actions()` to refresh Help and Commands and supply
-the same actions for your hints. Binding errors reach `set_error` and leave the screen drawable.
-Omit `on_quit` for automatic exit on an unclaimed quit action. Use `on_action` for
-your shortcuts and repeat counts. Return `false` to let Myr handle a standard
-action. Commands with arguments reach `on_command` after the palette restores
-its origin. A screen change in `focus_pane` consumes the original click.
+Call `terminal::run(&mut app)` for [setup and reload](configuration.md#reload-a-configured-application).
+Myr releases the widget borrow before calling `message`, so you can
+navigate in the handler.
+
+| Hook | When to use it |
+| --- | --- |
+| `on_action` | Handle shortcuts and counts. Return `false` for Myr to handle a standard action. |
+| `on_command` | Read command arguments after the palette restores focus. |
+| `on_quit` | Check for unsaved work. The default exits on an unclaimed quit action. |
+| `focus_pane` | Prepare a target before `self.try_focus_pane(id)`. Changing screens consumes the original click. |
 
 For [visit history](../concepts/navigation.md#coordinate-configured-screens), return
 `self.ui.visit_controls(&mut self.screens, "Directory", |_, state| state)`
@@ -417,9 +404,17 @@ let active = session
 let actions = session.actions(active.actions(&app_actions));
 ```
 
-All three methods use the actual host focus and preserve Pane mode. Widget selection,
-messages and domain effects stay in your app. The lower-level `InputDispatcher`
-and `ConfigSession::event` / `active_input` APIs remain available for custom hosts.
+With `UtilityPanes`, restore focus before dispatching a command.
+
+```rust,ignore
+let intent = session.input(&mut input, &mut panes, &mut focus)
+    .complete_utility(&mut utilities, message, screen.layout(), terminal_size)?;
+```
+
+This also clears pending keys and handles framework commands such as
+`:theme`. Cancellation or a missing origin returns `None`. Dispatch
+`UtilityIntent::Action` through the restored widget. Handle
+`UtilityIntent::Invocation` with its original arguments in the app.
 
 ### Keep risky commands searchable
 

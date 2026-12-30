@@ -3,7 +3,17 @@
 [Documentation](../guide.md) / How-to
 
 Use a `FormSession` for both single-record and batch drafts. Myr tracks field
-changes; your app selects records, validates the resulting values, and saves them.
+changes. Your app selects records, validates the resulting values, and saves them.
+
+<details>
+<summary>Table of contents</summary>
+
+- [Capture the selection](#capture-the-selection)
+- [Populate shared and mixed fields](#populate-shared-and-mixed-fields)
+- [Validate and save a patch](#validate-and-save-a-patch)
+- [Edit the same draft as JSON](#edit-the-same-draft-as-json)
+
+</details>
 
 ## Capture the selection
 

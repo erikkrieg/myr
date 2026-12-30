@@ -100,8 +100,12 @@ app {
 | `theme` | Built-in or custom theme name (default `terminal`) |
 | `themes` | [Named palettes](recipes/themes.md) defined inline or by reference to reusable JSON5 files |
 | `floatingOverlay` | Boolean (default `false`) that dims content behind the active floating pane when `true` |
-| `graphics` | Prefer `text` (default) or [Kitty images](ui-styling.md#optional-kitty-graphics) with automatic text fallback |
+| `graphics` | Prefer `text` or `kitty` with [automatic text fallback](ui-styling.md#optional-kitty-graphics) |
 | `navigationKeys` | [Navigation controls](reference/interaction.md#choose-navigation-keys) set to `shiftHjkl` (default), `hl` or `escapeEnter` |
+
+If neither the app nor the user sets `graphics`, Myr renders text and omits
+`:graphics`. Set `graphics: 'text'` to start in text mode and let users
+switch to images on a compatible terminal.
 
 The app owns all other keys, including `banner` in this example. Their values
 can be any JSON5 that the app's settings contract accepts. Application settings
@@ -123,22 +127,10 @@ user-defined screens. Unknown names reject the configuration.
 | Custom app setting | The host decides whether to apply it live or on the next launch |
 | Invalid app or widget setting | Reject the whole candidate; retain the last good configuration |
 
-With `floatingOverlay: true`, the configured runner dims everything outside the
-active floating pane. The pane keeps its normal colors and contrast. This applies
-to app panes and framework panes such as help, commands, and themes; placing the
-same pane in the screen grid does not dim its neighbors. Closing the float
-restores the background. User `app { floatingOverlay: false }` disables the effect.
-Table sort pickers use the same backdrop. They are centered on the screen and
-drawn above other panes, even when the table occupies only part of the screen.
-Reloads follow the app's normal safe boundary; an active theme preview defers
-configuration changes until the picker closes.
-RGB themes blend background content toward the theme's surface color; ANSI and
-monochrome content uses the terminal's dim attribute.
-
-Yank always highlights the visible copied text for 120 ms, then restores it.
-Tables highlight only copied cells, excluding headers, controls, and borders.
-Offscreen copied rows do not highlight unrelated visible rows. The runner draws
-this feedback once and clears it at expiry without continuous animation frames.
+With `floatingOverlay: true`, floating panes and the table sort picker dim
+the content behind them. Docked panes leave their neighbors unchanged.
+RGB themes blend the background toward the theme surface. ANSI and monochrome
+use the terminal's dim attribute.
 
 Use [`:editAppConfig`](recipes/editing-config.md) to edit only application settings.
 [`SettingsContract`](recipes/configuration.md#expose-application-settings) connects
@@ -208,8 +200,9 @@ The first matching conditional variant wins; otherwise use the default grid.
 Conditions inspect terminal `cols` and `rows`, even when content has a smaller area.
 Use comparisons, parentheses, `&&`, and `||`; `&&` binds more tightly than `||`.
 
-A variant can omit panes. Hosts can offer `:panes` to open an omitted pane temporarily
-without losing its state. See [temporary pane access](recipes/omitted-panes.md).
+A variant can omit panes. When Commands is available, use
+[`:panes`](recipes/omitted-panes.md) to open a hidden pane without losing
+its state.
 
 > [!NOTE]
 > Grid brackets are **not JSON arrays**. Use spaces and newlines between pane names,
@@ -236,17 +229,17 @@ appear in that screen's default grid or any responsive variant. The screen still
 requires a nonempty fixed grid. Grid replacement does not clear `floating`; clear
 or replace the list explicitly when moving one of its panes into the grid.
 
-These panes **start closed**. With [pane access](recipes/omitted-panes.md) installed,
-`:panes` or an app action opens the retained widget. `PaneHost` presents one such
-float at a time; opening another switches it without discarding either widget.
-It creates no screen history and performs no loads, saves, or domain actions.
+Optional panes start closed. [`:panes`](recipes/omitted-panes.md) or an
+app action can open one at a time. The screen's list controls which panes
+can open. A pane's own `floating` settings only control its rectangle.
 
-The pane's existing `floating: {position, width, height}` setting controls its
-rectangle. This is separate from the screen's `floating: ['name']` membership.
-An open float survives resize and valid reload until dismissed, even if its pane
-moves into the grid or is removed from screen membership. Setting its `focusable`
-option to `false` closes it and restores screen focus. It is drawn only once.
-Invalid candidates leave the last good layout active.
+Myr adds `themes` and `panes` as floats when they have no grid position.
+Help and Commands need explicit placement. For example, include
+`floating: ['help', 'commands']` to keep `?` and `:` available.
+
+An open float survives a resize or a valid reload, even when the pane
+moves into the grid or leaves the screen. Its grid slot stays empty until
+you close it. Setting `focusable: false` closes it and restores screen focus.
 
 ## Settings
 

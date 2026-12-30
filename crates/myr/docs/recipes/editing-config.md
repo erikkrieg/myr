@@ -13,9 +13,8 @@
 
 </details>
 
-**Edit what the app is using. Save only what you changed as user overrides.**
-The editor opens a scoped, pretty-printed buffer—not the raw user file and not a
-wall of commented-out defaults.
+Open the effective settings in your editor. Saving writes only the settings
+you changed to the user file. Try it in the [layout demo](#try-it-in-the-layout-example).
 
 ## Choose the scope
 
@@ -30,9 +29,8 @@ wall of commented-out defaults.
 Use `:discardConfig` to discard only the unsynchronized draft from a failed
 edit. This command opens no editor.
 
-Apps register these commands using the integration below; the layout demo includes
-them. Application buffers contain the merged `app` block, including custom keys.
-Pane-wide buffers exclude screen-specific layers. Screen-pane buffers include them.
+Application buffers include custom keys. Use `:editPaneConfig` to set a
+default across screens or `:editScreenPaneConfig` to override it on this one.
 
 ## See what a save writes
 
@@ -47,13 +45,13 @@ You change only its title in the buffer:
  }
 ```
 
-The user file receives the changed setting:
+Myr writes one override to the user file.
 
 ```text
 pane documents { title: 'files' }
 ```
 
-**The inherited border is not pinned.** A future app default can still change it.
+The border still follows the app default.
 
 ```mermaid
 flowchart TB
@@ -101,12 +99,23 @@ file itself is invalid, `:editConfig` opens its source for repair in a buffer.
 In an empty directory, start the demo with Neovim on PATH and Nix flakes enabled.
 
 ```sh
-EDITOR='nvim -f' nix run 'git+https://github.com/erikkrieg/myr.git?ref=main#demo-layout' -- --user-config "$PWD/ui.myr"
+MYR_FLAKE='git+https://github.com/erikkrieg/myr.git?ref=main'
+EDITOR='nvim -f' nix run "$MYR_FLAKE#demo-layout" -- --user-config "$PWD/ui.myr"
 ```
 
-Run `:editScreenConfig`, change a title, save, and close the editor. Valid changes
-sync back and reload. With a floating editor, saves sync while it remains open;
-with suspend mode, sync occurs when the editor returns.
+Run `:editScreenConfig`. Change the screen's `"title": "Overview"` to
+`"title": "Current readings"`, then save and close the editor. The header
+becomes **Layout playground / Current readings**. Open `ui.myr` to see
+the only override.
+
+```text
+screen "Overview" {
+  "title": "Current readings",
+}
+```
+
+A floating editor can apply saves while you edit. In suspend mode, Myr
+reads the buffer when the editor exits.
 
 | Editor setting | Effect |
 | --- | --- |
@@ -121,18 +130,20 @@ recovery files. See [external editor hosts](external-editors.md).
 
 ## Integrate it in an app
 
-`ConfigEditor` manages one session and its `EditBuffer`. Use shared metadata rather
-than duplicating command names and scope logic:
+With [`ConfiguredApplication`](input-routing.md#use-the-configured-defaults),
+use `ActionCatalog::configured(runtime.path().is_some())` and include
+Commands on the screen. The catalog offers scoped edits when a user path
+exists. Myr opens the editor, checks saves and requests a reload. Override
+`on_config_editor_finished` for custom feedback. `Ok(true)` means the final
+sync wrote the user file. Earlier saves can already have taken effect.
 
-1. Register `edit_commands` and use `edit_help` for contextual help. Screen/pane
-   commands appear in their corresponding scopes; no hotkeys are invented.
-2. Resolve `EditScope::from_command` using the logical pane name captured **before**
-   a docked command menu takes focus.
-3. Open the session; return its `editor::Request` through `take_editor_request`.
-4. Poll for saves, then finish through `editor_finished`. Request reload and
-   present validation/editor errors through the app.
+For a [custom event loop](configuration.md#manage-updates-yourself), use
+`ConfigRuntime::edit_command` with the screen and pane active before the
+command menu opened. Forward `take_editor_request` and `editor_finished`
+to the same runtime. The [layout demo](../../examples/layout/main.rs)
+shows how to use `edit_commands`, `edit_help` and `ConfigEditor` directly.
 
-Myr checks a live buffer every 250 ms. Two consecutive successful reads
+Myr checks a live buffer at most once every 250 ms. Two consecutive reads
 must agree. A read error restarts that check.
 
 A confirmed editor exit triggers a final sync, even for a nonzero status.
@@ -141,9 +152,8 @@ launcher can return 126 or 127 before starting the editor, so Myr treats
 either status as an unconfirmed launch. Check the editor command and retry
 the same scope. Previous saves remain in effect.
 
-`EditScope` supports File, Application, Pane, Screen, and ScreenPane.
-`prepare_buffer` creates the active draft; `sync` computes/publishes changes. Legacy `prepare_edit` directly targets
-a file and is not the interactive buffer workflow.
+For a custom integration, `prepare_buffer` creates a scoped draft and
+`sync` writes its changes. The older `prepare_edit` targets a file directly.
 
 For crash recovery, opt into `ConfigEditor::with_recovery` at a private app-chosen
 location. See [durable drafts](../../../../docs/config-recovery.md) for locks, conflict

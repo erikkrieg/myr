@@ -20,16 +20,15 @@
   - [Use a Ratatui widget directly](#use-a-ratatui-widget-directly)
 - [JSON5 syntax highlighting](#json5-syntax-highlighting)
 - [Optional Kitty graphics](#optional-kitty-graphics)
+  - [Switch a running app](#switch-a-running-app)
+  - [Draw a widget in either mode](#draw-a-widget-in-either-mode)
+  - [Draw or animate an image](#draw-or-animate-an-image)
 - [Review a visual change](#review-a-visual-change)
 
 </details>
 
-**One terminal surface, semantic colors, consistent focus.** Use `Theme` roles so
-an app's components remain readable together. [Choose or create a theme](recipes/themes.md)
-to change the palette without changing interaction rules.
-
-[Roles](#semantic-roles) · [Focus](#focus-and-selection) · [Hints](#keybind-hints) ·
-[Loading](#loading-states) · [Components](#component-layout)
+Use `Theme` roles for colors that follow the user's palette. See
+[Choose or create a theme](recipes/themes.md) for live previews and custom palettes.
 
 ## See the reference UI
 
@@ -332,9 +331,9 @@ On a compatible terminal, an explicit preference adds `:graphics` to
 the settings file alone. An unrelated reload preserves the current view.
 Changing the configured preference switches all panes on the next successful reload.
 
-[Configured input](recipes/input-routing.md) handles the command through
-`complete_utility`. Myr assigns no key. Apps can bind `Action::Custom("graphics")`
-in the contexts they choose and route it to `ConfigSession::action`.
+[Configured apps](recipes/input-routing.md#route-a-configured-screen) handle
+the command automatically. To add a shortcut, bind `Action::Custom("graphics")`.
+If you route actions yourself, pass it to `ConfigSession::action`.
 
 For an app-specific control, read `session.graphics()` and call
 `session.set_graphics(preference)`. Both work in every `layout-config`
@@ -410,23 +409,26 @@ when placing the resulting images. `Image::pixels()` and `Canvas::pixels()`
 both borrow the colors as a row-major slice of `Rgb`. Use `Canvas::pixels_mut()`
 for in-place effects.
 
-For animation, return the next frame deadline from `Application::next_tick`.
-In `tick`, request a redraw when the deadline arrives and schedule the next
-frame. Return `None` from `next_tick` while the animation is idle or hidden.
-The optional `kitty-zlib` feature includes `kitty` and tries lossless compression
-for RGB uploads of at least 32 KiB. At 512 KiB and above, Myr samples each
-image first. It can skip compression when the sample looks like noise, even
-if some parts of the image would compress. Myr only sends a compressed
-payload when it saves bytes.
+Schedule a redraw when the next frame is due. Return `None` for the
+deadline while idle. To pause in a hidden tab, request
+[terminal focus reports](reference/interaction.md#terminal-input).
 
-If encoding and output delay input, return `true` from
-`Application::background_output`. The runner reads this choice once at
-startup. It can process more input while one frame is in flight. The app
-still owns any expensive scene generation. Keep the state of the submitted
-frame if you use `Application::frame_presented` to measure responsiveness.
-Its `FrameStats` report the flush time and graphics bytes sent to the terminal.
-Use [performance diagnostics](recipes/performance.md) to separate drawing
-from output and measure input latency across frames.
+| Task | `ConfiguredApplication` | `Application` |
+| --- | --- | --- |
+| Set the next deadline | `wake_at` | `next_tick` |
+| Advance and request a redraw | `on_tick` | `tick` |
+| Allow one frame in flight | `use_background_output` | `background_output` |
+| Read `FrameStats` after a flush | `on_frame` | `frame_presented` |
+
+[Measure draw and output time](recipes/performance.md) before optimizing.
+Background output lets the runner handle input during encoding and output.
+The runner reads that choice once at startup. Keep expensive scene generation
+out of the draw loop and retain the submitted state if you need to match a
+flush to its frame.
+
+`kitty-zlib` includes `kitty` and tries lossless compression from 32 KiB.
+From 512 KiB it first samples the image and may skip noisy images.
+Myr sends the compressed payload only if it saves bytes.
 
 ## Review a visual change
 
@@ -434,11 +436,6 @@ from output and measure input latency across frames.
 - [ ] Check hints inside focused/dim titles, controls, help, and buttons.
 - [ ] Check padding, totals, input corners, and scroll gutters.
 - [ ] Inspect real captures at 80 and 120 columns, including monochrome.
-- [ ] Run the focused component/workflow checks and update this reference.
-
-Monochrome still uses bold/dim hierarchy. A passing text assertion does not verify
-contrast or alignment. See [capture tooling](../../../docs/assets/README.md) and
-[focused validation](../../../docs/testing.md).
-
-Implementation: [theme](../src/theme.rs), [panes](../src/pane.rs),
-[tables](../src/table.rs), [loading](../src/loading.rs), [input areas](../src/input_area.rs).
+- [ ] Try the text fallback with `MYR_KITTY=0` and monochrome with `NO_COLOR=1`.
+- [ ] Resize while a floating pane covers an image. Check that the area is
+  restored when the pane closes.

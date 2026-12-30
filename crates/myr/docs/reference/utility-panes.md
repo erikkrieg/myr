@@ -42,8 +42,6 @@ pane-navigation shortcuts belong to the screen.
 
 ![Contextual help captured from the running Myr playground.](../../../../docs/assets/help.png)
 
-*Real PTY output from the synthetic playground; [capture method](../../../../docs/assets/README.md).*
-
 `HelpPane` preserves the filter and viewport when its content updates. `/` searches
 keys, descriptions, task groups, and scopes. Enter retains the filter; Escape
 restores the prior filter/position. A Normal-mode close restores originating focus.

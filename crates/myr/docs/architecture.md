@@ -15,14 +15,13 @@
 
 </details>
 
-A Myr app has **screens** to visit, **panes** to arrange, and **widgets** to use.
-Myr provides shared controls, interaction modes and theme roles so moving
-between apps feels familiar. An app supplies data, overrides conventions
-where needed and decides when an action can proceed.
+A **screen** is a destination. Its **panes** give space and focus to
+**widgets**. The application decides what the widgets show and what to do
+when someone interacts with them.
 
 ![Screen anatomy: a screen contains panes, each pane frames a widget, and application data stays outside the layout.](../../../docs/assets/screen-anatomy.svg)
 
-*Illustration, not a screenshot. Colors identify concepts; they do not prescribe an app theme.*
+*Illustration of screen, pane and widget ownership.*
 
 ## Follow one interaction
 
@@ -34,8 +33,9 @@ Imagine a document browser with a list on the left and a preview on the right.
 4. You open an edit form. The form holds a draft. An [unsaved changes prompt](reference/interaction.md#confirm-an-application-decision)
    can hold the action that would leave it. The app decides how to save and when to continue.
 
-The list, preview, and editor can share one document model. Moving a widget into a
-floating pane changes its placement, not who owns that model.
+The list, preview and editor can share one document model. Two lists can
+even [share a table projection](reference/tables.md#share-a-model-between-views)
+while keeping independent filters and scroll positions.
 
 ## What owns what?
 
@@ -43,7 +43,7 @@ floating pane changes its placement, not who owns that model.
 | --- | --- | --- |
 | **Widget** | The content you interact with | Presentation, input behavior, local view state, typed settings |
 | **Pane** | A frame around a widget | Placement, title, border, controls, footer, focus integration |
-| **Screen** | A destination you can visit | A route paired with retained presentation state |
+| **Screen** | A destination you can visit | Layout and available panes. A visit pairs a route with its view state. |
 | **Router** | The record of your visits | Navigation and history, including restoration of view state |
 | **Application** | The meaning behind the UI | Models, background work, validation, saving, action policy |
 
@@ -71,61 +71,41 @@ flowchart TB
     class D,R record
 ```
 
-After visiting Document 18, then Document 19:
+In this app, Esc requests the parent after local cancellation. If you open
+Document 19 from Document 18, these actions take you to different places.
 
 | Action | Result |
 | --- | --- |
 | <kbd>Esc</kbd> after local cancellation | Visit **Documents**, the logical parent |
 | Back, or select Document 18 in `:history` | Restore the **Document 18 visit**, including its view state |
-| Close a floating editor | Return focus to its pane; no screen visit |
+| Close a floating editor | Return focus to the originating pane within the same visit |
 
-A record route carries its ID. Changing its title does not change its identity.
-Navigation labels highlight only their exact destination, not an ancestor of the
-current record screen.
-
-**Continue:** [routes, parents, history, and dirty drafts →](concepts/navigation.md)
+A record route carries its ID, which survives a title change.
+[Navigation and history](concepts/navigation.md) explains when to restore
+a visit and how to protect its draft.
 
 ## Panes and composition
 
-A pane can contain a framework table, a form, or an entirely app-specific widget.
-The same content can appear in a fixed grid or a floating pane. Responsive layouts
-may omit a pane without discarding it; a screen can also declare optional panes
-with `floating: ['name']`. `PaneHost` lends that retained view a
-floating focus scope; presentation changes do not create models or history visits.
+The document list can fill a narrow screen while the preview opens on
+demand. Resizing or opening a float changes the arrangement without adding
+a history entry. A [pane selector](concepts/widgets-and-panes.md#compose-different-widget-types)
+gives Myr the widget for each content pane.
 
-[`PaneControls`](recipes/input-routing.md#route-a-configured-screen) borrows the
-current screen and its widgets for drawing, focus, Help and command routing. The app
-decides when a pane is available and what to do with a widget message.
-`terminal::ConfiguredApplication` uses those same borrows to implement
-`Application`. One `AppSession` keeps configuration, utilities, pane placement
-and the latest [application error](recipes/input-routing.md#show-an-application-error)
-across visits. [`AppSession::start`](recipes/configuration.md#start-a-configured-screen)
-creates that session and the first `ScreenSession` together.
-An app without history can use [`AppSession::switch_screen`](recipes/configuration.md#start-a-configured-screen)
-to change layouts while keeping the same runtime and input policies.
-[`AppSession::start_with_router`](recipes/configuration.md#start-with-a-router)
-moves the router into a `RoutedSession`. One operation, `AppSession::navigate`,
-changes the history cursor, layout, focus and bindings after checking the
-destination's widgets. Apps can update a retained visit with `state_mut(id)`
-without changing its route. The app supplies its header and footer content.
-[`draw_screen`](concepts/widgets-and-panes.md#share-the-rendering-loop) fits the panes
-between them and shows resize guidance when needed. The app retains its
-screen state, history and data.
-The [runner](recipes/configuration.md#reload-a-configured-application) checks
-the screen and widgets before publishing a configuration. The app can
-validate its own constraints and stage updates to inactive visits.
+- Use `WidgetRef::retained` for the same table across draws and events.
+- Use `WidgetRef::view` for a fresh preview or a different form per record.
+  Myr applies the pane's settings each time it selects that view.
 
-```text
-Screen
-├── documents pane → Table widget
-├── preview pane   → custom Preview widget
-└── help pane      → HelpPane widget (fixed or floating)
-```
+[`PaneControls`](recipes/input-routing.md#route-a-configured-screen) borrows
+those widgets for input, Help and drawing. [`draw_screen`](concepts/widgets-and-panes.md#share-the-rendering-loop)
+fits the panes between the app's header and footer and handles resize guidance.
 
-`.myr` settings configure the contract the app exposes. Using a `Table` inside a
-custom widget does **not** automatically expose column configuration.
-
-**Continue:** [widgets, pane registration, and settings →](concepts/widgets-and-panes.md)
+For a [configured app](recipes/configuration.md#start-a-configured-screen),
+`AppSession` holds settings, utilities, pane placement and
+[errors](recipes/input-routing.md#show-an-application-error). Keep its
+`ScreenSession` for a screen or switch layouts without history. To retain
+visits, [start with a router](recipes/configuration.md#start-with-a-router).
+`AppSession::navigate` checks the destination widgets before committing
+history, layout, focus and bindings together.
 
 ## Data arrives through the app
 
@@ -148,30 +128,27 @@ sequenceDiagram
 > Request identity answers **“is this result still wanted?”** It does not prove
 > the data is fresh, cancel a worker, or roll back a write. Those are app concerns.
 
-**Continue:** [loading, cancellation, and saving →](concepts/background-work.md)
+[Loading, cancellation and saving](concepts/background-work.md)
 
 ## Where configuration fits
 
-**Embedded app defaults + user overrides → validated layout and settings.**
-Rust binds that result to real widgets. Configuration does not create models,
-start queries, or replace the router. The `app` block holds application settings;
-`startScreen` selects the first visit only. [Theme settings](recipes/themes.md)
-select a shared palette, including reusable files and live changes. Hosts apply
-custom settings through their own typed contracts and choose their live-reload policy.
+Rust declares which panes and settings exist. A widget that draws a table
+internally exposes column options only if its settings include them.
 
-- [Read and write `.myr`](layout.md)
-- [Apply live user configuration](recipes/configuration.md)
-- [Edit a scoped buffer and sync only changes](recipes/editing-config.md)
-- [See the language/runtime crate boundary](../../../docs/architecture.md)
+Myr merges [embedded defaults and user overrides](layout.md) and checks the
+result before publishing it. `startScreen` applies only at startup.
+[Themes](recipes/themes.md) and pane settings can change live. The app can
+[stage changes for inactive visits](recipes/configuration.md#reload-a-configured-application)
+before accepting a reload. A [scoped edit](recipes/editing-config.md) writes
+only the changes back to the user file.
 
 ## Before changing a boundary
 
-- Keep model state outside pane and visit lifetimes. Panes and visits can
-  [share a table projection](reference/tables.md#share-a-model-between-views)
-  and follow an app-owned selected ID while keeping their own viewports.
-- Route all new screen visits through the router; keep floating focus out of history.
-- Let widgets emit intent; let the app validate and perform I/O.
-- Validate a complete configuration before publishing it.
-- Preserve drafts and selection when changing presentation settings.
+- Keep shared models and pending work alive when a pane closes or a visit ends.
+- Route new visits through the router. Keep floating focus out of history.
+- Let widgets emit intent. Let the app validate and perform I/O.
+- Check the complete configuration before applying it. Preserve drafts
+  and selection across presentation changes.
 
-See [focused verification](../../../docs/testing.md) for how to check a change.
+See the [workspace boundaries](../../../docs/architecture.md) and
+[focused checks](../../../docs/testing.md).

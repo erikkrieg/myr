@@ -165,8 +165,8 @@ the cursor stays on the selected row when the full list returns.
 
 Both forms of `refresh` keep a visual range while both endpoints remain visible.
 If an endpoint disappears, surviving explicit marks remain. Choosing a sort
-manually ends the range. All four updates keep the active query and update
-the results Escape restores. If validation fails the old data stays in place.
+manually ends the range. All four methods keep the active query and update
+the results Escape restores. If validation fails, the old data stays in place.
 These methods require local filtering. Use `TableSession::replace` for a host projection.
 
 Use `TableSession::new(table, picker)` for filtering, selection and sorting together.

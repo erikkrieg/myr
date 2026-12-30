@@ -2,17 +2,26 @@
 
 [Documentation](../guide.md) / Recipes / Omitted panes
 
-**Let a narrow layout hide a pane without hiding the user's work.** This recipe
-assumes your app already resolves layouts and retains its widgets between frames.
-The same APIs work with Rust definitions and `.myr` configuration.
+When the terminal narrows, move a pane out of the grid without losing
+its draft. Users can reopen it with `:panes` or a shortcut. Try the
+[layout demo](#try-the-layout-demo) to see it survive a resize.
+
+<details>
+<summary>Table of contents</summary>
+
+- [Offer a pane chooser](#offer-a-pane-chooser)
+- [Declare an optional pane](#declare-an-optional-pane)
+- [Present the same widget](#present-the-same-widget)
+- [Try the layout demo](#try-the-layout-demo)
+
+</details>
 
 ## Offer a pane chooser
 
-With [configuration sessions](themes.md#connect-themes-to-your-app) connected,
-Myr supplies `:panes`, its **Screen → Pane navigation** help entry, and the
-chooser's focus lifecycle. Include `session.actions(...)` in discovery and let
-`session.action(...)` handle framework commands. No chooser overlay or result
-handler is needed in your app.
+A [configured application](input-routing.md#use-the-configured-defaults)
+supplies the chooser and handles focus. Include Commands in the grid or
+the screen's `floating` list so `:` can open it. Keep each app widget in
+the same `PaneWidgets` selector at every terminal size.
 
 The registered pane is named `panes`. It opens floating by default, with the same
 title, border and floating settings as other panes:
@@ -21,32 +30,29 @@ title, border and floating settings as other panes:
 pane panes { title: 'switch pane', floating: {width: 64, height: 18} }
 ```
 
-To keep it visible, place it in a grid: `screen workspace [documents panes]`.
+To dock the chooser, put `panes` in the grid alongside `documents`.
 The same retained chooser works in either placement. Escape cancels its filter
 first, then returns to the pane that opened it. Selecting a choice focuses that
 pane without adding screen history. Resizing or reloading updates the choices
 while retaining the query, selected identity and viewport.
 
-The chooser lists panes used by any grid variant and the screen's `floating` list:
+The chooser includes every grid variant and the screen's `floating` list.
 
-| Label | Selecting it does… |
+| Label | What opens |
 | --- | --- |
 | In layout | Focus the existing pane |
 | Omitted · opens floating | Open the retained pane in a temporary float |
 | Floating | Open a pane declared optional by the screen |
 
-`/` filters by title, pane ID, or placement. The chooser never constructs an app
-widget or loads domain data. For a custom integration, `pane::pane_chooser` still
-returns a `ChoiceDialog<PaneId>` and leaves result handling to you. Use
-`screen.layout().availability(terminal_size)` for membership in the selected grid.
-This reports grid membership even when the terminal is too small to render it.
+`/` filters by title, pane ID or placement. The chooser doesn't load data
+or create a second copy of the widget.
 
 ## Declare an optional pane
 
 Keep a pane out of every grid variant but available through the same chooser:
 
 ```text
-screen workspace { floating: ['notes'] } [documents]
+screen workspace { floating: ['notes', 'commands'] } [documents]
 ```
 
 The Rust equivalent is:
@@ -57,18 +63,39 @@ use myr::layout::{GridSpec, LayoutSpec, ScreenSpec};
 let screen = ScreenSpec::new(
     "workspace",
     LayoutSpec::new(GridSpec::rows(&[&["documents"]])),
-).with_floating(&["notes"]);
+).with_floating(&["notes", "commands"]);
 ```
 
-Both names must be registered in the application's pane catalog. No special app
-placement branch is needed; `PaneHost::open` uses the resolved screen membership.
-[Membership and override rules →](../layout.md#optional-floating-panes)
+Register all three panes in the catalog. A pane's own `floating` settings
+control its size and position. [Screen membership](../layout.md#optional-floating-panes)
+controls when it can open.
 
 ## Present the same widget
 
-Retain one `PaneHost<()>` alongside each screen's ordinary `Focus` when your
-widgets live in application fields. `ConfigSession` calls `open` for chooser
-results. Your own focus actions can use the same method:
+For a shortcut, call `self.focus_pane(NOTES)` in your configured app.
+Myr focuses Notes in the grid when visible and opens the same widget as
+a float otherwise. If you override `focus_pane`, prepare the destination
+and call `self.try_focus_pane(id)`. It returns `Ok(false)` for an
+unavailable target.
+
+- **Resize** keeps an open float in place. Its grid slot stays empty until
+  dismissal. Focus returns to the previous pane or a visible fallback.
+- **Reload** can remove the pane from the screen. The float keeps its draft
+  and receives settings until dismissed. It cannot reopen until the layout
+  includes it again. Making the pane passive or unavailable closes it on
+  the next arrangement.
+- **Dismissal** changes focus without saving, discarding or navigating.
+  For a temporary pane, `self.ui.dismiss_pane(&mut self.screens, NOTES)`
+  follows its recorded opener. For a screen change, choose a
+  [navigation policy](../concepts/navigation.md#coordinate-configured-screens).
+
+<details>
+<summary>Custom event loop with PaneHost</summary>
+
+`AppSession` already owns a pane host. If you manage placement yourself,
+keep a `PaneHost<()>` beside the screen's `Focus`. Use
+`ConfigSession::actions` and `ConfigSession::action` for the built-in
+chooser, or `pane::pane_chooser` for a standalone `ChoiceDialog<PaneId>`.
 
 ```rust
 use myr::{
@@ -88,48 +115,16 @@ fn open_notes(
 }
 ```
 
-Then integrate it with the existing frame and input loops:
+1. Call `access.prepare` with the resolved screen, terminal size, content
+   area and screen focus on each draw. Keep updating the layout while the
+   float is open. Use [the returned frame](../concepts/widgets-and-panes.md#share-the-rendering-loop)
+   to draw fixed panes and the float once each.
+2. Route input and hit testing through `access.focus(&screen_focus)` or
+   `focus_mut`. The float's focus scope blocks input to panes behind it.
+3. Let the widget finish or cancel its own input before calling
+   `access.close(&mut screen_focus)`. Keep the widget for next time.
 
-1. Call `access.arrange(layout, terminal_size, content_area, &mut screen_focus)`
-   instead of `layout.arrange`. Clear stale widget hit areas before this call.
-   Draw the returned fixed targets; handle a size error with a resize message.
-2. If `access.floating()` returns an ID, clear its floating rectangle and draw
-   **the same retained widget** there. The app chooses the rectangle; resolved
-   `screen.pane(id).unwrap().floating.area(content_area)` uses its existing
-   floating settings. Set that area's focus geometry through
-   `access.focus_mut(&mut screen_focus).set_area(id, rectangle)`.
-3. Route input and hit testing through `access.focus(&screen_focus)` or
-   `focus_mut`. A temporary float has its own focus scope, so background panes
-   cannot receive pane input.
-4. Let the widget finish or cancel its input mode first. When the host dismisses
-   the float, call `access.close(&mut screen_focus)` and keep the widget state.
-
-On live reload, validate and prepare the whole candidate, then replace the root
-focus targets with `screen.layout().panes()`. Retain the existing `PaneHost` and
-widgets. Defer reload while an input/dialog is editing if necessary; an open
-Normal-mode float does not itself require deferral.
-
-Keep updating the screen's geometry while the float is open. Resize or reload can make
-its pane eligible for the grid again, but the float stays open until dismissed;
-its grid slot stays vacant so the widget is never rendered twice. Closing returns
-to the screen's retained focus, or a visible fallback if that pane was omitted.
-Becoming visible again does not steal focus.
-
-If a reload removes the pane from every grid and the floating list,
-an open float keeps its draft and receives updated settings until you
-dismiss it. You can reopen it once the layout includes it again. Making
-the pane passive or unavailable closes it immediately on arrangement.
-
-> [!IMPORTANT]
-> Opening or closing a temporary pane is a presentation change. Do not call the
-> router, create another view/model, or save/discard a draft as a side effect.
-> A smaller viewport may clamp scrolling to keep the selected row or caret visible.
-
-Widget storage remains your choice. `PaneHost<()>` coordinates placement while
-widgets stay in your screen's fields. Use the same host as
-[`PaneHost<W>`](../concepts/widgets-and-panes.md#fixed-and-floating-are-placements)
-when an event-loop slot borrows from its collection of retained widgets.
-`open` chooses presentation; `resume` and `stash` transfer retained widgets.
+</details>
 
 ## Try the layout demo
 

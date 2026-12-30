@@ -7,8 +7,16 @@ retains node focus and expansion. Your app supplies the hierarchy, formatted
 values, and activation targets.
 The widget is available with Myr's default features.
 
-[Inputs](#data-and-state) · [Topology](#topology-and-diversions) ·
-[Colors](#ribbon-colors) · [Updates](#updating-a-diagram) · [Interaction](#interaction)
+<details>
+<summary>Table of contents</summary>
+
+- [Data and state](#data-and-state)
+- [Topology and diversions](#topology-and-diversions)
+- [Ribbon colors](#ribbon-colors)
+- [Updating a diagram](#updating-a-diagram)
+- [Interaction](#interaction)
+
+</details>
 
 ```rust
 use myr::flow::{Flow, Node, Summary};

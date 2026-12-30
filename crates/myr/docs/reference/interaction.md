@@ -20,16 +20,20 @@
   - [Rows and scrolling](#rows-and-scrolling)
   - [Search a text view](#search-a-text-view)
   - [Selection notifications](#selection-notifications)
+  - [Action buttons inside a pane](#action-buttons-inside-a-pane)
+  - [Confirm an application decision](#confirm-an-application-decision)
 - [Forms](#forms)
+  - [Prepare a form submission](#prepare-a-form-submission)
   - [Edit forms as JSON](#edit-forms-as-json)
-- [Batch form drafts](#batch-form-drafts)
+  - [Fields that open an application selector](#fields-that-open-an-application-selector)
 - [Selection and files](#selection-and-files)
 - [Period picker](#period-picker)
+- [Batch form drafts](#batch-form-drafts)
 
 </details>
 
-**Use one action path for keys, commands, and clicks.** The host interprets actions;
-Myr supplies mode-aware dispatch, focus, input widgets, and selection.
+A key, command or click can trigger the same [action](#describe-actions-once).
+The focused widget handles it first. Your app interprets any resulting message.
 
 ## Application controls
 
@@ -70,31 +74,27 @@ The [starter form](../getting-started.md) also recognizes
 
 ## Terminal input
 
-With `terminal::Application`, implement `input` for ordinary interaction.
-Import `WidgetEvent`, `KeyCode`, `KeyModifiers` and mouse types from
-`myr::event`. `WidgetEvent` is the same type as `myr::widget::Event`.
+A [configured application](../recipes/input-routing.md#use-the-configured-defaults)
+routes input to the active widget automatically. Override `on_input` only
+to intercept an event or run work around `self.widget_event(event)`.
+With `terminal::Application`, implement `input` and return `true` to redraw.
 
-| Terminal report | Default application behavior |
-| --- | --- |
-| Key press or repeat, mouse event, paste | `input` receives a `WidgetEvent`. Return `true` to redraw. |
-| Key release | Ignored |
-| Resize | `resized` receives a `myr::render::Size` in cells. Myr requests a redraw. |
-| Focus gained or lost | `terminal_focus_changed` receives `true` or `false` respectively. Return `true` to redraw. |
-
-Terminal focus tells an app when the user switches away from its tab or
-window, if the terminal supports it. Moving between panes inside the app
-doesn't trigger these callbacks.
-
-| Trait | Request focus reports | Handle a change |
+| Event or setting | `ConfiguredApplication` | `Application` |
 | --- | --- | --- |
-| `Application` | `focus_reporting` | `terminal_focus_changed` |
-| `ConfiguredApplication` | `report_terminal_focus` | `on_terminal_focus` |
+| Key press or repeat, paste, mouse | `on_input` | `input` |
+| Resize in cells | `on_resize` | `resized` |
+| Request mouse events | `tracking` | `mouse_tracking` |
+| Request terminal focus events | `report_terminal_focus` | `focus_reporting` |
+| Gain or lose terminal focus | `on_terminal_focus` | `terminal_focus_changed` |
 
-Return `true` from the request method to receive focus changes with any
-mouse mode, including `Disabled`. For example, a reader can pause animation
-when its tab loses focus and keep the default click and wheel controls.
-By default, only `Drag` and `Motion` request focus reports so Myr can cancel
-pointer capture on focus loss. Return `false` to opt out.
+Both handlers receive `myr::event::WidgetEvent` for ordinary input.
+Key releases are ignored by default. A resize requests a redraw.
+
+Terminal focus tracks the tab or window in terminals that support reports.
+Pane changes inside the app don't trigger it. By default only `Drag` and
+`Motion` request reports so Myr can cancel gestures on focus loss.
+To pause an animation when the tab loses focus, request reports with any
+mouse mode and return `true` from the focus callback when the view changes.
 
 For layout, use `frame.area()` during drawing. For pixel graphics, call
 `terminal::cell_size()` at startup and after a resize. It returns fractional
@@ -251,7 +251,7 @@ Without a way to invoke the action, it returns `None`.
 `hint_line(theme, width, prefix, hints)` accepts ordered `(Action, label)`
 pairs. It preserves the prefix and skips unavailable or oversized hints.
 Later hints can still fit. Give adjacent actions the same nonempty label
-to group their active keys, as in `PgUp/PgDn pages`. Width is measured in
+to group their active keys, as in `j/k move`. Width is measured in
 terminal columns.
 
 With `layout-config`, pass the context from [`draw_screen`](../recipes/input-routing.md#use-the-configured-defaults)
@@ -352,8 +352,9 @@ pane or screen. Overlays clear their own surface and restore underlying content 
 
 ## Mouse and scrolling
 
-`Application::mouse_tracking` chooses which events the runner asks the terminal
-to send. The dispatcher routes those events and the widget interprets them.
+Choose the reports with [`tracking` or `mouse_tracking`](#terminal-input).
+Configured apps default to `Buttons`. A custom `Application` defaults to
+`Disabled` unless `capture_mouse` returns `true` or you override `mouse_tracking`.
 
 | `MouseTracking` | Reports |
 | --- | --- |
@@ -362,13 +363,12 @@ to send. The dispatcher routes those events and the widget interprets them.
 | `Drag` | `Buttons` plus motion with a button held |
 | `Motion` | `Drag` plus movement with no button held, needed for hover |
 
-`Application::capture_mouse() -> true` selects `Buttons` unless
-`mouse_tracking` is overridden. Myr requests mouse and [terminal focus](#terminal-input)
-reports on startup and again after a suspended command returns. Cleanup
-disables both on normal, signal and panic exits.
+Myr requests reports on startup and again after a suspended command returns.
+Cleanup disables them on normal, signal and panic exits.
 
-With no captured gesture or widget overlay, `InputDispatcher::event` checks
-the active focus scope. The following table assumes Normal mode.
+Configured apps handle focus changes and forward the press to the new target.
+If you call `InputDispatcher::event` directly, handle `Focus` yourself.
+The table assumes Normal mode without a captured gesture or widget overlay.
 
 | Input | Routing and table behavior |
 | --- | --- |
@@ -415,21 +415,25 @@ suppresses the flash.
 The runner clips the rectangles to the pane interior and highlights text for
 up to 120 ms. Hidden selections can supply text with no visible rectangles.
 
-With `layout-config`, `Application::configuration` and `terminal::run` provide
-**pane yank by default**. No app yank handler or clipboard code is required. Even when
-an app handles input outside `InputDispatcher`, the runner copies the pane on the
-next draw. `Pane::with_widget(...).draw(...)` supplies current widget content and
-mode; directly rendered panes use their border-free interior and host focus mode.
+Configured apps get `y` and `:yank` automatically. Commands copy from the
+restored origin. In Normal and Visual modes a binding starting with `y`
+conflicts with copy. Insert, Filter and Command modes keep `y` as text.
+Pane mode doesn't copy.
 
-`InputDispatcher` supplies contextual help and `:yank`; shared utility completion
-copies from the restored origin. Normal/Visual `y` is reserved: another action or
-multi-key sequence beginning with `y` produces a binding error. Insert, Filter and
-Command modes keep `y` as text; screen-level Pane mode does not copy.
+<details>
+<summary>Copying in a custom event loop</summary>
 
-Custom runners using `terminal::dispatch` must follow a changed event with
-`terminal::draw` before processing more input or background updates. They can drain
-`InputDispatcher::clipboard().take_copy()` after dispatch and drawing. Rich content
-is requested only when copying, never on ordinary redraws.
+With `Application::configuration` and `terminal::run`, the runner copies
+on the next draw. `Pane::with_widget(...).draw(...)` supplies current
+content and mode. Directly drawn panes use the border-free interior and
+the host focus mode.
+
+When calling `terminal::dispatch` yourself, follow a changed event with
+`terminal::draw` before handling more input or background work. Drain
+`InputDispatcher::clipboard().take_copy()` after dispatch and drawing.
+Myr requests rich content only on copy.
+
+</details>
 
 > [!NOTE]
 > Default pane copies use OSC 52, so the terminal or multiplexer must allow it.
@@ -469,10 +473,11 @@ outside its pane. A different button's release cannot end the capture. Release
 clears capture before delivery. `WidgetRef`, borrowed widgets and `#[derive(Widget)]`
 forward the opt-in.
 
-For apps using `Application::configuration`, implement
-`Application::pointer_cancelled(pane, button)` to forward
-`widget::Event::PointerCancelled(button)` to the named retained widget and apply
-any returned app message. Myr clears capture before this callback.
+In a configured app, Myr clears capture, delivers
+`widget::Event::PointerCancelled(button)` to the retained widget and
+passes its message to the app. If you implement `Application` directly
+with `Application::configuration`, forward that event and handle its
+message in `pointer_cancelled(pane, button)`.
 
 | Interruption | Behavior |
 | --- | --- |
@@ -497,10 +502,10 @@ Resetting a key sequence does not silently discard pointer capture.
 scrollbars, and empty space never identify a row. Refresh hit areas each render;
 clear stale geometry before arranging a new or too-small layout.
 
-For visible click feedback, use `DelayedActivation<T>`: select now, schedule the
-open, consume it from `Application::tick` only if pane and row still match.
-Cancel on intervening input; replace on another click. The playground uses 200 ms.
-Keyboard Enter remains immediate.
+For visible click feedback, use `DelayedActivation<T>`. Select the row now
+and open it in `on_tick` or `tick` only if pane and row still match. Cancel
+on other input or replace on another click. The playground waits 200 ms.
+Enter still opens immediately.
 
 `scroll::wheel_delta` only decodes unmodified vertical wheel events. For custom
 wheel routing, use `host.focus(&focus).target_at(position)` to respect the active

@@ -141,45 +141,32 @@ Themes change colors; they do not change layouts or key bindings.
 
 ## Connect themes to your app
 
-Use a `layout::ConfigSession` for the published configuration and user path.
-Expose the current screen, terminal size, `PaneHost`, `Focus`, and shared
-`InputDispatcher` through
-`Application::configuration`, returning a `layout::ConfigView`. The terminal
-runner then routes framework interactions automatically. In your normal pane renderer,
-call `session.draw_pane(frame, id, settings, presentation)` first. A `true` result
-means Myr drew that pane; otherwise draw your app's widget. This keeps framework
-panes in the same drawing order as app panes and overlays. If an app-owned
-modal overlay temporarily owns input outside `PaneHost`, return `None` from
-`Application::configuration` while that overlay is open.
+A [configured app](configuration.md#start-a-configured-screen) includes the
+theme picker. Use `self.theme()` for headers and footers so they change
+along with the highlighted theme. Myr handles previews, cancellation, saving
+and focus. You can even open Help during a preview and return to the same
+selection.
 
-Use the same active input for dispatch and discovery. Set `ConfigView::input`
-to the host dispatcher, including its global shortcuts. Pass your app's widget
-selector to both methods on `session.input(...)`.
+<details>
+<summary>Custom event loop with ConfigSession</summary>
 
-- `active(select_widget)` finds bindings for help and commands. When a
-  framework pane has focus, Myr uses that pane's bindings.
-- `event(event, now, select_widget)` routes input and command-pane actions
-  through the same input configuration.
+Return a `layout::ConfigView` from `Application::configuration` with the
+current screen, terminal size, `PaneHost`, `Focus` and `InputDispatcher`.
+Return `None` while a modal outside that host owns input.
 
-Handle the resolved app action directly in `Application::action(action, count)`.
-Do not replay the key into another widget.
+1. [Include framework panes](input-routing.md#include-framework-panes) in
+   dispatch and shortcut discovery. Add `session.actions(app_actions)` to
+   Help and Commands and pass unhandled actions to `session.action(action)`.
+2. Call `session.draw_pane(frame, id, settings, presentation)` in your draw
+   loop. If it returns `false`, draw the app widget. Use `session.theme()`
+   for custom headers and footers.
+3. With `ConfigRuntime`, use the [ordinary reload path](configuration.md#manage-updates-yourself).
+   If you manage `ConfigSession` directly, wait until `session.active()`
+   is false, validate the result of `session.take_update()` across visits
+   and publish it with `session.publish(candidate)`. Rejecting an update
+   keeps the previous palette but leaves any saved edits on disk.
 
-Include `session.actions(app_actions)` in the command/help catalog and forward
-otherwise unhandled actions to `session.action(action)`. Picker navigation,
-filtering, preview, cancellation and saving stay inside Myr. Pane mode uses the
-host's navigation bindings. Unknown picker keys cannot reach an underlying app
-widget. Temporarily visiting help preserves the picker query and selected theme.
-
-Use `session.theme()` when drawing custom app chrome and
-`session.input(...).context(select_widget)` for the active input mode in a status
-bar. See [input composition](input-routing.md#include-framework-panes).
-
-With `ConfigRuntime`, use [the ordinary reload path](configuration.md#coordinate-the-config-lifecycle).
-If you manage `ConfigSession` directly, defer publication while `session.active()`.
-At an idle boundary, take the candidate from `session.take_update()`, validate
-concurrent settings across all visits and call `session.publish(candidate)` only
-on success. Dropping a rejected candidate keeps the previous UI and palette.
-The saved file still contains the edits.
+</details>
 
 Custom widgets receive the theme in `widget::View`. Use its semantic roles instead
 of assigning colors directly:
@@ -273,15 +260,10 @@ chooses what a gradient represents; every Myr theme supplies the same palette ke
 
 ## Apply edits live
 
-`ConfigWatcher` watches the user configuration **and the selected theme file**.
-Changing either produces a validated configuration through the same reload path.
-Your app applies the new theme alongside its other settings; invalid edits leave
-its last good configuration in place.
-
-On a successful update:
-
-1. Apply validated custom app settings at a safe boundary.
-2. Call `session.publish(configuration)` and redraw.
+When watching is enabled, Myr watches both the user configuration and the
+selected theme file. Save either one to update the app. Invalid edits leave
+the last good configuration in place. A palette change should leave filters,
+drafts and history intact.
 
 Table columns can declare `.role(Role::Accent)` after their display formatter and
 before `.sort_by(...)` or `.unsortable()`. Use `.role_by(|row| ...)` when the role
@@ -319,10 +301,6 @@ let table = Table::new(
 `with_footer_cells` replaces totals and requires one cell per column. Totals share
 column sizing, alignment and visibility; they are excluded from selection and
 yank. Use `with_footer_rows` for existing literal Ratatui lines.
-
-Keep models, selection, filters, form drafts, and navigation history intact. The
-[layout example](../../examples/layout/reload.rs) demonstrates this, including
-retained screens. Rendering a theme never initiates data loading or navigation.
 
 The [Myr LSP](../../../../docs/lsp.md) completes theme names and color-role keys in
 `.myr` settings. With an application catalog, validation also checks the selected

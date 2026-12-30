@@ -5,6 +5,20 @@
 The [release policy](docs/releases.md) explains how to pin a revision
 and roll back. The changes below apply to the development line.
 
+<details>
+<summary>Table of contents</summary>
+
+- [Performance](#performance)
+- [Terminal input](#terminal-input)
+- [Configured applications](#configured-applications)
+- [Drawing in terminal cells](#drawing-in-terminal-cells)
+- [Migration notes](#migration-notes)
+- [Interaction changes](#interaction-changes)
+- [Fixes](#fixes)
+- [Developer tools](#developer-tools)
+
+</details>
+
 ### Performance
 
 - [`TableModel`](crates/myr/docs/reference/tables.md#share-a-model-between-views)
@@ -290,6 +304,9 @@ and roll back. The changes below apply to the development line.
 
 ### Developer tools
 
+- The [guide](crates/myr/docs/guide.md) shows how to
+  [share a table model](crates/myr/docs/reference/tables.md#share-a-model-between-views)
+  and [keep panes accessible after a resize](crates/myr/docs/recipes/omitted-panes.md).
 - The [starter](crates/myr/docs/getting-started.md) uses the public API.
   Layout, language, terminal and editor components can be used separately.
 - Editor parsing recovers from partial input while runtime validation stays
