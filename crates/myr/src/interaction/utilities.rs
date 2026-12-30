@@ -22,6 +22,62 @@ pub struct UtilityPanes {
     help_id: PaneId,
     commands_id: PaneId,
     origin: Origin,
+    #[cfg(feature = "layout-config")]
+    pub(crate) inspector: Option<InspectorCommand>,
+}
+
+#[cfg(feature = "layout-config")]
+pub(crate) struct InspectorCommand {
+    pub(crate) page: Option<usize>,
+    pub(crate) action: Option<Action>,
+}
+
+#[cfg(feature = "layout-config")]
+impl InspectorCommand {
+    pub(crate) fn register(&self, actions: &mut ActionCatalog) -> Option<Action> {
+        let name = ["inspect", "myrInspect", "myrInspector"]
+            .into_iter()
+            .find(|name| {
+                !actions
+                    .entries
+                    .iter()
+                    .filter_map(|entry| entry.command.as_ref())
+                    .any(|command| {
+                        std::iter::once(&command.name)
+                            .chain(command.aliases)
+                            .any(|candidate| candidate.eq_ignore_ascii_case(name))
+                    })
+            })?;
+        let action = ["myr.inspect", "myr.inspector"]
+            .into_iter()
+            .map(Action::Custom)
+            .find(|action| !actions.entries.iter().any(|entry| entry.action == *action))?;
+        let command = crate::commands::Command::new(
+            name,
+            "Toggle the developer inspector or show page N",
+            action,
+        )
+        .with_arguments()
+        .require_exact_name();
+        actions.entries.push(command.into());
+        Some(action)
+    }
+
+    pub(crate) fn invoke(&mut self, intent: &UtilityIntent) -> bool {
+        let (action, argument) = match intent {
+            UtilityIntent::Action(action) => (*action, ""),
+            UtilityIntent::Invocation(action, argument) => (*action, argument.trim()),
+        };
+        if self.action != Some(action) {
+            return false;
+        }
+        if argument.is_empty() {
+            self.page = self.page.is_none().then_some(0);
+        } else if let Ok(page) = argument.parse::<usize>() {
+            self.page = Some(page.saturating_sub(1));
+        }
+        true
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -99,7 +155,16 @@ impl UtilityPanes {
             help_id: help,
             commands_id: commands,
             origin: Origin::Initial(origin),
+            #[cfg(feature = "layout-config")]
+            inspector: None,
         })
+    }
+    #[cfg(feature = "layout-config")]
+    pub(crate) fn enable_inspector(&mut self, enabled: bool) {
+        self.inspector = enabled.then_some(InspectorCommand {
+            page: Some(0),
+            action: None,
+        });
     }
     /// Returns whether `id` identifies either of the two utility panes.
     pub fn owns(&self, id: PaneId) -> bool {
@@ -154,11 +219,19 @@ impl UtilityPanes {
     pub(crate) fn refresh_content(
         &mut self,
         context: crate::focus::Context,
-        actions: &ActionCatalog,
+        actions: &mut ActionCatalog,
         scopes: [&str; 3],
         theme: Theme,
     ) -> Result<(), String> {
-        self.update(Origin::Content(context), actions, scopes, theme)
+        let action = self
+            .inspector
+            .as_ref()
+            .and_then(|inspector| inspector.register(actions));
+        self.update(Origin::Content(context), actions, scopes, theme)?;
+        if let Some(inspector) = &mut self.inspector {
+            inspector.action = action;
+        }
+        Ok(())
     }
 
     fn update(
@@ -169,6 +242,11 @@ impl UtilityPanes {
         theme: Theme,
     ) -> Result<(), String> {
         let commands = actions.commands()?;
+        #[cfg(feature = "layout-config")]
+        if let Some(inspector) = &mut self.inspector {
+            // Only a command inserted into this exact palette belongs to the inspector.
+            inspector.action = None;
+        }
         self.help
             .update(actions.help(scopes[0], scopes[1], scopes[2]));
         self.commands.update_actions(commands, theme);

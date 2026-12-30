@@ -324,6 +324,42 @@ impl<W: PaneWidgets> PaneControls<'_, W> {
     /// for a status line that displays the current widget's shortcuts.
     pub fn refresh_with_input(&mut self) -> Result<(ActiveInput, ActionCatalog), String> {
         let id = self.active();
+        let (active, mut actions) = self.effective_actions(id)?;
+        let theme = self.runtime.session().theme();
+        if self.is_content(id) {
+            self.utilities.refresh_content(
+                self.host.focus(self.focus).context(),
+                &mut actions,
+                self.scopes,
+                theme,
+            )?;
+        } else if self.utilities.owns(id)
+            && let Some(origin) = self.utilities.content_origin()
+        {
+            // Rebuild from the original pane without moving focus or replacing the query.
+            let mut source = if self.available(origin.pane) {
+                let widget = self
+                    .screen
+                    .select_widget(origin.pane, &mut self.widgets)
+                    .map_err(|e| e.to_string())?;
+                let bindings = self.input.active_for(origin, &widget)?;
+                drop(widget);
+                self.catalog(&bindings)
+            } else {
+                ActionCatalog::default()
+            };
+            self.utilities
+                .refresh_content(origin, &mut source, self.scopes, theme)?;
+        } else {
+            self.utilities.refresh(id, &actions, self.scopes, theme)?;
+        }
+        Ok((active, actions))
+    }
+
+    pub(crate) fn effective_actions(
+        &mut self,
+        id: PaneId,
+    ) -> Result<(ActiveInput, ActionCatalog), String> {
         let mut input = self
             .runtime
             .session_mut()
@@ -338,34 +374,6 @@ impl<W: PaneWidgets> PaneControls<'_, W> {
             })?
         };
         let actions = self.catalog(&active);
-        let theme = self.runtime.session().theme();
-        if self.is_content(id) {
-            self.utilities.refresh_content(
-                self.host.focus(self.focus).context(),
-                &actions,
-                self.scopes,
-                theme,
-            )?;
-        } else if self.utilities.owns(id)
-            && let Some(origin) = self.utilities.content_origin()
-        {
-            // Rebuild from the original pane without moving focus or replacing the query.
-            let source = if self.available(origin.pane) {
-                let widget = self
-                    .screen
-                    .select_widget(origin.pane, &mut self.widgets)
-                    .map_err(|e| e.to_string())?;
-                let bindings = self.input.active_for(origin, &widget)?;
-                drop(widget);
-                self.catalog(&bindings)
-            } else {
-                ActionCatalog::default()
-            };
-            self.utilities
-                .refresh_content(origin, &source, self.scopes, theme)?;
-        } else {
-            self.utilities.refresh(id, &actions, self.scopes, theme)?;
-        }
         Ok((active, actions))
     }
 
@@ -550,6 +558,14 @@ impl<W: PaneWidgets> PaneControls<'_, W> {
             else {
                 return Ok(Routing::Done(PaneResult::Handled));
             };
+            if self
+                .utilities
+                .inspector
+                .as_mut()
+                .is_some_and(|inspector| inspector.invoke(&intent))
+            {
+                return Ok(Routing::Done(PaneResult::Handled));
+            }
             let action = match intent {
                 UtilityIntent::Action(action) | UtilityIntent::Invocation(action, _) => action,
             };

@@ -1,4 +1,4 @@
-use super::{Application, FrameStats, MouseTracking, ScreenFrame};
+use super::{Application, FrameStats, MouseTracking, ScreenFrame, inspector};
 use crate::{
     Widget,
     actions::{ActionCatalog, Hint, hints},
@@ -32,6 +32,7 @@ pub struct AppSession {
     pub utilities: UtilityPanes,
     pub(super) pane_navigation: std::collections::BTreeMap<PaneId, super::PaneNavigation>,
     pub(super) initialized: bool,
+    pub(super) inspector: Option<Box<inspector::Inspector>>,
     terminal: Cell<Size>,
     finished: Cell<bool>,
     error: RefCell<Option<String>>,
@@ -47,13 +48,16 @@ impl AppSession {
         commands: PaneId,
         origin: PaneId,
     ) -> Result<Self, String> {
-        let utilities = UtilityPanes::new(help, commands, origin, runtime.session().theme())?;
+        let mut utilities = UtilityPanes::new(help, commands, origin, runtime.session().theme())?;
+        let inspector =
+            inspector::configured(&mut utilities, std::env::var("MYR_INSPECT").ok().as_deref());
         Ok(Self {
             runtime,
             host: PaneHost::default(),
             utilities,
             pane_navigation: Default::default(),
             initialized: false,
+            inspector,
             terminal: Cell::default(),
             finished: Cell::default(),
             error: RefCell::default(),
@@ -280,12 +284,20 @@ pub trait ConfiguredApplication: Sized {
     /// rest of the screen free to draw with an empty catalog.
     fn current_actions(&mut self) -> ActionCatalog {
         // A caller can request hints between a model change and the next layout.
-        self.state();
-        let result = self.controls().refresh();
-        result.unwrap_or_else(|error| {
-            self.set_error(Some(error));
-            ActionCatalog::default()
-        })
+        let enabled = self.state().0.inspector.is_some();
+        let result = self.controls().refresh_with_input();
+        match result {
+            Ok((active, actions)) => {
+                if enabled {
+                    inspector::observe(self.state().0, active.context, &actions);
+                }
+                actions
+            }
+            Err(error) => {
+                self.set_error(Some(error));
+                ActionCatalog::default()
+            }
+        }
     }
 
     /// Draw a header, configured panes and one status line. Each header line
@@ -344,7 +356,19 @@ pub trait ConfiguredApplication: Sized {
         header_rows: u16,
         anchor: Option<PaneId>,
     ) -> ScreenFrame {
-        ScreenFrame::prepare(frame, session_panes(self), header_rows, anchor)
+        let (ui, screens) = self.state();
+        let controls = ui.screen_controls(screens, "Screen", ());
+        let screen = ScreenFrame::prepare(frame, controls, header_rows, anchor);
+        if let Some(inspector) = &mut ui.inspector
+            && ui
+                .utilities
+                .inspector
+                .as_ref()
+                .is_some_and(|command| command.page.is_some())
+        {
+            inspector.prepare(&screen);
+        }
+        screen
     }
 
     /// Draw each configured pane with its selected widget, including framework
@@ -575,6 +599,16 @@ impl<A: ConfiguredApplication> Application for A {
     fn draw(&mut self, frame: &mut Frame) {
         self.session().terminal.set(frame.area().as_size());
         self.render(frame);
+    }
+
+    fn draw_inspector(&mut self, frame: &mut Frame) {
+        if self.session().inspector.is_some() {
+            inspector::draw(self, frame);
+        }
+    }
+
+    fn inspector_mouse(&mut self, mouse: crate::event::MouseEvent) -> bool {
+        self.session().inspector.is_some() && inspector::mouse(self.state().0, mouse)
     }
 
     fn theme(&self) -> Theme {

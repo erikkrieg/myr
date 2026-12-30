@@ -31,6 +31,8 @@ pub use crossterm::terminal::{WindowSize, window_size};
 #[cfg(feature = "layout-config")]
 mod configured;
 #[cfg(feature = "layout-config")]
+mod inspector;
+#[cfg(feature = "layout-config")]
 pub use configured::{AppSession, ConfiguredApplication};
 #[cfg(feature = "layout-config")]
 mod screen_frame;
@@ -147,6 +149,14 @@ pub trait Application {
     }
     /// Draw the application into the current frame after the runner paints the background.
     fn draw(&mut self, frame: &mut Frame);
+    #[cfg(feature = "layout-config")]
+    #[doc(hidden)]
+    fn draw_inspector(&mut self, _frame: &mut Frame) {}
+    #[cfg(feature = "layout-config")]
+    #[doc(hidden)]
+    fn inspector_mouse(&mut self, _mouse: crate::event::MouseEvent) -> bool {
+        false
+    }
     /// Observe a completed frame without scheduling another redraw.
     /// Standalone [`draw`] calls have no output flush and skip this callback.
     fn frame_presented(&mut self, _stats: FrameStats) {}
@@ -617,6 +627,9 @@ pub fn draw(app: &mut impl Application, frame: &mut Frame) {
     if let Some(mut view) = app.configuration() {
         view.finish_frame(frame, _foreground, copying.finish());
     }
+    // Diagnostic text must stay out of pane copies and clipboard highlights.
+    #[cfg(feature = "layout-config")]
+    app.draw_inspector(frame);
 }
 
 /// Framework panes consume their input before it reaches application widgets.
@@ -638,6 +651,11 @@ fn dispatch_configured(app: &mut impl Application, event: Event) -> bool {
         interaction::InputResult,
     };
 
+    if let Event::Mouse(mouse) = event
+        && app.inspector_mouse(mouse)
+    {
+        return true;
+    }
     let resized = matches!(event, Event::Resize(..));
     let interrupts = matches!(event, Event::Key(key) if key.kind != KeyEventKind::Release)
         || matches!(
