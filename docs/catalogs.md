@@ -148,7 +148,8 @@ The explanation should have these fields. The CLI returns JSON and encodes
 For a pane setting, replace `--app` with both `--screen` and `--pane`.
 
 ```sh
-myr-config explain ui.myr --catalog my-app.catalog.json --screen home --pane logs --setting /title
+myr-config explain ui.myr --catalog my-app.catalog.json \
+  --screen home --pane logs --setting /title
 ```
 
 Rust paths are vectors of literal keys. In CLI paths, escape `/` as `~1` and

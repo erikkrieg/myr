@@ -3,6 +3,14 @@ use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 use std::{fs, path::Path};
 
+fn shell_script<'a>(blocks: impl IntoIterator<Item = &'a str>) -> String {
+    blocks
+        .into_iter()
+        .collect::<String>()
+        .replace("\\\r\n", "")
+        .replace("\\\n", "")
+}
+
 pub(super) fn settings(bin: &Path) -> Result<()> {
     let recipe = fs::read_to_string("crates/myr/docs/recipes/configuration.md")?;
     let typed = section(&recipe, "Bind typed widget settings")?;
@@ -50,7 +58,7 @@ pub(super) fn settings(bin: &Path) -> Result<()> {
         );
     }
     let trace = "examples/navigation";
-    let runs = block(navigation, "sh")?
+    let runs = shell_script([block(navigation, "sh")?])
         .lines()
         .map(|line| {
             let words = shell_words::split(line)?;
@@ -113,10 +121,13 @@ pub(super) fn catalog(bin: &Path) -> Result<()> {
     fs::write(&embedded, block(export, "text")?)?;
     fs::write(&ui, "")?;
     project.build(block(settings, "rust")?)?;
-    let commands = blocks(settings, "sh")
-        .into_iter()
-        .chain(blocks(explain, "sh"))
-        .flat_map(str::lines)
+    let script = shell_script(
+        blocks(settings, "sh")
+            .into_iter()
+            .chain(blocks(explain, "sh")),
+    );
+    let commands = script
+        .lines()
         .map(|line| line.split_whitespace().collect::<Vec<_>>())
         .collect::<Vec<_>>();
     let [first, check, banner, title, second, events] = commands.as_slice() else {

@@ -168,7 +168,8 @@ use myr::{
 };
 
 let pause = Action::Custom("pause");
-let commands = Commands::new(vec![Command::new("pause", "Pause sampling", pause)]).unwrap();
+let command = Command::new("pause", "Pause sampling", pause);
+let commands = Commands::new(vec![command]).unwrap();
 let mut palette = CommandDialog::from_commands(commands, Theme::new(true));
 
 let now = std::time::Instant::now();
@@ -396,7 +397,8 @@ use `PaneMetadata` and validate the complete focus scope before applying it:
 ```rust
 use myr::{focus::PaneId, pane::Pane, pane_hotkeys::{PaneMetadata, runtime_bindings}};
 
-let metadata = PaneMetadata::new(PaneId("records"), String::from("saved records"), Some('r'))?;
+let title = String::from("saved records");
+let metadata = PaneMetadata::new(PaneId("records"), title, Some('r'))?;
 let bindings = runtime_bindings(std::slice::from_ref(&metadata))?;
 let pane = Pane::from_metadata(&metadata);
 ```

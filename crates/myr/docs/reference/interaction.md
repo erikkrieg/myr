@@ -212,7 +212,10 @@ available in the current context, then derive its `bindings()`, `commands()` and
 `help(pane_title, screen_title, application_title)`.
 
 ```rust
-use myr::{actions::{ActionCatalog, ActionDefinition, Shortcut}, keys::{Action, CommandScope, Key}};
+use myr::{
+    actions::{ActionCatalog, ActionDefinition, Shortcut},
+    keys::{Action, CommandScope, Key},
+};
 
 let actions = ActionCatalog::new(vec![
     ActionDefinition::new(Action::Custom("archive"), "Archive selected record")

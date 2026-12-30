@@ -562,7 +562,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ```sh
 cargo run --example navigation -- "" L J H K Esc q
-cargo run --example navigation -- "app { navigationKeys: 'escapeEnter' }" l Enter Enter / q Esc Esc h Space Esc Esc q
+cargo run --example navigation -- "app { navigationKeys: 'escapeEnter' }" \
+  l Enter Enter / q Esc Esc h Space Esc Esc q
 cargo run --example navigation -- "app { navigationKeys: 'hl' }" h l q
 ```
 

@@ -41,7 +41,8 @@ for `nvim` in the directory name.
     exit 1
   fi
   mkdir -p "$(dirname "$dest")"
-  nix build --out-link "$dest" 'git+https://github.com/erikkrieg/myr.git?ref=main#myr-neovim'
+  nix build --out-link "$dest" \
+    'git+https://github.com/erikkrieg/myr.git?ref=main#myr-neovim'
 )
 ```
 

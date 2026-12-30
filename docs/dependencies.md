@@ -36,7 +36,8 @@ The calendar tests cover inclusive bounds, leap years, week starts and
 round trips through expressions and report dates.
 
 ```sh
-tree=$(cargo tree --locked -p myr --no-default-features -e normal --prefix none --color never) || exit 1
+tree=$(cargo tree --locked -p myr --no-default-features \
+  -e normal --prefix none --color never) || exit 1
 if printf '%s\n' "$tree" | grep -E '^(myr-period|chrono) '; then exit 1; fi
 cargo test --locked -p myr-period
 ```

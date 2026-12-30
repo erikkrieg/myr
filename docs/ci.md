@@ -13,16 +13,16 @@
 
 The [workflow](../.github/workflows/checks.yml) calls [the same script](../tools/ci.sh)
 for pull requests to `main`, pushes to `main` and manual checks. Use a clean,
-trusted checkout with Git and Nix flakes. From the repository root, run one
-suite at a time. Inside the development shell, use just the final
-`bash tools/ci.sh …` part.
+trusted checkout with Git and Nix flakes. From the repository root, choose
+one suite at a time. Replace `rust` with `terminal`, `advisories` or `packages`
+for the other pinned checks.
 
 ```sh
-nix develop --no-update-lock-file --no-write-lock-file --command bash tools/ci.sh rust
-nix develop --no-update-lock-file --no-write-lock-file --command bash tools/ci.sh terminal
-nix develop --no-update-lock-file --no-write-lock-file --command bash tools/ci.sh advisories
-nix develop --no-update-lock-file --no-write-lock-file --command bash tools/ci.sh packages
+nix develop --no-update-lock-file --no-write-lock-file \
+  --command bash tools/ci.sh rust
 ```
+
+Inside the development shell, run `bash tools/ci.sh rust` directly.
 
 | Suite | What it exercises |
 | --- | --- |

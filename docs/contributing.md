@@ -64,7 +64,8 @@ For the profile editor in the [quickstart](../README.md#quickstart), run
 the [starter](../crates/myr/examples/starter) with just `layout-config`.
 
 ```sh
-cargo run --locked -p myr --no-default-features --features layout-config --example starter
+cargo run --locked -p myr --no-default-features --features layout-config \
+  --example starter
 ```
 
 Change the title in [app.myr](../crates/myr/examples/starter/app.myr)
