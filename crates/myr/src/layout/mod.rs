@@ -25,6 +25,7 @@ pub use edit::{
     ConfigEditor, EditBuffer, EditFile, EditScope, edit_actions, edit_commands, edit_help,
 };
 mod grid;
+mod home;
 mod options;
 pub use options::*;
 #[cfg(feature = "layout-config")]
