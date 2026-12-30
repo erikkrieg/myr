@@ -9,6 +9,9 @@ use crate::{
 use ratatui::{Frame, layout::Rect};
 use std::{convert::Infallible, time::Instant};
 
+#[cfg(feature = "layout-config")]
+mod defaults;
+
 /// One input delivered to a widget, either directly or through the keymap.
 #[derive(Clone, Debug)]
 pub enum Event {
@@ -156,6 +159,17 @@ pub trait Widget {
                 .expect("a selector must keep its validated settings type"),
         );
     }
+}
+
+/// A widget that can supply its own registration for a configured pane.
+#[cfg(feature = "layout-config")]
+pub trait PaneWidget: Widget {
+    /// Describe the pane's kind, minimum size and settings contract for this widget.
+    fn pane_spec(&self, id: PaneId) -> crate::layout::PaneSpec;
+
+    /// Opt into host services when registering a retained widget.
+    /// Most widgets need no preparation.
+    fn prepare_pane(&mut self) {}
 }
 
 // Keep the derive and the built-in adapters on the same set of hooks.

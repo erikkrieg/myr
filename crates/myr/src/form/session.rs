@@ -139,8 +139,11 @@ impl FormSession {
     /// Delegate command presentation to the host. Composed input discovers form
     /// commands automatically. The host supplies its own application commands.
     pub fn with_host_commands(mut self) -> Self {
-        self.host_commands = true;
+        self.use_host_commands();
         self
+    }
+    pub(crate) fn use_host_commands(&mut self) {
+        self.host_commands = true;
     }
     /// Apply the configured entry behavior after the app supplies the form's draft.
     pub fn open(&mut self) {
