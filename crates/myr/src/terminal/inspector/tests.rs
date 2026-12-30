@@ -309,6 +309,17 @@ fn live_geometry_actions_and_modes_exclude_application_text_and_preserve_copies(
 }
 
 #[test]
+fn inspector_fits_beside_the_focused_pane_in_a_standard_terminal() {
+    let body = Rect::new(0, 1, 80, 23);
+    for x in [0, 40] {
+        let focused = Rect::new(x, 1, 40, 23);
+        let panel = panel_area(body, Some(focused), Mode::Normal);
+        assert_eq!(panel.width, 40);
+        assert!(panel.intersection(focused).is_empty());
+    }
+}
+
+#[test]
 fn inspector_preserves_application_command_names_and_aliases() {
     let custom = Command::new("review", "Review", Action::Custom("inspect")).aliases(&["inspect"]);
     let mut app = App::new(Some("1"));

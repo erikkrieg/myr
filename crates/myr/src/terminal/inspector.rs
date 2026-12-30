@@ -162,7 +162,11 @@ fn render<W>(
     let theme = controls.runtime.session().theme();
     let context = bindings.context;
     let focus = controls.host.focus(controls.focus);
-    let area = panel_area(body.intersection(frame.area()), focus, context);
+    let area = panel_area(
+        body.intersection(frame.area()),
+        bounds(focus, context.pane),
+        context.mode,
+    );
     if area.width < 12 || area.height < 4 {
         return None;
     }
@@ -205,17 +209,22 @@ fn bounds(focus: &Focus, id: PaneId) -> Option<Rect> {
         .find_map(|(pane, area)| (pane == id).then_some(area))
 }
 
-fn panel_area(mut body: Rect, focus: &Focus, context: Context) -> Rect {
-    let width = (body.width / 2).clamp(44, 64).min(body.width);
-    let left = bounds(focus, context.pane).is_some_and(|area| {
-        area.x.saturating_sub(body.x) > body.right().saturating_sub(area.right())
-    });
-    if !left {
+fn panel_area(mut body: Rect, focused: Option<Rect>, mode: Mode) -> Rect {
+    let mut width = (body.width / 2).clamp(44, 64).min(body.width);
+    let area = focused.unwrap_or(body);
+    let left = area.x.saturating_sub(body.x);
+    let right = body.right().saturating_sub(area.right());
+    let space = left.max(right);
+    // Keep the mode and close command readable if both sides are too narrow.
+    if space >= 36 {
+        width = width.min(space);
+    }
+    if left <= right {
         body.x = body.right() - width;
     }
     body.width = width;
     body.height = body.height.saturating_sub(1);
-    if context.mode == Mode::Command {
+    if mode == Mode::Command {
         body.height = body.height.min(4);
     }
     body
