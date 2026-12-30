@@ -1,4 +1,4 @@
-use super::catalog::Catalog;
+use super::{ApplicationDefinition, catalog::Catalog};
 use std::{
     error::Error,
     ffi::{OsStr, OsString},
@@ -41,6 +41,36 @@ impl ConfigArgs {
         Self { path }
     }
 
+    /// Handle a standalone `--check-config PATH` or `--export-catalog PATH`.
+    ///
+    /// Call this before opening app data or starting any workers. Return early
+    /// on `Ok(true)`. Ordinary arguments are left untouched and do not build
+    /// the definition. The check runs the app's real settings decoders on the
+    /// supplied file and embedded defaults, without a terminal or watcher.
+    /// Catalog export describes the compiled defaults only.
+    ///
+    /// # Errors
+    ///
+    /// Reports invalid arguments, configuration diagnostics and I/O errors.
+    /// An existing catalog file is never overwritten.
+    pub fn tools(
+        args: &mut Peekable<impl Iterator<Item = OsString>>,
+        name: &str,
+        definition: impl FnOnce() -> Result<ApplicationDefinition, super::Error>,
+    ) -> Result<bool, Box<dyn Error>> {
+        if let Some(path) = standalone_path(args, "--check-config")? {
+            let checked = definition()
+                .and_then(|app| app.validate_file(path))
+                .map_err(|error| error.to_string())?;
+            for warning in &checked.document.warnings {
+                eprintln!("{warning}");
+            }
+            println!("Valid configuration for {name}");
+            return Ok(true);
+        }
+        Self::export_catalog(args, || Ok(definition()?.tooling_catalog(name)?))
+    }
+
     /// Handle a standalone `--export-catalog PATH` before parsing other arguments.
     /// Pass `std::env::args_os().skip(1).peekable()` by mutable reference.
     ///
@@ -54,16 +84,9 @@ impl ConfigArgs {
         args: &mut Peekable<impl Iterator<Item = OsString>>,
         build_catalog: impl FnOnce() -> Result<Catalog, Box<dyn Error>>,
     ) -> Result<bool, Box<dyn Error>> {
-        if args.next_if(|arg| arg == "--export-catalog").is_none() {
+        let Some(path) = standalone_path(args, "--export-catalog")? else {
             return Ok(false);
-        }
-        let path = args
-            .next()
-            .filter(|path| !path.is_empty())
-            .ok_or("--export-catalog requires a path")?;
-        if path.as_encoded_bytes().starts_with(b"-") || args.next().is_some() {
-            return Err("Expected --export-catalog PATH alone".into());
-        }
+        };
         let json = build_catalog()?.to_json()?;
         File::create_new(path)?.write_all(json.as_bytes())?;
         Ok(true)
@@ -88,23 +111,81 @@ impl ConfigArgs {
     }
 }
 
+fn standalone_path(
+    args: &mut Peekable<impl Iterator<Item = OsString>>,
+    flag: &str,
+) -> Result<Option<PathBuf>, String> {
+    if args.next_if(|arg| arg == flag).is_none() {
+        return Ok(None);
+    }
+    let path = args
+        .next()
+        .filter(|path| !path.is_empty())
+        .ok_or_else(|| format!("{flag} requires a path"))?;
+    if path.as_encoded_bytes().starts_with(b"-") || args.next().is_some() {
+        return Err(format!("Expected {flag} PATH alone"));
+    }
+    Ok(Some(path.into()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn catalog() -> Result<Catalog, Box<dyn Error>> {
+    fn definition() -> Result<ApplicationDefinition, super::super::Error> {
         use crate::{focus::PaneId, layout, logs::LogPane};
 
         let panes = layout::PaneCatalog::new(vec![LogPane::spec("logs", PaneId("logs"))])?;
-        let app = layout::parse("app.myr", "screen home [logs]")?.application(&panes)?;
-        Ok(app.tooling_catalog("Log viewer")?)
+        layout::parse("app.myr", "screen home [logs]")?.application(&panes)
+    }
+
+    fn catalog() -> Result<Catalog, Box<dyn Error>> {
+        Ok(definition()?.tooling_catalog("Log viewer")?)
+    }
+
+    #[test]
+    fn tools_check_the_real_definition_without_changing_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("local.myr");
+        let check = || {
+            let mut args = [
+                OsString::from("--check-config"),
+                path.clone().into_os_string(),
+            ]
+            .into_iter()
+            .peekable();
+            ConfigArgs::tools(&mut args, "Logs", definition)
+        };
+        assert!(check().is_err());
+        assert!(!path.exists());
+        std::fs::write(&path, "pane logs { title: 'Events' }").unwrap();
+        assert!(check().unwrap());
+        let invalid = "screen home [unknown]";
+        std::fs::write(&path, invalid).unwrap();
+        let error = check().unwrap_err().to_string();
+        assert!(
+            error.contains("local.myr") && error.contains("unknown"),
+            "{error}"
+        );
+        assert_eq!(std::fs::read_to_string(path).unwrap(), invalid);
+    }
+
+    #[test]
+    fn tools_reject_mixed_options_before_building_anything() {
+        for flag in ["--check-config", "--export-catalog"] {
+            let mut args = [flag, "ui.myr", "--demo"]
+                .map(OsString::from)
+                .into_iter()
+                .peekable();
+            assert!(ConfigArgs::tools(&mut args, "Logs", || panic!()).is_err());
+        }
     }
 
     #[test]
     fn ordinary_startup_leaves_arguments_and_catalog_alone() {
         for input in [&[][..], &["--config", "my settings.myr"], &["--demo"]] {
             let mut args = input.iter().map(OsString::from).peekable();
-            assert!(!ConfigArgs::export_catalog(&mut args, || panic!()).unwrap());
+            assert!(!ConfigArgs::tools(&mut args, "Logs", || panic!()).unwrap());
             assert!(args.eq(input.iter().map(OsString::from)));
         }
     }
