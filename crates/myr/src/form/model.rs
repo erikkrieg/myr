@@ -30,9 +30,27 @@ impl<T> TextField<T> {
 
 /// An independent draft of selected string fields in a clonable model.
 pub struct ModelForm<T> {
-    /// Select this widget in the form pane. The host handles commands and saving.
+    /// Access the underlying session for field-level operations.
     pub session: FormSession,
     bindings: BTreeMap<PaneId, fn(&mut T) -> &mut String>,
+}
+
+impl<T> crate::Widget for ModelForm<T> {
+    type Settings = <FormSession as crate::Widget>::Settings;
+    type Message = <FormSession as crate::Widget>::Message;
+
+    crate::__myr_forward_widget!(self => self.session);
+
+    fn configure(&mut self, settings: &Self::Settings) {
+        self.session.configure(settings);
+    }
+}
+
+#[cfg(feature = "layout-config")]
+impl<T> crate::widget::PaneWidget for ModelForm<T> {
+    fn pane_spec(&self, id: PaneId) -> crate::layout::PaneSpec {
+        self.session.pane_spec(id)
+    }
 }
 
 impl<T: Clone> ModelForm<T> {

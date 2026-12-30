@@ -105,10 +105,27 @@ fn docs(examples: &Path, output: Option<&Path>) -> Result<()> {
     starter(&examples.join("starter"), output)
 }
 
+pub(super) const STARTER_OVERRIDE: &str = "app { theme: 'paper' }\n";
+
 pub fn starter(binary: &Path, output: Option<&Path>) -> Result<()> {
-    let mut ui = Session::start(&mut command(binary), 60, 14)?;
+    use vt100::Color::{Default, Idx, Rgb};
+
+    let root = tempfile::tempdir()?;
+    let config = root.path().join("ui.myr");
+    fs::write(&config, "")?;
+    let mut ui = Session::start(
+        command(binary)
+            .env("XDG_CONFIG_HOME", root.path())
+            .arg("--config")
+            .arg(&config),
+        60,
+        14,
+    )?;
     ui.wait("Saved: Ada · platform")?;
     ui.wait("NORMAL")?;
+    ui.step("?", "Contextual help")?;
+    ui.send("\x1b")?;
+    ui.absent("Contextual help")?;
     ui.step("jkji", "INSERT")?;
     ui.step("\x15jupiterq", "jupiterq")?;
     ui.send("\x7f")?;
@@ -124,6 +141,30 @@ pub fn starter(binary: &Path, output: Option<&Path>) -> Result<()> {
     }
     capture::save(&ui, output, "starter")?;
     ui.step("\x1b", "NORMAL")?;
+    let draft = ui.text();
+    let focused_team = |ui: &Session| {
+        ui.cell("team *")
+            .map(|cell| (cell.fgcolor(), cell.bgcolor()))
+    };
+    let terminal = (Idx(5), Default);
+    let paper = (Rgb(0x6e, 0x43, 0xa3), Rgb(0xf5, 0xf1, 0xe9));
+    ensure!(
+        focused_team(&ui)? == terminal,
+        "expected team focus\n{draft}"
+    );
+    for (source, colors) in [(STARTER_OVERRIDE, paper), ("", terminal)] {
+        fs::write(&config, source)?;
+        ui.wait_for(&format!("focused team with colors {colors:?}"), |ui| {
+            focused_team(ui).is_ok_and(|actual| actual == colors)
+        })?;
+        let text = ui.text();
+        ensure!(
+            text.lines()
+                .map(str::trim_end)
+                .eq(draft.lines().map(str::trim_end)),
+            "reload changed the draft or layout\n{draft}\n{text}"
+        );
+    }
     ui.step(":w", "COMMAND")?;
     ui.step("\r", "Saved: Ada · jupiter")?;
     ui.send("i\x15orbit")?;
@@ -132,7 +173,7 @@ pub fn starter(binary: &Path, output: Option<&Path>) -> Result<()> {
     ui.send("i\x15platform")?;
     ui.send("\x1b")?;
     ui.step("j\r", "Saved: Ada · platform")?;
-    ui.quit("q", Mouse::Disabled)
+    ui.quit("q", Mouse::Click)
 }
 
 fn neovim(output: Option<&Path>) -> Result<()> {

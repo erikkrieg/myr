@@ -36,7 +36,7 @@ when to save.
 ## Quickstart
 
 **Build a profile editor in your own Rust app.** Change Ada's team, apply the
-edit with `:w`, then switch themes by adding one line to a `.myr` file.
+edit with `:w`, then switch themes while the app is running.
 
 Use an interactive terminal with **Rust 1.90+**, Cargo and Git. You can start
 without a Myr checkout.
@@ -69,153 +69,87 @@ default-features = false
 features = ["layout-config"]
 ```
 
-Create `src/app.myr` to put one pane on the home screen.
-
-```text
-pane profile {
-  title: 'profile',
-  border: true,
-}
-screen home [profile]
-```
-
-Expand the program below and replace `src/main.rs` with it. The form matches
-the [starter example](crates/myr/examples/starter/main.rs). Myr handles editing,
-and your app keeps the saved values in memory.
-
-<details>
-<summary><strong>Complete src/main.rs</strong></summary>
+Replace `src/main.rs` with this [complete example](crates/myr/examples/starter/main.rs).
+`App` gives the form a full-screen pane, keyboard and mouse controls, Help,
+commands and live reload. Your code owns the saved profile and decides whether
+to accept a draft.
 
 ```rust
 use myr::{
-    Widget,
-    button::Button,
-    focus::{Kind, Mode, PaneId},
-    form::{Field, Form, FormSession},
-    keys::Action,
-    layout::{self, Overrides, PaneCatalog, PaneSpec, ResolvedScreen},
-    pane::{Footer, Presentation},
-    render::{Frame, Paragraph, Size},
-    terminal::Program,
-    theme::{Role, Theme},
-    widget::Event,
+    App,
+    form::{ModelForm, TextField},
 };
-use std::{error::Error, time::Instant};
 
-const PROFILE: PaneId = PaneId("profile");
-const NAME: PaneId = PaneId("name");
-const TEAM: PaneId = PaneId("team");
-const APPLY: PaneId = PaneId("apply");
-
-struct App {
-    theme: Theme,
-    screen: ResolvedScreen,
-    form: FormSession,
-    saved: String,
+#[derive(Clone)]
+struct Profile {
+    name: String,
+    team: String,
 }
 
-impl App {
-    fn definition() -> Result<layout::ApplicationDefinition, Box<dyn Error>> {
-        let profile = PaneSpec::new(PROFILE, Kind::Display, Size::new(28, 12));
-        let catalog = PaneCatalog::new(vec![profile])?;
-        Ok(layout::parse("app.myr", include_str!("app.myr"))?.application(&catalog)?)
-    }
-
-    fn new() -> Result<Self, Box<dyn Error>> {
-        let config = Self::definition()?.resolve(&Overrides::default())?;
-        let form = Form::new(vec![
-            Field::new(NAME, "name", "Ada"),
-            Field::new(TEAM, "team", "platform"),
-        ])?
-        .with_submit(Button::new(APPLY, "apply", 'a')?)?;
-        Ok(Self {
-            theme: config.theme(std::env::var_os("NO_COLOR").is_none()),
-            screen: config.screen("home").ok_or("Missing home screen")?.clone(),
-            form: FormSession::new(form, APPLY, 'a')?,
-            saved: "Saved: Ada · platform".into(),
-        })
-    }
+struct Editor {
+    saved: Profile,
+    draft: ModelForm<Profile>,
 }
 
-impl Program for App {
-    fn theme(&self) -> Theme {
-        self.theme
+fn validate(profile: &Profile) -> Result<(), String> {
+    if profile.name.trim().is_empty() {
+        return Err("A name is required".into());
     }
-
-    fn draw(&mut self, frame: &mut Frame) {
-        let area = frame.area();
-        let theme = self.theme;
-        let Ok(targets) = self.screen.layout().select(area.as_size()).targets(area) else {
-            frame.render_widget(Paragraph::new("Resize to at least 28 × 12"), area);
-            return;
-        };
-        for target in targets {
-            Presentation {
-                area: target.area,
-                screen: area,
-                focused: true,
-                active: true,
-                theme,
-            }
-            .pane(self.screen.pane(target.id).unwrap())
-            .title_right(theme.line(self.form.mode().label(), Role::Muted))
-            .footer(Footer::new(self.saved.as_str()))
-            .with_widget(&mut self.form)
-            .draw(frame, target.area, theme);
-        }
-    }
-
-    fn mode(&self) -> Mode {
-        self.form.mode()
-    }
-
-    fn update(&mut self, event: Event, now: Instant) -> Option<Action> {
-        let action = self.form.event(event, now).message()?;
-        if matches!(action, myr::form::SUBMIT | Action::Save | Action::SaveClose) {
-            self.saved = format!(
-                "Saved: {} · {}",
-                self.form.form.value(NAME).unwrap(),
-                self.form.form.value(TEAM).unwrap()
-            );
-            self.form.form.mark_saved();
-        }
-        Some(action)
-    }
-}
-
-fn main() -> Result<(), Box<dyn Error>> {
-    App::new()?.run()?;
     Ok(())
 }
+
+fn editor() -> Result<App<Editor>, String> {
+    let saved = Profile {
+        name: "Ada".into(),
+        team: "platform".into(),
+    };
+    let draft = ModelForm::new(
+        &saved,
+        [
+            TextField::new("name", |p| &mut p.name),
+            TextField::new("team", |p| &mut p.team),
+        ],
+    )?;
+
+    Ok(App::new("hello-myr", Editor { saved, draft })
+        .widget("profile", |app| &mut app.draft)
+        .on_save(|app| app.draft.apply(&mut app.saved, validate))
+        .status(|app| format!("Saved: {} · {}", app.saved.name, app.saved.team)))
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    editor()?.run()
+}
 ```
 
-</details>
-
-Run the editor from `hello-myr`.
+Run the editor from `hello-myr`. The override file can start out missing.
 
 ```sh
-cargo run
+cargo run -- --config ui.myr
 ```
 
-Use at least 28 columns and 12 rows. The **profile** pane opens in **NORMAL**
-mode with **name** focused. Its footer shows **Saved: Ada · platform**.
+The **profile** pane opens with **name** focused. The footer shows
+**Saved: Ada · platform**.
 
 | Try | What happens |
 | --- | --- |
-| `j`, then `i` | Focus **team**, then enter **INSERT** mode |
+| `j`, then `i` | Focus **team** and enter **INSERT** mode |
 | `Ctrl-u`, then type `jupiter` | The team changes. The footer still says **platform** |
-| `Esc` | Return to Normal mode, keeping the draft |
-| `:w`, then `Enter` | Apply the draft. The footer becomes **Saved: Ada · jupiter** |
-| `q` | Quit from Normal mode |
+| `Esc`, then `:w` and `Enter` | The footer changes to **Saved: Ada · jupiter** |
+| `?`, then `Esc` | Open Help for the current field, then close it |
 
-You can type `q` in a field. `Program` checks the form's mode before quitting.
+While the app is running, save this line in `ui.myr` beside `Cargo.toml`.
 
-Add `app { theme: 'paper' }` as the first line of `src/app.myr` and run
-`cargo run` again. With color enabled, look for a warm light background and a
-purple border. The footer is back to **Saved: Ada · platform** after restarting.
+```text
+app { theme: 'paper' }
+```
 
-[Your first Myr app](crates/myr/docs/getting-started.md) walks through the
-mode changes, how the layout works and where your save logic belongs.
+With color enabled, the background turns light and the focused border turns
+purple. Ada's team stays **jupiter**. Press `q` to quit. This editor saves
+in memory for one run.
+
+[Your first Myr app](crates/myr/docs/getting-started.md) explains how the
+draft, validation and live settings work.
 
 ## Build with Myr
 
@@ -232,13 +166,10 @@ or [choose an application interface](crates/myr/docs/guide.md#choose-an-applicat
 
 ## Configure with .myr
 
-In the quickstart, `[profile]` puts the pane on the home screen. The JSON5
-block sets its title and border. [Change the frame](crates/myr/docs/recipes/first-layout.md)
-and rebuild to see how embedded defaults work.
-
-For changes while the app runs, [load a user override](crates/myr/docs/recipes/configuration.md).
-Rust defines the available widgets and settings. The
-[layout language](crates/myr/docs/layout.md) describes where panes fit as
+Rust registers widgets and their settings. Myr places them in one row by default.
+Use `.myr` to [change a pane's frame](crates/myr/docs/recipes/first-layout.md),
+[load user settings](crates/myr/docs/recipes/configuration.md) or
+[rearrange the screen](crates/myr/docs/layout.md) as
 the terminal changes size.
 
 [Neovim highlighting](docs/neovim.md) and a standalone [language server and formatter](docs/lsp.md)

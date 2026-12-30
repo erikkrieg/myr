@@ -64,14 +64,14 @@ For the profile editor in the [quickstart](../README.md#quickstart), run
 the [starter](../crates/myr/examples/starter) with just `layout-config`.
 
 ```sh
-cargo run --locked -p myr --no-default-features --features layout-config \
-  --example starter
+scratch=$(mktemp -d) &&
+  cargo run --locked -p myr --no-default-features --features layout-config \
+    --example starter -- --config "$scratch/ui.myr"
 ```
 
-Change the title in [app.myr](../crates/myr/examples/starter/app.myr)
-and the form defaults in [main.rs](../crates/myr/examples/starter/main.rs).
-Run it again and check the pane title and initial field values. The layout
-controls the frame, `FormSession` handles input and the host applies saves.
+Edit `ui.myr` in that scratch directory to see live changes.
+The [starter](../crates/myr/examples/starter/main.rs) supplies the fields,
+validation rule and saved-value display. `App` supplies the screen and controls.
 
 ## Choose focused checks
 
@@ -100,10 +100,11 @@ these commands together.
 
 ```sh
 scratch=$(mktemp -d) &&
+  echo "pane profile { title: 'Contact' }" > "$scratch/ui.myr" &&
   cargo run --locked -p myr --features layout-config --example starter -- \
     --export-catalog "$scratch/starter.json" &&
   cargo run --locked -p myr-language --bin myr-config -- check \
-    crates/myr/examples/starter/app.myr --catalog "$scratch/starter.json"
+    "$scratch/ui.myr" --catalog "$scratch/starter.json"
 ```
 
 Expect the check to use the catalog and exit successfully. For local plugin

@@ -6,10 +6,10 @@ Turn the profile editor into a directory for a design handoff. You'll find two
 teammates, copy their rows and leave a note for one of them. Then you'll change
 the layout settings while that note is still a draft.
 
-The starter's `Program` routes keys to one form. Here
-[`ConfiguredApplication`](../recipes/input-routing.md#route-a-configured-screen)
-lets Myr route them to the focused pane and run Help and Commands. Your app
-keeps the notes and decides what it means to save one.
+Keep the starter's `App` and save handler. The first pane now has a table.
+Its selected row decides which person's note appears in the second pane.
+Myr routes input to the focused pane and supplies Help and Commands.
+
 
 <details>
 <summary>Table of contents</summary>
@@ -39,7 +39,7 @@ The two names in the grid share a row. Help and commands open above it.
 pane people { title: 'People', border: true }
 pane details { title: 'Details', border: true }
 
-screen home { floating: ['help', 'commands'] } [people details]
+screen home [people details]
 ```
 
 Save the contents of both linked files beside `app.myr`. Use the **Raw** view to copy them.
@@ -48,27 +48,24 @@ Save the contents of both linked files beside `app.myr`. Use the **Raw** view to
   `83` through the table, the search index and Cy's `FormSession`. That ID
   still identifies Cy when a filter changes the row numbers.
 - [`directory.rs`](../../examples/directory/directory.rs) as **`main.rs`**.
-  The [pane catalog](../../examples/directory/directory.rs#L26-L47) connects
-  the grid to Rust. The [widget selector](../../examples/directory/directory.rs#L54-L67)
-  lends the same table and current form to drawing and input.
+  `map_widget` registers the table and turns an activation into a request
+  to focus **Details**. `pane` registers a view that changes with the current row.
+
 
 Use an 80 × 20 terminal and a fresh filename for the optional override.
 From the project root, run the new binary.
 
 ```sh
-cargo run --bin directory -- directory.myr
+cargo run --bin directory -- --config directory.myr
 ```
 
 Look for **People**, **Details** and **Note for Ada**. Press `j` to move to Bo.
 The note changes to **Check the icons**. Type `/zzz` to empty the list.
 **No matching person** replaces the note. Press Esc to get Bo back.
 
-Find [the required methods](../../examples/directory/directory.rs#L99-L140)
-in `main.rs`. `session` reads the shared UI state. `state` lends Myr the UI
-and screen sessions. `controls` also borrows the directory for widget input
-and drawing. `render` calls `draw_screen` with an empty header and a footer. `message` handles opening and saving a note.
-
-[Check how the details follow the cursor](../../examples/directory/tests.rs#L34-L49)
+Try removing `.layout(include_str!("app.myr"))` and rebuilding. The two
+panes still share a row. Without the embedded titles, the borders use
+their IDs. Restore the line for the rest of this tutorial.
 
 ## 2. Copy the design team
 
@@ -76,7 +73,7 @@ These copy actions replace your clipboard contents if the terminal allows
 [OSC 52 clipboard writes](../reference/interaction.md#copy-pane-text).
 
 1. Type `/design` and press Enter. Bo and Cy remain. The
-   [picker searches the team as well as the name](../../examples/directory/people.rs#L20-L34).
+   [picker searches the team as well as the name](../../examples/directory/people.rs).
 2. Press `y` to copy Bo's row. The copied cells briefly light up.
 3. Press Space, `j`, Space to mark both rows. **Details** follows Cy.
 4. Type `:ya`, press Tab to complete **yank**, then press Enter. The command
@@ -91,9 +88,8 @@ Cy	design
 Return to **People** and press Esc to clear the marks. If your terminal blocked
 the clipboard write, you can still finish the exercise.
 
-The [screen setup](../../examples/directory/directory.rs#L45-L47) supplies
-the standard commands. Myr discovers `yank` on the focused pane and sends it
-back to that pane when you close the palette. [Check both copies](../../examples/directory/tests.rs#L51-L89).
+Myr discovers `yank` on the focused pane. It restores that pane when the
+palette closes, then sends the command to its original target.
 
 ## 3. Give Cy a draft
 
@@ -104,14 +100,10 @@ back to that pane when you close the palette. [Check both copies](../../examples
    note, then `j` and Enter to return to Cy's form. **queue prints** is still
    there. Leave the star in place.
 
-The [current row ID selects a retained form](../../examples/directory/people.rs#L44-L46).
-Each person keeps their own draft. The Details pane can show a different form
-after each keystroke, so its [selector](../../examples/directory/directory.rs#L57-L66)
-uses `WidgetRef::view(note, Message::Form)` to apply the current settings.
-The table stays in place, so its selector uses `WidgetRef::retained`.
-Moving focus leaves screen history alone.
-
-[Check focus and draft retention](../../examples/directory/tests.rs#L91-L131)
+Each person has a stable ID and their own draft. `current_note` uses the
+selected ID to find that draft. The Details selector returns a
+`WidgetRef::view` so Myr applies the current settings when a different
+form appears. `map_widget` keeps the same table throughout.
 
 ## 4. Break and repair a live override
 
@@ -146,14 +138,10 @@ The error clears. **Ready** appears above `queue prints` and Cy's star remains.
 Type `:w` and press Enter. The star disappears. Press `q` to quit. Notes live
 in memory for this run. Empty `directory.myr` before repeating the lesson.
 
-[`AppSession::start`](../../examples/directory/directory.rs#L88-L97) opens
-the screen and watches your override. [`terminal::run`](../../examples/directory/directory.rs#L151-L155)
-applies the first settings and checks for changes. Myr reuses the screen setup
-and widget selector, keeping the table and drafts in place. The app's
-[`on_config_error` hook](../../examples/directory/directory.rs#L142-L145)
-shortens configuration errors to fit the footer.
-
-[Check rejection and recovery](../../examples/directory/tests.rs#L144-L189)
+`App::run` watches the override. On reload, Myr validates the whole
+configuration before applying it to the current widgets. See the
+[directory tests](../../examples/directory/tests.rs) for the same
+interactions on an in-memory terminal.
 
 ## Follow the same ideas into other apps
 
@@ -171,4 +159,5 @@ open the Myr code that supports each interaction.
 | Monitor | `apps/monitor/src/views.rs` · Follow a sample into a refreshed table and inspect [retained table state](../../src/table/session.rs). |
 | Myread | `apps/read/src/main.rs` · Follow a document link through [route and history handling](../../src/screen.rs). |
 | Paint | `apps/paint/src/views.rs` · Trace [pointer capture](../../src/interaction/input_dispatch.rs) as a stroke leaves the canvas. |
+| Particles | `apps/particles/src/main.rs` · Follow a worker wakeup through [background work](../concepts/background-work.md). |
 | Sweeper | `apps/sweeper/src/main.rs` · Follow a key through [key bindings](../../src/keys.rs) to a board action. |

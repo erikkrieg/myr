@@ -1,9 +1,10 @@
 use myr::{
+    Widget,
     button::Button,
     focus::PaneId,
     form::{Field, Form, FormSession},
     picker::Item,
-    table::{Column, Table, TableWidget},
+    table::{Column, TableModel, TableOptions, TableWidget},
 };
 use std::collections::BTreeMap;
 
@@ -18,15 +19,13 @@ pub(super) struct Directory {
 impl Directory {
     pub fn new() -> Result<Self, String> {
         let mut rows = Vec::new();
-        let mut items = Vec::new();
         let mut notes = BTreeMap::new();
         for (id, name, team, note) in [
             (17, "Ada", "platform", "Review the release"),
             (42, "Bo", "design", "Check the icons"),
             (83, "Cy", "design", "Bring the sketches"),
         ] {
-            rows.push((id, (name, team)));
-            items.push(Item::new(id, name, "").search_terms(team));
+            rows.push((Item::new(id, name, "").search_terms(team), (name, team)));
             let form = Form::new(vec![Field::new(NOTE, format!("Note for {name}"), note)])?
                 .with_submit(Button::new(APPLY, "apply", 'a')?)?;
             notes.insert(id, FormSession::new(form, APPLY, 'a')?.with_host_commands());
@@ -36,8 +35,12 @@ impl Directory {
             Column::text("Name", |row: &(&str, &str)| row.0.to_owned().into()).unsortable(),
             Column::text("Team", |row: &(&str, &str)| row.1.to_owned().into()).unsortable(),
         ];
-        let table = Table::new(columns, rows, None)?;
-        let table = TableWidget::from_items(table, items)?;
+        let mut table = TableModel::new(columns, rows)?.widget();
+        table.configure(&TableOptions {
+            activate: true,
+            sorting: false,
+            ..Default::default()
+        });
         Ok(Self { table, notes })
     }
 

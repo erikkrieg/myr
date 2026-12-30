@@ -13,10 +13,12 @@ use std::{hint::black_box, time::Instant};
     reason = "Drive the real example without its interactive main"
 )]
 mod directory {
+    use myr::terminal::Application;
+
     include!("../../examples/directory/directory.rs");
 
     pub(super) fn ready() -> impl Application {
-        let mut app = App::new(None).unwrap();
+        let mut app = directory().unwrap().build(None).unwrap();
         app.initialize().unwrap();
         app
     }

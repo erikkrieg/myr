@@ -78,7 +78,7 @@ case "$suite" in
     RUSTDOCFLAGS="-D warnings -D missing-docs" cargo doc --locked -p myr --no-default-features --no-deps
     cargo clippy --workspace --locked --all-targets --all-features -- -D warnings
     cargo test --workspace --locked --all-features --no-fail-fast
-    cargo test --locked -p myr --all-features --no-fail-fast --example layout --example starter --example showcase
+    cargo test --locked -p myr --all-features --no-fail-fast --example layout --example starter --example directory --example showcase
     bash tools/ci.sh docs
     bash tools/ci.sh features
     ;;

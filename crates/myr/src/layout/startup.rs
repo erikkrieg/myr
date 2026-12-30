@@ -1,4 +1,7 @@
-use super::{ApplicationDefinition, catalog::Catalog};
+use super::{
+    ApplicationDefinition, Configuration, ResolvedScreen, ScreenSession, ScreenSetup,
+    catalog::Catalog,
+};
 use std::{
     error::Error,
     ffi::{OsStr, OsString},
@@ -41,6 +44,15 @@ impl ConfigArgs {
         Self { path }
     }
 
+    /// Include the flags and examples for this executable in the app's help.
+    pub fn tools_help(program: &str) -> String {
+        format!(
+            "Standalone configuration commands
+  {program} --check-config ui.myr
+  {program} --export-catalog {program}.json"
+        )
+    }
+
     /// Handle a standalone `--check-config PATH` or `--export-catalog PATH`.
     ///
     /// Call this before opening app data or starting any workers. Return early
@@ -59,10 +71,34 @@ impl ConfigArgs {
         name: &str,
         definition: impl FnOnce() -> Result<ApplicationDefinition, super::Error>,
     ) -> Result<bool, Box<dyn Error>> {
+        Self::tools_checked(args, name, definition, |_| Ok(()))
+    }
+
+    /// Like [`Self::tools`], also verify the initial screen, bindings and focus.
+    /// Pass the setup function used by [`crate::terminal::AppSession::start`].
+    /// Routed hosts select their own first visit and use [`Self::tools`].
+    pub fn screen_tools(
+        args: &mut Peekable<impl Iterator<Item = OsString>>,
+        name: &str,
+        definition: impl FnOnce() -> Result<ApplicationDefinition, super::Error>,
+        setup: impl FnOnce(&ResolvedScreen, bool) -> Result<ScreenSetup, String>,
+    ) -> Result<bool, Box<dyn Error>> {
+        Self::tools_checked(args, name, definition, |config| {
+            ScreenSession::initial(config, true, setup).map(drop)
+        })
+    }
+
+    fn tools_checked(
+        args: &mut Peekable<impl Iterator<Item = OsString>>,
+        name: &str,
+        definition: impl FnOnce() -> Result<ApplicationDefinition, super::Error>,
+        check: impl FnOnce(&Configuration) -> Result<(), super::Error>,
+    ) -> Result<bool, Box<dyn Error>> {
         if let Some(path) = standalone_path(args, "--check-config")? {
             let checked = definition()
                 .and_then(|app| app.validate_file(super::ConfigFiles::isolated(path)))
                 .map_err(|error| error.to_string())?;
+            check(&checked.configuration).map_err(|error| error.to_string())?;
             for warning in &checked.document.warnings {
                 eprintln!("{warning}");
             }
@@ -169,6 +205,29 @@ mod tests {
             "{error}"
         );
         assert_eq!(std::fs::read_to_string(path).unwrap(), invalid);
+    }
+
+    #[test]
+    fn standalone_checks_share_the_hosts_start_screen_and_focus_rules() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ui.myr");
+        let error = |source: &str| {
+            std::fs::write(&path, source).unwrap();
+            let mut args = [
+                OsString::from("--check-config"),
+                path.clone().into_os_string(),
+            ]
+            .into_iter()
+            .peekable();
+            ConfigArgs::screen_tools(&mut args, "Logs", definition, |_, has_config| {
+                assert!(has_config);
+                Err("No task panes".into())
+            })
+            .unwrap_err()
+            .to_string()
+        };
+        assert!(error("screen other [logs]").contains("app.startScreen"));
+        assert!(error("").contains("No task panes"));
     }
 
     #[test]

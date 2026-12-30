@@ -7,7 +7,7 @@
 
 - [Before you start](#before-you-start)
 - [1. Create your application](#1-create-your-application)
-- [2. Define the pane and screen](#2-define-the-pane-and-screen)
+- [2. Bind the fields](#2-bind-the-fields)
 - [3. Run the profile editor](#3-run-the-profile-editor)
 - [4. Edit and apply a draft](#4-edit-and-apply-a-draft)
 - [5. Try the Paper theme](#5-try-the-paper-theme)
@@ -56,203 +56,113 @@ default-features = false
 features = ["layout-config"]
 ```
 
-The only feature this app needs is `layout-config` to read `.myr` files. Use
-[`myr::render`](ui-styling.md#draw-in-terminal-cells) for drawing and
-[`myr::event`](reference/interaction.md#terminal-input) for keyboard and mouse types.
-Both come with the framework.
+`layout-config` enables the `App` builder and live `.myr` settings.
 
-## 2. Define the pane and screen
+## 2. Bind the fields
 
-The **pane** is the frame around the form. Create `src/app.myr` beside
-`src/main.rs` to give the pane a title and a border.
-
-```text
-pane profile {
-  title: 'profile',
-  border: true,
-}
-screen home [profile]
-```
-
-The last line places `profile` in the only cell on the `home` screen. Keep those
-two names the same in the file and in Rust.
-
-## 3. Run the profile editor
-
-Expand the program and replace all of `src/main.rs` with it. For now, look for
-the two `Field::new` lines. They set the name and team you'll see at startup.
-
-<details>
-<summary><strong>Complete src/main.rs</strong></summary>
+Replace `src/main.rs` with this program. Start with the two `TextField` lines.
+They name the fields and tell Myr where to find each string in a profile.
 
 ```rust
 use myr::{
-    Widget,
-    button::Button,
-    focus::{Kind, Mode, PaneId},
-    form::{Field, Form, FormSession},
-    keys::Action,
-    layout::{self, Overrides, PaneCatalog, PaneSpec, ResolvedScreen},
-    pane::{Footer, Presentation},
-    render::{Frame, Paragraph, Size},
-    terminal::Program,
-    theme::{Role, Theme},
-    widget::Event,
+    App,
+    form::{ModelForm, TextField},
 };
-use std::{error::Error, time::Instant};
 
-const PROFILE: PaneId = PaneId("profile");
-const NAME: PaneId = PaneId("name");
-const TEAM: PaneId = PaneId("team");
-const APPLY: PaneId = PaneId("apply");
-
-struct App {
-    theme: Theme,
-    screen: ResolvedScreen,
-    form: FormSession,
-    saved: String,
+#[derive(Clone)]
+struct Profile {
+    name: String,
+    team: String,
 }
 
-impl App {
-    fn definition() -> Result<layout::ApplicationDefinition, Box<dyn Error>> {
-        let profile = PaneSpec::new(PROFILE, Kind::Display, Size::new(28, 12));
-        let catalog = PaneCatalog::new(vec![profile])?;
-        Ok(layout::parse("app.myr", include_str!("app.myr"))?.application(&catalog)?)
-    }
-
-    fn new() -> Result<Self, Box<dyn Error>> {
-        let config = Self::definition()?.resolve(&Overrides::default())?;
-        let form = Form::new(vec![
-            Field::new(NAME, "name", "Ada"),
-            Field::new(TEAM, "team", "platform"),
-        ])?
-        .with_submit(Button::new(APPLY, "apply", 'a')?)?;
-        Ok(Self {
-            theme: config.theme(std::env::var_os("NO_COLOR").is_none()),
-            screen: config.screen("home").ok_or("Missing home screen")?.clone(),
-            form: FormSession::new(form, APPLY, 'a')?,
-            saved: "Saved: Ada · platform".into(),
-        })
-    }
+struct Editor {
+    saved: Profile,
+    draft: ModelForm<Profile>,
 }
 
-impl Program for App {
-    fn theme(&self) -> Theme {
-        self.theme
+fn validate(profile: &Profile) -> Result<(), String> {
+    if profile.name.trim().is_empty() {
+        return Err("A name is required".into());
     }
-
-    fn draw(&mut self, frame: &mut Frame) {
-        let area = frame.area();
-        let theme = self.theme;
-        let Ok(targets) = self.screen.layout().select(area.as_size()).targets(area) else {
-            frame.render_widget(Paragraph::new("Resize to at least 28 × 12"), area);
-            return;
-        };
-        for target in targets {
-            Presentation {
-                area: target.area,
-                screen: area,
-                focused: true,
-                active: true,
-                theme,
-            }
-            .pane(self.screen.pane(target.id).unwrap())
-            .title_right(theme.line(self.form.mode().label(), Role::Muted))
-            .footer(Footer::new(self.saved.as_str()))
-            .with_widget(&mut self.form)
-            .draw(frame, target.area, theme);
-        }
-    }
-
-    fn mode(&self) -> Mode {
-        self.form.mode()
-    }
-
-    fn update(&mut self, event: Event, now: Instant) -> Option<Action> {
-        let action = self.form.event(event, now).message()?;
-        if matches!(action, myr::form::SUBMIT | Action::Save | Action::SaveClose) {
-            self.saved = format!(
-                "Saved: {} · {}",
-                self.form.form.value(NAME).unwrap(),
-                self.form.form.value(TEAM).unwrap()
-            );
-            self.form.form.mark_saved();
-        }
-        Some(action)
-    }
-}
-
-fn main() -> Result<(), Box<dyn Error>> {
-    App::new()?.run()?;
     Ok(())
 }
+
+fn editor() -> Result<App<Editor>, String> {
+    let saved = Profile {
+        name: "Ada".into(),
+        team: "platform".into(),
+    };
+    let draft = ModelForm::new(
+        &saved,
+        [
+            TextField::new("name", |p| &mut p.name),
+            TextField::new("team", |p| &mut p.team),
+        ],
+    )?;
+
+    Ok(App::new("hello-myr", Editor { saved, draft })
+        .widget("profile", |app| &mut app.draft)
+        .on_save(|app| app.draft.apply(&mut app.saved, validate))
+        .status(|app| format!("Saved: {} · {}", app.saved.name, app.saved.team)))
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    editor()?.run()
+}
 ```
 
-</details>
+`saved` holds the profile your app has accepted. `ModelForm` starts a draft
+from those values. The draft stays separate while you type. Registering it
+as `profile` puts it on the default `home` screen. Myr builds the frame, routes
+input and fills the available space with that one pane.
 
-From `hello-myr`, run the app.
+## 3. Run the profile editor
+
+From `hello-myr`, run the app with a path for your first override.
 
 ```sh
-cargo run
+cargo run -- --config ui.myr
 ```
 
-Cargo fetches the dependencies, records the Myr revision in `Cargo.lock` and
-builds the app. Look for **profile** on the border, **NORMAL** at the top right
-and **Saved: Ada · platform** in the footer. The **name** field has focus.
-
-If you see a resize message, enlarge the terminal to at least 28 columns and
-12 rows. You can exit at any point with <kbd>Ctrl-c</kbd>.
+Cargo records the Myr revision in `Cargo.lock`. The file `ui.myr` can be
+missing. Look for **profile** on the border and **NORMAL** and
+**Saved: Ada · platform** in the footer. The **name** field has focus.
+Use a terminal at least 60 columns wide and 14 rows high to see the example
+as pictured. Press `?` for Help and `Esc` to close it.
 
 ## 4. Edit and apply a draft
 
-1. Press <kbd>j</kbd> to move to **team**. In Normal mode, <kbd>j</kbd> moves
-   down and <kbd>k</kbd> moves up.
-2. Press <kbd>i</kbd>. The top right now says **INSERT**.
-3. Press <kbd>Ctrl-u</kbd> to clear the team, then type `jupiter`. This time
-   the `j` goes into the field. The footer still says **platform**.
-4. Press <kbd>Esc</kbd>. You're back in **NORMAL** and the draft stays in place.
-5. Type `:w`. Look for **COMMAND**, then press <kbd>Enter</kbd>. The footer
-   now reads **Saved: Ada · jupiter**.
-6. Press <kbd>q</kbd> in Normal mode to return to your shell.
+1. Press `j` to move down to **team**. Press `i` to enter **INSERT** mode.
+2. Press `Ctrl-u` to clear the team, then type `jupiter`. This time the `j`
+   goes into the field. The footer still says **platform**.
+3. Press `Esc` to leave Insert mode. The draft stays in place.
+4. Type `:w` and press `Enter`. The footer now reads **Saved: Ada · jupiter**.
+5. Press `k` to return to **name**. Press `i`, `Ctrl-u`, then `Esc`. Type
+   `:wq` and press `Enter`. Look for **A name is required**. The editor
+   stays open. Press `i`, type `Ada`, press `Esc` and then `a` to apply.
 
-`FormSession` keeps the draft while you edit. When it sends a save action,
-the app updates `self.saved` and calls `mark_saved()`. That saves the values
-in memory for this run.
-
-`Program` supplies the quit shortcuts. It checks `App::mode` before each key
-so a `q` typed into a field stays in the draft. The form's `:q` and `:quit`
-commands also request an exit without saving. Apps that need confirmation
-can [guard every quit request](reference/interaction.md#application-controls).
-
-> [!TIP]
-> If `q` appears in a field, you're in Insert mode. Press <kbd>Esc</kbd> before
-> quitting. In Normal mode you can also apply with <kbd>a</kbd> or focus the
-> **apply** button and press <kbd>Enter</kbd>. Use `:wq` to apply and exit.
+`a`, the **apply** button, `:w` and `:wq` use the same save handler.
+`apply` builds a candidate profile and calls `validate`. Only success
+replaces `saved` and clears the draft's change marks. You could write the
+candidate to a file in that callback. Here the values live in memory for
+one run.
 
 ## 5. Try the Paper theme
 
-Add `app { theme: 'paper' }` as the first line of `src/app.myr`, above
-`pane profile`. Leave the pane and screen in place. Run `cargo run` again.
+Leave the editor running in Normal mode. In a second window, create
+`ui.myr` beside `Cargo.toml` and save this line.
 
-With color enabled, you should see a warm light background and a purple
-border. The footer reads **Saved: Ada · platform** again. Restarting brings
-back the initial field values.
+```text
+app { theme: 'paper' }
+```
 
-If you use `NO_COLOR`, try changing `title` to `'contact card'` and rerun.
-The border text changes even in monochrome. Keep the pane name `profile`.
+With color enabled, the background turns light and the focused border turns
+purple. Ada's team stays **jupiter**. To see a change in monochrome, add
+`pane profile { title: 'contact card' }` on a new line. The pane title changes
+as soon as Myr reloads the file.
 
-<details>
-<summary>How the configuration reaches the screen</summary>
-
-1. `include_str!` embeds `app.myr` at compile time. Cargo rebuilds the app
-   when you edit the file and run it again.
-2. `PaneSpec::new` takes the name `profile` from the Rust ID. The catalog
-   registers the pane and its minimum size. The app parses the file and
-   resolves the screen and theme at startup.
-3. `Program::theme` gives the terminal runner the background color.
-   `draw` uses that same theme for the pane and its form.
-
-</details>
+Clear the file and save to restore the defaults. Press `q` in Normal mode
+to quit. Run `cargo run -- --no-config` to start with built-in defaults only.
 
 ## Build on it
 
@@ -265,7 +175,7 @@ The border text changes even in monochrome. Keep the pane name `profile`.
 | Another screen and a record details route | [Navigation](concepts/navigation.md) |
 | More field types and form actions | [Forms](reference/interaction.md#forms) |
 | A save operation that takes time | [Background work](concepts/background-work.md) |
-| User overrides that reload while running | [Configuration integration](recipes/configuration.md) |
+| Configuration in a custom host | [Configuration integration](recipes/configuration.md) |
 
 Compare your app with the [starter source](../examples/starter/main.rs) or
 [explore the demos](playground.md). To work on Myr itself, start with

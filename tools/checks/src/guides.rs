@@ -1,10 +1,6 @@
-use crate::{
-    journeys,
-    terminal::{Mouse, Session, command},
-};
+use crate::journeys;
 use anyhow::{Context, Result, ensure};
 use std::{fs, path::Path, process::Command};
-use vt100::Color;
 
 mod config;
 mod project;
@@ -132,74 +128,26 @@ pub fn run(bin: &Path) -> Result<()> {
 }
 
 fn quickstart(bin: &Path) -> Result<()> {
-    let example = Path::new("crates/myr/examples/starter");
-    let mut source = fs::read_to_string(example.join("main.rs"))?;
-    source.truncate(source.find("\n#[cfg(test)]").context("starter tests")?);
-    // The runnable example also exports a catalog for the editor tools.
-    source.replace_range(
-        source.find("    fn catalog()").context("catalog")?
-            ..source.find("    fn new()").context("app constructor")?,
-        "",
-    );
-    let main = source.find("fn main()").context("starter main")?;
-    let body = main + source[main..].find('\n').context("main body")? + 1;
-    source.replace_range(
-        body..source
-            .find("    App::new()?.run()")
-            .context("run starter")?,
-        "",
-    );
-    let layout = fs::read_to_string(example.join("app.myr"))?;
+    let example = fs::read_to_string("crates/myr/examples/starter/main.rs")?;
+    let (source, _) = example
+        .split_once("\n#[cfg(test)]")
+        .context("starter tests")?;
     for path in ["README.md", "crates/myr/docs/getting-started.md"] {
         let page = fs::read_to_string(path)?;
+        ensure!(block(&page, "toml")? == LAYOUT, "{path} dependency differs");
         ensure!(
-            block(&page, "toml")? == LAYOUT
-                && block(&page, "rust")? == source
-                && block(&page, "text")? == layout
-                && page.contains("`app { theme: 'paper' }`"),
-            "{path} differs from the starter or its dependency"
+            block(&page, "rust")? == source,
+            "{path} differs from the starter"
+        );
+        ensure!(
+            block(&page, "text")? == journeys::STARTER_OVERRIDE,
+            "{path} differs from the starter theme override"
         );
     }
     let name = "myr-first-app";
     let project = Project::layout(bin, name)?;
-    let mut baseline = None;
-    for (config, fg, bg) in [
-        (layout.clone(), Color::Idx(5), Color::Default),
-        (
-            format!("app {{ theme: 'paper' }}\n{layout}"),
-            Color::Rgb(0x6e, 0x43, 0xa3),
-            Color::Rgb(0xf5, 0xf1, 0xe9),
-        ),
-    ] {
-        fs::write(project.root().join("src/app.myr"), config)?;
-        project.build(&source)?;
-        let mut ui = Session::start(&mut command(bin.join(name)), 60, 14)?;
-        ui.wait("Saved: Ada · platform")?;
-        ui.wait("profile")?;
-        ui.wait_for("complete border", |ui| {
-            ui.screen()
-                .cell(13, 59)
-                .is_some_and(|cell| !cell.contents().is_empty())
-        })?;
-        let border = ui.screen().cell(0, 0).unwrap();
-        ensure!(
-            (border.fgcolor(), border.bgcolor()) == (fg, bg),
-            "unexpected quickstart theme {border:?}"
-        );
-        let text = ui
-            .text()
-            .lines()
-            .map(str::trim_end)
-            .collect::<Vec<_>>()
-            .join("\n");
-        let initial = baseline.get_or_insert_with(|| text.clone());
-        ensure!(
-            initial == &text,
-            "terminal layout changed with theme\n{initial}\n{text}"
-        );
-        ui.quit("q", Mouse::Disabled)?;
-        journeys::starter(&bin.join(name), None)?;
-    }
+    project.build(source)?;
+    journeys::starter(&bin.join(name), None)?;
     println!("PASS README and getting started");
     Ok(())
 }

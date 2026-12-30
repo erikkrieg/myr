@@ -5,10 +5,12 @@
 //!
 //! # Choose an application interface
 //!
+//! - `App` with `layout-config` for a screen of widgets with built-in Help,
+//!   commands and live settings. Register a widget and call `App::run`.
 //! - [`terminal::Program`] for a small keyboard app or display. Start with
 //!   `draw` and add `mode` and `update` as needed.
-//! - `terminal::ConfiguredApplication` with `layout-config` for panes, focus,
-//!   commands and Help. Implement `session`, `controls`, `render` and `message`.
+//! - `terminal::ConfiguredApplication` with `layout-config` for routing or custom
+//!   drawing. Implement `session`, `state`, `controls`, `render` and `message`.
 //!   `terminal::run` binds configured widgets and handles live settings.
 //! - [`terminal::Application`] for raw events or a custom input protocol.
 //!   Configured applications already implement this trait.
@@ -67,6 +69,10 @@
 pub mod actions;
 /// Schedule a delayed action that the event loop can replace or cancel before it fires.
 pub mod activation;
+#[cfg(feature = "layout-config")]
+mod app;
+#[cfg(feature = "layout-config")]
+pub use app::App;
 #[cfg(feature = "layout-config")]
 mod animation;
 /// Add a focusable button to a form or a row of action buttons to a widget.

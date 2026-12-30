@@ -19,7 +19,7 @@ check-docs:
     bash tools/ci.sh docs
 
 test-examples:
-    cargo test --locked -p myr --all-features --example layout --example starter --example showcase --no-fail-fast
+    cargo test --locked -p myr --all-features --example layout --example starter --example directory --example showcase --no-fail-fast
 
 check:
     bash tools/ci.sh rust

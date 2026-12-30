@@ -345,8 +345,8 @@ impl ActionCatalog {
     ///
     /// Within [`CommandScope::Pane`], prefer activation, editing and custom
     /// actions over list controls, keeping catalog order within each set.
-    /// Skip movement and pane navigation. Use short labels for text search,
-    /// filtering, sorting and Help. Other labels come from the active definitions.
+    /// Skip movement and pane navigation. Use compact labels for common
+    /// controls. Other labels come from the active definitions.
     /// Pass the result to [`Self::hint_line`] or [`Self::hint_groups`].
     pub fn contextual_hints(&self) -> Vec<Hint<'_>> {
         const PANE_LIMIT: usize = 4;
@@ -361,7 +361,11 @@ impl ActionCatalog {
                     BindingGroup::Movement | BindingGroup::PaneNavigation
                 )
         });
+        let editing = pane.clone().any(|entry| entry.action == Action::Insert);
         let primary = pane.clone().filter(|entry| {
+            if editing && entry.action == Action::Accept {
+                return false;
+            }
             matches!(
                 entry.action,
                 Action::Accept
@@ -383,7 +387,16 @@ impl ActionCatalog {
                 .chain([&hints::FILTER, &hints::SORT])
                 .find(|&&(action, _)| action == entry.action)
                 .copied()
-                .unwrap_or((entry.action, entry.label.as_ref()));
+                .unwrap_or_else(|| {
+                    (
+                        entry.action,
+                        match entry.action {
+                            Action::Insert => "edit",
+                            Action::Save | crate::form::SUBMIT => "save",
+                            _ => entry.label.as_ref(),
+                        },
+                    )
+                });
             row.push(hint);
             if row.len() == PANE_LIMIT {
                 break;

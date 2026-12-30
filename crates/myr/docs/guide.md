@@ -6,13 +6,14 @@ To explore first, [run a packaged demo](playground.md) without a checkout.
 
 ## Choose an application interface
 
-| What your app needs | Implement | Example |
+| What your app needs | Start with | Example |
 | --- | --- | --- |
-| One view with keyboard input | [`Program`](getting-started.md) | [Profile editor](../examples/starter/main.rs) |
-| Panes, focus, Help, commands and live settings | [`ConfiguredApplication`](recipes/input-routing.md#route-a-configured-screen) with `layout-config` | [Team directory](../examples/directory/directory.rs) |
+| A screen with standard controls and live configuration | [`App`](getting-started.md) with `layout-config` | [Profile](../examples/starter/main.rs) · [Directory](../examples/directory/directory.rs) |
+| A small display or custom keyboard loop | `terminal::Program` | [Draw a greeting](../src/lib.rs) |
+| Routes, custom drawing or event hooks | [`ConfiguredApplication`](recipes/input-routing.md#route-a-configured-screen) with `layout-config` | [Configuration lifecycle](recipes/configuration.md#coordinate-the-config-lifecycle) |
 | Raw terminal events or a custom input protocol | [`Application`](reference/public-api.md#input-ownership) | [Input dispatcher](recipes/input-routing.md#dispatch-to-the-retained-widget) |
 
-For configured apps, [register the screen setup](recipes/configuration.md#coordinate-the-config-lifecycle)
+Start with `App::run` to use the defaults. For a custom host, [register the screen setup](recipes/configuration.md#coordinate-the-config-lifecycle)
 and call `terminal::run`. Myr supplies the `Application` implementation.
 
 ## Learn the concepts

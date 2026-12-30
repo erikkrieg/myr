@@ -65,10 +65,8 @@ impl AppSession {
         commands: PaneId,
         setup: impl Fn(&ResolvedScreen, bool) -> Result<ScreenSetup, String> + 'static,
     ) -> Result<(Self, ScreenSession), Error> {
-        let screen = initial_screen(runtime.configuration())?;
-        let mut screens = setup(screen, runtime.path().is_some())
-            .and_then(|setup| ScreenSession::standalone(screen, setup))
-            .map_err(|message| Error::new(screen.layout_source(), message))?;
+        let mut screens =
+            ScreenSession::initial(runtime.configuration(), runtime.path().is_some(), &setup)?;
         screens.rebuild = Some(Box::new(move |(), screen, path| setup(screen, path)));
         Self::with_screen(runtime, help, commands, screens)
     }
@@ -117,6 +115,19 @@ impl AppSession {
         let ui = Self::new(runtime, help, commands, origin)
             .map_err(|message| Error::new(&Source::rust("AppSession"), message))?;
         Ok((ui, screens))
+    }
+}
+
+impl ScreenSession {
+    pub(crate) fn initial(
+        config: &Configuration,
+        has_config: bool,
+        setup: impl FnOnce(&ResolvedScreen, bool) -> Result<ScreenSetup, String>,
+    ) -> Result<Self, Error> {
+        let screen = initial_screen(config)?;
+        setup(screen, has_config)
+            .and_then(|setup| Self::standalone(screen, setup))
+            .map_err(|message| Error::new(screen.layout_source(), message))
     }
 }
 

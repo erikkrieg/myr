@@ -202,7 +202,7 @@ pub(super) fn shared(binary: &Path, output: Option<&Path>) -> Result<()> {
 pub(super) fn directory(binary: &Path, output: Option<&Path>) -> Result<()> {
     let scratch = tempfile::tempdir()?;
     let path = scratch.path().join("directory.myr");
-    let mut ui = Session::start(command(binary).arg(&path), 80, 20)?;
+    let mut ui = Session::start(command(binary).arg("--config").arg(&path), 80, 20)?;
     ui.wait("Note for Ada")?;
     ui.step("j", "Check the icons")?;
     ui.step("/zzz", "No matching person")?;
@@ -243,5 +243,5 @@ pub(super) fn directory(binary: &Path, output: Option<&Path>) -> Result<()> {
     ui.wait("queue prints")?;
     ui.step(":q", "Quit")?;
     ui.absent("Save and close")?;
-    ui.quit("\r", Mouse::Disabled)
+    ui.quit("\r", Mouse::Click)
 }

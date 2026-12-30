@@ -1,180 +1,145 @@
 use myr::{
-    Widget,
-    button::Button,
-    focus::{Kind, Mode, PaneId},
-    form::{Field, Form, FormSession},
-    keys::Action,
-    layout::{self, Overrides, PaneCatalog, PaneSpec, ResolvedScreen},
-    pane::{Footer, Presentation},
-    render::{Frame, Paragraph, Size},
-    terminal::Program,
-    theme::{Role, Theme},
-    widget::Event,
+    App,
+    form::{ModelForm, TextField},
 };
-use std::{error::Error, time::Instant};
 
-const PROFILE: PaneId = PaneId("profile");
-const NAME: PaneId = PaneId("name");
-const TEAM: PaneId = PaneId("team");
-const APPLY: PaneId = PaneId("apply");
-
-struct App {
-    theme: Theme,
-    screen: ResolvedScreen,
-    form: FormSession,
-    saved: String,
+#[derive(Clone)]
+struct Profile {
+    name: String,
+    team: String,
 }
 
-impl App {
-    fn definition() -> Result<layout::ApplicationDefinition, Box<dyn Error>> {
-        let profile = PaneSpec::new(PROFILE, Kind::Display, Size::new(28, 12));
-        let catalog = PaneCatalog::new(vec![profile])?;
-        Ok(layout::parse("app.myr", include_str!("app.myr"))?.application(&catalog)?)
-    }
-
-    fn catalog() -> Result<layout::catalog::Catalog, Box<dyn Error>> {
-        let definition = Self::definition()?;
-        let profile = definition
-            .panes
-            .by_id(PROFILE)
-            .ok_or("Missing profile pane")?;
-        let mut catalog = definition.tooling_catalog("Myr starter")?;
-        let pane = catalog
-            .panes
-            .iter_mut()
-            .find(|pane| pane.definition.name.value == profile.name.value)
-            .ok_or("Missing profile metadata")?;
-        pane.description = "A modal profile form with application-owned saved values".into();
-        Ok(catalog)
-    }
-
-    fn new() -> Result<Self, Box<dyn Error>> {
-        let config = Self::definition()?.resolve(&Overrides::default())?;
-        let form = Form::new(vec![
-            Field::new(NAME, "name", "Ada"),
-            Field::new(TEAM, "team", "platform"),
-        ])?
-        .with_submit(Button::new(APPLY, "apply", 'a')?)?;
-        Ok(Self {
-            theme: config.theme(std::env::var_os("NO_COLOR").is_none()),
-            screen: config.screen("home").ok_or("Missing home screen")?.clone(),
-            form: FormSession::new(form, APPLY, 'a')?,
-            saved: "Saved: Ada · platform".into(),
-        })
-    }
+struct Editor {
+    saved: Profile,
+    draft: ModelForm<Profile>,
 }
 
-impl Program for App {
-    fn theme(&self) -> Theme {
-        self.theme
+fn validate(profile: &Profile) -> Result<(), String> {
+    if profile.name.trim().is_empty() {
+        return Err("A name is required".into());
     }
-
-    fn draw(&mut self, frame: &mut Frame) {
-        let area = frame.area();
-        let theme = self.theme;
-        let Ok(targets) = self.screen.layout().select(area.as_size()).targets(area) else {
-            frame.render_widget(Paragraph::new("Resize to at least 28 × 12"), area);
-            return;
-        };
-        for target in targets {
-            Presentation {
-                area: target.area,
-                screen: area,
-                focused: true,
-                active: true,
-                theme,
-            }
-            .pane(self.screen.pane(target.id).unwrap())
-            .title_right(theme.line(self.form.mode().label(), Role::Muted))
-            .footer(Footer::new(self.saved.as_str()))
-            .with_widget(&mut self.form)
-            .draw(frame, target.area, theme);
-        }
-    }
-
-    fn mode(&self) -> Mode {
-        self.form.mode()
-    }
-
-    fn update(&mut self, event: Event, now: Instant) -> Option<Action> {
-        let action = self.form.event(event, now).message()?;
-        if matches!(action, myr::form::SUBMIT | Action::Save | Action::SaveClose) {
-            self.saved = format!(
-                "Saved: {} · {}",
-                self.form.form.value(NAME).unwrap(),
-                self.form.form.value(TEAM).unwrap()
-            );
-            self.form.form.mark_saved();
-        }
-        Some(action)
-    }
-}
-
-fn main() -> Result<(), Box<dyn Error>> {
-    let mut args = std::env::args_os().skip(1).peekable();
-    if layout::ConfigArgs::export_catalog(&mut args, App::catalog)? {
-        return Ok(());
-    }
-    if args.next().is_some() {
-        return Err("Expected --export-catalog PATH".into());
-    }
-    App::new()?.run()?;
     Ok(())
+}
+
+fn editor() -> Result<App<Editor>, String> {
+    let saved = Profile {
+        name: "Ada".into(),
+        team: "platform".into(),
+    };
+    let draft = ModelForm::new(
+        &saved,
+        [
+            TextField::new("name", |p| &mut p.name),
+            TextField::new("team", |p| &mut p.team),
+        ],
+    )?;
+
+    Ok(App::new("hello-myr", Editor { saved, draft })
+        .widget("profile", |app| &mut app.draft)
+        .on_save(|app| app.draft.apply(&mut app.saved, validate))
+        .status(|app| format!("Saved: {} · {}", app.saved.name, app.saved.team)))
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    editor()?.run()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use myr::event::KeyCode;
-    use myr::render::Surface;
+    use myr::{event::KeyCode, render::Surface, terminal::Application, widget::Event};
+
+    fn screen(app: &mut impl Application, width: u16) -> String {
+        let mut terminal = Surface::new(width, 16);
+        terminal.draw(|frame| app.draw(frame));
+        terminal.text()
+    }
+
+    fn start() -> impl Application {
+        let mut app = editor().unwrap().build(None).unwrap();
+        app.initialize().unwrap();
+        let output = screen(&mut app, 80);
+        assert!(output.contains("Saved: Ada · platform"), "{output}");
+        app
+    }
+
+    fn keys(app: &mut impl Application, text: &str) {
+        for c in text.chars() {
+            let key = match c {
+                '\n' => KeyCode::Enter,
+                '\t' => KeyCode::Tab,
+                '\x1b' => KeyCode::Esc,
+                _ => KeyCode::Char(c),
+            };
+            app.input(Event::Key(key.into()));
+        }
+    }
+
+    #[test]
+    fn hints_follow_the_editing_mode() {
+        let mut app = start();
+        let normal = screen(&mut app, 80);
+        assert!(
+            normal.contains("i edit") && normal.contains("a save"),
+            "{normal}"
+        );
+        keys(&mut app, "i");
+        let editing = screen(&mut app, 60);
+        assert!(
+            editing.contains("Esc finish editing") && !editing.contains("a save"),
+            "{editing}"
+        );
+    }
 
     #[test]
     fn quit_commands_do_not_save_and_write_quit_saves_before_closing() {
-        let key =
-            |app: &mut App, code: KeyCode| app.update(Event::Key(code.into()), Instant::now());
-        for command in [":q", ":quit", ":qui", ":wq"] {
-            let mut app = App::new().unwrap();
-            app.form.form.set_value(TEAM, "quality").unwrap();
-            for c in command.chars() {
-                assert_eq!(key(&mut app, KeyCode::Char(c)), None);
-            }
-            if command == ":qui" {
-                assert_eq!(key(&mut app, KeyCode::Enter), None);
-                assert_eq!(app.mode(), Mode::Command);
-                assert_eq!(key(&mut app, KeyCode::Tab), None);
-            }
-            let request = key(&mut app, KeyCode::Enter);
-            if command == ":wq" {
-                assert_eq!(request, Some(Action::SaveClose));
-                assert_eq!(app.saved, "Saved: Ada · quality");
-                assert!(!app.form.is_dirty());
-            } else {
-                assert_eq!(request, Some(Action::QUIT));
-                assert_eq!(app.saved, "Saved: Ada · platform");
-                assert!(app.form.is_dirty());
-            }
+        for command in [":q\n", ":quit\n", ":qui\t\n", ":wq\n"] {
+            let mut app = start();
+            keys(&mut app, "jiX\x1b");
+            let draft = screen(&mut app, 80);
+            assert!(draft.contains('X'), "{draft}");
+            keys(&mut app, command);
+            let output = screen(&mut app, 80);
+            assert!(app.finished(), "{command}\n{output}");
+            assert_eq!(
+                output.contains("Saved: Ada · platformX"),
+                command == ":wq\n",
+                "{output}"
+            );
         }
     }
 
     #[test]
-    fn starter_describes_only_the_profile_pane() {
-        let catalog = App::catalog().unwrap();
-        assert_eq!(
-            catalog.pane("profile").unwrap().description,
-            "A modal profile form with application-owned saved values"
+    fn invalid_write_quit_keeps_the_draft_open_for_correction() {
+        let mut app = start();
+        keys(&mut app, "i");
+        app.input(Event::Key(myr::event::KeyEvent::new(
+            KeyCode::Char('u'),
+            myr::event::KeyModifiers::CONTROL,
+        )));
+        keys(&mut app, "\x1b:wq\n");
+        let output = screen(&mut app, 80);
+        assert!(
+            !app.finished() && output.contains("A name is required"),
+            "{output}"
         );
-        assert!(catalog.pane("panes").unwrap().description.is_empty());
-        assert!(catalog.pane("themes").unwrap().description.is_empty());
+        keys(&mut app, "iBo\x1ba");
+        let output = screen(&mut app, 80);
+        assert!(output.contains("Saved: Bo · platform"), "{output}");
     }
 
     #[test]
-    fn starter_draws_the_configured_form_and_handles_small_terminals() {
-        let mut app = App::new().unwrap();
-        for (width, text) in [(60, "Saved: Ada · platform"), (10, "Resize")] {
-            let mut terminal = Surface::new(width, 16);
-            terminal.draw(|frame| app.draw(frame));
-            let output = terminal.text();
-            assert!(output.contains(text), "{output}");
-        }
+    fn starter_handles_small_terminals_and_exports_its_form_settings() {
+        let mut app = start();
+        let output = screen(&mut app, 10);
+        assert!(output.contains("Need 20×8"), "{output}");
+        let catalog = editor()
+            .unwrap()
+            .definition()
+            .unwrap()
+            .tooling_catalog("hello-myr")
+            .unwrap();
+        assert!(catalog.pane("profile").is_some());
+        assert!(catalog.to_json().unwrap().contains("editor"));
     }
 }
