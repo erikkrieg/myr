@@ -1,5 +1,8 @@
-use myr_language::{Document, Error, Source, catalog::Catalog};
-use myr_layout::Configuration;
+use myr_language::{
+    Document, Error, Source,
+    catalog::{Catalog, read_preferences},
+};
+use myr_layout::{Configuration, Preferences};
 use std::{
     cell::RefCell,
     path::{Path, PathBuf},
@@ -56,21 +59,51 @@ impl Dependency {
 pub struct CatalogFile {
     file: Dependency,
     pub catalog: Option<Arc<Catalog>>,
+    preferences: Option<Arc<PreferenceFile>>,
+}
+
+struct PreferenceFile {
+    file: Dependency,
+    values: Result<Preferences, Error>,
+}
+
+impl PreferenceFile {
+    fn open(path: &Path) -> Self {
+        Self {
+            file: Dependency::new(path),
+            values: read_preferences(path),
+        }
+    }
 }
 
 impl CatalogFile {
-    pub fn open(path: &Path) -> Result<Self, Error> {
+    pub fn open(path: &Path, preferences: Option<&Path>) -> Result<Self, Error> {
         let file = Dependency::new(path);
         let catalog = Arc::new(Catalog::read(path)?);
         Ok(Self {
             file,
             catalog: Some(catalog),
+            preferences: preferences.map(|path| Arc::new(PreferenceFile::open(path))),
         })
     }
 
+    pub fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            preferences: self.preferences.clone(),
+            ..Default::default()
+        }
+    }
+
     pub fn refresh(&mut self) -> bool {
+        let mut changed = false;
+        if let Some(preferences) = &self.preferences
+            && preferences.file.changed()
+        {
+            self.preferences = Some(Arc::new(PreferenceFile::open(&preferences.file.path)));
+            changed = true;
+        }
         if !self.file.changed() {
-            return false;
+            return changed;
         }
         self.file = Dependency::new(&self.file.path);
         self.catalog = match Catalog::read(&self.file.path) {
@@ -92,6 +125,7 @@ struct Resolution {
 
 #[derive(Default)]
 pub struct Snapshot {
+    preferences: Option<Arc<PreferenceFile>>,
     cached: RefCell<Option<Resolution>>,
     #[cfg(test)]
     pub resolutions: std::cell::Cell<usize>,
@@ -111,9 +145,16 @@ impl Snapshot {
         }
         #[cfg(test)]
         self.resolutions.set(self.resolutions.get() + 1);
+        let empty = Preferences::default();
+        let preferences = match &self.preferences {
+            Some(source) => source.values.as_ref().map_err(Clone::clone)?,
+            None => &empty,
+        };
         let mut palette = None;
         let result = catalog
-            .resolve_tracking(document, |path| palette = Some(Dependency::new(path)))
+            .resolve_tracking_with_preferences(document, preferences, |path| {
+                palette = Some(Dependency::new(path))
+            })
             .map(Rc::new);
         if palette.as_ref().is_some_and(Dependency::changed) {
             *cached = None;

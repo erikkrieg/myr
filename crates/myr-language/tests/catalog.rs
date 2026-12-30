@@ -160,6 +160,40 @@ fn resolved_explanations_reuse_the_validated_palette_snapshot() {
 }
 
 #[test]
+fn explicit_preferences_choose_the_tracked_palette_without_changing_the_catalog() {
+    let mut catalog = catalog();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("app.myr");
+    catalog.app = myr_language::parse_options(
+        path.to_str().unwrap(),
+        "{theme:'dusk', themes:{dusk:{file:'missing.json5'}}}",
+    )
+    .unwrap();
+    let original = catalog.to_json().unwrap();
+    let shared = parse("preferences.myr", "app {theme:'paper'}").unwrap();
+    let preferences = Preferences::from_overrides(&shared.overrides).unwrap();
+    let empty = parse("user.myr", "").unwrap();
+    let config = catalog
+        .resolve_tracking_with_preferences(&empty, &preferences, |_| {
+            panic!("A built-in selection must not track the inherited palette")
+        })
+        .unwrap();
+    assert_eq!(config.app().theme.name.layer, Layer::Preferences);
+    let user = parse("user.myr", "app {theme:'dusk'}").unwrap();
+    let mut tracked = None;
+    assert!(
+        catalog
+            .resolve_tracking_with_preferences(&user, &preferences, |path| {
+                tracked = Some(path.to_owned());
+            })
+            .is_err()
+    );
+    assert_eq!(tracked.unwrap(), directory.path().join("missing.json5"));
+    assert_eq!(catalog.to_json().unwrap(), original);
+    assert!(catalog.resolve(&empty).is_err());
+}
+
+#[test]
 fn catalog_rejects_declared_constraints_and_structural_errors() {
     let catalog = catalog();
     for input in [

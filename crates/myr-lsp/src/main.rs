@@ -7,10 +7,9 @@ use lsp_types::{
     DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
     DocumentFormattingParams, DocumentSymbolParams, ReferenceParams, TextDocumentPositionParams,
 };
-use myr_language::catalog::Catalog;
 use serde_json::{Value, json};
 use snapshot::CatalogFile;
-use std::{collections::BTreeMap, error::Error, sync::Arc};
+use std::{collections::BTreeMap, error::Error, path::PathBuf};
 
 fn main() {
     if let Err(error) = run() {
@@ -21,6 +20,7 @@ fn main() {
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
     let mut catalog = None;
+    let mut preferences = None;
     while let Some(argument) = args.next() {
         match argument.as_str() {
             "--version" => {
@@ -29,18 +29,32 @@ fn run() -> Result<(), Box<dyn Error>> {
             }
             "--help" => {
                 println!(
-                    "myr-lsp [--stdio] [--catalog PATH]\nLanguage Server Protocol over stdin/stdout for .myr files."
+                    "myr-lsp [--stdio] [--catalog PATH [--preferences PATH]]\nLanguage Server Protocol over stdin/stdout for .myr files.\nA missing preferences file contributes no overrides."
                 );
                 return Ok(());
             }
             "--stdio" => (),
-            "--catalog" => {
-                let path = args.next().ok_or("--catalog requires a file")?;
-                catalog = Some(CatalogFile::open(path.as_ref())?);
+            "--catalog" | "--preferences" => {
+                let path = args
+                    .next()
+                    .filter(|s| !s.is_empty() && !s.starts_with("--"))
+                    .ok_or_else(|| format!("{argument} requires a path"))?;
+                if argument == "--catalog" {
+                    catalog = Some(PathBuf::from(path));
+                } else {
+                    preferences = Some(PathBuf::from(path));
+                }
             }
             _ => return Err(format!("Unknown argument {argument}; use --help").into()),
         }
     }
+    if preferences.is_some() && catalog.is_none() {
+        return Err("--preferences requires --catalog".into());
+    }
+    let catalog = catalog
+        .as_deref()
+        .map(|path| CatalogFile::open(path, preferences.as_deref()))
+        .transpose()?;
     let (connection, threads) = Connection::stdio();
     let result = serve(&connection, catalog);
     drop(connection);
@@ -63,11 +77,10 @@ fn serve(connection: &Connection, mut source: Option<CatalogFile>) -> Result<(),
     )?;
     let mut documents = BTreeMap::<String, OpenDocument>::new();
     for message in &connection.receiver {
-        if let Some(file) = &mut source
-            && file.refresh()
-        {
+        let refreshed = source.as_mut().is_some_and(CatalogFile::refresh);
+        if refreshed && let Some(file) = &source {
             for document in documents.values_mut() {
-                document.set_catalog(file.catalog.clone());
+                document.set_source(file);
             }
         }
         match message {
@@ -82,12 +95,22 @@ fn serve(connection: &Connection, mut source: Option<CatalogFile>) -> Result<(),
                 if notification.method == "exit" {
                     return Err("exit before shutdown".into());
                 }
-                let catalog = source.as_ref().and_then(|file| file.catalog.clone());
-                if let Err(error) = notify(connection, notification, &mut documents, catalog) {
+                if let Err(error) = notify(
+                    connection,
+                    notification,
+                    &mut documents,
+                    source.as_ref(),
+                    refreshed,
+                ) {
                     eprintln!("myr-lsp: ignored invalid notification: {error}");
                 }
             }
             Message::Response(_) => (),
+        }
+        if refreshed {
+            for (uri, document) in &documents {
+                publish(connection, uri, Some(document))?;
+            }
         }
     }
     Ok(())
@@ -177,16 +200,14 @@ fn notify(
     connection: &Connection,
     notification: Notification,
     documents: &mut BTreeMap<String, OpenDocument>,
-    catalog: Option<Arc<Catalog>>,
+    source: Option<&CatalogFile>,
+    republish_all: bool,
 ) -> Result<(), Box<dyn Error>> {
-    match notification.method.as_str() {
+    let (uri, version, text) = match notification.method.as_str() {
         "textDocument/didOpen" => {
             let params: DidOpenTextDocumentParams = serde_json::from_value(notification.params)?;
             let item = params.text_document;
-            let uri = item.uri.as_str().to_owned();
-            let document = OpenDocument::new(&uri, item.version, item.text).with_catalog(catalog);
-            publish(connection, &uri, Some(&document))?;
-            documents.insert(uri, document);
+            (item.uri.as_str().to_owned(), item.version, item.text)
         }
         "textDocument/didChange" => {
             let params: DidChangeTextDocumentParams = serde_json::from_value(notification.params)?;
@@ -204,20 +225,26 @@ fn notify(
             {
                 return Err("Client sent ranged changes despite full-sync capability".into());
             }
-            if let Some(change) = params.content_changes.into_iter().last() {
-                let document = OpenDocument::new(uri, params.text_document.version, change.text)
-                    .with_catalog(catalog);
-                publish(connection, uri, Some(&document))?;
-                documents.insert(uri.into(), document);
-            }
+            let Some(change) = params.content_changes.into_iter().last() else {
+                return Ok(());
+            };
+            (uri.to_owned(), params.text_document.version, change.text)
         }
         "textDocument/didClose" => {
             let params: DidCloseTextDocumentParams = serde_json::from_value(notification.params)?;
             let uri = params.text_document.uri.as_str();
             documents.remove(uri);
-            publish(connection, uri, None)?;
+            return publish(connection, uri, None);
         }
-        _ => (),
+        _ => return Ok(()),
+    };
+    let mut document = OpenDocument::new(&uri, version, text);
+    if let Some(file) = source {
+        document.set_source(file);
     }
+    if !republish_all {
+        publish(connection, &uri, Some(&document))?;
+    }
+    documents.insert(uri, document);
     Ok(())
 }

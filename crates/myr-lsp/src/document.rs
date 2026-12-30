@@ -24,10 +24,16 @@ impl OpenDocument {
             snapshot: Default::default(),
         }
     }
+    pub fn set_source(&mut self, source: &crate::snapshot::CatalogFile) {
+        self.catalog = source.catalog.clone();
+        self.snapshot = source.snapshot();
+    }
+    #[cfg(test)]
     pub fn with_catalog(mut self, catalog: Option<Arc<Catalog>>) -> Self {
         self.set_catalog(catalog);
         self
     }
+    #[cfg(test)]
     pub fn set_catalog(&mut self, catalog: Option<Arc<Catalog>>) {
         self.catalog = catalog;
         self.snapshot = Default::default();

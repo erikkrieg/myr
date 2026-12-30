@@ -145,6 +145,113 @@ fn check_enforces_declared_integer_bounds_only_with_a_catalog() {
 }
 
 #[test]
+fn preferences_are_explicit_and_explanations_preserve_the_winning_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("notes/ui.myr");
+    let shared = dir.path().join("myr/preferences.myr");
+    let metadata = dir.path().join("app.json");
+    fs::create_dir(path.parent().unwrap()).unwrap();
+    fs::create_dir(shared.parent().unwrap()).unwrap();
+    fs::write(&path, "app {navigationKeys:'escapeEnter'}").unwrap();
+    fs::write(&shared, "app {theme:'paper',navigationKeys:'hl'}").unwrap();
+    let mut catalog = catalog();
+    catalog.app = Options::object([("theme", "slate".into())]);
+    let json = catalog.to_json().unwrap();
+    fs::write(&metadata, &json).unwrap();
+    let command = |action: &str| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_myr-config"));
+        cmd.env("XDG_CONFIG_HOME", dir.path())
+            .arg(action)
+            .arg(&path);
+        cmd
+    };
+    let explain = |key: &str, preferences: bool| {
+        let mut cmd = command("explain");
+        cmd.arg("--catalog")
+            .arg(&metadata)
+            .args(["--app", "--setting", key]);
+        if preferences {
+            cmd.arg("--preferences").arg(&shared);
+        }
+        let result = cmd.output().unwrap();
+        assert!(result.status.success(), "{result:?}");
+        serde_json::from_slice::<serde_json::Value>(&result.stdout).unwrap()
+    };
+    assert_eq!(explain("/theme", false)["value"], r#""slate""#);
+    let theme = explain("/theme", true);
+    assert_eq!(theme["value"], r#""paper""#);
+    assert_eq!(theme["layer"], "Preferences");
+    assert_eq!(theme["source"]["name"], shared.to_str().unwrap());
+    let keys = explain("/navigationKeys", true);
+    assert_eq!(keys["value"], r#""escapeEnter""#);
+    assert_eq!(keys["layer"], "User");
+
+    fs::write(&shared, "app {graphics:'kitty'}").unwrap();
+    let mut check = command("check");
+    check.arg("--preferences").arg(&shared);
+    let result = check.output().unwrap();
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("--preferences requires --catalog"));
+    let result = check.arg("--catalog").arg(&metadata).output().unwrap();
+    assert!(!result.status.success());
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        error.contains("preferences.myr:1:15: Unsupported shared preference"),
+        "{error}"
+    );
+    fs::remove_file(&shared).unwrap();
+    assert_eq!(explain("/theme", true)["layer"], "Application");
+    assert_eq!(fs::read_to_string(metadata).unwrap(), json);
+}
+
+#[test]
+fn check_and_pane_explain_skip_an_inactive_palette() {
+    let dir = tempfile::tempdir().unwrap();
+    let user = dir.path().join("ui.myr");
+    let shared = dir.path().join("preferences.myr");
+    let metadata = dir.path().join("app.json");
+    fs::write(&user, "pane Records {title:'Recent'}").unwrap();
+    fs::write(&shared, "app {theme:'paper'}").unwrap();
+    let mut catalog = catalog();
+    catalog.app = myr_language::parse_options(
+        metadata.to_str().unwrap(),
+        "{theme:'dusk', themes:{dusk:{file:'missing.json5'}}}",
+    )
+    .unwrap();
+    fs::write(&metadata, catalog.to_json().unwrap()).unwrap();
+    assert!(!check(&user, Some(&metadata)).status.success());
+    for (command, extra) in [
+        ("check", &[][..]),
+        (
+            "explain",
+            &[
+                "--screen",
+                "Issues",
+                "--pane",
+                "Records",
+                "--setting",
+                "/title",
+            ][..],
+        ),
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_myr-config"))
+            .arg(command)
+            .arg(&user)
+            .arg("--catalog")
+            .arg(&metadata)
+            .arg("--preferences")
+            .arg(&shared)
+            .args(extra)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        if command == "explain" {
+            assert!(String::from_utf8_lossy(&result.stdout).contains("Recent"));
+        }
+    }
+}
+
+#[test]
 fn flat_source_uses_catalog_validation_and_round_trips_through_cli_formatting() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("spans.myr");

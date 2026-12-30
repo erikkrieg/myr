@@ -1,6 +1,7 @@
 use lsp_server::{Message, Notification, Request};
 use serde_json::{Value, json};
 use std::{
+    fs,
     io::{BufReader, Read},
     process::{Child, Command, Stdio},
     sync::mpsc::{self, Receiver},
@@ -198,6 +199,75 @@ fn unicode_documents_diagnostics_and_stale_versions() {
         assert_eq!(server.call(method, json!({})).error.unwrap().code, code);
     }
     server.finish();
+}
+
+#[test]
+fn preferences_require_an_explicit_catalog() {
+    let output = Command::new(env!("CARGO_BIN_EXE_myr-lsp"))
+        .args(["--preferences", "shared.myr"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--preferences requires --catalog"));
+}
+
+#[test]
+fn preference_changes_refresh_open_documents_and_recover_from_errors() {
+    let root = std::env::temp_dir().join(format!("myr-lsp-preferences-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let metadata = root.join("app.json");
+    let preferences = root.join("preferences.myr");
+    let mut catalog =
+        myr_language::catalog::Catalog::read("tests/fixtures/completion.catalog.json").unwrap();
+    catalog.app = myr_language::parse_options(
+        metadata.to_str().unwrap(),
+        "{theme:'dusk', themes:{dusk:{file:'missing.json5'}}}",
+    )
+    .unwrap();
+    fs::write(&metadata, catalog.to_json().unwrap()).unwrap();
+
+    let mut server = Client::start(&[
+        "--preferences",
+        preferences.to_str().unwrap(),
+        "--catalog",
+        metadata.to_str().unwrap(),
+    ]);
+    let user = "pane profile {wrap:true}";
+    assert_eq!(server.edit(user)[0]["severity"], 1);
+    let refresh = |server: &mut Client| {
+        server.notify("workspace/didChangeWatchedFiles", json!({"changes":[]}));
+        server.diagnostics()
+    };
+    fs::write(&preferences, "app {theme:'paper'}").unwrap();
+    assert!(refresh(&mut server).is_empty());
+    let hover = server.at("hover", 0, 20);
+    assert!(
+        hover["contents"]["value"]
+            .as_str()
+            .unwrap()
+            .contains("home: true")
+    );
+    fs::write(&preferences, "app {graphics:'kitty'}").unwrap();
+    let invalid = refresh(&mut server);
+    assert!(
+        invalid[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Unsupported shared preference")
+    );
+    assert!(
+        invalid[0]["relatedInformation"][0]["location"]["uri"]
+            .as_str()
+            .unwrap()
+            .ends_with("/preferences.myr")
+    );
+    fs::write(&preferences, "app {theme:'slate'}").unwrap();
+    assert!(server.edit(user).is_empty());
+    fs::remove_file(&preferences).unwrap();
+    assert_eq!(refresh(&mut server)[0]["severity"], 1);
+    server.finish();
+    fs::remove_file(metadata).unwrap();
+    fs::remove_dir(root).unwrap();
 }
 
 #[test]

@@ -1,7 +1,8 @@
 //! Explicit host metadata for tools. Constraints describe only settings the host opts to expose.
 use crate::{Document, Error, Source};
 use myr_layout::{
-    ApplicationDefinition, Configuration, Layer, Options, PaneCatalog, PaneSpec, ScreenSpec, Value,
+    ApplicationDefinition, Configuration, Layer, Options, PaneCatalog, PaneSpec, Preferences,
+    ScreenSpec, Value,
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, io::Read, path::Path};
@@ -9,6 +10,16 @@ use std::{collections::BTreeSet, io::Read, path::Path};
 /// Required catalog format version. Re-export the application catalog when this changes.
 pub const VERSION: u32 = 7;
 const MAX_BYTES: usize = 4 * 1024 * 1024;
+
+/// Read an explicitly selected preferences file. A missing file contributes no overrides.
+pub fn read_preferences(path: impl AsRef<Path>) -> Result<Preferences, Error> {
+    let path = path.as_ref();
+    if matches!(path.try_exists(), Ok(false)) {
+        return Ok(Preferences::default());
+    }
+    Preferences::from_overrides(&crate::read(path)?.overrides)
+}
+
 /// Help for `focusable`, including how disabling focus affects input and pane selection.
 pub const FOCUSABLE_HELP: &str = "Whether this pane accepts focus. Defaults to true. False keeps it in the layout while excluding it from keyboard/mouse routing, the pane chooser and floating activation.";
 /// A snapshot of application defaults and setting descriptions for tools that
@@ -364,7 +375,16 @@ impl Catalog {
     /// Checks layouts and declared constraints on every screen. Returns an error if
     /// these checks fail or the active palette file cannot be read or validated.
     pub fn resolve(&self, document: &Document) -> Result<Configuration, Error> {
-        self.resolve_tracking(document, |_| {})
+        self.resolve_with_preferences(document, &Preferences::default())
+    }
+    /// Apply explicit preferences between the catalog defaults and the document.
+    /// Preferences stay outside the serializable catalog.
+    pub fn resolve_with_preferences(
+        &self,
+        document: &Document,
+        preferences: &Preferences,
+    ) -> Result<Configuration, Error> {
+        self.resolve_tracking_with_preferences(document, preferences, |_| {})
     }
     /// Report the active palette path before reading, even if the file is missing
     /// or malformed. This lets editors invalidate cached failures on repair.
@@ -373,7 +393,23 @@ impl Catalog {
         document: &Document,
         observe: impl FnOnce(&Path),
     ) -> Result<Configuration, Error> {
-        let config = self.application()?.resolve(&document.overrides)?;
+        self.resolve_tracking_with_preferences(document, &Preferences::default(), observe)
+    }
+    /// Track the palette selected after applying preferences and document overrides.
+    pub fn resolve_tracking_with_preferences(
+        &self,
+        document: &Document,
+        preferences: &Preferences,
+        observe: impl FnOnce(&Path),
+    ) -> Result<Configuration, Error> {
+        let app = self.application()?;
+        let config = myr_layout::resolve_with_preferences(
+            &app.panes,
+            &app.screens,
+            &app.settings,
+            preferences,
+            &document.overrides,
+        )?;
         self.validate_settings(&config)?;
         let theme = &config.app().theme.source;
         if let myr_layout::theme::ThemeSource::File(file) = theme {
