@@ -50,7 +50,7 @@ impl ApplicationDefinition {
         let reload = self.reload_document(document, &files.read_preferences()?)?;
         if original.as_deref() != Some(&text) {
             files.verify_destination(&destination)?;
-            write_config(&destination, original.as_deref(), &text).map_err(io_error)?;
+            write_config(&destination, original.as_ref(), &text).map_err(io_error)?;
         }
         Ok(reload)
     }

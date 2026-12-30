@@ -74,6 +74,10 @@ and roll back. The changes below apply to the development line.
 
 ### Configured applications
 
+- [`persistence::StagedFile`](crates/myr/docs/concepts/background-work.md#save-without-losing-the-originating-draft)
+  checks the destination against an app-defined revision before publishing a
+  file. Configuration saves use the same check.
+
 - [Start with a model and a save handler](crates/myr/docs/getting-started.md).
   `App` registers `PaneWidget` defaults, generates a home screen and shows
   contextual hints. The [directory](crates/myr/docs/tutorials/directory.md)

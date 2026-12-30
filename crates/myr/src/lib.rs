@@ -114,6 +114,7 @@ pub mod navigation;
 pub mod pane;
 pub mod pane_hotkeys;
 pub mod perf;
+pub mod persistence;
 /// Rank items by fuzzy matches on labels and search terms while preserving item IDs.
 pub mod picker;
 /// Render picker results, optional previews and single-choice lists.

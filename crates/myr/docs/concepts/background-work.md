@@ -235,6 +235,16 @@ Track the originating draft separately, using a visit or draft ID for UI feedbac
 5. Close only if the successful save requested it. A background completion must
    not unexpectedly navigate the user to another screen.
 
+For local files, [`myr::persistence::StagedFile`](../../src/persistence.rs)
+stages a complete file. Call `commit` with the revision you opened and a
+function to read the current revision. Pass `None` to create a file without
+overwriting another writer's work.
+On `AlreadyExists`, keep the draft and compare it with the latest data before
+retrying. Your app chooses the revision and decides which changes can merge.
+To prevent simultaneous replacements, have all writers hold the same
+exclusive lock across `commit`. Use a stable lock file or directory since
+the destination itself changes on save.
+
 The [background example](../../examples/background/main.rs) allows one write at a
 time. The app uses a `RequestSlot<()>` to accept that operation's result exactly
 once. Each submitting editor keeps the corresponding `RequestId`. A successful

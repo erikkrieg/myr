@@ -164,8 +164,7 @@ impl EditBuffer {
             text.to_owned(),
         )))?;
         if changed {
-            if let Err(error) =
-                write_config(&self.destination, self.original.as_deref(), &candidate)
+            if let Err(error) = write_config(&self.destination, self.original.as_ref(), &candidate)
             {
                 // A failed publication must not be mistaken for a committed save on restart.
                 self.checkpoint(None)?;

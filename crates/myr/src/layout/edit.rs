@@ -262,7 +262,7 @@ impl ApplicationDefinition {
             .unwrap_or_else(|| Source::rust(name));
         if original.as_deref() != Some(&text) {
             files.verify_destination(&destination)?;
-            write_config(&destination, original.as_deref(), &text).map_err(io_error)?;
+            write_config(&destination, original.as_ref(), &text).map_err(io_error)?;
         }
         Ok(opened(location))
     }
@@ -344,28 +344,18 @@ impl Document {
     }
 }
 
-fn write_config(path: &Path, original: Option<&str>, text: &str) -> std::io::Result<()> {
+fn write_config(path: &Path, original: Option<&String>, text: &str) -> std::io::Result<()> {
     let parent = path
         .parent()
         .ok_or_else(|| std::io::Error::other("Configuration needs a parent directory"))?;
     fs::create_dir_all(parent)?;
-    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
-    if original.is_some() {
-        temporary
-            .as_file()
-            .set_permissions(fs::metadata(path)?.permissions())?;
-    }
-    temporary.write_all(text.as_bytes())?;
-    if let Some(original) = original {
-        if fs::read_to_string(path)? != original {
-            return Err(std::io::Error::other(
-                "Configuration changed while preparing the editor; retry",
-            ));
+    let staged = crate::persistence::StagedFile::write(path, |file| {
+        if original.is_some() {
+            file.set_permissions(fs::metadata(path)?.permissions())?;
         }
-        temporary.persist(path).map_err(|e| e.error)?;
-    } else {
-        temporary.persist_noclobber(path).map_err(|e| e.error)?;
-    }
+        file.write_all(text.as_bytes())
+    })?;
+    staged.commit(original, |path| fs::read_to_string(path).map(Some))?;
     Ok(())
 }
 
@@ -557,7 +547,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("user.myr");
         fs::write(&path, "concurrent edit").unwrap();
-        assert!(write_config(&path, Some("original"), "replacement").is_err());
+        assert!(write_config(&path, Some(&"original".into()), "replacement").is_err());
         assert!(write_config(&path, None, "replacement").is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), "concurrent edit");
     }
