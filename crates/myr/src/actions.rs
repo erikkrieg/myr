@@ -338,6 +338,63 @@ impl ActionCatalog {
         })
     }
 
+    /// Suggest up to four pane shortcuts and a bound Help key for a footer.
+    /// Use the effective catalog from `draw_screen` or
+    /// [`ActiveInput::actions`](crate::interaction::ActiveInput::actions), after
+    /// applying availability. Command-only actions stay in the palette.
+    ///
+    /// Within [`CommandScope::Pane`], prefer activation, editing and custom
+    /// actions over list controls, keeping catalog order within each set.
+    /// Skip movement and pane navigation. Use short labels for text search,
+    /// filtering, sorting and Help. Other labels come from the active definitions.
+    /// Pass the result to [`Self::hint_line`] or [`Self::hint_groups`].
+    pub fn contextual_hints(&self) -> Vec<Hint<'_>> {
+        const PANE_LIMIT: usize = 4;
+        let mut bound = self
+            .entries
+            .iter()
+            .filter(|entry| entry.shortcuts.iter().any(|s| !s.keys.is_empty()));
+        let pane = bound.clone().filter(|entry| {
+            entry.scope == CommandScope::Pane
+                && !matches!(
+                    entry.group,
+                    BindingGroup::Movement | BindingGroup::PaneNavigation
+                )
+        });
+        let primary = pane.clone().filter(|entry| {
+            matches!(
+                entry.action,
+                Action::Accept
+                    | Action::Insert
+                    | Action::Save
+                    | Action::SaveClose
+                    | Action::Custom(_)
+            )
+        });
+        let list = pane
+            .filter(|entry| matches!(entry.action, Action::Filter | Action::Sort | Action::Toggle));
+        let mut row = Vec::with_capacity(PANE_LIMIT + 1);
+        for entry in primary.chain(list) {
+            if row.iter().any(|&(action, _)| action == entry.action) {
+                continue;
+            }
+            let hint = hints::TEXT_SEARCH
+                .iter()
+                .chain([&hints::FILTER, &hints::SORT])
+                .find(|&&(action, _)| action == entry.action)
+                .copied()
+                .unwrap_or((entry.action, entry.label.as_ref()));
+            row.push(hint);
+            if row.len() == PANE_LIMIT {
+                break;
+            }
+        }
+        if bound.any(|entry| entry.action == Action::Help) {
+            row.push(hints::HELP);
+        }
+        row
+    }
+
     /// Append whole, available hints to a muted prefix in priority order.
     /// Width is in terminal columns. An oversized hint leaves room for later
     /// ones. Consecutive actions with the same nonempty label share one hint,
@@ -438,6 +495,161 @@ impl ActionCatalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn contextual_hints_follow_the_winning_binding_and_current_focus() {
+        use crate::{focus::Context, interaction::InputDispatcher, keys::Keymap};
+
+        let pane = PaneId("records");
+        let edit = Action::Custom("edit");
+        let application = ActionCatalog::new(vec![
+            Binding::new(vec![Key::char('g'), Key::char('e')], edit, "Edit record")
+                .pane(pane)
+                .kind(Kind::Rows)
+                .command_scope(CommandScope::Pane)
+                .command("edit")
+                .into(),
+            Binding::new(vec![Key::char(';')], Action::Commands, "Prompt").into(),
+            Binding::new(vec![Key::code(KeyCode::F(1))], Action::Help, "Guide").into(),
+        ]);
+        let input = InputDispatcher::new(Keymap::new(application.bindings()).unwrap());
+        let current = |pane, kind, mode, widget| {
+            input
+                .active(Context { pane, kind, mode }, widget)
+                .unwrap()
+                .actions(&application)
+        };
+        let row = |actions: ActionCatalog| {
+            actions
+                .hint_line(Theme::new(false), 80, "", &actions.contextual_hints())
+                .to_string()
+        };
+        assert_eq!(
+            row(current(pane, Kind::Rows, Mode::Normal, vec![])),
+            "g e Edit record · F1 help"
+        );
+        assert_eq!(
+            row(current(PaneId("other"), Kind::Rows, Mode::Normal, vec![])),
+            "F1 help"
+        );
+        assert_eq!(
+            row(current(pane, Kind::List, Mode::Normal, vec![])),
+            "F1 help"
+        );
+        assert_eq!(row(current(pane, Kind::Rows, Mode::Visual, vec![])), "");
+
+        let open = Binding::new(vec![Key::char('g')], Action::Accept, "View image")
+            .command_scope(CommandScope::Pane);
+        let actions = current(pane, Kind::Rows, Mode::Normal, vec![open]);
+        assert_eq!(actions.hint_key(edit).as_deref(), Some(";edit"));
+        assert_eq!(row(actions), "g View image · F1 help");
+    }
+
+    #[test]
+    fn contextual_hints_prioritize_pane_tasks_and_limit_the_row() {
+        use crate::text::search;
+
+        let pane = |action, key, label| {
+            ActionDefinition::new(action, label)
+                .scope(CommandScope::Pane)
+                .shortcut(Shortcut::new(vec![Key::char(key)]))
+        };
+        let add = Action::Custom("add");
+        let actions = ActionCatalog::new(vec![
+            pane(Action::Filter, 'f', "Filter rows"),
+            pane(Action::Sort, 'o', "Sort rows"),
+            pane(Action::Custom("theme"), 't', "Theme").scope(CommandScope::Application),
+            pane(Action::Custom("refresh"), 'r', "Reload").scope(CommandScope::Screen),
+            pane(Action::Custom("move"), 'j', "Move").group(BindingGroup::Movement),
+            pane(Action::Custom("switch"), 'p', "Focus").group(BindingGroup::PaneNavigation),
+            pane(add, 'a', "Add task"),
+            pane(add, 'n', "Add task"),
+            pane(search::BACKWARD, '?', "Search backward"),
+            pane(Action::Toggle, 'x', "Mark"),
+            ActionDefinition::new(Action::Help, "Guide").command("help"),
+        ]);
+        let hints = actions.contextual_hints();
+        assert_eq!(
+            hints,
+            [
+                (add, "Add task"),
+                (search::BACKWARD, "backward"),
+                hints::FILTER,
+                hints::SORT
+            ]
+        );
+        assert_eq!(
+            actions
+                .hint_line(Theme::new(false), 8, "", &hints)
+                .to_string(),
+            "f filter"
+        );
+    }
+
+    #[cfg(feature = "layout-config")]
+    #[test]
+    fn contextual_hints_use_live_availability_and_labels() {
+        use crate::{
+            focus::Context,
+            layout::{self, PaneCatalog, PaneSpec, PaneWidgets, ScreenSetup},
+            render::{Frame, Size},
+            terminal::AppSession,
+            widget::{Draw, View, WidgetRef, no_message},
+        };
+
+        const OPEN: Action = Action::Custom("open");
+        struct Preview(Availability);
+        impl PaneWidgets for Preview {
+            type Message = ();
+            fn select(&mut self, _: PaneId) -> WidgetRef<'_, ()> {
+                WidgetRef::view(Draw(|_: &mut Frame, _: View| {}), no_message)
+            }
+            fn action_availability(&self) -> impl Fn(Context, Action) -> Availability + 'static {
+                let rule = self.0;
+                move |_, action| {
+                    if action == OPEN {
+                        rule
+                    } else {
+                        Availability::Available
+                    }
+                }
+            }
+            fn action_label(&self, _: Context, action: Action) -> Option<Cow<'static, str>> {
+                (action == OPEN).then_some("View image".into())
+            }
+        }
+
+        let help = PaneId("help");
+        let commands = PaneId("commands");
+        let pane = PaneSpec::new(PaneId("preview"), Kind::Display, Size::new(1, 1));
+        let panes = PaneCatalog::with_utilities(help, commands, [pane]).unwrap();
+        let definition = layout::parse("test.myr", "screen home [preview]")
+            .unwrap()
+            .application(&panes)
+            .unwrap();
+        let (mut app, mut screens) = AppSession::start(definition, None, help, commands, |_, _| {
+            ScreenSetup::standard(ActionCatalog::new(vec![
+                ActionDefinition::new(OPEN, "Open")
+                    .scope(CommandScope::Pane)
+                    .shortcut(Shortcut::new(vec![Key::char('o')])),
+            ]))
+        })
+        .unwrap();
+        let mut controls =
+            app.screen_controls(&mut screens, "Home", Preview(Availability::Available));
+        assert_eq!(
+            controls.refresh().unwrap().contextual_hints(),
+            [(OPEN, "View image")]
+        );
+        for rule in [
+            Availability::Hidden,
+            Availability::Unavailable,
+            Availability::RequiresPane(help),
+        ] {
+            controls.widgets.0 = rule;
+            assert!(controls.refresh().unwrap().contextual_hints().is_empty());
+        }
+    }
 
     #[cfg(feature = "layout-config")]
     #[test]
