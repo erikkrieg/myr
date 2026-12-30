@@ -114,6 +114,37 @@ fn catalog_warnings_match_the_shared_analysis_and_do_not_hide_hard_errors() {
 }
 
 #[test]
+fn check_enforces_declared_integer_bounds_only_with_a_catalog() {
+    use myr_language::catalog::{Kind, Setting};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    let metadata = dir.path().join("app.json");
+    let mut catalog = catalog();
+    catalog.app_settings.push(Setting::new(
+        "intervalMs",
+        Kind::Integer {
+            min: 500,
+            max: 10_000,
+        },
+        "Sampling interval",
+    ));
+    fs::write(&metadata, catalog.to_json().unwrap()).unwrap();
+    for value in ["0", "10001"] {
+        fs::write(&path, format!("app {{ intervalMs: {value} }}")).unwrap();
+        assert!(check(&path, None).status.success());
+        let result = check(&path, Some(&metadata));
+        assert!(!result.status.success());
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(
+            stderr.contains("user.myr:1:19: intervalMs must be between 500 and 10000"),
+            "{stderr}"
+        );
+    }
+    fs::write(&path, "app { intervalMs: 500, other: NaN }").unwrap();
+    assert!(check(&path, Some(&metadata)).status.success());
+}
+
+#[test]
 fn flat_source_uses_catalog_validation_and_round_trips_through_cli_formatting() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("spans.myr");

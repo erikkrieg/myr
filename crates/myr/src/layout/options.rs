@@ -42,10 +42,61 @@ impl SettingsContract {
         Self::new(defaults, |values| Ok(values.clone()))
     }
 
+    /// Declare a top-level integer default, inclusive bounds and help for runtime
+    /// and language tools. Merged values are checked before the registered decoder.
+    /// Accepts integer literals from `i64::MIN` through `u64::MAX`.
+    ///
+    /// Returns an error for a missing decoder, duplicate key, invalid range or
+    /// out-of-range default. Use [`Self::open`] to keep the merged [`Options`].
+    ///
+    /// ```
+    /// use myr::layout::{Options, SettingsContract};
+    ///
+    /// #[derive(serde::Deserialize)]
+    /// struct Settings { rows: u64 }
+    ///
+    /// let settings = SettingsContract::typed::<Settings>(Options::default())
+    ///     .with_integer("rows", 20, 1..=100, "Rows per page")?;
+    /// # Ok::<(), myr::layout::Error>(())
+    /// ```
+    #[cfg(feature = "layout-config")]
+    pub fn with_integer<T: Into<i128>>(
+        mut self,
+        key: impl Into<String>,
+        default: T,
+        range: std::ops::RangeInclusive<T>,
+        description: impl Into<String>,
+    ) -> Result<Self, Error> {
+        use super::catalog::{Kind, Setting};
+        let key = key.into();
+        let (min, max) = range.into_inner();
+        let kind = Kind::Integer {
+            min: min.into(),
+            max: max.into(),
+        };
+        let setting = Setting::new(&key, kind, description);
+        if self.decode.is_none() {
+            return Err(self
+                .defaults
+                .error("Register a settings decoder or use SettingsContract::open"));
+        }
+        let Value::Object(fields) = &mut self.defaults.value else {
+            return Err(self.defaults.error("Expected an options object"));
+        };
+        if fields.contains_key(&key) || self.catalog_settings.iter().any(|s| s.path == setting.path)
+        {
+            return Err(self.defaults.error(format!("Duplicate setting {key:?}")));
+        }
+        fields.insert(key, Options::new(Value::Number(default.into().to_string())));
+        setting.validate(&self.defaults)?;
+        self.catalog_settings.push(setting);
+        Ok(self)
+    }
+
     /// Append descriptions and constraints for language tools to this contract.
     /// [`ApplicationDefinition::tooling_catalog`](super::ApplicationDefinition::tooling_catalog)
-    /// copies them without running the decoder. The runtime decoder still owns
-    /// validation in the application. Catalog paths must be unique per contract.
+    /// copies them without running the decoder. Integer bounds also apply before
+    /// runtime decoding. Other checks remain up to the decoder. Paths must be unique.
     #[cfg(feature = "layout-config")]
     pub fn with_catalog_settings(
         mut self,
@@ -142,6 +193,12 @@ impl SettingsContract {
         Self::typed::<W::Settings>(defaults)
     }
     pub(crate) fn resolve(&self, values: Options) -> Result<ResolvedSettings, Error> {
+        #[cfg(feature = "layout-config")]
+        for setting in &self.catalog_settings {
+            if matches!(setting.kind, Some(super::catalog::Kind::Integer { .. })) {
+                setting.validate(&values)?;
+            }
+        }
         let decoded: DecodedSettings = match &self.decode {
             Some(decode) => decode(&values)?,
             None => {
@@ -303,6 +360,100 @@ mod tests {
         assert_eq!(fields("table"), ["filtering", "sorting"]);
         assert!(fields("plain").is_empty());
         catalog.to_json().unwrap();
+    }
+
+    #[cfg(feature = "layout-config")]
+    #[test]
+    fn integer_settings_share_defaults_and_errors_with_the_exported_catalog() -> Result<(), Error> {
+        use crate::{
+            focus::{Kind, PaneId},
+            layout::{self, PaneCatalog, PaneSpec},
+            render::Size,
+        };
+
+        #[derive(Debug, PartialEq, serde::Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct Settings {
+            interval_ms: u64,
+            history_seconds: u64,
+        }
+        let settings = SettingsContract::typed::<Settings>(Options::default())
+            .with_integer("intervalMs", 1000, 500..=10_000, "Sampling interval")?
+            .with_integer("historySeconds", 60, 10..=300, "History length")?;
+        let widget = WidgetSettings::new(Options::default(), |values| {
+            let rows = values.get("rows")?.decode::<u64>()?;
+            assert!((1..=20).contains(&rows));
+            Ok(rows * 2)
+        })
+        .with_integer("rows", 5_u64, 1..=20, "Visible rows")?;
+        let id = PaneId("list");
+        let panes = PaneCatalog::new(vec![
+            PaneSpec::new(id, Kind::List, Size::new(1, 1)).with_settings(widget),
+        ])?;
+        let app = layout::parse("app.myr", "app {historySeconds: 30} screen home [list]")?
+            .application(&panes)?
+            .with_app_settings(settings);
+        let json = app.tooling_catalog("Example")?.to_json()?;
+        let catalog: layout::catalog::Catalog = serde_json::from_str(&json).unwrap();
+        for (source, interval_ms, history_seconds) in [
+            ("", 1000, 30),
+            ("app {intervalMs: 500, historySeconds: 300}", 500, 300),
+            ("app {intervalMs: 10000, historySeconds: 10}", 10000, 10),
+        ] {
+            let document = layout::parse("user.myr", source)?;
+            let runtime = app.resolve(&document.overrides)?;
+            assert_eq!(
+                runtime.app().custom.get(),
+                Some(&Settings {
+                    interval_ms,
+                    history_seconds
+                })
+            );
+            let widget = &runtime.screen("home").unwrap().pane(id).unwrap().widget;
+            assert_eq!(widget.get::<u64>(), Some(&10));
+            let model = catalog.resolve(&document)?;
+            assert_eq!(model.app().custom, runtime.app().custom.values);
+            assert_eq!(
+                model.screen("home").unwrap().pane("list").unwrap().widget,
+                widget.values
+            );
+        }
+        for (source, value) in [
+            ("app {intervalMs: 0}", "0"),
+            ("app {intervalMs: 10001}", "10001"),
+            ("app {historySeconds: 9}", "9"),
+            ("app {historySeconds: 301}", "301"),
+            ("app {historySeconds: 20.5}", "20.5"),
+            ("screen home {panes:{list:{rows:21}}}", "21"),
+        ] {
+            let document = layout::parse("user.myr", source)?;
+            let error = app.resolve(&document.overrides).unwrap_err();
+            assert_eq!(error, catalog.resolve(&document).unwrap_err());
+            assert_eq!(&source[error.source.bytes], value);
+        }
+        let unknown = layout::parse("user.myr", "app {extra: 10}")?;
+        assert!(catalog.resolve(&unknown).is_ok());
+        assert!(
+            app.resolve(&unknown.overrides)
+                .unwrap_err()
+                .message
+                .contains("unknown field")
+        );
+        Ok(())
+    }
+
+    #[cfg(feature = "layout-config")]
+    #[test]
+    fn integer_declarations_require_a_single_valid_default() {
+        let contract = SettingsContract::open(Options::default());
+        assert!(
+            contract
+                .clone()
+                .with_integer("rows", 0, 1..=10, "Rows")
+                .is_err()
+        );
+        let contract = contract.with_integer("rows", 1, 1..=1, "Rows").unwrap();
+        assert!(contract.with_integer("rows", 5, 1..=10, "Rows").is_err());
     }
 
     #[test]

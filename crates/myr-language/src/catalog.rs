@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, io::Read, path::Path};
 
 /// Required catalog format version. Re-export the application catalog when this changes.
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 /// Help for `focusable`, including how disabling focus affects input and pane selection.
 pub const FOCUSABLE_HELP: &str = "Whether this pane accepts focus. Defaults to true. False keeps it in the layout while excluding it from keyboard/mouse routing, the pane chooser and floating activation.";
@@ -69,10 +69,82 @@ impl Setting {
             choices: Vec::new(),
         }
     }
+
+    /// Help for completions, hover and explanations, including the inclusive integer bounds.
+    pub fn help(&self) -> String {
+        match self.kind {
+            Some(Kind::Integer { min, max }) => {
+                format!("{} (integer, {min} to {max})", self.description)
+            }
+            _ => self.description.clone(),
+        }
+    }
+
+    fn validate_kind(&self) -> Result<(), String> {
+        if !self.choices.is_empty() && !matches!(self.kind, Some(Kind::String)) {
+            return Err("Setting choices require kind string".into());
+        }
+        if let Some(Kind::Integer { min, max }) = self.kind
+            && (min > max || min < i128::from(i64::MIN) || max > i128::from(u64::MAX))
+        {
+            return Err(format!(
+                "Invalid integer range {min}..={max} for {}",
+                self.path.join(".")
+            ));
+        }
+        Ok(())
+    }
+
+    /// Check this declaration against merged options, preserving the offending value's source.
+    /// A missing path is allowed. Present parents must be objects.
+    pub fn validate(&self, settings: &Options) -> Result<(), Error> {
+        self.validate_kind()
+            .map_err(|message| settings.error(message))?;
+        let mut node = settings;
+        for key in &self.path {
+            let Some(child) = node.fields()?.get(key) else {
+                return Ok(());
+            };
+            node = child;
+        }
+        if let Some(Kind::Integer { min, max }) = self.kind {
+            let value = node.decode::<i128>().map_err(|_| {
+                node.error(format!(
+                    "{} must be an integer between {min} and {max}",
+                    self.path.join(".")
+                ))
+            })?;
+            if !(min..=max).contains(&value) {
+                return Err(node.error(format!(
+                    "{} must be between {min} and {max}",
+                    self.path.join(".")
+                )));
+            }
+        } else if let Some(kind) = self.kind {
+            let valid = matches!(
+                (kind, &node.value),
+                (Kind::Null, Value::Null)
+                    | (Kind::Boolean, Value::Bool(_))
+                    | (Kind::Number, Value::Number(_))
+                    | (Kind::String, Value::String(_))
+                    | (Kind::Array, Value::Array(_))
+                    | (Kind::Object, Value::Object(_))
+            );
+            if !valid {
+                return Err(node.error(format!("Expected {kind:?} for {}", self.path.join("."))));
+            }
+        }
+        if !self.choices.is_empty()
+            && !matches!(&node.value, Value::String(v) if self.choices.contains(v))
+        {
+            return Err(node.error(format!("Expected one of: {}", self.choices.join(", "))));
+        }
+        Ok(())
+    }
 }
 /// JSON5 type a setting must have when its path is present.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub enum Kind {
     /// An explicit `null` value.
     Null,
@@ -80,6 +152,14 @@ pub enum Kind {
     Boolean,
     /// A JSON5 number, including `Infinity` and `NaN`.
     Number,
+    /// A JSON5 integer literal. Bounds cover the full signed and unsigned 64-bit
+    /// domain supported by [`Options::decode`], without rounding through floats.
+    Integer {
+        /// Inclusive lower bound.
+        min: i128,
+        /// Inclusive upper bound.
+        max: i128,
+    },
     /// A string, optionally limited to `Setting::choices`.
     String,
     /// An array with no constraint on its elements.
@@ -254,9 +334,9 @@ impl Catalog {
                 if setting.path.is_empty() || !paths.insert(&setting.path) {
                     return Err(self.error("Empty or duplicate setting path"));
                 }
-                if !setting.choices.is_empty() && !matches!(setting.kind, Some(Kind::String)) {
-                    return Err(self.error("Setting choices require kind string"));
-                }
+                setting
+                    .validate_kind()
+                    .map_err(|message| self.error(message))?;
             }
         }
         let defaults = self.application()?.resolve(&Default::default())?;
@@ -333,7 +413,7 @@ impl Catalog {
             self.app_settings
                 .iter()
                 .find(|s| s.path == path)
-                .map(|s| s.description.clone())
+                .map(Setting::help)
         };
         Ok(AppExplanation {
             path: path.to_vec(),
@@ -419,7 +499,7 @@ impl Catalog {
             } else {
                 self.pane(pane)
                     .and_then(|p| p.settings.iter().find(|s| s.path == path))
-                    .map(|s| s.description.clone())
+                    .map(Setting::help)
             },
         })
     }
@@ -434,41 +514,7 @@ fn setting_node<T>(setting: &myr_layout::Setting<T>, value: impl FnOnce(&T) -> V
 }
 
 fn validate_values(settings: &Options, metadata: &[Setting]) -> Result<(), Error> {
-    for setting in metadata {
-        let path: Vec<_> = setting.path.iter().map(String::as_str).collect();
-        let mut node = settings;
-        let mut missing = false;
-        for key in &path {
-            let fields = node.fields()?;
-            if let Some(child) = fields.get(*key) {
-                node = child;
-            } else {
-                missing = true;
-                break;
-            }
-        }
-        if missing {
-            continue;
-        }
-        if let Some(kind) = setting.kind {
-            let valid = matches!(
-                (kind, &node.value),
-                (Kind::Null, Value::Null)
-                    | (Kind::Boolean, Value::Bool(_))
-                    | (Kind::Number, Value::Number(_))
-                    | (Kind::String, Value::String(_))
-                    | (Kind::Array, Value::Array(_))
-                    | (Kind::Object, Value::Object(_))
-            );
-            if !valid {
-                return Err(node.error(format!("Expected {kind:?} for {}", setting.path.join("."))));
-            }
-        }
-        if !setting.choices.is_empty()
-            && !matches!(&node.value, Value::String(v) if setting.choices.contains(v))
-        {
-            return Err(node.error(format!("Expected one of: {}", setting.choices.join(", "))));
-        }
-    }
-    Ok(())
+    metadata
+        .iter()
+        .try_for_each(|setting| setting.validate(settings))
 }

@@ -406,9 +406,12 @@ fn add_settings(
         let mut item =
             json!({"label":key,"kind":10,"insertText":serde_json::to_string(key).unwrap()});
         if let Some(setting) = setting {
-            item["documentation"] = json!(setting.description);
+            item["documentation"] = json!(setting.help());
             if let Some(kind) = setting.kind {
-                item["detail"] = json!(format!("{kind:?}"));
+                item["detail"] = json!(match kind {
+                    layout::catalog::Kind::Integer { .. } => "Integer".to_owned(),
+                    _ => format!("{kind:?}"),
+                });
             }
         }
         items.push(item);
@@ -820,6 +823,53 @@ mod tests {
             ))
             .unwrap(),
         )
+    }
+
+    #[test]
+    fn bounded_integer_help_and_diagnostics_use_the_same_catalog_range() {
+        use layout::catalog::{Kind, Setting};
+        let mut catalog = completion_catalog();
+        let setting = Setting::new("rows", Kind::Integer { min: 10, max: 300 }, "Rows to keep");
+        Arc::make_mut(&mut catalog)
+            .app_settings
+            .push(setting.clone());
+        Arc::make_mut(&mut catalog).panes[0].settings.push(setting);
+        let open = |text: &str| {
+            OpenDocument::new("user.myr", 1, text.into()).with_catalog(Some(catalog.clone()))
+        };
+        for prefix in ["app {", "pane profile {"] {
+            let items = open(prefix).completion(position(prefix, prefix.len()));
+            let item = items
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|i| i["label"] == "rows")
+                .unwrap();
+            assert_eq!(item["detail"], "Integer");
+            let help = "Rows to keep (integer, 10 to 300)";
+            assert_eq!(item["documentation"], help);
+
+            let text = format!("{prefix} /* 😀 */ rows: 301}}");
+            let errors = open(&text).diagnostics();
+            assert_eq!(errors.len(), 1);
+            assert_eq!(errors[0].severity, Some(DiagnosticSeverity::ERROR));
+            assert!(
+                errors[0]
+                    .message
+                    .contains("rows must be between 10 and 300")
+            );
+            let start = text.find("301").unwrap();
+            assert_eq!(
+                errors[0].range,
+                Range::new(position(&text, start), position(&text, start + 3))
+            );
+
+            let repaired = text.replace("301", "300");
+            let document = open(&repaired);
+            assert!(document.diagnostics().is_empty());
+            let hover = document.hover(position(&repaired, start));
+            assert!(hover["contents"]["value"].as_str().unwrap().contains(help));
+        }
     }
 
     fn apply_completion(catalog: &Arc<Catalog>, marked: &str, label: &str) -> String {

@@ -95,7 +95,7 @@ impl OpenDocument {
             .pane(setting.pane)
             .and_then(|p| p.settings.iter().find(|s| s.path == setting.path))
         {
-            lines.push(metadata.description.clone());
+            lines.push(metadata.help());
         }
         if let Ok(config) = self.snapshot.resolve(catalog, &self.parsed) {
             let mut explain = |screen: &str| {

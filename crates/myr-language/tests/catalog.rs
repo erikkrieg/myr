@@ -182,6 +182,71 @@ fn catalog_rejects_declared_constraints_and_structural_errors() {
 }
 
 #[test]
+fn integer_bounds_are_exact_across_catalog_round_trips() {
+    let mut catalog = catalog();
+    let integer = |min, max| Setting::new("count", Kind::Integer { min, max }, "Row count");
+    catalog.app_settings = vec![
+        integer(9_007_199_254_740_993, u64::MAX.into()),
+        Setting::new("ratio", Kind::Number, "Scale"),
+    ];
+    catalog.panes[0].settings.push(integer(i64::MIN.into(), -1));
+    let catalog: Catalog = serde_json::from_str(&catalog.to_json().unwrap()).unwrap();
+    let valid = parse(
+        "user.myr",
+        "app { count: +9007199254740993, ratio: Infinity }
+         pane records { count: -0x8000000000000000 }",
+    )
+    .unwrap();
+    catalog.resolve(&valid).unwrap();
+    let max = parse("user.myr", "app {count: 0xFFFFFFFFFFFFFFFF}").unwrap();
+    catalog.resolve(&max).unwrap();
+    for value in [
+        "9007199254740992",
+        "18446744073709551616",
+        "9007199254740993.0",
+        "1e16",
+        "NaN",
+        "-Infinity",
+        "'9007199254740993'",
+        "false",
+        "null",
+    ] {
+        let text = format!("app {{count: {value}}}");
+        let error = catalog
+            .resolve(&parse("user.myr", &text).unwrap())
+            .unwrap_err();
+        assert!(error.message.contains("9007199254740993"), "{error}");
+        assert_eq!(&text[error.source.bytes], value);
+    }
+}
+
+#[test]
+fn invalid_integer_declarations_fail_even_for_absent_values() {
+    let mut catalog = catalog();
+    for (min, max) in [
+        (2, 1),
+        (i128::from(i64::MIN) - 1, 0),
+        (0, i128::from(u64::MAX) + 1),
+    ] {
+        catalog.app_settings = vec![Setting::new("rows", Kind::Integer { min, max }, "Rows")];
+        assert!(
+            catalog
+                .to_json()
+                .unwrap_err()
+                .message
+                .contains("Invalid integer range")
+        );
+    }
+    for invalid in [
+        r#"{"integer":{"min":1,"max":2,"step":1}}"#,
+        r#"{"integer":{"min":1.5,"max":2}}"#,
+        r#"{"integer":{"max":2}}"#,
+    ] {
+        assert!(serde_json::from_str::<Kind>(invalid).is_err());
+    }
+}
+
+#[test]
 fn empty_app_path_tracks_the_last_nonempty_settings_object() {
     let mut catalog = catalog();
     let empty = parse("user.myr", "app {}").unwrap();
@@ -311,7 +376,7 @@ fn flat_catalogs_round_trip_and_reject_obsolete_geometry() {
     decoded
         .resolve(&parse("user.myr", "screen home {title:'Mine'}").unwrap())
         .unwrap();
-    for version in [4, 5, 7] {
+    for version in [4, 5, 6, catalog.version + 1] {
         let mut unsupported = catalog.clone();
         unsupported.version = version;
         assert!(
