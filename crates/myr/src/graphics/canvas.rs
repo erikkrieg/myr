@@ -13,6 +13,7 @@ use super::{Image, Rgb};
 pub struct Canvas {
     width: u32,
     height: u32,
+    background: Rgb,
     pub(super) pixels: Vec<Rgb>,
 }
 
@@ -28,6 +29,7 @@ impl Canvas {
         Some(Self {
             width,
             height,
+            background,
             pixels,
         })
     }
@@ -103,9 +105,12 @@ impl Canvas {
     }
 
     /// Finish the frame for use with [`super::Graphic`].
+    /// Floating pane overlays preserve pixels matching the canvas's initial background.
     pub fn into_image(self) -> Image {
-        Image::rgb(self.width, self.height, self.pixels.into_flattened())
-            .expect("a canvas contains exactly one RGB triplet per pixel")
+        let mut image = Image::rgb(self.width, self.height, self.pixels.into_flattened())
+            .expect("a canvas contains exactly one RGB triplet per pixel");
+        image.surface = super::Surface::Solid(self.background);
+        image
     }
 }
 

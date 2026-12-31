@@ -68,7 +68,9 @@ impl Request {
         for row in (y0..y1).map(|y| y * image.width as usize) {
             pixels.extend_from_slice(&image.pixels[(row + x0) * 3..(row + x1) * 3]);
         }
-        Image::rgb((x1 - x0) as u32, (y1 - y0) as u32, pixels)
+        let mut crop = Image::rgb((x1 - x0) as u32, (y1 - y0) as u32, pixels)?;
+        crop.surface = image.surface;
+        Some(crop)
     }
 }
 
@@ -154,10 +156,16 @@ impl FrameImages {
                 // Apply the same style here so only later edits suppress an image.
                 request.fallback.content.iter_mut().for_each(&style_cell);
                 let image = &request.image;
-                let Some(shaded) = styled.entry(image.clone()).or_insert_with(|| {
+                let key = (image.clone(), image.surface);
+                let Some(shaded) = styled.entry(key).or_insert_with(|| {
                     let pixels = image.pixels();
                     Image::from_fn(image.width, image.height, |x, y| {
-                        style_pixel(pixels[y as usize * image.width as usize + x as usize])
+                        let pixel = pixels[y as usize * image.width as usize + x as usize];
+                        if image.surface.contains(pixel) {
+                            pixel
+                        } else {
+                            style_pixel(pixel)
+                        }
                     })
                 }) else {
                     return false;
@@ -485,7 +493,7 @@ mod tests {
 
     #[cfg(feature = "layout-config")]
     #[test]
-    fn floating_overlay_dims_only_the_visible_background_and_restores_original_pixels() {
+    fn floating_overlay_tints_only_visible_image_content_and_restores_original_pixels() {
         use crate::layout::FloatingOverlay;
         use crate::theme::{BuiltinTheme, Theme};
 
@@ -505,6 +513,9 @@ mod tests {
             FrameImages::cover(dialog);
             queue(dialog, &frame, || Some(icon.clone()));
             theme.floating_overlay(&mut frame, dialog, effect);
+            assert_eq!(frame[(0, 0)].bg, buf[(0, 0)].bg);
+            assert_ne!(frame[(0, 0)].fg, buf[(0, 0)].fg);
+            assert_eq!(frame[(2, 0)], buf[(2, 0)]);
             let visible = images.visible(&frame);
             let dim = Image::rgb(1, 1, expected.to_vec()).unwrap();
             assert_eq!(visible[&icon], HashSet::from([dialog]));
@@ -517,6 +528,82 @@ mod tests {
         let images = FrameImages::begin(true);
         queue(outer, &buf, || Some(icon.clone()));
         assert_eq!(images.visible(&buf)[&icon], HashSet::from([outer]));
+    }
+
+    #[cfg(all(feature = "layout-config", feature = "draw-2d"))]
+    #[test]
+    fn clipped_canvas_keeps_its_background_while_identical_photo_pixels_tint() {
+        use crate::graphics::Canvas;
+        use crate::layout::FloatingOverlay;
+        use crate::theme::{BuiltinTheme, Theme};
+
+        let sky = [5, 9, 21];
+        let star = [230, 130, 46];
+        let tint = [20, 40, 100];
+        let mut canvas = Canvas::new(4, 1, sky).unwrap();
+        canvas.set(1, 0, star);
+        let image = canvas.into_image();
+        let photo = Image::from_fn(2, 1, |x, _| [sky, star][x as usize]).unwrap();
+        let left = Rect::new(0, 0, 2, 1);
+        let dialog = Rect::new(2, 0, 2, 1);
+        let right = Rect::new(4, 0, 2, 1);
+        let mut buf = Buffer::empty(Rect::new(0, 0, 6, 1));
+        let images = FrameImages::begin(true);
+        queue(Rect::new(0, 0, 4, 1), &buf, || Some(image.clone()));
+        queue(right, &buf, || Some(photo.clone()));
+        FrameImages::cover(dialog);
+        Theme::builtin(BuiltinTheme::Paper, true).floating_overlay(
+            &mut buf,
+            dialog,
+            FloatingOverlay::Tint([20, 40, 100, 255]),
+        );
+        let visible = images.visible(&buf);
+        let drawing = Image::from_fn(2, 1, |x, _| [sky, tint][x as usize]).unwrap();
+        let picture = Image::from_fn(2, 1, |_, _| tint).unwrap();
+        assert_eq!(visible[&drawing], HashSet::from([left]));
+        assert_eq!(visible[&picture], HashSet::from([right]));
+        assert_eq!(image.pixels(), &[sky, star, sky, sky]);
+        assert_eq!(photo.pixels(), &[sky, star]);
+    }
+
+    #[cfg(feature = "layout-config")]
+    #[test]
+    fn floating_overlay_keeps_button_edges_aligned_with_text_and_paper() {
+        use crate::{
+            button::ActionButton,
+            keys::Action,
+            layout::FloatingOverlay,
+            theme::{BuiltinTheme, Theme},
+        };
+        use ratatui::style::Color;
+
+        let theme = Theme::builtin(BuiltinTheme::CatppuccinMocha, true);
+        let mut terminal = Terminal::new(TestBackend::new(16, 2)).unwrap();
+        let mut button = ActionButton::new("cancel", Action::Escape);
+        let images = FrameImages::begin(true);
+        terminal
+            .draw(|frame| {
+                theme.background(frame, frame.area());
+                button.render(frame, frame.area(), false, theme);
+                theme.floating_overlay(
+                    frame.buffer_mut(),
+                    Rect::new(0, 1, 16, 1),
+                    FloatingOverlay::Tint([10, 20, 30, 255]),
+                );
+            })
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let visible = images.visible(buffer);
+        assert_eq!(visible.len(), 2);
+        assert_eq!(buffer[(3, 0)].fg, Color::Rgb(10, 20, 30));
+        for image in visible.keys() {
+            for background in [buffer[(3, 0)].bg, buffer[(15, 0)].bg] {
+                let Color::Rgb(r, g, b) = background else {
+                    panic!("expected RGB theme")
+                };
+                assert!(image.pixels().contains(&[r, g, b]));
+            }
+        }
     }
 
     #[test]

@@ -1,5 +1,5 @@
 use super::face::{ButtonIcon, Face};
-use crate::graphics::{Graphic, Image, Rgb};
+use crate::graphics::{Graphic, Image, Rgb, Surface};
 use ratatui::{Frame, layout::Rect, style::Color, text::Line};
 
 #[derive(Default)]
@@ -59,7 +59,7 @@ fn strip(face: Face, icon: Option<ButtonIcon>, area: Rect, rect: Rect) -> Option
     let top = 2.0 * f32::from(rect.y - area.y);
     const CELL: u32 = 20;
     let coverage = |distance: f32| (0.5 - distance * CELL as f32).clamp(0.0, 1.0);
-    Image::from_fn(u32::from(rect.width) * CELL, 2 * CELL, |col, row| {
+    let mut image = Image::from_fn(u32::from(rect.width) * CELL, 2 * CELL, |col, row| {
         let x = left + (col as f32 + 0.5) / CELL as f32;
         let y = top + (row as f32 + 0.5) / CELL as f32 - half_height;
         let dx = (1.0 - x.min(width - x)).max(0.0);
@@ -90,7 +90,9 @@ fn strip(face: Face, icon: Option<ButtonIcon>, area: Rect, rect: Rect) -> Option
         } else {
             base
         }
-    })
+    })?;
+    image.surface = Surface::TwoTone(paper, fill);
+    Some(image)
 }
 
 fn blend(a: Rgb, b: Rgb, t: f32) -> Rgb {

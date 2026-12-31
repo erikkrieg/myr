@@ -99,12 +99,43 @@ fn queue(_: Rect, _: &Buffer, _: impl FnOnce() -> Option<Image>) {}
 ///
 /// Use [`Graphic`] for a text fallback. To provide custom fallback drawing,
 /// draw the text first, then render `&Image` in the same cells.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Eq)]
 pub struct Image {
     width: u32,
     height: u32,
     fingerprint: u64,
     pixels: Arc<Vec<u8>>,
+    pub(crate) surface: Surface,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Surface {
+    None,
+    #[cfg(feature = "draw-2d")]
+    Solid(Rgb),
+    TwoTone(Rgb, Rgb),
+}
+
+#[cfg(all(feature = "kitty", feature = "layout-config"))]
+impl Surface {
+    fn contains(self, pixel: Rgb) -> bool {
+        match self {
+            Self::None => false,
+            #[cfg(feature = "draw-2d")]
+            Self::Solid(fill) => pixel == fill,
+            Self::TwoTone(paper, fill) => pixel == paper || pixel == fill,
+        }
+    }
+}
+
+impl PartialEq for Image {
+    fn eq(&self, other: &Self) -> bool {
+        // Surface colors affect compositing, but identical pixels share an upload.
+        self.width == other.width
+            && self.height == other.height
+            && self.fingerprint == other.fingerprint
+            && self.pixels == other.pixels
+    }
 }
 
 impl Hash for Image {
@@ -149,6 +180,7 @@ impl Image {
             height,
             fingerprint: hasher.finish(),
             pixels: Arc::new(pixels),
+            surface: Surface::None,
         })
     }
 

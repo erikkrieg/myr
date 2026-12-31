@@ -28,20 +28,20 @@ impl Theme {
         let target = if self.color { target } else { Color::Reset };
         let blend = blend_pixels(target, alpha);
         let dim = |cell: &mut Cell| {
-            let rgb = matches!(cell.fg, Color::Rgb(..)) && matches!(cell.bg, Color::Rgb(..));
-            if matches!(target, Color::Rgb(..)) && (rgb || effect != FloatingOverlay::Dim) {
-                if let Color::Rgb(r, g, b) = cell.bg {
-                    let [r, g, b] = blend([r, g, b]);
-                    cell.bg = Color::Rgb(r, g, b);
+            let ink = if cell.modifier.contains(Modifier::REVERSED) {
+                &mut cell.bg
+            } else {
+                &mut cell.fg
+            };
+            if matches!(target, Color::Rgb(..))
+                && let Color::Rgb(r, g, b) = *ink
+            {
+                let [r, g, b] = blend([r, g, b]);
+                *ink = Color::Rgb(r, g, b);
+                if effect == FloatingOverlay::Dim {
+                    cell.modifier.remove(Modifier::BOLD);
                 }
-                if let Color::Rgb(r, g, b) = cell.fg {
-                    let [r, g, b] = blend([r, g, b]);
-                    cell.fg = Color::Rgb(r, g, b);
-                    if effect == FloatingOverlay::Dim {
-                        cell.modifier.remove(Modifier::BOLD);
-                    }
-                    return;
-                }
+                return;
             }
             // ANSI and default colors belong to the terminal, not an assumed palette.
             cell.modifier.remove(Modifier::BOLD);
@@ -97,7 +97,7 @@ mod tests {
     }
 
     #[test]
-    fn floating_tint_blends_ink_and_paper_and_leaves_the_pane_alone() {
+    fn floating_tint_changes_only_visible_ink_behind_the_pane() {
         let theme = Theme::builtin(BuiltinTheme::Paper, true);
         let mut buffer = Buffer::with_lines(["behind", "dialog"]);
         buffer.set_style(
@@ -108,6 +108,9 @@ mod tests {
                 .bold()
                 .underlined(),
         );
+        buffer[(1, 0)].modifier.insert(Modifier::REVERSED);
+        buffer[(2, 0)].bg = Color::Reset;
+        buffer[(3, 0)].fg = Color::Indexed(4);
         let before = buffer.clone();
         let foreground = Rect::new(0, 1, 6, 1);
         for effect in [
@@ -123,9 +126,15 @@ mod tests {
             FloatingOverlay::Tint([20, 40, 100, 102]),
         );
         assert_eq!(buffer[(0, 0)].fg, Color::Rgb(140, 100, 76));
-        assert_eq!(buffer[(0, 0)].bg, Color::Rgb(20, 28, 58));
+        assert_eq!(buffer[(0, 0)].bg, before[(0, 0)].bg);
         assert_eq!(buffer[(0, 0)].modifier, before[(0, 0)].modifier);
         assert_eq!(buffer[(0, 0)].symbol(), "b");
+        assert_eq!(buffer[(1, 0)].fg, before[(1, 0)].fg);
+        assert_eq!(buffer[(1, 0)].bg, Color::Rgb(20, 28, 58));
+        assert_eq!(buffer[(2, 0)].fg, Color::Rgb(140, 100, 76));
+        assert_eq!(buffer[(2, 0)].bg, Color::Reset);
+        assert_eq!(buffer[(3, 0)].bg, before[(3, 0)].bg);
+        assert!(buffer[(3, 0)].modifier.contains(Modifier::DIM));
         assert_eq!(buffer[(0, 1)], before[(0, 1)]);
         theme.floating_overlay(
             &mut buffer,
@@ -133,7 +142,9 @@ mod tests {
             FloatingOverlay::Tint([10, 20, 30, 255]),
         );
         assert_eq!(buffer[(0, 0)].fg, Color::Rgb(10, 20, 30));
-        assert_eq!(buffer[(0, 0)].bg, Color::Rgb(10, 20, 30));
+        assert_eq!(buffer[(0, 0)].bg, before[(0, 0)].bg);
+        assert_eq!(buffer[(1, 0)].fg, before[(1, 0)].fg);
+        assert_eq!(buffer[(1, 0)].bg, Color::Rgb(10, 20, 30));
         assert_eq!(buffer[(0, 1)], before[(0, 1)]);
     }
 
@@ -161,7 +172,7 @@ mod tests {
                 }
             }
             assert_ne!(buffer[(0, 0)].fg, before[(0, 0)].fg);
-            assert_ne!(buffer[(0, 0)].bg, before[(0, 0)].bg);
+            assert_eq!(buffer[(0, 0)].bg, before[(0, 0)].bg);
             assert!(!buffer[(0, 0)].modifier.contains(Modifier::BOLD));
             // Every draw starts with the original content; overlay does not accumulate.
             let first = buffer;

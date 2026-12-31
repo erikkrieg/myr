@@ -261,8 +261,8 @@ you close it. Setting `focusable: false` closes it and restores screen focus.
 ### Tint the screen behind a pane
 
 Set `app.floatingOverlay` for all floats or `floating.overlay` for one pane.
-This example gives the screen a deep violet tint at about 50% opacity
-while a float is open. The notes pane opts out.
+This example tints the text and graphics behind a float deep violet at
+about 50% opacity. The notes pane opts out.
 
 ```text
 app { floatingOverlay: '#24184880' }
@@ -276,10 +276,11 @@ pane notes { floating: { overlay: false } }
 | `'#RRGGBB'` | Blend the chosen color at 60% opacity. |
 | `'#RRGGBBAA'` | Set opacity with the last two hex digits, from `00` (transparent) to `ff` (opaque). |
 
-The floating pane stays at full contrast. Myr blends RGB text, backgrounds
-and Kitty images behind it. Terminal-owned text colors and monochrome
-use the terminal's dim attribute. Closing the float restores the original
-colors. Docked panes never apply their overlay.
+Pane backgrounds keep their original colors. The floating pane stays at full
+contrast. Myr tints RGB text and [Kitty graphics](ui-styling.md#optional-kitty-graphics)
+behind it. Terminal-owned text colors and monochrome use the terminal's dim
+attribute. Closing the float restores the original colors. Docked panes never
+apply their overlay.
 
 ## Settings
 

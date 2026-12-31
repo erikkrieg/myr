@@ -400,7 +400,9 @@ Myr scales each image to its cell rectangle. Opening a floating pane or
 calling `pane::clear_overlay` clips underlying images to the visible regions
 around the overlay. Each region keeps the corresponding part of the picture.
 An optional [floating pane tint](layout.md#tint-the-screen-behind-a-pane)
-affects the visible background regions and leaves the original image intact.
+affects visible image content and leaves the original image intact.
+`Canvas::into_image` preserves pixels that match the canvas's initial background
+color during tinting. Myr treats every pixel in a plain RGB photo as content.
 If a later widget directly changes a cell or draws an image over it, the
 affected region falls back to text. Use separate tiles for independent updates.
 Equal images share an upload. The runner removes unused placements and releases

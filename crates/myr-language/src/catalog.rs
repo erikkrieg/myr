@@ -235,7 +235,7 @@ pub const THEME_HELP: &str = "Active built-in or custom theme name. Built-ins: t
 pub const THEMES_HELP: &str = "Named custom themes: {base, colors} or {file}. Relative JSON5 file paths use the declaring config directory.";
 
 /// Help for the app default and per-pane overlay.
-pub const FLOATING_OVERLAY_HELP: &str = "Dim content behind a floating pane with true, leave it unchanged with false (default), or tint it with '#RRGGBB' (60% opacity) or '#RRGGBBAA' (00 transparent to ff opaque). A pane's floating.overlay overrides the app's floatingOverlay.";
+pub const FLOATING_OVERLAY_HELP: &str = "Dim content behind a floating pane with true, leave it unchanged with false (default), or tint it with '#RRGGBB' (60% opacity) or '#RRGGBBAA' (00 transparent to ff opaque). Pane backgrounds keep their colors. A pane's floating.overlay overrides the app's floatingOverlay.";
 
 /// Help for the `graphics` application preference.
 pub const GRAPHICS_HELP: &str = "Prefer 'text' (default) or 'kitty' for graphical widgets. Kitty falls back to text if the application build or terminal lacks support.";
