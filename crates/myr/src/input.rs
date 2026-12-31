@@ -71,6 +71,12 @@ impl TextInput {
         }
         self.replace_range(self.cursor..end, "");
     }
+    pub(crate) fn is_typing(key: KeyEvent) -> bool {
+        matches!(key.code, KeyCode::Char(c) if !c.is_control())
+            && !key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER)
+    }
     /// Applies an editing key and returns `true` if the text or cursor changed.
     /// `Ctrl+W`, `Ctrl+Backspace` and `Alt+Backspace` delete whitespace before the
     /// cursor and the preceding word, leaving the suffix intact.
@@ -107,7 +113,7 @@ impl TextInput {
             .intersects(KeyModifiers::ALT | KeyModifiers::SUPER)
         {
             match key.code {
-                KeyCode::Char(c) if !c.is_control() => self.insert(&c.to_string()),
+                KeyCode::Char(c) if Self::is_typing(key) => self.insert(&c.to_string()),
                 KeyCode::Left => self.cursor = self.previous(),
                 KeyCode::Right => self.cursor = self.next(),
                 KeyCode::Home => self.cursor = 0,

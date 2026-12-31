@@ -4,6 +4,7 @@ use crate::{
     commands::Command,
     focus::{Context, Kind, Mode, PaneId},
     keys::{Action, Binding, CommandScope, Key},
+    theme::Theme,
     widget::{Event, Outcome, View},
 };
 use crossterm::event::{KeyCode, MouseButton, MouseEventKind};
@@ -59,7 +60,7 @@ impl ActionButton {
         let key = self.shortcut?.label();
         (self.label.split_whitespace().next() != Some(key.as_str())).then_some(key)
     }
-    fn width(&self) -> usize {
+    pub(crate) fn width(&self) -> usize {
         let padding = match (self.icon, self.shortcut_label()) {
             (Some(_), Some(key)) => 6 + key.width(),
             (None, Some(key)) => 3 + key.width(),
@@ -67,7 +68,17 @@ impl ActionButton {
         };
         self.label.width().saturating_add(padding)
     }
-    fn render(&mut self, frame: &mut Frame, area: Rect, face: Face) {
+    /// Draw one compact button and return its hit area. Use this in a custom
+    /// widget that already handles focus and input. [`ActionPanel`] manages
+    /// shortcuts, focus and clicks for a group of buttons.
+    pub fn render(&mut self, frame: &mut Frame, area: Rect, focused: bool, theme: Theme) -> Rect {
+        let area = area.intersection(frame.area());
+        let area = Rect {
+            height: area.height.min(1),
+            width: self.width().min(usize::from(area.width)) as u16,
+            ..area
+        };
+        let face = Face::new(theme, focused);
         let mut line = Line::raw(&self.label);
         if let Some(key) = self.shortcut_label() {
             let space = if self.icon.is_some() { "  " } else { " " };
@@ -81,6 +92,7 @@ impl ActionButton {
             }
         }
         face.draw(frame, area, line, self.icon, &mut self.trim);
+        area
     }
 }
 /// A message from the panel’s content or one of its buttons.
@@ -310,9 +322,8 @@ impl<W: Widget> Widget for ActionPanel<W> {
                 position.width,
                 position.height,
             );
-            self.areas[i] = area;
             let focused = view.focused && self.buttons_focused && i == self.selected;
-            button.render(frame, area, Face::new(view.theme, focused));
+            self.areas[i] = button.render(frame, area, focused, view.theme);
         }
     }
     fn event(&mut self, event: Event, now: Instant) -> Outcome<Self::Message> {

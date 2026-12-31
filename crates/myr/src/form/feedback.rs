@@ -158,6 +158,26 @@ impl FormSession {
     /// [action catalog](crate::actions::ActionCatalog::hint_line) to resolve keys.
     pub fn hints(&self) -> &'static [Hint<'static>] {
         use Action::*;
+        let id = self.focus.context().pane;
+        if self.form.is_cancel(id) {
+            return &[
+                (Accept, "cancel"),
+                (FocusNext, "first"),
+                (FocusPrevious, "previous"),
+            ];
+        }
+        if self.mode() == Mode::Normal && self.form.adjustable(id) {
+            return &[
+                (Left, "adjust"),
+                (Right, "adjust"),
+                (Insert, "edit"),
+                (FocusNext, "fields"),
+                (super::FOCUS_SUBMIT, "focus button"),
+                (super::SUBMIT, "submit"),
+                (NextField, "fields"),
+                (PreviousField, "fields"),
+            ];
+        }
         match (self.mode(), self.focused_field().map(|field| &field.input)) {
             (Mode::Insert, Some(FieldInput::Select(_))) => &[
                 (Accept, "choose"),
@@ -186,7 +206,7 @@ impl FormSession {
             (Mode::Normal, None) => &[
                 (Accept, "submit"),
                 (PreviousField, "previous"),
-                (FocusNext, "first"),
+                (FocusNext, "next"),
             ],
             (Mode::Normal, Some(_)) => &[
                 (Insert, "edit"),

@@ -1,6 +1,6 @@
-use super::{Form, Submission, SubmissionError, SubmissionMode};
+use super::{Form, Step, Submission, SubmissionError, SubmissionMode};
 use crate::{
-    focus::{Focus, Mode, PaneId},
+    focus::{Focus, Kind, Mode, PaneId},
     keys::{
         Action, Binding, BindingGroup, CommandScope, Dispatch, Key, Keymap, KeymapOptions, Keys,
     },
@@ -18,7 +18,7 @@ pub struct FormSession {
     /// The current draft. Call `form.mark_saved()` after the host saves these values.
     pub form: Form,
     editor: super::editor::FormEditor,
-    /// Focus and input mode for the form’s fields and submit button.
+    /// Focus and input mode for the form’s fields and buttons.
     pub focus: Focus,
     keymap: Keymap,
     keys: Keys,
@@ -86,13 +86,9 @@ impl FormSession {
         };
         let targets = form.targets();
         let focus = Focus::new(targets.clone(), targets[0].id)?;
-        let mut bindings = Keymap::standard();
-        let accept = bindings
-            .iter()
-            .filter(|binding| binding.action == Action::Accept)
-            .cloned()
-            .collect::<Vec<_>>();
-        bindings.retain(|binding| binding.action != Action::Accept);
+        let (navigation, mut bindings): (Vec<_>, Vec<_>) = Keymap::standard()
+            .into_iter()
+            .partition(|binding| matches!(binding.action, Action::Accept | Action::Parent));
         for binding in &mut bindings {
             match binding.action {
                 Action::FocusNext => binding.label = "Next field".into(),
@@ -101,16 +97,22 @@ impl FormSession {
             }
         }
         for target in &targets {
-            for mut binding in accept
+            let adjustable = form.adjustable(target.id);
+            for mut binding in navigation
                 .iter()
-                .filter(|binding| binding.kind == Some(target.kind))
+                .filter(|binding| binding.kind.is_none_or(|kind| kind == target.kind))
+                .filter(|binding| !adjustable || !binding.is_hl_navigation())
                 .filter(|binding| {
-                    target.id != submit || binding.keys == [Key::code(KeyCode::Enter)]
+                    target.kind != Kind::Button
+                        || binding.action != Action::Accept
+                        || binding.keys == [Key::code(KeyCode::Enter)]
                 })
                 .cloned()
             {
                 binding.pane = Some(target.id);
-                if let Some((action, label)) = form.activation(target.id) {
+                if binding.action == Action::Accept
+                    && let Some((action, label)) = form.activation(target.id)
+                {
                     let mut activation = binding.clone();
                     activation.action = action;
                     activation.label = label.to_owned().into();
@@ -121,6 +123,22 @@ impl FormSession {
                 }
                 if !binding.modes.is_empty() {
                     bindings.push(binding);
+                }
+            }
+            if adjustable {
+                for (key, arrow, action, label) in [
+                    ('h', KeyCode::Left, Action::Left, "Previous value"),
+                    ('l', KeyCode::Right, Action::Right, "Next value"),
+                ] {
+                    for key in [Key::char(key), Key::code(arrow)] {
+                        bindings.push(
+                            Binding::new(vec![key], action, label)
+                                .pane(target.id)
+                                .kind(Kind::Input)
+                                .command_scope(CommandScope::Pane)
+                                .group(BindingGroup::Editing),
+                        );
+                    }
                 }
             }
         }
@@ -369,7 +387,10 @@ impl FormSession {
                 return Outcome::Handled;
             }
             Action::Accept if context.pane == self.submit => return self.action(super::SUBMIT, 1),
-            Action::Insert if context.pane == self.submit => return Outcome::Handled,
+            Action::Accept if self.form.is_cancel(context.pane) => {
+                return Outcome::Message(Action::Escape);
+            }
+            Action::Insert if context.kind == Kind::Button => return Outcome::Handled,
             super::SUBMIT => return Outcome::Message(action),
             _ => {}
         }
@@ -390,6 +411,21 @@ impl FormSession {
             return Outcome::Handled;
         }
         match action {
+            Action::Escape if self.form.cancel.is_some() => {
+                return Outcome::Message(Action::Escape);
+            }
+            Action::Left | Action::Right if self.form.adjustable(context.pane) => {
+                let step = if action == Action::Left {
+                    Step::Previous
+                } else {
+                    Step::Next
+                };
+                for _ in 0..count {
+                    if !self.form.adjust(context.pane, step) {
+                        break;
+                    }
+                }
+            }
             crate::form::CLEAR_FIELD if self.form.can_clear(context.pane) => {
                 let _ = self.form.set_value(context.pane, "");
             }
@@ -458,7 +494,16 @@ impl FormSession {
             MouseEventKind::Down(MouseButton::Left) => {
                 if let Some(target) = self.focus.target_at(pos) {
                     if self.mode() == Mode::Normal
-                        && let Some(action) = self.form.activation_at(pos)
+                        && self.focus.is_focused(target)
+                        && let Some(step) = self.form.step_at(target, pos)
+                    {
+                        self.form.adjust(target, step);
+                        return None;
+                    }
+                    let value_hit = self.form.value_at(pos) == Some(target);
+                    if self.mode() == Mode::Normal
+                        && value_hit
+                        && let Some((action, _)) = self.form.activation(target)
                     {
                         self.form.cancel_edit(self.focus.context().pane);
                         self.focus.focus(target);
@@ -470,15 +515,15 @@ impl FormSession {
                     self.focus.focus(target);
                     self.focus.set_mode(Mode::Normal);
                     if !chosen
-                        && matches!(
+                        && (matches!(
                             self.form.field_mut(target),
                             Some(super::FieldInput::Select(_))
-                        )
+                        ) || value_hit && self.form.adjustable(target))
                     {
                         self.start_editing(target);
                     }
-                    if target == self.submit {
-                        return self.action(crate::form::SUBMIT, 1).message();
+                    if self.focus.context().kind == Kind::Button {
+                        return self.action(Action::Accept, 1).message();
                     }
                 }
             }
@@ -598,7 +643,7 @@ impl crate::Widget for FormSession {
     }
     fn commands(&self) -> Vec<crate::commands::Command> {
         let mut commands = super::commands().to_vec();
-        if self.mode() == Mode::Normal && self.focus.context().pane != self.submit {
+        if self.mode() == Mode::Normal && self.focus.context().kind == Kind::Input {
             if self.form.can_clear(self.focus.context().pane) {
                 commands.push(crate::commands::Command::new(
                     "clear",

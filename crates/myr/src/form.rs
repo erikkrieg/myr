@@ -1,5 +1,7 @@
+mod adjustment;
 #[cfg(test)]
 mod batch_tests;
+pub use adjustment::Step;
 mod editor;
 mod feedback;
 pub use editor::{FormOpen, FormSettings};
@@ -38,7 +40,7 @@ pub fn commands() -> [crate::commands::Command; 2] {
 }
 
 use crate::{
-    button::Button,
+    button::{ActionButton, Button},
     focus::{Focus, Kind, Mode, PaneId, Target},
     input::{TextArea, TextInput},
     keys::{Action, Binding, CommandScope, Key},
@@ -110,6 +112,8 @@ pub struct Field {
     assigned: bool,
     placeholder: Option<String>,
     activation: Option<(Action, String)>,
+    adjust: Option<adjustment::Adjust>,
+    replace_on_type: bool,
 }
 impl Field {
     /// Creates a single-line field with the cursor at the end of `value`.
@@ -137,7 +141,8 @@ impl Field {
     pub fn select(id: PaneId, label: impl Into<String>, input: SelectInput) -> Self {
         Self::with_input(id, label, FieldInput::Select(input))
     }
-    /// Enter/l or a click requests host work; `i` still edits the stored value directly.
+    /// Enter or a click requests host work. `i` still edits directly.
+    /// `l` also activates unless [`Self::on_adjust`] handles it.
     pub fn on_activate(mut self, intent: &'static str, label: impl Into<String>) -> Self {
         self.activation = Some((Action::Custom(intent), label.into()));
         self
@@ -173,6 +178,8 @@ impl Field {
             assigned: false,
             placeholder: None,
             activation: None,
+            adjust: None,
+            replace_on_type: false,
         }
     }
 }
@@ -181,6 +188,8 @@ impl Field {
 pub struct Form {
     fields: Vec<Field>,
     submit: Option<Button>,
+    cancel: Option<Box<(PaneId, ActionButton)>>,
+    arrows: Option<adjustment::Arrows>,
     scroll: ScrollState,
     area: Rect,
     field_areas: Vec<(PaneId, Rect)>,
@@ -204,6 +213,8 @@ impl Form {
         Ok(Self {
             fields,
             submit: None,
+            cancel: None,
+            arrows: None,
             scroll: ScrollState::default(),
             area: Rect::default(),
             field_areas: vec![],
@@ -211,18 +222,40 @@ impl Form {
             follow_focus: true,
         })
     }
-    /// Adds or replaces the submit button at the end of the focus order.
-    /// Returns an error if its ID belongs to a field.
+    /// Adds or replaces the submit button after the fields.
+    /// Returns an error if its ID belongs to a field or the cancel button.
     pub fn with_submit(mut self, button: Button) -> Result<Self, &'static str> {
         if self
             .fields
             .iter()
             .any(|field| field.id == button.target().id)
+            || self.is_cancel(button.target().id)
         {
             return Err("Duplicate form control identity");
         }
         self.submit = Some(button);
         Ok(self)
+    }
+    /// Add a compact Cancel button beside the submit button. Activating it
+    /// reports [`Action::Escape`] to the host without modifying the draft.
+    /// Call after [`Self::with_submit`] with a distinct ID.
+    pub fn with_cancel(mut self, id: PaneId) -> Result<Self, &'static str> {
+        let Some(submit) = &self.submit else {
+            return Err("Cancel needs a submit button");
+        };
+        if submit.target().id == id || self.fields.iter().any(|f| f.id == id) {
+            return Err("Duplicate form control identity");
+        }
+        self.cancel = Some(Box::new((
+            id,
+            ActionButton::new("cancel", Action::Escape).shortcut(Key::code(KeyCode::Esc)),
+        )));
+        Ok(self)
+    }
+    fn is_cancel(&self, id: PaneId) -> bool {
+        self.cancel
+            .as_deref()
+            .is_some_and(|(cancel, _)| *cancel == id)
     }
     /// Call after saving the current draft to make changed values the new baseline.
     /// Untouched mixed fields stay mixed.
@@ -235,23 +268,33 @@ impl Form {
             }
         }
     }
-    /// Preferred rows for all fields, borders and a full-size submit button.
+    /// Preferred rows for all fields, borders and actions. A submit button on
+    /// its own requests three rows, a submit/cancel pair shares one.
     /// An open select shows up to five options. Rendering also works with fewer rows.
     pub fn height(&self) -> u16 {
         self.field_height()
-            .saturating_add(if self.submit.is_some() { 3 } else { 0 })
+            .saturating_add(match (&self.submit, &self.cancel) {
+                (None, _) => 0,
+                (_, Some(_)) => 1,
+                _ => 3,
+            })
     }
     fn field_height(&self) -> u16 {
         self.fields.iter().fold(0u16, |height, field| {
             height.saturating_add(field.input.height())
         })
     }
-    /// Returns focus targets in field order, followed by the submit button if present.
+    /// Returns focus targets in field order, followed by any submit and cancel buttons.
     pub fn targets(&self) -> Vec<Target> {
         self.fields
             .iter()
             .map(|field| Target::new(field.id, Kind::Input))
             .chain(self.submit.iter().map(Button::target))
+            .chain(
+                self.cancel
+                    .as_deref()
+                    .map(|(id, _)| Target::new(*id, Kind::Button)),
+            )
             .collect()
     }
     /// Returns the next control ID, or the previous one if `backwards` is set.
@@ -284,11 +327,11 @@ impl Form {
             .as_ref()
             .map(|(action, label)| (*action, label.as_str()))
     }
-    fn activation_at(&self, pos: Position) -> Option<Action> {
+    fn value_at(&self, pos: Position) -> Option<PaneId> {
         self.field_areas
             .iter()
             .find(|(_, area)| Field::activation_area(*area).contains(pos))
-            .and_then(|(id, _)| self.activation(*id).map(|(action, _)| action))
+            .map(|(id, _)| *id)
     }
     /// Current value, or `None` for an untouched mixed field (or unknown ID).
     pub fn value(&self, id: PaneId) -> Option<&str> {
@@ -360,10 +403,12 @@ impl Form {
     /// The caller controls the focus mode.
     pub fn begin_edit(&mut self, id: PaneId) {
         self.follow_focus = true;
-        match self.field_mut(id) {
-            Some(FieldInput::Select(input)) => input.begin(),
-            Some(FieldInput::TextArea { input, .. }) => input.focus_cursor(),
-            _ => {}
+        if let Some(field) = self.fields.iter_mut().find(|field| field.id == id) {
+            match &mut field.input {
+                FieldInput::Select(input) => input.begin(),
+                FieldInput::TextArea { input, .. } => input.focus_cursor(),
+                FieldInput::Text(_) => field.replace_on_type = field.adjust.is_some(),
+            }
         }
     }
     fn begin_session_edit(&mut self, id: PaneId, traversing: bool) {
@@ -415,7 +460,13 @@ impl Form {
             return false;
         };
         let changed = match &mut field.input {
-            FieldInput::Text(input) => input.edit(key),
+            FieldInput::Text(input) => {
+                if field.replace_on_type && TextInput::is_typing(key) {
+                    input.set("");
+                }
+                field.replace_on_type = false;
+                input.edit(key)
+            }
             FieldInput::TextArea { input, .. } => input.edit(key),
             FieldInput::Select(input) => return input.edit(key),
         };
@@ -431,7 +482,13 @@ impl Form {
         if let Some(field) = self.fields.iter_mut().find(|field| field.id == id) {
             let previous_len = field.input.value().len();
             match &mut field.input {
-                FieldInput::Text(input) => input.insert(value),
+                FieldInput::Text(input) => {
+                    if field.replace_on_type && value.chars().any(|c| !c.is_control()) {
+                        input.set("");
+                        field.replace_on_type = false;
+                    }
+                    input.insert(value);
+                }
                 FieldInput::TextArea { input, .. } => input.insert(value),
                 _ => return,
             }
@@ -517,7 +574,50 @@ impl Form {
         }
         changed
     }
-    /// Draws visible fields and keeps the submit button at the bottom. A single
+    fn render_buttons(
+        &mut self,
+        frame: &mut Frame,
+        area: &mut Rect,
+        focus: &mut Focus,
+        active: bool,
+        theme: Theme,
+        field_height: u16,
+    ) {
+        let Some(button) = &mut self.submit else {
+            return;
+        };
+        if area.is_empty() || (area.height == 1 && focus.context().kind != Kind::Button) {
+            return;
+        }
+        let height = if self.cancel.is_some() {
+            1
+        } else {
+            button.submit_height(*area, field_height)
+        };
+        area.height -= height;
+        let row = Rect::new(area.x, area.bottom(), area.width, height);
+        if let Some((id, cancel)) = self.cancel.as_deref_mut() {
+            let focused = focus.is_focused(*id);
+            let both = button.compact_width() + 1 + cancel.width() <= usize::from(row.width);
+            if both || focused {
+                let offset = if both {
+                    button.compact_width() as u16 + 1
+                } else {
+                    0
+                };
+                let space = Rect::new(row.x + offset, row.y, row.width - offset, 1);
+                let hit = cancel.render(frame, space, active && focused, theme);
+                if active {
+                    focus.set_area(*id, hit);
+                }
+                if !both {
+                    return;
+                }
+            }
+        }
+        button.render_submit(frame, row, focus, active, theme);
+    }
+    /// Draws visible fields and keeps the buttons at the bottom. A single
     /// row shows only the focused control.
     /// When `active`, registers visible controls with `focus` and highlights the
     /// focused control. Call `Focus::clear_areas` before each layout pass.
@@ -531,15 +631,9 @@ impl Form {
     ) {
         let mut area = area.intersection(frame.area());
         let field_height = self.field_height();
-        if let Some(button) = &mut self.submit
-            && (area.height > 1 || focus.is_focused(button.target().id))
-        {
-            let height = button.submit_height(area, field_height);
-            area.height -= height;
-            let submit = Rect::new(area.x, area.bottom(), area.width, height);
-            button.render_submit(frame, submit, focus, active, theme);
-        }
+        self.render_buttons(frame, &mut area, focus, active, theme, field_height);
         self.area = area;
+        self.arrows = None;
         self.field_areas.clear();
         if area.is_empty() {
             return;
@@ -592,8 +686,20 @@ impl Form {
                 frame.render_widget(Paragraph::new(theme.line(placeholder, Role::Muted)), input);
                 continue;
             }
+            if focused
+                && !editing
+                && let Some(arrows) = field.render_adjustment(frame, input, theme)
+            {
+                self.arrows = Some(arrows);
+                continue;
+            }
             match &mut field.input {
-                FieldInput::Text(value) => pane::input(frame, input, value, editing, theme),
+                FieldInput::Text(value) => {
+                    pane::input(frame, input, value, editing, theme);
+                    if editing && field.replace_on_type {
+                        adjustment::underline(frame, input, value);
+                    }
+                }
                 FieldInput::TextArea { input: value, .. } => {
                     let view = value.viewport(input.width, input.height);
                     let lines = view

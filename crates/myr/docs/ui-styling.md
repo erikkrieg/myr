@@ -163,6 +163,9 @@ Fields keep their background as focus moves. The focused border shows
 `i to type` or `i to choose` when space allows. Editing thickens the sides and
 shows **INSERT** in the positive color or **SELECT** in the second accent.
 The field label gains `*` when the draft changes. Placeholders stay dim.
+Focused [adjustable fields](reference/interaction.md#adjust-values-in-place)
+show clickable chevrons when they fit alongside the whole value. Underlined
+text in Insert mode signals that the next typed or pasted value replaces it.
 
 Buttons keep their text labels and hit areas in both render modes. With Kitty
 and an RGB palette, Myr draws rounded edges and icons around the text.
@@ -170,6 +173,8 @@ and an RGB palette, Myr draws rounded edges and icons around the text.
 In [short forms](reference/interaction.md#forms) the submit button shrinks to
 one row before fields scroll. A two-row field shows the label above the value
 without a border. A single remaining row shows the focused value or button.
+Paired submit and cancel buttons share one row. When space is tight, the
+focused button takes priority.
 Scrollbars hide when fewer than two columns would remain for content.
 
 `Footer` stays at the bottom of content, above a reserved input row. Register the

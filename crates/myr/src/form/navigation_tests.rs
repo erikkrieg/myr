@@ -247,6 +247,149 @@ fn draw_form(
     surface.text()
 }
 
+fn settings() -> FormSession {
+    let number = Field::new(NAME, "Count", "12").on_adjust(|value, step| {
+        let n = value.parse::<u32>().ok()?;
+        Some(n.saturating_add_signed(step.delta()).min(19).to_string())
+    });
+    let form = Form::new(vec![number, Field::new(NOTES, "Notes", "ok")])
+        .unwrap()
+        .with_submit(Button::new(SAVE, "save", 's').unwrap().focus_on_shortcut())
+        .unwrap()
+        .with_cancel(PaneId("cancel"))
+        .unwrap();
+    FormSession::new(form, SAVE, 's').unwrap()
+}
+
+#[test]
+fn stepping_is_local_to_the_normal_field_and_uses_the_current_draft() {
+    use KeyCode::*;
+    let mut session = settings();
+    for (key, value) in [
+        (Char('h'), "11"),
+        (Right, "12"),
+        (Char('l'), "13"),
+        (Left, "12"),
+    ] {
+        assert_eq!(send(&mut session, key), None);
+        assert_eq!(session.form.value(NAME), Some(value));
+    }
+    assert!(!session.is_dirty());
+    session.action(Action::Right, 20);
+    assert_eq!(session.form.value(NAME), Some("19"));
+    assert_eq!(session.form.original_value(NAME), Some("12"));
+    assert!(session.is_dirty());
+    send(&mut session, Enter);
+    send(&mut session, Tab);
+    send(&mut session, BackTab);
+    assert_eq!(session.form.value(NAME), Some("19"));
+    send(&mut session, Char('h'));
+    send(&mut session, Char('l'));
+    send(&mut session, Enter);
+    send(&mut session, Right);
+    assert_eq!(session.form.value(NAME), Some("hl"));
+    send(&mut session, Char('i'));
+    session.paste("15");
+    send(&mut session, Esc);
+    send(&mut session, Char('i'));
+    send(&mut session, Left);
+    send(&mut session, Char('3'));
+    send(&mut session, Esc);
+    assert_eq!(session.form.value(NAME), Some("135"));
+    session.action(RESET_FIELD, 1);
+    assert!(!session.is_dirty());
+    send(&mut session, Char('j'));
+    assert_eq!(session.action(Action::Left, 1), Outcome::Ignored);
+    assert_eq!(send(&mut session, Char('h')), Some(Action::Parent));
+    send(&mut session, Char('l'));
+    assert_eq!(session.mode(), Mode::Insert);
+    session.paste("!");
+    assert_eq!(session.form.value(NOTES), Some("ok!"));
+}
+
+#[test]
+fn adjusting_a_select_respects_choices_custom_activation_and_mixed_values() {
+    let select = SelectInput::new(
+        vec![
+            SelectOption::new("a", "Alpha"),
+            SelectOption::new("b", "Beta"),
+        ],
+        "a",
+    )
+    .unwrap();
+    let field = Field::select(STATUS, "Option", select)
+        .mixed()
+        .on_adjust(|_, step| Some(if step == Step::Next { "b" } else { "missing" }.into()))
+        .on_activate("detail", "Inspect");
+    let form = Form::new(vec![field])
+        .unwrap()
+        .with_submit(Button::new(SAVE, "save", 's').unwrap())
+        .unwrap();
+    let mut session = FormSession::new(form, SAVE, 's').unwrap();
+    send(&mut session, KeyCode::Left);
+    assert!(!session.is_dirty());
+    assert_eq!(session.form.value(STATUS), None);
+    send(&mut session, KeyCode::Char('l'));
+    assert_eq!(session.form.value(STATUS), Some("b"));
+    assert!(draw_form(&mut session, 34, 6, "", None).contains("‹ Beta ›"));
+    assert_eq!(
+        send(&mut session, KeyCode::Enter),
+        Some(Action::Custom("detail"))
+    );
+    send(&mut session, KeyCode::Char('i'));
+    send(&mut session, KeyCode::Up);
+    send(&mut session, KeyCode::Esc);
+    assert_eq!(session.form.value(STATUS), Some("b"));
+}
+
+#[test]
+fn step_and_cancel_hits_follow_the_visible_controls() {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    let click = |session: &mut FormSession, x, y| {
+        session.mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: x,
+            row: y,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+    let mut session = settings();
+    assert_eq!(session.form.height(), 7);
+    let text = draw_form(&mut session, 38, 7, "", None);
+    assert!(
+        text.contains("‹ 12 ›") && text.contains("cancel") && text.contains("Esc"),
+        "{text}"
+    );
+    let arrows = session.form.arrows.as_ref().unwrap();
+    let left = arrows.left;
+    let right = arrows.right;
+    assert_eq!(click(&mut session, right.right() - 1, right.y), None);
+    assert_eq!(session.form.value(NAME), Some("13"));
+    assert_eq!(click(&mut session, left.x, left.y), None);
+    assert!(!session.is_dirty());
+    let cancel = PaneId("cancel");
+    let rect = session
+        .focus
+        .areas()
+        .find(|(id, _)| *id == cancel)
+        .unwrap()
+        .1;
+    assert_eq!(click(&mut session, rect.x, rect.y), Some(Action::Escape));
+    assert!(draw_form(&mut session, 10, 1, "", None).contains("Esc"));
+    assert_eq!(send(&mut session, KeyCode::Enter), Some(Action::Escape));
+    send(&mut session, KeyCode::Tab);
+    assert!(draw_form(&mut session, 4, 1, "", None).contains("12"));
+    assert!(session.form.arrows.is_none());
+    assert_eq!(click(&mut session, rect.x, rect.y), None);
+    send(&mut session, KeyCode::Char('i'));
+    send(&mut session, KeyCode::BackTab);
+    assert_eq!(session.mode(), Mode::Insert);
+    assert_eq!(send(&mut session, KeyCode::Esc), None);
+    assert_eq!(send(&mut session, KeyCode::Esc), Some(Action::Escape));
+    send(&mut session, KeyCode::Char('s'));
+    assert_eq!(send(&mut session, KeyCode::Enter), Some(SUBMIT));
+}
+
 #[test]
 fn short_forms_follow_the_active_value_through_tabs_errors_and_resize() {
     use KeyCode::*;

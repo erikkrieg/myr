@@ -24,6 +24,7 @@
   - [Action buttons inside a pane](#action-buttons-inside-a-pane)
   - [Confirm an application decision](#confirm-an-application-decision)
 - [Forms](#forms)
+  - [Adjust values in place](#adjust-values-in-place)
   - [Prepare a form submission](#prepare-a-form-submission)
   - [Edit forms as JSON](#edit-forms-as-json)
   - [Fields that open an application selector](#fields-that-open-an-application-selector)
@@ -601,6 +602,10 @@ at terminal-cell boundaries and keeps the selected button visible in short panes
 Tab switches between content and buttons; `j/k` or left/right arrows select a
 button, and Enter or a click activates it. Pane navigation remains available.
 
+If a widget already handles navigation and clicks, use
+`ActionButton::render(frame, area, focused, theme)` to draw one compact
+button. It returns the exact rectangle to hit-test in either graphics mode.
+
 Route it through `InputDispatcher`. `ActionPanelMessage::Content(message)` carries
 child messages; `Action(action)` requests application work. Shortcuts appear in
 active input/help and yield to child text/filter modes. This is widget composition,
@@ -660,15 +665,18 @@ flowchart TB
 | Control | Interaction |
 | --- | --- |
 | Normal mode | `j` and `k` move between controls. `i` starts editing. Enter edits or invokes a field's custom action. |
-| Tab / Shift-Tab | Cycle forward or back in the current mode, including through the submit button. In Insert mode this accepts a pending choice. |
+| Tab / Shift-Tab | Cycle forward or back in the current mode, including through buttons. In Insert mode this accepts a pending choice. |
 | Text field | Enter or Escape keeps the draft and returns to Normal on this field. |
 | Textarea | Enter inserts a newline. Escape finishes editing. Multiline paste keeps line breaks. |
 | Open select | `j`, `k` or arrows preview a choice. Enter accepts it in place. Escape cancels it. Both return to Normal. |
 | Submit button | Enter or a click requests submission. Tab never submits. Escape in Insert returns to Normal. |
+| Optional Cancel button | Enter or a click reports `Action::Escape`. The host decides whether to discard the draft. |
 
 The Normal-mode submit shortcut requests a save by default. Call
 `Button::focus_on_shortcut()` on the submit button to make the shortcut
-focus it instead. Use `session.status_line(theme)` in a heading to show the
+focus it instead. Chain `.with_cancel(PaneId("cancel"))` after `.with_submit(...)`
+to put both buttons on one row. When only one fits, Tab moves between them.
+Use `session.status_line(theme)` in a heading to show the
 active field and pending choice. Pass `session.hints()` to the action catalog
 for shortcuts that follow the focused field.
 
@@ -699,6 +707,32 @@ Word deletion works in filters, commands, text fields, and textareas:
 `Alt-Backspace`, `Ctrl-Backspace`, or `Ctrl-w`. On macOS, Option-Delete must be sent
 as Alt/Meta by the terminal. It removes the previous whitespace-delimited word
 and trailing whitespace while preserving text after the caret.
+
+### Adjust values in place
+
+Use `Field::on_adjust` for settings with a useful step size or preset list.
+In Normal mode, `h/l`, Left/Right and the clickable chevrons change the draft.
+Enter still edits or invokes [the field's custom action](#fields-that-open-an-application-selector).
+
+```rust
+use myr::{focus::PaneId, form::{Field, Form, Step}};
+
+let id = PaneId("volume");
+let volume = Field::new(id, "Volume (%)", "50")
+    .on_adjust(|value, step| {
+        let n = value.parse::<i32>().ok()?;
+        Some(n.saturating_add(5 * step.delta()).clamp(0, 100).to_string())
+    });
+let mut form = Form::new(vec![volume]).unwrap();
+form.adjust(id, Step::Next);
+assert_eq!(form.value(id), Some("55"));
+```
+
+The callback receives the stored string and `Step::Previous` or `Step::Next`.
+Return `None` to keep the current value. For a select, return a stored option
+value. For a single line, press `i` or click the value to type an exact value.
+Typing or pasting replaces the underlined text. Move the cursor first to
+edit just part of it. Validate the final value in the host before applying it.
 
 ### Prepare a form submission
 

@@ -109,6 +109,10 @@ impl Button {
         }
     }
 
+    pub(crate) fn compact_width(&self) -> usize {
+        self.label.width() + 4
+    }
+
     pub(crate) fn render_submit(
         &mut self,
         frame: &mut Frame,

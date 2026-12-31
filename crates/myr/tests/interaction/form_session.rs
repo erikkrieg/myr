@@ -11,6 +11,66 @@ const NAME: PaneId = PaneId("name");
 const OTHER: PaneId = PaneId("other");
 const SAVE: PaneId = PaneId("save");
 
+#[test]
+fn adjustable_fields_take_precedence_over_hl_navigation_only_while_focused() {
+    use myr::focus::NavigationKeys;
+    for profile in [
+        NavigationKeys::Hl,
+        NavigationKeys::ShiftHjkl,
+        NavigationKeys::EscapeEnter,
+    ] {
+        let field = Field::new(NAME, "Rate", "10")
+            .on_adjust(|text, step| Some((text.parse::<i32>().ok()? + step.delta()).to_string()));
+        let draft = Form::new(vec![field, Field::new(OTHER, "Other", "")])
+            .unwrap()
+            .with_submit(Button::new(SAVE, "save", 's').unwrap())
+            .unwrap();
+        let mut form = FormSession::new(draft, SAVE, 's').unwrap();
+        let mut focus = Focus::new(vec![Target::new(HOST, Kind::Input)], HOST).unwrap();
+        let mut host = PaneHost::<()>::default();
+        let mut input = InputDispatcher::new(Keymap::new(vec![]).unwrap());
+        input.configure_navigation(profile, true, &mut focus);
+        if profile == NavigationKeys::EscapeEnter {
+            input
+                .event(
+                    &mut host,
+                    &mut focus,
+                    &mut form,
+                    Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+                    Instant::now(),
+                )
+                .unwrap();
+        }
+        let mut send = |form: &mut FormSession, key| {
+            input
+                .event(
+                    &mut host,
+                    &mut focus,
+                    form,
+                    Event::Key(KeyEvent::new(KeyCode::Char(key), KeyModifiers::NONE)),
+                    Instant::now(),
+                )
+                .unwrap()
+        };
+        for (key, expected) in [
+            ('l', "11"),
+            ('h', "10"),
+            ('i', "10"),
+            ('l', "l"),
+            ('h', "lh"),
+        ] {
+            assert_eq!(send(&mut form, key), InputResult::Handled);
+            assert_eq!(form.form.value(NAME), Some(expected), "{profile:?} {key}");
+        }
+        form.action(Action::Escape, 1);
+        send(&mut form, 'j');
+        assert!(form.focus.is_focused(OTHER));
+        if profile == NavigationKeys::Hl {
+            assert_eq!(send(&mut form, 'h'), InputResult::Action(Action::Parent, 1));
+        }
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn unresolved_json_blocks_every_submit_route_until_one_corrected_accept() {

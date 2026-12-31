@@ -379,7 +379,7 @@ impl Binding {
             && self.pane.is_none_or(|p| p == context.pane)
             && self.kind.is_none_or(|k| k == context.kind)
     }
-    fn is_hl_navigation(&self) -> bool {
+    pub(crate) fn is_hl_navigation(&self) -> bool {
         matches!(self.action, Action::Parent | Action::Accept)
             && matches!(self.keys.as_slice(), [key] if *key == Key::char('h') || *key == Key::char('l'))
     }
