@@ -1,9 +1,12 @@
 #[cfg(test)]
 mod batch_tests;
 mod editor;
+mod feedback;
 pub use editor::{FormOpen, FormSettings};
 mod commands;
 mod model;
+#[cfg(test)]
+mod navigation_tests;
 mod select;
 mod session;
 mod submission;
@@ -15,6 +18,8 @@ pub use submission::{Submission, SubmissionError, SubmissionMode};
 /// Request submission using the form's submit button or shortcut.
 /// The host validates and persists the draft.
 pub const SUBMIT: Action = Action::Custom("submit");
+/// Move to the submit button without requesting a save.
+pub const FOCUS_SUBMIT: Action = Action::Custom("focusSubmit");
 /// Edit the form's fields as JSON in an external editor.
 pub const EDIT: Action = Action::Custom("editForm");
 /// Discard the retained external editor draft.
@@ -37,7 +42,7 @@ use crate::{
     focus::{Focus, Kind, Mode, PaneId, Target},
     input::{TextArea, TextInput},
     keys::{Action, Binding, CommandScope, Key},
-    pane::{self, Pane},
+    pane,
     scroll::ScrollState,
     theme::{Role, Theme},
 };
@@ -231,10 +236,11 @@ impl Form {
         }
     }
     /// Returns the height in terminal rows for all fields and their borders.
-    /// A submit button adds two rows. An open select shows up to five options.
+    /// Allow three rows for the submit button, which compacts in tight spaces.
+    /// An open select shows up to five options.
     pub fn height(&self) -> u16 {
         self.fields.iter().fold(
-            if self.submit.is_some() { 2u16 } else { 0 },
+            if self.submit.is_some() { 3u16 } else { 0 },
             |height, field| height.saturating_add(field.input.height()),
         )
     }
@@ -358,10 +364,30 @@ impl Form {
             _ => {}
         }
     }
+    fn begin_session_edit(&mut self, id: PaneId, traversing: bool) {
+        self.begin_edit(id);
+        if let Some(field) = self.fields.iter_mut().find(|f| f.id == id) {
+            let mixed = field.unresolved();
+            if let FieldInput::Select(input) = &mut field.input
+                && (mixed || (traversing && !input.has_selection()))
+            {
+                input.begin_unchanged();
+            }
+        }
+    }
     /// Discards a pending select choice. Text edits remain in the draft.
     pub fn cancel_edit(&mut self, id: PaneId) {
         if let Some(FieldInput::Select(input)) = self.field_mut(id) {
             input.cancel();
+        }
+    }
+    fn accept_selection(&mut self, id: PaneId) {
+        if let Some(field) = self.fields.iter_mut().find(|f| f.id == id)
+            && let FieldInput::Select(input) = &mut field.input
+            && input.is_open()
+        {
+            input.accept();
+            field.assigned = input.has_selection();
         }
     }
     /// Enter commits a text/select field; a textarea stays in Insert and adds a newline.
@@ -371,13 +397,8 @@ impl Form {
                 input.insert("\n");
                 true
             }
-            Some(FieldInput::Select(input)) => {
-                input.accept();
-                self.fields
-                    .iter_mut()
-                    .find(|f| f.id == id)
-                    .unwrap()
-                    .assigned = true;
+            Some(FieldInput::Select(_)) => {
+                self.accept_selection(id);
                 false
             }
             _ => false,
@@ -422,7 +443,7 @@ impl Form {
         if let FieldInput::Select(input) = &mut field.input
             && input.choose_at(position)
         {
-            field.assigned = true;
+            field.assigned = input.has_selection();
             return true;
         }
         false
@@ -494,7 +515,7 @@ impl Form {
         }
         changed
     }
-    /// Draws visible fields and keeps the submit button on the bottom row.
+    /// Draws visible fields and keeps the submit button at the bottom.
     /// When `active`, registers visible controls with `focus` and highlights the
     /// focused control. Call `Focus::clear_areas` before each layout pass.
     pub fn render(
@@ -505,15 +526,11 @@ impl Form {
         active: bool,
         theme: Theme,
     ) {
-        let area = if let Some(button) = &self.submit {
-            let row = Rect {
-                y: area.bottom().saturating_sub(1).max(area.y),
-                height: area.height.min(1),
-                ..area
-            };
-            button.render(frame, row, focus, active, theme);
+        let area = area.intersection(frame.area());
+        let area = if let Some(button) = &mut self.submit {
+            let reserved = button.render_submit(frame, area, focus, active, theme);
             Rect {
-                height: area.height.saturating_sub(2),
+                height: area.height.saturating_sub(reserved),
                 ..area
             }
         } else {
@@ -562,15 +579,8 @@ impl Form {
                 focus.set_area(field.id, *area);
             }
             let focused = active && focus.is_focused(field.id);
-            let label = if field.changed() {
-                format!("{} *", field.label)
-            } else {
-                field.label.clone()
-            };
-            let input = Pane::new(&label)
-                .focused(focused)
-                .render(frame, *area, theme);
             let editing = focused && focus.context().mode == Mode::Insert;
+            let input = field.render_frame(frame, *area, theme, focused, editing);
             if !editing && field.unresolved() {
                 frame.render_widget(
                     Paragraph::new(theme.line("Mixed values — unchanged", Role::Muted)),

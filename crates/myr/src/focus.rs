@@ -12,7 +12,7 @@ pub enum Mode {
     Normal,
     /// Move focus between panes at the screen level.
     Pane,
-    /// Edit text in an input field.
+    /// Edit a field or traverse a form while editing.
     Insert,
     /// Extend a row selection as the cursor moves.
     Visual,
@@ -49,7 +49,7 @@ pub enum Kind {
     List,
     /// A text field that supports `Mode::Insert` and `Mode::Command`.
     Input,
-    /// A control that the user can activate.
+    /// A control that the user can activate. Can retain Insert during form traversal.
     Button,
     /// A preview that supports the standard `Action::Accept` binding.
     Preview,
@@ -306,6 +306,17 @@ impl Focus {
     /// return `false` even if they are still in the layout.
     pub fn focus(&mut self, id: PaneId) -> bool {
         self.focus_from(id, Some(self.context().pane))
+    }
+    pub(crate) fn tab_to_control(&mut self, id: PaneId) -> bool {
+        let editing = self.context().mode == Mode::Insert;
+        if !self.focus(id) {
+            return false;
+        }
+        // A button can carry Insert through a form, but can't start editing.
+        if editing && matches!(self.context().kind, Kind::Input | Kind::Button) {
+            self.scope_mut().mode = Mode::Insert;
+        }
+        true
     }
     pub(crate) fn focus_from(&mut self, id: PaneId, from: Option<PaneId>) -> bool {
         if !self.is_available(id) {

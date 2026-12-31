@@ -478,8 +478,16 @@ fn editor_mode_and_pending_write_shutdown_match_the_active_interaction() {
     app.edit();
     app.event(Event::Key(KeyCode::Char('i').into()));
     let text = draw(&mut app, 80);
-    assert_eq!(text.matches("INSERT").count(), 2);
+    let indicators: Vec<_> = text
+        .lines()
+        .filter(|line| line.contains("INSERT"))
+        .collect();
+    assert_eq!(indicators.len(), 3);
+    assert!(indicators[0].contains("edit project"));
+    assert!(indicators[1].contains("name"));
+    assert_eq!(indicators[2].trim(), "INSERT");
     app.event(Event::Key(KeyCode::Esc.into()));
+    assert!(!draw(&mut app, 80).contains("INSERT"));
     let mut repository = Repository::default();
     let record = repository.report(Query::All).records[0].clone();
     let op = operation(&mut app.data, record.clone());

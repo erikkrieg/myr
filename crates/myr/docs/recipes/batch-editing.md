@@ -48,6 +48,7 @@ select option. Select inputs still contain only the app's actual choices.
 | User action | Draft result |
 | --- | --- |
 | Leave a field alone | No update for that field |
+| Tab through a mixed select on **Leave unchanged** | Keep each record's value |
 | Choose a select option and accept | Set that value on every target |
 | Edit text | Set that text on every target |
 | `:clear` on a text field | Set an empty string on every target |

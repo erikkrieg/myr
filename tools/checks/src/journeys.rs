@@ -68,7 +68,7 @@ fn docs(examples: &Path, output: Option<&Path>) -> Result<()> {
     for label in [
         "PANE · NORMAL · Shift-H/J/K/L switch pane",
         "request settings",
-        "[ save ]",
+        "✓  save",
         "diagnostics",
         "latency",
     ] {
@@ -134,7 +134,7 @@ pub fn starter(binary: &Path, output: Option<&Path>) -> Result<()> {
         "INSERT",
         "team",
         "jupiter",
-        "[ apply ]",
+        "✓  apply",
         "Saved: Ada · platform",
     ] {
         ui.wait(label)?;

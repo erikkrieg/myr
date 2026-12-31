@@ -221,6 +221,16 @@ fn composed_forms_keep_field_input_and_discover_own_commands() {
     assert_eq!(form.form.value(NAME), Some("j"));
     send(&mut input, &mut host, &mut focus, &mut form, KeyCode::Tab);
     assert_eq!(form.focus.context().pane, OTHER);
+    assert_eq!(form.mode(), Mode::Insert);
+    send(
+        &mut input,
+        &mut host,
+        &mut focus,
+        &mut form,
+        KeyCode::Char('k'),
+    );
+    assert_eq!(form.form.value(OTHER), Some("k"));
+    send(&mut input, &mut host, &mut focus, &mut form, KeyCode::Enter);
     assert_eq!(form.mode(), Mode::Normal);
     send(
         &mut input,

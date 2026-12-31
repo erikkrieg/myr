@@ -54,7 +54,7 @@ impl<T> crate::widget::PaneWidget for ModelForm<T> {
 }
 
 impl<T: Clone> ModelForm<T> {
-    /// Open a draft in declaration order with an `[ apply ]` button bound to `a`.
+    /// Open a draft in declaration order with an Apply button bound to `a`.
     /// Supply at least one field. IDs must be unique, nonempty, free of control
     /// characters and surrounding whitespace, and distinct from `apply`.
     pub fn new<const N: usize>(model: &T, fields: [TextField<T>; N]) -> Result<Self, String> {

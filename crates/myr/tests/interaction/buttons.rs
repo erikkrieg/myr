@@ -31,7 +31,7 @@ fn button_renders_exact_hotkey_and_limits_its_hitbox() {
         assert_eq!(
             buffer[(4, 1)].bg,
             if color {
-                Color::Rgb(43, 39, 63)
+                Theme::new(true).style(myr::theme::Role::Accent).fg.unwrap()
             } else {
                 Color::Reset
             }

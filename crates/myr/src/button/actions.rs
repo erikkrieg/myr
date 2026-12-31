@@ -1,3 +1,4 @@
+use super::{ButtonIcon, Face, Trim};
 use crate::{
     Widget,
     commands::Command,
@@ -9,19 +10,21 @@ use crossterm::event::{KeyCode, MouseButton, MouseEventKind};
 use ratatui::{
     Frame,
     layout::{Position, Rect},
-    widgets::Paragraph,
+    text::{Line, Span},
 };
 use std::time::Instant;
 use unicode_width::UnicodeWidthStr;
 
 /// A labeled action in an `ActionPanel`, optionally bound to a shortcut.
 pub struct ActionButton {
-    /// Text shown inside the button’s brackets.
+    /// Text shown on the button.
     pub label: String,
     /// Action the panel reports when the button is activated.
     pub action: Action,
     shortcut: Option<Key>,
     editable: bool,
+    icon: Option<ButtonIcon>,
+    trim: Trim,
 }
 impl ActionButton {
     /// Creates a button with no shortcut or `edit` command.
@@ -31,6 +34,8 @@ impl ActionButton {
             action,
             shortcut: None,
             editable: false,
+            icon: None,
+            trim: Trim::default(),
         }
     }
     /// The button opens an app-supplied form; `e` / `:edit` invokes the same action.
@@ -38,11 +43,44 @@ impl ActionButton {
         self.editable = true;
         self
     }
+    /// Add a mark to the left of the label when space allows.
+    #[must_use]
+    pub fn icon(mut self, icon: ButtonIcon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
     /// Binds `key` in Normal mode unless a content overlay is active. The last
     /// button assigned this key overrides earlier single-key bindings for it.
     pub fn shortcut(mut self, key: Key) -> Self {
         self.shortcut = Some(key);
         self
+    }
+    fn shortcut_label(&self) -> Option<String> {
+        let key = self.shortcut?.label();
+        (self.label.split_whitespace().next() != Some(key.as_str())).then_some(key)
+    }
+    fn width(&self) -> usize {
+        let padding = match (self.icon, self.shortcut_label()) {
+            (Some(_), Some(key)) => 6 + key.width(),
+            (None, Some(key)) => 3 + key.width(),
+            _ => 4,
+        };
+        self.label.width().saturating_add(padding)
+    }
+    fn render(&mut self, frame: &mut Frame, area: Rect, face: Face) {
+        let mut line = Line::raw(&self.label);
+        if let Some(key) = self.shortcut_label() {
+            let space = if self.icon.is_some() { "  " } else { " " };
+            if self.width() <= usize::from(area.width) {
+                line.push_span(Span::styled(format!("{space}{key}"), face.key));
+            } else {
+                line = Line::from(vec![
+                    Span::styled(format!("{key} "), face.key),
+                    Span::raw(&self.label),
+                ]);
+            }
+        }
+        face.draw(frame, area, line, self.icon, &mut self.trim);
     }
 }
 /// A message from the panel’s content or one of its buttons.
@@ -92,8 +130,7 @@ impl<W> ActionPanel<W> {
         self.buttons
             .iter()
             .map(|button| {
-                let length =
-                    (button.label.width().saturating_add(4)).min(usize::from(width)) as u16;
+                let length = button.width().min(usize::from(width)) as u16;
                 if x > 0 && x.saturating_add(length) > width {
                     x = 0;
                     y = y.saturating_add(1);
@@ -263,7 +300,7 @@ impl<W: Widget> Widget for ActionPanel<W> {
         let top = positions
             .get(self.selected)
             .map_or(0, |p| p.y.saturating_add(1).saturating_sub(available));
-        for (i, (button, position)) in self.buttons.iter().zip(positions).enumerate() {
+        for (i, (button, position)) in self.buttons.iter_mut().zip(positions).enumerate() {
             if position.y < top || position.y - top >= available {
                 continue;
             }
@@ -274,13 +311,8 @@ impl<W: Widget> Widget for ActionPanel<W> {
                 position.height,
             );
             self.areas[i] = area;
-            let mut line = view
-                .theme
-                .line(format!("[ {} ]", button.label), crate::theme::Role::Keybind);
-            if view.focused && self.buttons_focused && i == self.selected {
-                view.theme.on_cursor(&mut line);
-            }
-            frame.render_widget(Paragraph::new(line), area);
+            let focused = view.focused && self.buttons_focused && i == self.selected;
+            button.render(frame, area, Face::new(view.theme, focused));
         }
     }
     fn event(&mut self, event: Event, now: Instant) -> Outcome<Self::Message> {

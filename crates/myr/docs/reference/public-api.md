@@ -64,7 +64,8 @@ can still supply a setup closure to `RoutedSession::navigate`.
   supplies the same default row with Help and Commands for an explicit host.
 - `ModelForm::new` binds `TextField` accessors to a draft. `apply` validates a
   cloned candidate before updating the saved model and the draft baseline.
-- `FormSession::new` takes the submit button's ID and shortcut. Handle
+- [`FormSession::new`](interaction.md#forms) takes the submit button's ID and
+  shortcut. Use `open_new()` to start a new draft in Insert mode. Handle
   `form::SUBMIT` alongside `Action::Save` and `Action::SaveClose`. Validate
   and save the draft, then mark it saved only after success. Use
   `form::EDIT`, `form::DISCARD_EDIT`, `form::CLEAR_FIELD` and

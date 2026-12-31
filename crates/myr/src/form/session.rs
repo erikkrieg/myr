@@ -30,9 +30,8 @@ impl FormSession {
     /// Take ownership of a draft and start in Normal mode on its first field.
     ///
     /// Pass the ID and hotkey of the button installed by [`Form::with_submit`].
-    /// The ID selects the submit target by identity alone. Passing a field ID
-    /// would turn activation of that field into a submit request. The hotkey
-    /// is bound independently of the button's displayed shortcut.
+    /// The hotkey submits immediately unless the button was configured with
+    /// [`focus_on_shortcut`](crate::button::Button::focus_on_shortcut).
     ///
     /// A submit message asks the host to [prepare the draft](Self::prepare_submission),
     /// validate it and save it. Keep this session until the host accepts or discards
@@ -77,10 +76,15 @@ impl FormSession {
         hotkey: char,
         options: KeymapOptions,
     ) -> Result<Self, String> {
-        let targets = form.targets();
-        if !targets.iter().any(|t| t.id == submit) {
+        let Some(button) = form.submit.as_ref().filter(|b| b.target().id == submit) else {
             return Err("Submit button missing from form".into());
-        }
+        };
+        let (shortcut, label) = if button.focus_on_shortcut {
+            (super::FOCUS_SUBMIT, "Focus submit button")
+        } else {
+            (super::SUBMIT, "Review and save")
+        };
+        let targets = form.targets();
         let focus = Focus::new(targets.clone(), targets[0].id)?;
         let mut bindings = Keymap::standard();
         let accept = bindings
@@ -89,10 +93,20 @@ impl FormSession {
             .cloned()
             .collect::<Vec<_>>();
         bindings.retain(|binding| binding.action != Action::Accept);
+        for binding in &mut bindings {
+            match binding.action {
+                Action::FocusNext => binding.label = "Next field".into(),
+                Action::FocusPrevious => binding.label = "Previous field".into(),
+                _ => {}
+            }
+        }
         for target in &targets {
             for mut binding in accept
                 .iter()
                 .filter(|binding| binding.kind == Some(target.kind))
+                .filter(|binding| {
+                    target.id != submit || binding.keys == [Key::code(KeyCode::Enter)]
+                })
                 .cloned()
             {
                 binding.pane = Some(target.id);
@@ -114,15 +128,11 @@ impl FormSession {
         bindings.extend(super::bindings(&ids));
         for target in &targets {
             bindings.push(
-                Binding::new(
-                    vec![Key::char(hotkey)],
-                    crate::form::SUBMIT,
-                    "Review and save",
-                )
-                .pane(target.id)
-                .kind(target.kind)
-                .command_scope(CommandScope::Pane)
-                .group(BindingGroup::Editing),
+                Binding::new(vec![Key::char(hotkey)], shortcut, label)
+                    .pane(target.id)
+                    .kind(target.kind)
+                    .command_scope(CommandScope::Pane)
+                    .group(BindingGroup::Editing),
             );
         }
         Ok(Self {
@@ -147,10 +157,20 @@ impl FormSession {
     }
     /// Apply the configured entry behavior after the app supplies the form's draft.
     pub fn open(&mut self) {
+        self.open_draft(false);
+    }
+    /// Open a new record ready to type. As with [`Self::open`], a configured
+    /// external editor takes precedence over inline editing.
+    pub fn open_new(&mut self) {
+        self.open_draft(true);
+    }
+    fn open_draft(&mut self, insert: bool) {
         if self.editor.settings.editor_enabled
             && self.editor.settings.open == super::FormOpen::Editor
         {
             self.edit();
+        } else if insert {
+            self.action(Action::Insert, 1);
         }
     }
     /// Includes retained external-editor work that has not become valid form fields.
@@ -263,31 +283,17 @@ impl FormSession {
         }
         let context = self.focus.context();
         if context.mode == Mode::Insert {
-            match key.code {
-                KeyCode::Esc => {
-                    self.form.cancel_edit(context.pane);
-                    self.focus.set_mode(Mode::Normal);
-                }
-                KeyCode::Enter => {
-                    if !self.form.accept(context.pane) {
-                        self.focus.set_mode(Mode::Normal);
-                    }
-                }
-                KeyCode::Tab | KeyCode::BackTab => {
-                    self.form.cancel_edit(context.pane);
-                    if let Some(next) = self
-                        .form
-                        .cycle_field(context.pane, key.code == KeyCode::BackTab)
-                    {
-                        self.focus.focus(next);
-                        self.focus.set_mode(Mode::Normal);
-                    }
-                }
+            let action = match key.code {
+                KeyCode::Esc => Action::Escape,
+                KeyCode::Enter => Action::Accept,
+                KeyCode::Tab => Action::FocusNext,
+                KeyCode::BackTab => Action::FocusPrevious,
                 _ => {
                     self.form.edit(context.pane, key);
+                    return None;
                 }
-            }
-            return None;
+            };
+            return self.action(action, 1).message();
         }
         if context.mode == Mode::Normal
             && key.code == KeyCode::Char('e')
@@ -309,6 +315,20 @@ impl FormSession {
         match intent {
             crate::form::SUBMIT => self.action(intent, 1),
             _ => crate::widget::Outcome::Message(intent),
+        }
+    }
+    fn start_editing(&mut self, id: PaneId) {
+        self.form.begin_session_edit(id, false);
+        self.focus.set_mode(Mode::Insert);
+    }
+    fn tab(&mut self, backwards: bool) {
+        let current = self.focus.context();
+        let Some(next) = self.form.cycle_field(current.pane, backwards) else {
+            return;
+        };
+        if self.focus.tab_to_control(next) && current.mode == Mode::Insert {
+            self.form.accept_selection(current.pane);
+            self.form.begin_session_edit(next, true);
         }
     }
     /// Handle resolved actions without synthesizing keyboard events.
@@ -340,6 +360,16 @@ impl FormSession {
             return outcome;
         }
         let context = self.focus.context();
+        match action {
+            Action::FocusNext | Action::FocusPrevious => {
+                self.tab(action == Action::FocusPrevious);
+                return Outcome::Handled;
+            }
+            Action::Accept if context.pane == self.submit => return self.action(super::SUBMIT, 1),
+            Action::Insert if context.pane == self.submit => return Outcome::Handled,
+            super::SUBMIT => return Outcome::Message(action),
+            _ => {}
+        }
         if context.mode == Mode::Insert {
             match action {
                 Action::Accept => {
@@ -350,16 +380,6 @@ impl FormSession {
                 Action::Escape | Action::NormalMode => {
                     self.form.cancel_edit(context.pane);
                     self.focus.set_mode(Mode::Normal);
-                }
-                Action::FocusNext | Action::FocusPrevious => {
-                    self.form.cancel_edit(context.pane);
-                    if let Some(next) = self
-                        .form
-                        .cycle_field(context.pane, action == Action::FocusPrevious)
-                    {
-                        self.focus.focus(next);
-                        self.focus.set_mode(Mode::Normal);
-                    }
                 }
                 Action::Save | Action::SaveClose => return Outcome::Message(action),
                 _ => return Outcome::Ignored,
@@ -373,17 +393,16 @@ impl FormSession {
             crate::form::RESET_FIELD => {
                 self.form.reset_field(context.pane);
             }
+            super::FOCUS_SUBMIT => {
+                self.focus.focus(self.submit);
+            }
             Action::Accept | Action::Insert => {
-                if context.pane == self.submit {
-                    return self.action(crate::form::SUBMIT, 1);
-                }
                 if action == Action::Accept
                     && let Some((intent, _)) = self.form.activation(context.pane)
                 {
                     return self.field_activation(intent);
                 }
-                self.form.begin_edit(context.pane);
-                self.focus.set_mode(Mode::Insert);
+                self.start_editing(context.pane);
             }
             Action::NextField | Action::Down | Action::PreviousField | Action::Up => {
                 for _ in 0..count {
@@ -397,20 +416,12 @@ impl FormSession {
                     }
                 }
             }
-            Action::FocusNext | Action::FocusPrevious => {
-                if let Some(next) = self
-                    .form
-                    .cycle_field(context.pane, action == Action::FocusPrevious)
-                {
-                    self.focus.focus(next);
-                }
-            }
             Action::Commands if !self.host_commands => {
                 self.commands = Some(Box::new(super::commands::FormCommands::new(
                     crate::Widget::commands(self),
                 )));
             }
-            Action::Save | Action::SaveClose | crate::form::SUBMIT => {
+            Action::Save | Action::SaveClose => {
                 return Outcome::Message(action);
             }
             _ => return Outcome::Ignored,
@@ -461,8 +472,7 @@ impl FormSession {
                             Some(super::FieldInput::Select(_))
                         )
                     {
-                        self.form.begin_edit(target);
-                        self.focus.set_mode(Mode::Insert);
+                        self.start_editing(target);
                     }
                     if target == self.submit {
                         return self.action(crate::form::SUBMIT, 1).message();

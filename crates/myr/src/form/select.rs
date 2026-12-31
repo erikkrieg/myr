@@ -35,6 +35,7 @@ pub struct SelectInput {
     selected: Option<usize>,
     placeholder: String,
     pending: Option<usize>,
+    show_unchanged: bool,
     visible: usize,
     rows: Vec<(Rect, usize)>,
 }
@@ -71,6 +72,7 @@ impl SelectInput {
             selected: None,
             placeholder: placeholder.into(),
             pending: None,
+            show_unchanged: false,
             visible: 5,
             rows: vec![],
         })
@@ -90,9 +92,33 @@ impl SelectInput {
         self.selected = self.options.iter().position(|o| o.value == value);
         self.pending = None;
     }
+    fn option_index(&self, row: usize) -> Option<usize> {
+        row.checked_sub(usize::from(self.show_unchanged))
+    }
+    fn row_count(&self) -> usize {
+        self.options.len() + usize::from(self.show_unchanged)
+    }
+    pub(super) fn has_selection(&self) -> bool {
+        self.selected.is_some()
+    }
+    pub(super) fn is_open(&self) -> bool {
+        self.pending.is_some()
+    }
+    pub(super) fn label(&self) -> &str {
+        self.selected
+            .map_or(&self.placeholder, |i| &self.options[i].label)
+    }
+    fn row_label(&self, row: usize) -> &str {
+        self.option_index(row)
+            .map_or("Leave unchanged", |i| &self.options[i].label)
+    }
+    pub(super) fn preview_label(&self) -> Option<&str> {
+        self.pending.map(|row| self.row_label(row))
+    }
     /// The highlighted option while open, otherwise the committed value.
     pub fn preview_value(&self) -> &str {
         self.pending
+            .and_then(|row| self.option_index(row))
             .or(self.selected)
             .map(|i| self.options[i].value.as_str())
             .unwrap_or("")
@@ -118,12 +144,18 @@ impl SelectInput {
     /// Opens the list with the committed option highlighted, or the first option
     /// if no choice has been made. Calling again resets the highlight.
     pub fn begin(&mut self) {
+        self.show_unchanged = false;
         self.pending = Some(self.selected.unwrap_or(0));
+    }
+    pub(super) fn begin_unchanged(&mut self) {
+        // No stored value represents this row. An empty string can be a real choice.
+        self.show_unchanged = true;
+        self.pending = Some(0);
     }
     /// Commits the highlighted option and closes the list. Does nothing if closed.
     pub fn accept(&mut self) {
-        if let Some(index) = self.pending.take() {
-            self.selected = Some(index);
+        if let Some(row) = self.pending.take() {
+            self.selected = self.option_index(row);
         }
     }
     /// Closes the list and discards the preview, preserving the committed value.
@@ -133,6 +165,7 @@ impl SelectInput {
     /// Moves the highlight with `j`, `k`, Down, Up, Home, or End while open.
     /// Returns `true` only when the highlight moves.
     pub fn edit(&mut self, key: KeyEvent) -> bool {
+        let last = self.row_count() - 1;
         let Some(index) = self.pending.as_mut() else {
             return false;
         };
@@ -144,10 +177,10 @@ impl SelectInput {
         }
         let previous = *index;
         match key.code {
-            KeyCode::Char('j') | KeyCode::Down => *index = (*index + 1).min(self.options.len() - 1),
+            KeyCode::Char('j') | KeyCode::Down => *index = (*index + 1).min(last),
             KeyCode::Char('k') | KeyCode::Up => *index = index.saturating_sub(1),
             KeyCode::Home => *index = 0,
-            KeyCode::End => *index = self.options.len() - 1,
+            KeyCode::End => *index = last,
             _ => {}
         }
         *index != previous
@@ -155,21 +188,20 @@ impl SelectInput {
     /// Moves the highlight by `amount` options when the open list overflows.
     /// Positive values move down. Returns `true` only if the highlight changes.
     pub fn scroll(&mut self, amount: i32) -> bool {
-        if self.visible == 0 || self.options.len() <= self.visible {
+        let rows = self.row_count();
+        if self.visible == 0 || rows <= self.visible {
             return false;
         }
         let Some(index) = &mut self.pending else {
             return false;
         };
         let before = *index;
-        *index = index
-            .saturating_add_signed(amount as isize)
-            .min(self.options.len() - 1);
+        *index = index.saturating_add_signed(amount as isize).min(rows - 1);
         before != *index
     }
     pub(super) fn height(&self) -> u16 {
         if self.pending.is_some() {
-            self.options.len().min(5) as u16
+            self.row_count().min(5) as u16
         } else {
             1
         }
@@ -183,10 +215,10 @@ impl SelectInput {
             let metrics = ScrollMetrics {
                 offset: start,
                 visible: height,
-                total: self.options.len(),
+                total: self.row_count(),
             };
             let content = metrics.content_area(area);
-            for (row, option) in self.options.iter().enumerate().skip(start).take(height) {
+            for row in (start..metrics.total).take(height) {
                 self.rows.push((
                     Rect::new(
                         content.x,
@@ -196,7 +228,7 @@ impl SelectInput {
                     ),
                     row,
                 ));
-                let line = theme.line(&option.label, Role::Text);
+                let line = theme.line(self.row_label(row), Role::Text);
                 let style = if row == index {
                     theme.cursor()
                 } else {
@@ -214,10 +246,7 @@ impl SelectInput {
             }
             metrics.render(frame, area, theme);
         } else {
-            let label = self
-                .selected
-                .map(|i| self.options[i].label.as_str())
-                .unwrap_or(&self.placeholder);
+            let label = self.label();
             let role = if self.selected.is_some() {
                 Role::Text
             } else {

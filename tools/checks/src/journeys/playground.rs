@@ -39,7 +39,7 @@ pub(super) fn run(binary: &Path, output: Option<&Path>) -> Result<()> {
             ui.send("\x1b")?;
         }
         ui.step("h", "24 visible")?;
-        ui.step("E", "[ save ]")?;
+        ui.step("E", "✓  save")?;
         ui.step("i\x15Written first\r:w\r", "Saved ·")?;
         ui.step("i\x15Discard this later change\rh", "Discard this draft?")?;
         ui.step("\r", "Written first")?;
@@ -55,8 +55,10 @@ pub(super) fn run(binary: &Path, output: Option<&Path>) -> Result<()> {
         let mut ui = Session::start(command(binary).args(["--rows", "24"]), width, 34)?;
         ui.wait("24 visible")?;
         ui.step(":period\r", "Reference year 2026")?;
-        ui.step("\t\r\x1b[Hj", "2026-08-01 → 2026-08-31")?;
-        ui.step("\r", "Last month")?;
+        ui.step("\t", "SELECT")?;
+        ui.step("\x1b[Hj", "2026-08-01 → 2026-08-31")?;
+        ui.absent("Applied period")?;
+        ui.step("\r", "Last month ▾")?;
         ui.absent("Applied period")?;
         ui.step("a", "Applied period")?;
         ui.send("\x1b")?;

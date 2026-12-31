@@ -595,7 +595,8 @@ keep ownership of input while open.
 ### Action buttons inside a pane
 
 Wrap a widget with `button::ActionPanel::new(content, buttons)`. Each `ActionButton`
-has a label, an `Action`, and an optional `.shortcut(Key)`. The panel wraps buttons
+has a label, an `Action`, and an optional `.shortcut(Key)`. Use `.icon(ButtonIcon::Add)`
+or `.icon(ButtonIcon::Edit)` to mark common actions. The panel wraps buttons
 at terminal-cell boundaries and keeps the selected button visible in short panes.
 Tab switches between content and buttons; `j/k` or left/right arrows select a
 button, and Enter or a click activates it. Pane navigation remains available.
@@ -638,8 +639,9 @@ including validation, saving and pending navigation; the widget performs no I/O.
 
 ## Forms
 
-`FormSession` composes fields, focus, and a scoped keymap. The host retains it and
-handles save intent.
+`FormSession` composes fields, focus, and a scoped keymap. Call `open()` to
+review a draft in Normal mode or `open_new()` to start typing in the first
+field. Both honor [external editor settings](#edit-forms-as-json). The host handles saves.
 
 ```mermaid
 flowchart TB
@@ -656,11 +658,18 @@ flowchart TB
 
 | Control | Interaction |
 | --- | --- |
-| Text field | `i` / Enter edits; Enter finishes |
-| Textarea | Enter inserts a newline; Escape finishes; multiline paste is retained |
-| Select | `j/k` or arrows choose; Enter confirms; Escape/focus change cancels a pending choice |
-| Save button | Enter or click submits through the host action handler |
-| Form navigation | `j/k` follows field order; Tab cycles, revealing hidden fields |
+| Normal mode | `j` and `k` move between controls. `i` starts editing. Enter edits or invokes a field's custom action. |
+| Tab / Shift-Tab | Cycle forward or back in the current mode, including through the submit button. In Insert mode this accepts a pending choice. |
+| Text field | Enter or Escape keeps the draft and returns to Normal on this field. |
+| Textarea | Enter inserts a newline. Escape finishes editing. Multiline paste keeps line breaks. |
+| Open select | `j`, `k` or arrows preview a choice. Enter accepts it in place. Escape cancels it. Both return to Normal. |
+| Submit button | Enter or a click requests submission. Tab never submits. Escape in Insert returns to Normal. |
+
+The Normal-mode submit shortcut requests a save by default. Call
+`Button::focus_on_shortcut()` on the submit button to make the shortcut
+focus it instead. Use `session.status_line(theme)` in a heading to show the
+active field and pending choice. Pass `session.hints()` to the action catalog
+for shortcuts that follow the focused field.
 
 Current values belong **in fields**. Labels name the field. Empty placeholders
 are display-only and never become stored values.

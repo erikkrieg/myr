@@ -68,7 +68,7 @@ in individual views.
 
 ## Focus and selection
 
-**Rows, select options, and buttons use the same focus treatment.**
+Rows and select options share a focus treatment.
 
 | State | Treatment |
 | --- | --- |
@@ -109,7 +109,7 @@ bold foreground with `Strong`. Keep it consistent everywhere.
 | Pane title | Exact bound character | Focused accent / unfocused dim |
 | Controls | `/`, `s`, other keys | Dim labels; values use their content role |
 | Help | Key column | Bold scope, dim task group, normal description |
-| Button | Exact character in `[ save ]` | Normal label or shared focus treatment |
+| Button | Exact hotkey in the label or a separate shortcut | Accent fill on focus, reverse video in monochrome |
 | Navigation | Bound key | Exact active destination accent; others dim |
 
 > [!IMPORTANT]
@@ -159,9 +159,14 @@ There is no automatic Loaded badge. For a clickable right-title control,
 
 ### Forms and input
 
-Fields use ordinary pane borders and horizontal padding. Labels name the field;
-values belong in the field. Empty placeholders are dim and never become data.
-Select options and buttons reuse the focused-row style.
+Fields keep their background as focus moves. The focused border shows
+`i to type` or `i to choose` when space allows. Editing thickens the sides and
+shows **INSERT** in the positive color or **SELECT** in the second accent.
+The field label gains `*` when the draft changes. Placeholders stay dim.
+
+Buttons keep their text labels and hit areas in both render modes. With Kitty
+and an RGB palette, Myr draws rounded edges and icons around the text. A submit
+button uses a single row in compact layouts.
 
 `Footer` stays at the bottom of content, above a reserved input row. Register the
 pane's content bounds first, then render the body inside the rectangle the footer
