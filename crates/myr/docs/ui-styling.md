@@ -165,8 +165,12 @@ shows **INSERT** in the positive color or **SELECT** in the second accent.
 The field label gains `*` when the draft changes. Placeholders stay dim.
 
 Buttons keep their text labels and hit areas in both render modes. With Kitty
-and an RGB palette, Myr draws rounded edges and icons around the text. A submit
-button uses a single row in compact layouts.
+and an RGB palette, Myr draws rounded edges and icons around the text.
+
+In [short forms](reference/interaction.md#forms) the submit button shrinks to
+one row before fields scroll. A two-row field shows the label above the value
+without a border. A single remaining row shows the focused value or button.
+Scrollbars hide when fewer than two columns would remain for content.
 
 `Footer` stays at the bottom of content, above a reserved input row. Register the
 pane's content bounds first, then render the body inside the rectangle the footer

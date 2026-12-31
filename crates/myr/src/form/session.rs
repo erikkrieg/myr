@@ -159,9 +159,12 @@ impl FormSession {
     pub fn open(&mut self) {
         self.open_draft(false);
     }
-    /// Open a new record ready to type. As with [`Self::open`], a configured
-    /// external editor takes precedence over inline editing.
+    /// Start typing in the first field, even when reopening a retained draft.
+    /// As with [`Self::open`], a configured external editor takes precedence.
     pub fn open_new(&mut self) {
+        self.form.cancel_edit(self.focus.context().pane);
+        self.focus.focus(self.form.fields[0].id);
+        self.focus.set_mode(Mode::Normal);
         self.open_draft(true);
     }
     fn open_draft(&mut self, insert: bool) {
@@ -493,10 +496,10 @@ impl FormSession {
         }
         None
     }
-    /// Render without pane chrome, reserving one stable row for local command input.
+    /// Render without pane chrome, reserving a row for local command input when possible.
     /// Use `Widget::render` with a pane's `View` to place input on its border instead.
     pub fn render(&mut self, frame: &mut Frame, area: Rect, active: bool, theme: Theme) {
-        self.render_view(
+        self.render_with_feedback(
             frame,
             crate::widget::View {
                 area,
@@ -505,29 +508,26 @@ impl FormSession {
                 bordered: false,
                 theme,
             },
+            "",
+            None,
         );
     }
-    fn render_view(&mut self, frame: &mut Frame, view: crate::widget::View) {
+    /// Draw the form with optional guidance below its controls. A validation or
+    /// external-editor error replaces the hint. Hints only appear when the whole
+    /// form fits. Errors can displace other fields but keep the active control.
+    pub fn render_with_feedback(
+        &mut self,
+        frame: &mut Frame,
+        view: crate::widget::View,
+        hint: &str,
+        error: Option<&str>,
+    ) {
         let theme = view.theme;
-        let mut area = view.area;
-        if !view.bordered && !self.host_commands {
-            area.height = area.height.saturating_sub(1);
+        let mut area = view.area.intersection(frame.area());
+        if !view.bordered && !self.host_commands && area.height > 1 {
+            area.height -= 1;
         }
-        if let Some(error) = &self.editor.error {
-            use ratatui::widgets::{Paragraph, Wrap};
-            let text = Paragraph::new(theme.line(error, crate::theme::Role::Negative))
-                .wrap(Wrap { trim: false });
-            let height = text.line_count(area.width).min(usize::from(area.height)) as u16;
-            frame.render_widget(
-                text,
-                Rect {
-                    y: area.bottom() - height,
-                    height,
-                    ..area
-                },
-            );
-            area.height -= height;
-        }
+        let area = self.render_feedback(frame, area, theme, hint, error);
         self.focus.clear_areas();
         self.form.render(
             frame,
@@ -553,7 +553,7 @@ impl crate::Widget for FormSession {
     type Settings = super::FormSettings;
     type Message = Action;
     fn render(&mut self, frame: &mut Frame, view: crate::widget::View) {
-        self.render_view(frame, view);
+        self.render_with_feedback(frame, view, "", None);
     }
     fn event(
         &mut self,

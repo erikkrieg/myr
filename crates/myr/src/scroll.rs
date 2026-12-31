@@ -30,18 +30,22 @@ pub struct ScrollMetrics {
     pub total: usize,
 }
 impl ScrollMetrics {
+    const MIN_TRACK_WIDTH: u16 = 4;
+
     /// Returns `true` when `visible` is nonzero and fewer than `total` rows fit.
     pub fn overflows(self) -> bool {
         self.visible > 0 && self.total > self.visible
     }
     /// Returns the space for content. On overflow, the rightmost two columns are
-    /// reserved for a gap and scrollbar.
+    /// reserved for a gap and scrollbar if two content columns still fit.
     pub fn content_area(self, area: Rect) -> Rect {
-        Rect {
-            width: area
-                .width
-                .saturating_sub(if self.overflows() { 2 } else { 0 }),
-            ..area
+        if self.overflows() && area.width >= Self::MIN_TRACK_WIDTH {
+            Rect {
+                width: area.width - 2,
+                ..area
+            }
+        } else {
+            area
         }
     }
     /// Returns the thumb's zero-based row range on a track of `height` rows.
@@ -60,7 +64,7 @@ impl ScrollMetrics {
     }
     /// Draws the scrollbar in the rightmost column of `area` when content overflows.
     pub fn render(self, frame: &mut Frame, area: Rect, theme: Theme) {
-        if area.is_empty() || !self.overflows() {
+        if area.is_empty() || self.content_area(area) == area {
             return;
         }
         let thumb = self.thumb(usize::from(area.height));
@@ -210,7 +214,7 @@ impl ScrollState {
         }
         let visible = usize::from(area.height);
         // Each source line needs at least one row, even when it is blank.
-        let rows = if wrap && lines <= visible {
+        let rows = if wrap && (lines <= visible || area.width < ScrollMetrics::MIN_TRACK_WIDTH) {
             self.wrapped
                 .measure(area.width, area.width, lines, &line_at)
         } else {

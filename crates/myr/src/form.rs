@@ -235,14 +235,16 @@ impl Form {
             }
         }
     }
-    /// Returns the height in terminal rows for all fields and their borders.
-    /// Allow three rows for the submit button, which compacts in tight spaces.
-    /// An open select shows up to five options.
+    /// Preferred rows for all fields, borders and a full-size submit button.
+    /// An open select shows up to five options. Rendering also works with fewer rows.
     pub fn height(&self) -> u16 {
-        self.fields.iter().fold(
-            if self.submit.is_some() { 3u16 } else { 0 },
-            |height, field| height.saturating_add(field.input.height()),
-        )
+        self.field_height()
+            .saturating_add(if self.submit.is_some() { 3 } else { 0 })
+    }
+    fn field_height(&self) -> u16 {
+        self.fields.iter().fold(0u16, |height, field| {
+            height.saturating_add(field.input.height())
+        })
     }
     /// Returns focus targets in field order, followed by the submit button if present.
     pub fn targets(&self) -> Vec<Target> {
@@ -285,7 +287,7 @@ impl Form {
     fn activation_at(&self, pos: Position) -> Option<Action> {
         self.field_areas
             .iter()
-            .find(|(_, area)| area.inner(ratatui::layout::Margin::new(1, 1)).contains(pos))
+            .find(|(_, area)| Field::activation_area(*area).contains(pos))
             .and_then(|(id, _)| self.activation(*id).map(|(action, _)| action))
     }
     /// Current value, or `None` for an untouched mixed field (or unknown ID).
@@ -515,7 +517,8 @@ impl Form {
         }
         changed
     }
-    /// Draws visible fields and keeps the submit button at the bottom.
+    /// Draws visible fields and keeps the submit button at the bottom. A single
+    /// row shows only the focused control.
     /// When `active`, registers visible controls with `focus` and highlights the
     /// focused control. Call `Focus::clear_areas` before each layout pass.
     pub fn render(
@@ -526,16 +529,16 @@ impl Form {
         active: bool,
         theme: Theme,
     ) {
-        let area = area.intersection(frame.area());
-        let area = if let Some(button) = &mut self.submit {
-            let reserved = button.render_submit(frame, area, focus, active, theme);
-            Rect {
-                height: area.height.saturating_sub(reserved),
-                ..area
-            }
-        } else {
-            area
-        };
+        let mut area = area.intersection(frame.area());
+        let field_height = self.field_height();
+        if let Some(button) = &mut self.submit
+            && (area.height > 1 || focus.is_focused(button.target().id))
+        {
+            let height = button.submit_height(area, field_height);
+            area.height -= height;
+            let submit = Rect::new(area.x, area.bottom(), area.width, height);
+            button.render_submit(frame, submit, focus, active, theme);
+        }
         self.area = area;
         self.field_areas.clear();
         if area.is_empty() {
@@ -547,7 +550,9 @@ impl Form {
             self.last_focused = Some(focused);
         }
         let mut start = self.scroll.offset().min(self.fields.len() - 1);
-        if self.follow_focus
+        if field_height <= area.height {
+            start = 0;
+        } else if self.follow_focus
             && let Some(index) = self.fields.iter().position(|f| f.id == focused)
         {
             start = start.min(index);
@@ -561,26 +566,17 @@ impl Form {
         start = self.scroll.offset();
         let content = self.scroll.metrics().content_area(area);
         let mut y = content.y;
-        let areas: Vec<_> = self
-            .fields
-            .iter()
-            .skip(start)
-            .take(visible)
-            .map(|field| {
-                let height = field.input.height().min(content.bottom().saturating_sub(y));
-                let area = Rect::new(content.x, y, content.width, height);
-                y += height;
-                area
-            })
-            .collect();
-        for (field, area) in self.fields.iter_mut().skip(start).zip(areas.iter()) {
-            self.field_areas.push((field.id, *area));
+        for field in self.fields.iter_mut().skip(start).take(visible) {
+            let height = field.input.height().min(content.bottom().saturating_sub(y));
+            let area = Rect::new(content.x, y, content.width, height);
+            y += height;
+            self.field_areas.push((field.id, area));
             if active {
-                focus.set_area(field.id, *area);
+                focus.set_area(field.id, area);
             }
             let focused = active && focus.is_focused(field.id);
             let editing = focused && focus.context().mode == Mode::Insert;
-            let input = field.render_frame(frame, *area, theme, focused, editing);
+            let input = field.render_frame(frame, area, theme, focused, editing);
             if !editing && field.unresolved() {
                 frame.render_widget(
                     Paragraph::new(theme.line("Mixed values — unchanged", Role::Muted)),

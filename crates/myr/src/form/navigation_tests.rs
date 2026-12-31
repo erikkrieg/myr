@@ -217,3 +217,134 @@ fn submit_keeps_its_text_and_hit_box_and_reuses_kitty_placements() {
         assert!(draw(false).1.contains("a=d"));
     }
 }
+
+fn draw_form(
+    session: &mut FormSession,
+    width: u16,
+    height: u16,
+    hint: &str,
+    error: Option<&str>,
+) -> String {
+    let area = Rect::new(2, 1, width, height);
+    let mut surface = crate::render::Surface::new(width + 4, height + 2);
+    surface.draw(|frame| {
+        let view = crate::widget::View {
+            area,
+            outer: frame.area(),
+            bordered: true,
+            focused: true,
+            theme: Theme::new(false),
+        };
+        session.render_with_feedback(frame, view, hint, error);
+    });
+    for (id, hit) in session.focus.areas() {
+        assert_eq!(hit.intersection(area), hit);
+        assert_eq!(
+            session.focus.target_at(Position::new(hit.x, hit.y)),
+            Some(id)
+        );
+    }
+    surface.text()
+}
+
+#[test]
+fn short_forms_follow_the_active_value_through_tabs_errors_and_resize() {
+    use KeyCode::*;
+    let mut form = session(false);
+    form.open_new();
+    form.paste("Vega");
+    for (key, value) in [
+        (Home, "Vega"),
+        (Tab, "One"),
+        (Down, "Two"),
+        (Tab, "last line"),
+        (Tab, "save"),
+    ] {
+        send(&mut form, key);
+        if form.focus.is_focused(NOTES) {
+            form.paste("first line\nlast line");
+        }
+        for height in 0..=16 {
+            for error in [None, Some("Please check the selected value. ".repeat(5))] {
+                let screen = draw_form(&mut form, 36, height, "Helpful hint", error.as_deref());
+                if height == 0 {
+                    assert_eq!(form.focus.areas().count(), 0);
+                    continue;
+                }
+                assert!(screen.contains(value), "{height} rows: {screen}");
+                assert_eq!(form.mode(), Mode::Insert);
+                let room_for_both = height >= 2 + u16::from(error.is_some());
+                assert_eq!(
+                    screen.contains("save"),
+                    room_for_both || form.focus.is_focused(SAVE)
+                );
+                if height == 1 {
+                    assert_eq!(form.focus.areas().count(), 1);
+                }
+                if error.is_some() && height > 1 {
+                    assert!(screen.contains("Please check"));
+                }
+            }
+        }
+    }
+    let screen = draw_form(&mut form, 36, 16, "Helpful hint", None);
+    for text in ["Vega", "Two", "last line", "save", "Helpful hint"] {
+        assert!(screen.contains(text), "{screen}");
+    }
+}
+
+#[test]
+fn compact_submit_and_optional_hint_leave_room_for_all_fields() {
+    let mut form = session(false);
+    let fields = form.form.height() - 3;
+    for height in fields + 1..=fields + 4 {
+        let screen = draw_form(&mut form, 36, height, "A hint", None);
+        assert!(screen.contains("Name") && screen.contains("Status") && screen.contains("Notes"));
+        assert_eq!(screen.contains("A hint"), height >= fields + 2);
+        let (_, button) = form.focus.areas().find(|(id, _)| *id == SAVE).unwrap();
+        assert_eq!(button.height, if height == fields + 4 { 3 } else { 1 });
+    }
+}
+
+#[test]
+fn one_row_without_a_pane_still_shows_the_input_and_then_submit() {
+    let mut form = session(false);
+    let mut surface = crate::render::Surface::new(32, 1);
+    form.open_new();
+    form.paste("Path");
+    for (id, text) in [(NAME, "Path"), (SAVE, "save")] {
+        surface.draw(|frame| form.render(frame, frame.area(), true, Theme::new(false)));
+        assert!(surface.text().contains(text));
+        assert_eq!(form.focus.target_at(Position::new(1, 0)), Some(id));
+        send(&mut form, KeyCode::BackTab);
+    }
+}
+
+#[test]
+fn reopening_for_input_returns_to_the_first_field_with_the_draft_intact() {
+    let mut form = session(false);
+    form.open_new();
+    form.paste("doc");
+    send(&mut form, KeyCode::BackTab);
+    send(&mut form, KeyCode::Esc);
+    assert!(form.focus.is_focused(SAVE));
+    form.open_new();
+    form.paste("ument");
+    assert_eq!(form.mode(), Mode::Insert);
+    assert_eq!(form.form.value(NAME), Some("document"));
+}
+
+#[test]
+fn scrollbars_and_borders_leave_room_for_a_value_at_narrow_widths() {
+    let mut form = session(false);
+    form.open_new();
+    form.paste("X");
+    for width in 2..=12 {
+        assert!(draw_form(&mut form, width, 4, "", None).contains('X'));
+    }
+    send(&mut form, KeyCode::Tab);
+    send(&mut form, KeyCode::Down);
+    for width in 1..=12 {
+        assert!(draw_form(&mut form, width, 2, "", None).contains('T'));
+    }
+}

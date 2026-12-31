@@ -6,10 +6,28 @@ use crate::{
     pane::Pane,
     theme::{Role, Theme},
 };
-use ratatui::{Frame, layout::Rect, style::Modifier, text::Line};
+use ratatui::{
+    Frame,
+    layout::{Margin, Rect},
+    style::Modifier,
+    text::Line,
+    widgets::{Paragraph, Wrap},
+};
 use unicode_width::UnicodeWidthStr;
 
 impl Field {
+    fn compact(area: Rect) -> bool {
+        area.height < 3 || area.width < 6
+    }
+
+    pub(super) fn activation_area(area: Rect) -> Rect {
+        if !Self::compact(area) {
+            return area.inner(Margin::new(1, 1));
+        }
+        let heading = u16::from(area.height > 1);
+        Rect::new(area.x, area.y + heading, area.width, area.height - heading)
+    }
+
     fn indicator(&self, editing: bool) -> (&'static str, Role) {
         match (editing, &self.input) {
             (true, FieldInput::Select(_)) => ("SELECT", Role::Accent2),
@@ -27,6 +45,9 @@ impl Field {
         focused: bool,
         editing: bool,
     ) -> Rect {
+        if area.height <= 1 {
+            return area;
+        }
         let mut label = self.label.clone();
         if self.changed() {
             label.push_str(" *");
@@ -41,13 +62,19 @@ impl Field {
                     .style(theme.style(role).add_modifier(Modifier::BOLD)),
             );
         }
-        let inner = pane.render(frame, area, theme);
-        if editing && area.width >= 2 && area.height >= 3 {
+        let inner = if Self::compact(area) {
+            pane.borderless().render(frame, area, theme)
+        } else {
+            pane.render(frame, area, theme)
+        };
+        if editing {
             let border = theme.style(role).add_modifier(Modifier::BOLD);
             let buffer = frame.buffer_mut();
-            for y in [area.y, area.bottom() - 1] {
-                buffer.set_style(Rect::new(area.x, y, area.width, 1), border);
+            buffer.set_style(Rect::new(area.x, area.y, area.width, 1), border);
+            if Self::compact(area) {
+                return inner;
             }
+            buffer.set_style(Rect::new(area.x, area.bottom() - 1, area.width, 1), border);
             for y in area.y + 1..area.bottom() - 1 {
                 for x in [area.x, area.right() - 1] {
                     buffer[(x, y)].set_symbol("┃").set_style(border);
@@ -59,6 +86,38 @@ impl Field {
 }
 
 impl FormSession {
+    pub(super) fn render_feedback(
+        &self,
+        frame: &mut Frame,
+        mut area: Rect,
+        theme: Theme,
+        hint: &str,
+        error: Option<&str>,
+    ) -> Rect {
+        let error = self.editor_error().or(error);
+        let (message, role) = error.map_or((hint, Role::Muted), |e| (e, Role::Negative));
+        if message.is_empty() || area.width == 0 || area.height < 2 {
+            return area;
+        }
+        let text = Paragraph::new(theme.line(message, role)).wrap(Wrap { trim: false });
+        let lines = text.line_count(area.width);
+        let height = if error.is_some() {
+            // Keep a framed field and compact button if possible. In smaller
+            // panes a single error row still leaves room for the focused value.
+            let available = area.height.saturating_sub(4).max(1);
+            lines.min(usize::from(available)) as u16
+        } else {
+            let controls = self.form.field_height().saturating_add(1);
+            if lines > usize::from(area.height.saturating_sub(controls)) {
+                return area;
+            }
+            lines as u16
+        };
+        area.height -= height;
+        frame.render_widget(text, Rect::new(area.x, area.bottom(), area.width, height));
+        area
+    }
+
     fn focused_field(&self) -> Option<&Field> {
         let id = self.focus.context().pane;
         self.form.fields.iter().find(|field| field.id == id)

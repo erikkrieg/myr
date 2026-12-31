@@ -99,6 +99,16 @@ impl Button {
         ])
     }
 
+    pub(crate) fn submit_height(&self, area: Rect, field_height: u16) -> u16 {
+        if area.height.saturating_sub(field_height) >= 3
+            && usize::from(area.width) >= self.label.width() + 8
+        {
+            3
+        } else {
+            area.height.min(1)
+        }
+    }
+
     pub(crate) fn render_submit(
         &mut self,
         frame: &mut Frame,
@@ -106,19 +116,15 @@ impl Button {
         focus: &mut Focus,
         active: bool,
         theme: Theme,
-    ) -> u16 {
+    ) {
         let width = self.label.width();
-        let roomy = area.height >= 8 && usize::from(area.width) >= width + 8;
-        let height = area.height.min(if roomy { 3 } else { 1 });
+        let roomy = area.height == 3;
         let area = Rect {
             width: (width + if roomy { 8 } else { 4 }).min(usize::from(area.width)) as u16,
-            y: area.bottom() - height,
-            height,
             ..area
         };
         let face = self.face(area, focus, active, theme);
         let line = Self::text(&self.label, self.hotkey_index, self.hotkey, face.key);
         face.draw(frame, area, line, Some(ButtonIcon::Check), &mut self.trim);
-        if roomy { 3 } else { 2 }
     }
 }

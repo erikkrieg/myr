@@ -641,6 +641,7 @@ including validation, saving and pending navigation; the widget performs no I/O.
 
 `FormSession` composes fields, focus, and a scoped keymap. Call `open()` to
 review a draft in Normal mode or `open_new()` to start typing in the first
+field. Reopening with `open_new()` keeps the draft and returns focus to that
 field. Both honor [external editor settings](#edit-forms-as-json). The host handles saves.
 
 ```mermaid
@@ -670,6 +671,13 @@ The Normal-mode submit shortcut requests a save by default. Call
 focus it instead. Use `session.status_line(theme)` in a heading to show the
 active field and pending choice. Pass `session.hints()` to the action catalog
 for shortcuts that follow the focused field.
+
+Give the form the available pane body. `form.height()` reports its preferred
+height. In a short pane Myr compacts the button and scrolls to the active
+field. To show guidance or a validation error below the controls, call
+`session.render_with_feedback(frame, view, hint, error.as_deref())` from the
+widget's render method. Guidance appears only when all fields fit. Errors
+take priority over guidance and leave room for the focused control.
 
 Current values belong **in fields**. Labels name the field. Empty placeholders
 are display-only and never become stored values.
