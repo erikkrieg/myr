@@ -266,8 +266,8 @@ depends on application state.
 
 Use `hint_key(action)` on the effective catalog returned by
 [`current_actions()`](../recipes/input-routing.md#use-the-configured-defaults).
-It prefers Enter for acceptance and entering a pane, or Space for other
-actions. Otherwise it uses the first active key sequence. For a command-only
+It prefers Enter for acceptance and entering a pane, `j/k` for form navigation,
+and Space for other actions. Otherwise it uses the first active key sequence. For a command-only
 action it uses the current Commands shortcut followed by the command name.
 Without a way to invoke the action, it returns `None`.
 

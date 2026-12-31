@@ -131,10 +131,11 @@ impl FormSession {
             ],
             (Mode::Normal, Some(_)) => &[
                 (Insert, "edit"),
+                (Accept, "edit"),
                 (FocusNext, "fields"),
                 (NextField, "fields"),
                 (PreviousField, "fields"),
-                (super::FOCUS_SUBMIT, "focus submit"),
+                (super::FOCUS_SUBMIT, "focus button"),
                 (super::SUBMIT, "submit"),
                 (Save, "save"),
             ],

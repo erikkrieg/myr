@@ -311,6 +311,8 @@ impl ActionCatalog {
     fn shortcut_label(&self, action: Action) -> Option<String> {
         let preferred = match action {
             Action::Accept | Action::NormalMode => Key::code(KeyCode::Enter),
+            Action::NextField => Key::char('j'),
+            Action::PreviousField => Key::char('k'),
             _ => Key::char(' '),
         };
         self.entries
@@ -323,8 +325,8 @@ impl ActionCatalog {
     }
 
     /// Resolve an action in the effective catalog for the current input context.
-    /// Prefer Enter for acceptance and entering a pane, or Space for other
-    /// actions. Otherwise use the first shortcut, then the command name
+    /// Prefer Enter for acceptance and entering a pane, j/k for form navigation,
+    /// and Space for other actions. Otherwise use the first shortcut, then the command name
     /// prefixed by the active shortcut for opening Commands.
     pub fn hint_key(&self, action: Action) -> Option<String> {
         self.shortcut_label(action).or_else(|| {
@@ -750,6 +752,23 @@ mod tests {
         ]);
         assert_eq!(actions.hint_key(Action::Help).as_deref(), Some("F1"));
         assert_eq!(Key::code(KeyCode::F(12)).label(), "F12");
+    }
+
+    #[test]
+    fn form_hints_prefer_j_and_k_when_bound() {
+        for (action, arrow, letter) in [
+            (Action::NextField, KeyCode::Down, 'j'),
+            (Action::PreviousField, KeyCode::Up, 'k'),
+        ] {
+            let mut actions = ActionCatalog::new(vec![
+                ActionDefinition::new(action, "Move")
+                    .shortcut(Shortcut::new(vec![Key::code(arrow)]))
+                    .shortcut(Shortcut::new(vec![Key::char(letter)])),
+            ]);
+            assert_eq!(actions.hint_key(action), Some(letter.to_string()));
+            actions.entries[0].shortcuts.pop();
+            assert_eq!(actions.hint_key(action), Some(Key::code(arrow).label()));
+        }
     }
 
     #[test]

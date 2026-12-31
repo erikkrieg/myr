@@ -22,7 +22,7 @@ pub enum ButtonIcon {
 impl ButtonIcon {
     fn glyph(self) -> &'static str {
         match self {
-            Self::Add => "＋ ",
+            Self::Add => " + ",
             Self::Edit => " ✎ ",
             Self::Check => " ✓ ",
         }
@@ -120,7 +120,9 @@ impl Face {
 
     fn submit(self, frame: &mut Frame, area: Rect, label: Line<'_>, trim: &mut Trim) {
         let width = usize::from(area.width);
-        let edge = Style::default().fg(self.text.bg.unwrap_or(Color::Reset));
+        let edge = Style::default()
+            .fg(self.text.bg.unwrap_or(Color::Reset))
+            .bg(self.paper);
         let (top, left, right, bottom) = if self.monochrome {
             let rail = "─".repeat(width - 2);
             (format!("╭{rail}╮"), "│ ✓  ", "  │", format!("╰{rail}╯"))

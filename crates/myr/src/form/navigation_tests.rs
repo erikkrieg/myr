@@ -195,6 +195,11 @@ fn submit_keeps_its_text_and_hit_box_and_reuses_kitty_placements() {
             let buf = term.backend().buffer();
             let (_, area) = session.focus.areas().find(|(id, _)| *id == SAVE).unwrap();
             let middle = area.y + area.height / 2;
+            if area.height == 3 {
+                for y in [area.top(), area.bottom() - 1] {
+                    assert_eq!(Some(buf[(area.x, y)].bg), theme.base_style().bg);
+                }
+            }
             let text = (area.x..area.right())
                 .map(|x| buf[(x, middle)].symbol())
                 .collect::<String>();
