@@ -12,6 +12,7 @@
 - [Grids](#grids)
   - [Adapt to terminal size](#adapt-to-terminal-size)
 - [Optional floating panes](#optional-floating-panes)
+  - [Tint the screen behind a pane](#tint-the-screen-behind-a-pane)
 - [Settings](#settings)
 - [Override priority](#override-priority)
   - [Layout inheritance is all-or-nothing](#layout-inheritance-is-all-or-nothing)
@@ -100,7 +101,7 @@ app {
 | `startScreen` | Exact screen name, or `null` to use the host's startup choice |
 | `theme` | Built-in or custom theme name (default `terminal`) |
 | `themes` | [Named palettes](recipes/themes.md) defined inline or by reference to reusable JSON5 files |
-| `floatingOverlay` | Boolean (default `false`) that dims content behind the active floating pane when `true` |
+| `floatingOverlay` | [Effect behind floating panes](#tint-the-screen-behind-a-pane) and the table sort picker. Use `false` (default), `true` or a hex tint. |
 | `graphics` | Prefer `text` or `kitty` with [automatic text fallback](ui-styling.md#optional-kitty-graphics) |
 | `navigationKeys` | [Navigation controls](reference/interaction.md#choose-navigation-keys) set to `shiftHjkl` (default), `hl` or `escapeEnter` |
 
@@ -109,8 +110,8 @@ If neither the app nor the user sets `graphics`, Myr renders text and omits
 switch to images on a compatible terminal.
 
 The app owns all other keys, including `banner` in this example. Their values
-can be any JSON5 that the app's settings contract accepts. Application settings
-do not become pane or widget defaults.
+can be any JSON5 that the app's settings contract accepts. Custom application
+settings do not become pane or widget defaults.
 
 **Priority** runs from Rust defaults through the embedded `app` block and shared
 preferences to the app’s own user file.
@@ -128,11 +129,6 @@ user-defined screens. Unknown names reject the configuration.
 | `navigationKeys` | Switches at an idle interaction boundary, retaining widget state |
 | Custom app setting | The host decides whether to apply it live or on the next launch |
 | Invalid app or widget setting | Reject the whole candidate; retain the last good configuration |
-
-With `floatingOverlay: true`, floating panes and the table sort picker dim
-the content behind them. Docked panes leave their neighbors unchanged.
-RGB themes blend the background toward the theme surface. ANSI and monochrome
-use the terminal's dim attribute.
 
 Use [`:editAppConfig`](recipes/editing-config.md) to edit only application settings.
 [`SettingsContract`](recipes/configuration.md#expose-application-settings) connects
@@ -252,7 +248,7 @@ or replace the list explicitly when moving one of its panes into the grid.
 
 Optional panes start closed. [`:panes`](recipes/omitted-panes.md) or an
 app action can open one at a time. The screen's list controls which panes
-can open. A pane's own `floating` settings only control its rectangle.
+can open. A pane's own `floating` settings control its rectangle and overlay.
 
 Myr adds `themes` and `panes` as floats when they have no grid position.
 Help and Commands need explicit placement. For example, include
@@ -261,6 +257,29 @@ Help and Commands need explicit placement. For example, include
 An open float survives a resize or a valid reload, even when the pane
 moves into the grid or leaves the screen. Its grid slot stays empty until
 you close it. Setting `focusable: false` closes it and restores screen focus.
+
+### Tint the screen behind a pane
+
+Set `app.floatingOverlay` for all floats or `floating.overlay` for one pane.
+This example gives the screen a deep violet tint at about 50% opacity
+while a float is open. The notes pane opts out.
+
+```text
+app { floatingOverlay: '#24184880' }
+pane notes { floating: { overlay: false } }
+```
+
+| Value | Effect |
+| --- | --- |
+| `false` | Leave the screen unchanged. This is the app default. |
+| `true` | Fade content toward the active theme's background. |
+| `'#RRGGBB'` | Blend the chosen color at 60% opacity. |
+| `'#RRGGBBAA'` | Set opacity with the last two hex digits, from `00` (transparent) to `ff` (opaque). |
+
+The floating pane stays at full contrast. Myr blends RGB text, backgrounds
+and Kitty images behind it. Terminal-owned text colors and monochrome
+use the terminal's dim attribute. Closing the float restores the original
+colors. Docked panes never apply their overlay.
 
 ## Settings
 

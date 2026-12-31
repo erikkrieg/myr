@@ -23,6 +23,9 @@ pub(super) fn patch_options(patch: &PanePatch) -> Options {
         result.insert("focusable".into(), focusable.value.into());
     }
     let mut floating = std::collections::BTreeMap::new();
+    if let Some(overlay) = &patch.floating.overlay {
+        floating.insert("overlay", Options::new(overlay.value.into()));
+    }
     if let Some(position) = &patch.floating.position {
         floating.insert("position", position_name(position.value).into());
     }
@@ -50,6 +53,7 @@ fn position_name(value: FloatingPosition) -> &'static str {
 fn pane_options(
     app: &ApplicationDefinition,
     user: &Overrides,
+    overlay: FloatingOverlay,
     name: &str,
     screen: Option<&str>,
 ) -> Result<Options, Error> {
@@ -65,6 +69,7 @@ fn pane_options(
         (
             "floating",
             Options::object([
+                ("overlay", Options::new(overlay.into())),
                 ("position", position_name(floating.position.value).into()),
                 ("width", number(floating.width.value)),
                 ("height", number(floating.height.value)),
@@ -142,6 +147,7 @@ pub(super) fn layout(layout: &LayoutSpec) -> String {
 fn screen_options(
     app: &ApplicationDefinition,
     user: &Overrides,
+    overlay: FloatingOverlay,
     name: &str,
 ) -> Result<Options, Error> {
     let screen = app.screens.iter().find(|s| s.name.value == name);
@@ -210,7 +216,7 @@ fn screen_options(
     names.extend(floating.strings()?.value);
     let panes = names
         .into_iter()
-        .map(|p| pane_options(app, user, &p, Some(name)).map(|options| (p, options)))
+        .map(|p| pane_options(app, user, overlay, &p, Some(name)).map(|options| (p, options)))
         .collect::<Result<Vec<_>, _>>()?;
     let mut title = Options::from(title);
     title.layer = if screen.and_then(|s| s.settings.title.as_ref()).is_some() {
@@ -240,18 +246,18 @@ pub(super) fn options(
     user: &Overrides,
     scope: &EditScope,
 ) -> Result<Options, Error> {
+    let settings = myr_layout::AppSettings::resolve(&app.settings.defaults, preferences, user)?;
+    let overlay = settings.overlay().value;
     match scope {
-        EditScope::Application => {
-            Ok(
-                myr_layout::AppSettings::resolve(&app.settings.defaults, preferences, user)?
-                    .options(),
-            )
-        }
-        EditScope::Pane(name) => pane_options(app, user, name, None),
-        EditScope::Screen(name) => screen_options(app, user, name),
+        EditScope::Application => Ok(settings.options()),
+        EditScope::Pane(name) => pane_options(app, user, overlay, name, None),
+        EditScope::Screen(name) => screen_options(app, user, overlay, name),
         EditScope::ScreenPane { screen, pane } => Ok(Options::object([(
             "panes",
-            Options::object([(pane.clone(), pane_options(app, user, pane, Some(screen))?)]),
+            Options::object([(
+                pane.clone(),
+                pane_options(app, user, overlay, pane, Some(screen))?,
+            )]),
         )])),
         EditScope::File => unreachable!(),
     }

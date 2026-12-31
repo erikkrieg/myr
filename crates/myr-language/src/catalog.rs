@@ -234,8 +234,8 @@ pub const THEME_HELP: &str = "Active built-in or custom theme name. Built-ins: t
 /// Help for `themes`, covering inline palettes and relative file references.
 pub const THEMES_HELP: &str = "Named custom themes: {base, colors} or {file}. Relative JSON5 file paths use the declaring config directory.";
 
-/// Help for `floatingOverlay`, which controls dimming behind a floating pane.
-pub const FLOATING_OVERLAY_HELP: &str = "Dim content behind the active floating pane. Boolean, default false. Applies live to application and framework panes; closing the float restores the background.";
+/// Help for the app default and per-pane overlay.
+pub const FLOATING_OVERLAY_HELP: &str = "Dim content behind a floating pane with true, leave it unchanged with false (default), or tint it with '#RRGGBB' (60% opacity) or '#RRGGBBAA' (00 transparent to ff opaque). A pane's floating.overlay overrides the app's floatingOverlay.";
 
 /// Help for the `graphics` application preference.
 pub const GRAPHICS_HELP: &str = "Prefer 'text' (default) or 'kitty' for graphical widgets. Kitty falls back to text if the application build or terminal lacks support.";
@@ -523,6 +523,7 @@ impl Catalog {
                 layer: settings.border.layer,
             },
             ["focusable"] => setting_node(&settings.focusable, |v| Value::Bool(*v)),
+            ["floating", "overlay"] => setting_node(&settings.floating.overlay, |v| (*v).into()),
             ["floating", "width"] => {
                 setting_node(&settings.floating.width, |v| Value::Number(v.to_string()))
             }
@@ -550,6 +551,8 @@ impl Catalog {
             layer: node.layer,
             description: if path == ["focusable"] {
                 Some(FOCUSABLE_HELP.into())
+            } else if path == ["floating", "overlay"] {
+                Some(FLOATING_OVERLAY_HELP.into())
             } else {
                 self.pane(pane)
                     .and_then(|p| p.settings.iter().find(|s| s.path == path))

@@ -388,8 +388,10 @@ pub struct AppSettings {
     pub theme_name: Setting<String>,
     /// Validated screen name for the first visit. `None` leaves the choice to the host.
     pub start_screen: Setting<Option<String>>,
-    /// Dim content behind the active floating pane, disabled by default.
+    /// Whether the application enables an overlay behind floats by default.
     pub floating_overlay: Setting<bool>,
+    /// Explicit RGBA tint, if supplied instead of the theme's dim effect.
+    pub floating_tint: Option<[u8; 4]>,
     /// Requested rendering backend. The terminal may require a text fallback.
     pub graphics: Setting<myr_layout::GraphicsPreference>,
     /// Keyboard navigation profile, defaulting to `shiftHjkl`.
@@ -529,6 +531,7 @@ fn resolve_with_settings(
         theme_name: model.app().theme.name.clone(),
         start_screen: model.app().start_screen.clone(),
         floating_overlay: model.app().floating_overlay.clone(),
+        floating_tint: model.app().floating_tint,
         navigation_keys: model.app().navigation_keys.clone(),
         graphics: model.app().graphics.clone(),
         custom: contract.resolve(model.app().custom.clone())?,

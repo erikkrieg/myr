@@ -1,7 +1,7 @@
 mod input;
 pub use input::ConfiguredInput;
 
-use super::{ApplicationDefinition, ConfigFiles, Configuration};
+use super::{ApplicationDefinition, ConfigFiles, Configuration, FloatingOverlay};
 use crate::{
     actions::ActionCatalog,
     choice::ChoiceResult,
@@ -216,16 +216,24 @@ impl ConfigView<'_> {
                 .start(self.screen.name(), region, regions, frame.buffer_mut(), now);
         }
         let theme = self.session.theme();
-        if self.session.configuration.app().floating_overlay.value
-            && let Some(outer) = overlay.or_else(|| {
-                let id = self.host.floating()?;
-                focus
-                    .areas()
-                    .find(|(pane, _)| *pane == id)
-                    .map(|(_, area)| area)
-            })
-        {
-            theme.floating_overlay(frame.buffer_mut(), outer);
+        if let Some(outer) = overlay.or_else(|| {
+            let id = self.host.floating()?;
+            focus
+                .areas()
+                .find(|(pane, _)| *pane == id)
+                .map(|(_, area)| area)
+        }) {
+            let config = &self.session.configuration;
+            let effect = self
+                .host
+                .floating()
+                .and_then(|id| config.screen(self.screen.name())?.pane(id))
+                .map(|pane| pane.floating.overlay.value)
+                .unwrap_or_else(|| {
+                    let app = config.app();
+                    FloatingOverlay::new(app.floating_overlay.value, app.floating_tint)
+                });
+            theme.floating_overlay(frame.buffer_mut(), outer, effect);
         }
         clipboard
             .highlight

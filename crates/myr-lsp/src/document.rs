@@ -162,12 +162,16 @@ impl OpenDocument {
             if path == ["floating", "position"] {
                 return json!(["center", "bottom", "fill"].map(string_item));
             }
+            if path == ["floating", "overlay"] {
+                return overlay_items();
+            }
         } else if path.is_empty() {
             items.push(json!({"label":"focusable","kind":10,"detail":"Boolean","documentation":layout::catalog::FOCUSABLE_HELP}));
             items.extend(
                 ["title", "border", "floating"].map(|label| json!({"label":label,"kind":10})),
             );
         } else if path == ["floating"] {
+            items.push(json!({"label":"overlay","kind":10,"documentation":layout::catalog::FLOATING_OVERLAY_HELP}));
             items.extend(
                 ["position", "width", "height"].map(|label| json!({"label":label,"kind":10})),
             );
@@ -214,7 +218,7 @@ impl OpenDocument {
             use myr_layout::NavigationKeys::{EscapeEnter, Hl, ShiftHjkl};
             items.extend([Hl, EscapeEnter, ShiftHjkl].map(|profile| string_item(profile.name())));
         } else if value && path == ["floatingOverlay"] {
-            return json!(boolean_items());
+            return overlay_items();
         } else if value
             && (path == ["theme"] || (path.len() == 3 && path[0] == "themes" && path[2] == "base"))
         {
@@ -378,6 +382,14 @@ fn string_item(name: &str) -> Value {
 
 fn boolean_items() -> [Value; 2] {
     ["true", "false"].map(|label| json!({"label":label,"kind":12}))
+}
+
+fn overlay_items() -> Value {
+    let mut items = Vec::from(boolean_items());
+    let mut tint = string_item("#24184880");
+    tint["documentation"] = json!(layout::catalog::FLOATING_OVERLAY_HELP);
+    items.push(tint);
+    Value::Array(items)
 }
 
 fn add_settings(
@@ -1354,6 +1366,10 @@ mod tests {
             ("screen home {", "backToParent"),
             ("screen home {backToParent: ", "false"),
             ("app {floatingOverlay: ", "false"),
+            ("app {floatingOverlay: ", "#24184880"),
+            ("pane custom {floating: {", "overlay"),
+            ("pane custom {floating: {overlay: ", "#24184880"),
+            ("screen home {panes:{custom:{floating:{overlay: ", "false"),
             ("app {custom: {mo", "mode"),
             ("app {startScreen: ", "home"),
             ("app {custom: {mode: ", "relaxed"),
@@ -1386,6 +1402,14 @@ mod tests {
                 .as_str()
                 .unwrap()
                 .contains("Dim content")
+        );
+        let text = "pane custom {floating:{overlay:'#12345678'}}";
+        let document = OpenDocument::new("user.myr", 1, text.into());
+        assert!(
+            document.hover(position(text, text.find('#').unwrap()))["contents"]["value"]
+                .as_str()
+                .unwrap()
+                .contains("#RRGGBBAA")
         );
         for draft in [
             "app { // ban",

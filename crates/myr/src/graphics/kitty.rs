@@ -486,6 +486,7 @@ mod tests {
     #[cfg(feature = "layout-config")]
     #[test]
     fn floating_overlay_dims_only_the_visible_background_and_restores_original_pixels() {
+        use crate::layout::FloatingOverlay;
         use crate::theme::{BuiltinTheme, Theme};
 
         let theme = Theme::builtin(BuiltinTheme::CatppuccinMocha, true);
@@ -494,18 +495,24 @@ mod tests {
         let mut buf = Buffer::empty(outer);
         buf.set_style(outer, theme.base_style());
         let icon = Image::rgb(1, 1, vec![230, 130, 46]).unwrap();
-        let images = FrameImages::begin(true);
-        queue(outer, &buf, || Some(icon.clone()));
-        FrameImages::cover(dialog);
-        queue(dialog, &buf, || Some(icon.clone()));
-        theme.floating_overlay(&mut buf, dialog);
-        let visible = images.visible(&buf);
-        let dim = Image::rgb(1, 1, vec![110, 70, 46]).unwrap();
-        assert_eq!(visible[&icon], HashSet::from([dialog]));
-        assert_eq!(
-            visible[&dim],
-            HashSet::from([Rect::new(0, 0, 2, 2), Rect::new(4, 0, 2, 2)])
-        );
+        for (effect, expected) in [
+            (FloatingOverlay::Dim, [110, 70, 46]),
+            (FloatingOverlay::Tint([20, 40, 100, 102]), [146, 94, 68]),
+        ] {
+            let mut frame = buf.clone();
+            let images = FrameImages::begin(true);
+            queue(outer, &frame, || Some(icon.clone()));
+            FrameImages::cover(dialog);
+            queue(dialog, &frame, || Some(icon.clone()));
+            theme.floating_overlay(&mut frame, dialog, effect);
+            let visible = images.visible(&frame);
+            let dim = Image::rgb(1, 1, expected.to_vec()).unwrap();
+            assert_eq!(visible[&icon], HashSet::from([dialog]));
+            assert_eq!(
+                visible[&dim],
+                HashSet::from([Rect::new(0, 0, 2, 2), Rect::new(4, 0, 2, 2)])
+            );
+        }
 
         let images = FrameImages::begin(true);
         queue(outer, &buf, || Some(icon.clone()));

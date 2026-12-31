@@ -161,6 +161,82 @@ fn floating_overlay_default_off_merge_and_round_trip_as_a_framework_setting() {
 }
 
 #[test]
+fn floating_tints_follow_the_app_pane_and_screen_layers() {
+    let app = application();
+    let source = "app {floatingOverlay:'#1234AB80'} screen home {panes:{records:{floating:{overlay:false}}}}";
+    let user = parse("user.myr", source).unwrap();
+    let config = app.resolve(&user.overrides).unwrap();
+    let rgba = [0x12, 0x34, 0xab, 0x80];
+    assert!(config.app().floating_overlay.value);
+    assert_eq!(config.app().floating_tint, Some(rgba));
+    assert_eq!(
+        config
+            .app()
+            .options()
+            .get("floatingOverlay")
+            .unwrap()
+            .string()
+            .unwrap()
+            .value,
+        "#1234ab80"
+    );
+    let records = |name| {
+        &config
+            .screen(name)
+            .unwrap()
+            .pane("records")
+            .unwrap()
+            .floating
+            .overlay
+    };
+    assert_eq!(records("home").value, FloatingOverlay::Off);
+    assert_eq!(records("home").layer, Layer::UserScreen);
+    assert_eq!(records("other").value, FloatingOverlay::Tint(rgba));
+    assert_eq!(records("other").layer, Layer::User);
+    assert_eq!(
+        &source[records("other").source.bytes.clone()],
+        "'#1234AB80'"
+    );
+
+    let user = parse("user.myr", "pane records {floating:{overlay:'#123456'}} screen home {panes:{records:{floating:{width:40}}}}").unwrap();
+    let config = app.resolve(&user.overrides).unwrap();
+    let pane = config.screen("home").unwrap().pane("records").unwrap();
+    assert_eq!(pane.floating.overlay.layer, Layer::UserPane);
+    assert_eq!(
+        pane.floating.overlay.value,
+        FloatingOverlay::Tint([0x12, 0x34, 0x56, 153])
+    );
+    assert_eq!(pane.floating.width.value, 40);
+    assert!(pane.widget.optional("floating").is_none());
+    assert!(!config.app().floating_overlay.value);
+}
+
+#[test]
+fn invalid_tints_are_reported_at_their_source() {
+    for value in [
+        "'#abc'",
+        "'#12abef0'",
+        "'#112233ff0'",
+        "'#ffffffZZ'",
+        "'#abcé0'",
+        "'#-12345'",
+        "'red'",
+        "255",
+        "null",
+        "{}",
+    ] {
+        for source in [
+            format!("app {{floatingOverlay:{value}}}"),
+            format!("pane records {{floating:{{overlay:{value}}}}}"),
+        ] {
+            let error = parse("user.myr", &source).unwrap_err();
+            assert_eq!(&source[error.source.bytes], value);
+            assert!(error.message.contains("#RRGGBBAA"));
+        }
+    }
+}
+
+#[test]
 fn navigation_settings_defaults_overrides_validation_and_formatting() {
     let mut app = application();
     let defaults = app.resolve(&Default::default()).unwrap();

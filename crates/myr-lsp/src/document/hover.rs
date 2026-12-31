@@ -50,11 +50,15 @@ impl OpenDocument {
                 return json!({"contents":{"kind":"plaintext","value":description}});
             }
         }
-        if let Some(catalog) = &self.catalog
-            && self.parse_errors.is_empty()
+        if self.parse_errors.is_empty()
             && let Some(setting) = pane_value(&self.parsed, offset)
         {
-            return self.setting_hover(catalog, setting);
+            if let Some(catalog) = &self.catalog {
+                return self.setting_hover(catalog, setting);
+            }
+            if setting.path == ["floating", "overlay"] {
+                return self.located_hover(layout::catalog::FLOATING_OVERLAY_HELP, setting.source);
+            }
         }
         let Some((name, source, kind)) = self.reference(position) else {
             return Value::Null;
@@ -91,6 +95,8 @@ impl OpenDocument {
         let mut lines = vec![];
         if setting.path == ["focusable"] {
             lines.push(layout::catalog::FOCUSABLE_HELP.into());
+        } else if setting.path == ["floating", "overlay"] {
+            lines.push(layout::catalog::FLOATING_OVERLAY_HELP.into());
         } else if let Some(metadata) = catalog
             .pane(setting.pane)
             .and_then(|p| p.settings.iter().find(|s| s.path == setting.path))
@@ -201,6 +207,10 @@ fn framework_value(patch: &myr_layout::PanePatch, offset: usize) -> Option<(Vec<
         ("title", patch.title.as_ref().map(|v| &v.source)),
         ("border", patch.border.as_ref().map(|v| &v.source)),
         ("focusable", patch.focusable.as_ref().map(|v| &v.source)),
+        (
+            "floating.overlay",
+            floating.overlay.as_ref().map(|v| &v.source),
+        ),
         ("floating.width", floating.width.as_ref().map(|v| &v.source)),
         (
             "floating.height",

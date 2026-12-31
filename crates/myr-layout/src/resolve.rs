@@ -421,7 +421,10 @@ pub fn resolve_with_preferences(
             let mut title = Setting::default(pane.name.value.clone());
             let mut border = Setting::default(true);
             let mut focusable = Setting::default(true);
-            let mut floating = FloatingSettings::default();
+            let mut floating = FloatingSettings {
+                overlay: app_settings.overlay(),
+                ..FloatingSettings::default()
+            };
             let mut values = pane.widget.clone();
             values.set_layer(Layer::ApplicationPane);
             let patches = [

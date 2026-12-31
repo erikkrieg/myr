@@ -1,4 +1,4 @@
-use crate::{Error, Layer, Options, Overrides, Setting, Value};
+use crate::{Error, FloatingOverlay, Layer, Options, Overrides, Setting, Value};
 
 /// Keyboard profile for moving between panes and interacting with the focused widget.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -116,8 +116,10 @@ impl Preferences {
 pub struct AppSettings {
     /// Validated screen name, consumed at startup; reload does not navigate.
     pub start_screen: Setting<Option<String>>,
-    /// Dim content behind the active floating pane; disabled by default.
+    /// Whether the application enables an overlay behind floats by default.
     pub floating_overlay: Setting<bool>,
+    /// Explicit RGBA tint, if supplied instead of the theme's dim effect.
+    pub floating_tint: Option<[u8; 4]>,
     /// Preferred graphics backend, defaulting to text.
     pub graphics: Setting<GraphicsPreference>,
     /// Navigation profile for all screens. Defaults to [`NavigationKeys::ShiftHjkl`].
@@ -161,11 +163,22 @@ impl AppSettings {
         } else {
             Setting::default(None)
         };
-        let floating_overlay = fields
-            .remove("floatingOverlay")
-            .map(|node| node.boolean())
-            .transpose()?
-            .unwrap_or_else(|| Setting::default(false));
+        let (floating_overlay, floating_tint) = if let Some(node) = fields.remove("floatingOverlay")
+        {
+            let overlay = FloatingOverlay::from_options(&node)?;
+            let enabled = Setting {
+                value: overlay != FloatingOverlay::Off,
+                source: node.source,
+                layer: node.layer,
+            };
+            let tint = match overlay {
+                FloatingOverlay::Tint(rgba) => Some(rgba),
+                _ => None,
+            };
+            (enabled, tint)
+        } else {
+            (Setting::default(false), None)
+        };
         let graphics = fields
             .remove("graphics")
             .as_ref()
@@ -188,10 +201,20 @@ impl AppSettings {
             graphics,
             start_screen,
             floating_overlay,
+            floating_tint,
             custom,
             theme,
         })
     }
+    /// The fallback overlay for panes without an override.
+    pub fn overlay(&self) -> Setting<FloatingOverlay> {
+        Setting {
+            value: FloatingOverlay::new(self.floating_overlay.value, self.floating_tint),
+            source: self.floating_overlay.source.clone(),
+            layer: self.floating_overlay.layer,
+        }
+    }
+
     /// Returns an owned `app` object with custom values and all resolved framework settings.
     /// An unset `startScreen` appears as `null`.
     /// The root retains the source and layer of the last nonempty settings object.
@@ -218,12 +241,13 @@ impl AppSettings {
                 layer: self.start_screen.layer,
             },
         );
+        let overlay = self.overlay();
         fields.insert(
             "floatingOverlay".into(),
             Options {
-                value: Value::Bool(self.floating_overlay.value),
-                source: self.floating_overlay.source.clone(),
-                layer: self.floating_overlay.layer,
+                value: overlay.value.into(),
+                source: overlay.source,
+                layer: overlay.layer,
             },
         );
         fields.insert(

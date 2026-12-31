@@ -1,6 +1,6 @@
 use super::ResolvedWidgetSettings;
 use crate::{pane::Placement, ratatui::layout::Rect};
-pub use myr_layout::{FloatingPatch, FloatingPosition, Layer, PanePatch, Setting};
+pub use myr_layout::{FloatingOverlay, FloatingPatch, FloatingPosition, Layer, PanePatch, Setting};
 
 /// Presentation and widget settings for one registered pane on one screen.
 #[derive(Clone, Debug)]

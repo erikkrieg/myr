@@ -39,6 +39,37 @@ fn buffers_show_defaults_without_creating_or_pinning_user_settings() {
     }
 }
 #[test]
+fn editing_a_pane_tint_does_not_pin_the_inherited_overlay() {
+    let app = application();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("user.myr");
+    let source = "app {floatingOverlay:'#24184880'}\n";
+    fs::write(&path, source).unwrap();
+    let mut draft = app
+        .prepare_buffer(&path, screen_pane(), Some("Overview"))
+        .unwrap();
+    let before = fs::read_to_string(draft.path()).unwrap();
+    assert!(before.contains("\"overlay\": \"#24184880\""));
+    assert!(!draft.sync(&app).unwrap());
+    write(&draft, &before.replace("#24184880", "#012345"));
+    assert!(draft.sync(&app).unwrap());
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(saved.starts_with(source));
+    assert!(saved.contains("#012345"));
+    assert!(!saved.contains("height"));
+    assert!(!saved.contains("width"));
+    write(&draft, "screen Overview {panes:{table:{}}}");
+    assert!(draft.sync(&app).unwrap());
+    let config = app.validate_file(&path).unwrap().configuration;
+    let table = config
+        .screen("Overview")
+        .unwrap()
+        .pane(crate::focus::PaneId("table"))
+        .unwrap();
+    assert_eq!(table.floating.overlay.layer, Layer::User);
+}
+
+#[test]
 fn pane_saves_preserve_other_declarations_and_deleting_restores_inheritance() {
     let app = application();
     let dir = tempfile::tempdir().unwrap();

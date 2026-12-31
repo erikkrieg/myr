@@ -529,6 +529,19 @@ mod runtime {
             &dimmed,
             "No accumulated dimming"
         );
+        for (source, expected) in [
+            ("pane popup { floating: { overlay: false } }", &plain),
+            (
+                "app { floatingOverlay: false } pane popup { floating: { overlay: '#24184880' } }",
+                &dimmed,
+            ),
+        ] {
+            let user = layout::parse("user.myr", source).unwrap();
+            app.session
+                .publish(definition.resolve(&user.overrides).unwrap());
+            terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
+            assert_eq!(terminal.backend().buffer(), expected, "{source}");
+        }
         app.session.publish(disabled);
         terminal.draw(|f| terminal::draw(&mut app, f)).unwrap();
         assert_eq!(

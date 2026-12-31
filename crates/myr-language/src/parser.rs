@@ -167,7 +167,7 @@ fn parse_document(name: &str, text: &str, recover: bool) -> Recovered {
                     NavigationKeys::from_options(keys)?;
                 }
                 if let Some(overlay) = options.optional("floatingOverlay") {
-                    overlay.boolean()?;
+                    FloatingOverlay::from_options(overlay)?;
                 }
                 overrides.app = Some(Located::at(options, keyword.source));
                 return Ok(());
@@ -426,6 +426,12 @@ fn pane_patch(node: Options) -> Result<PanePatch, Error> {
             "floating" => {
                 for (name, value) in fields(node)? {
                     match name.as_str() {
+                        "overlay" => {
+                            patch.floating.overlay = Some(Located::at(
+                                FloatingOverlay::from_options(&value)?,
+                                value.source,
+                            ))
+                        }
                         "position" => {
                             patch.floating.position = Some(located(value.choice(&[
                                 ("center", FloatingPosition::Center),

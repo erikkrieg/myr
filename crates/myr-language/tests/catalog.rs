@@ -281,6 +281,30 @@ fn invalid_integer_declarations_fail_even_for_absent_values() {
 }
 
 #[test]
+fn catalog_explains_inherited_and_overridden_float_tints() {
+    let catalog = catalog();
+    let path = ["floating".to_owned(), "overlay".to_owned()];
+    for (source, layer, expected) in [
+        (
+            "app {floatingOverlay:'#24184880'}",
+            Layer::User,
+            "\"#24184880\"",
+        ),
+        (
+            "app {floatingOverlay:true} pane records {floating:{overlay:'#213548'}}",
+            Layer::UserPane,
+            "\"#213548\"",
+        ),
+    ] {
+        let doc = parse("user.myr", source).unwrap();
+        let overlay = catalog.explain(&doc, "home", "records", &path).unwrap();
+        assert_eq!(overlay.value, expected);
+        assert_eq!(overlay.layer, layer);
+        assert!(overlay.description.unwrap().contains("#RRGGBBAA"));
+    }
+}
+
+#[test]
 fn empty_app_path_tracks_the_last_nonempty_settings_object() {
     let mut catalog = catalog();
     let empty = parse("user.myr", "app {}").unwrap();

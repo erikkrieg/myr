@@ -115,6 +115,72 @@ pub struct PaneSettings {
     pub widget: Options,
 }
 
+/// Effect on the screen behind a floating pane.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum FloatingOverlay {
+    /// Leave the surrounding screen unchanged.
+    #[default]
+    Off,
+    /// Fade toward the current theme's surface.
+    Dim,
+    /// Blend toward an explicit color. The last byte is opacity (0–255).
+    Tint([u8; 4]),
+}
+
+impl FloatingOverlay {
+    /// Opacity of the original dim effect and of six-digit tints.
+    pub const DEFAULT_ALPHA: u8 = 153;
+
+    /// Combine the application's enable flag and optional RGBA tint.
+    pub fn new(enabled: bool, tint: Option<[u8; 4]>) -> Self {
+        match (enabled, tint) {
+            (false, _) => Self::Off,
+            (true, None) => Self::Dim,
+            (true, Some(rgba)) => Self::Tint(rgba),
+        }
+    }
+
+    /// Decode an app default or a pane override at the original source location.
+    pub fn from_options(node: &Options) -> Result<Self, Error> {
+        match &node.value {
+            Value::Bool(false) => return Ok(Self::Off),
+            Value::Bool(true) => return Ok(Self::Dim),
+            Value::String(text) => {
+                if let Some(hex) = text.strip_prefix('#')
+                    && matches!(hex.len(), 6 | 8)
+                    && hex.bytes().all(|b| b.is_ascii_hexdigit())
+                {
+                    let color = u32::from_str_radix(hex, 16).unwrap();
+                    let rgba = if hex.len() == 6 {
+                        (color << 8) | u32::from(Self::DEFAULT_ALPHA)
+                    } else {
+                        color
+                    };
+                    return Ok(Self::Tint(rgba.to_be_bytes()));
+                }
+            }
+            _ => {}
+        }
+        Err(node.error("Expected true, false, '#RRGGBB' or '#RRGGBBAA' for the floating overlay"))
+    }
+}
+
+impl From<FloatingOverlay> for Value {
+    fn from(overlay: FloatingOverlay) -> Self {
+        match overlay {
+            FloatingOverlay::Off => Self::Bool(false),
+            FloatingOverlay::Dim => Self::Bool(true),
+            FloatingOverlay::Tint([r, g, b, FloatingOverlay::DEFAULT_ALPHA]) => {
+                Self::String(format!("#{r:02x}{g:02x}{b:02x}"))
+            }
+            FloatingOverlay::Tint([r, g, b, a]) => {
+                Self::String(format!("#{r:02x}{g:02x}{b:02x}{a:02x}"))
+            }
+        }
+    }
+}
+
 /// How a floating pane occupies the available screen area.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -130,6 +196,12 @@ pub enum FloatingPosition {
 #[derive(Clone, Debug, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct FloatingPatch {
+    /// Override the application overlay when this pane floats.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub overlay: Option<Located<FloatingOverlay>>,
     /// How to position the pane within the available area.
     pub position: Option<Located<FloatingPosition>>,
     /// Requested width in terminal columns. Must be positive when supplied.
@@ -139,6 +211,9 @@ pub struct FloatingPatch {
 }
 impl FloatingPatch {
     fn overlay(&mut self, patch: &Self) {
+        if patch.overlay.is_some() {
+            self.overlay.clone_from(&patch.overlay);
+        }
         if patch.position.is_some() {
             self.position.clone_from(&patch.position);
         }
@@ -153,6 +228,8 @@ impl FloatingPatch {
 /// Resolved placement and requested outer dimensions of a floating pane.
 #[derive(Clone, Debug)]
 pub struct FloatingSettings {
+    /// Screen effect behind this pane, inherited from the app unless overridden.
+    pub overlay: Setting<FloatingOverlay>,
     /// Placement within the available area, defaulting to `FloatingPosition::Center`.
     pub position: Setting<FloatingPosition>,
     /// Width for centered panes, defaulting to 100 terminal columns.
@@ -163,6 +240,7 @@ pub struct FloatingSettings {
 impl Default for FloatingSettings {
     fn default() -> Self {
         Self {
+            overlay: Setting::default(FloatingOverlay::Off),
             position: Setting::default(FloatingPosition::Center),
             width: Setting::default(100),
             height: Setting::default(24),
@@ -174,6 +252,7 @@ impl FloatingSettings {
     /// If either is zero, the error points to that dimension even when the placement
     /// ignores it. The changes remain in place on error.
     pub fn apply(&mut self, patch: &FloatingPatch, layer: Layer) -> Result<(), Error> {
+        self.overlay.apply(&patch.overlay, layer);
         self.position.apply(&patch.position, layer);
         self.width.apply(&patch.width, layer);
         self.height.apply(&patch.height, layer);
