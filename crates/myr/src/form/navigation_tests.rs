@@ -437,6 +437,27 @@ fn short_forms_follow_the_active_value_through_tabs_errors_and_resize() {
 }
 
 #[test]
+fn growing_the_form_fills_space_above_the_last_field() {
+    let mut form = session(false);
+    form.focus.focus(NOTES);
+    let short = draw_form(&mut form, 36, 4, "", None);
+    assert!(
+        short.contains("Notes") && !short.contains("Status"),
+        "{short}"
+    );
+
+    for error in [None, Some("Check the notes"), None] {
+        let taller = draw_form(&mut form, 36, 9, "", error);
+        assert!(
+            taller.contains("Notes") && !taller.contains("Name"),
+            "{taller}"
+        );
+        assert_eq!(taller.contains("Status"), error.is_none(), "{taller}");
+        assert!(form.focus.is_focused(NOTES));
+    }
+}
+
+#[test]
 fn compact_submit_and_optional_hint_leave_room_for_all_fields() {
     let mut form = session(false);
     let fields = form.form.height() - 3;

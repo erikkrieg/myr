@@ -529,13 +529,13 @@ impl Form {
     pub fn is_dirty(&self) -> bool {
         self.fields.iter().any(Field::changed)
     }
-    fn visible_fields(&self, start: usize, height: u16) -> usize {
+    fn fitting_fields<'a>(fields: impl Iterator<Item = &'a Field>, height: u16) -> usize {
         if height == 0 {
             return 0;
         }
         let mut remaining = height;
         let mut count = 0;
-        for field in &self.fields[start..] {
+        for field in fields {
             let height = field.input.height();
             if height > remaining && count > 0 {
                 break;
@@ -649,12 +649,14 @@ impl Form {
         } else if self.follow_focus
             && let Some(index) = self.fields.iter().position(|f| f.id == focused)
         {
-            start = start.min(index);
-            while index >= start + self.visible_fields(start, area.height) {
-                start += 1;
-            }
+            let count = Self::fitting_fields(self.fields[..=index].iter().rev(), area.height);
+            start = start.clamp(index + 1 - count, index);
         }
-        let visible = self.visible_fields(start, area.height);
+        let mut visible = Self::fitting_fields(self.fields[start..].iter(), area.height);
+        if start > 0 && start + visible == self.fields.len() {
+            visible = Self::fitting_fields(self.fields.iter().rev(), area.height);
+            start = self.fields.len() - visible;
+        }
         self.scroll.restore_offset(start);
         self.scroll.update(self.fields.len(), visible);
         start = self.scroll.offset();
