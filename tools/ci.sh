@@ -72,6 +72,7 @@ suite=${1:-}
 if [[ $# -gt 0 ]]; then shift; fi
 case "$suite" in
   rust)
+    bash tools/test-check-title.sh
     check_deadline
     cargo fmt --all --check
     RUSTDOCFLAGS="-D warnings -D missing-docs" cargo doc --workspace --locked --lib --all-features --no-deps
