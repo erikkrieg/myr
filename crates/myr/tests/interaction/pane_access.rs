@@ -130,10 +130,11 @@ fn compact_chooser_keeps_omitted_targets_actionable() {
         };
         let full = Rect::new(0, 0, size.width, size.height);
         let rows = draw(&mut chooser, full);
-        assert!(rows[2].starts_with('▐') && rows[2].contains("table"));
-        assert!(rows[3].contains("note") && rows[3].contains("Omit"));
-        assert!(rows[4].contains("summary") && rows[4].contains("In "));
+        assert!(rows[1].starts_with('▐') && rows[1].contains("table"));
+        assert!(rows[2].contains("note") && rows[2].contains("Omit"));
+        assert!(rows[3].contains("summary") && rows[3].contains("In "));
 
+        assert!(rows.last().unwrap().starts_with("└ / Filter"));
         chooser.action(Action::Down);
         let rows = draw(&mut chooser, full.inner(Margin::new(1, 1)));
         let cursor = rows.iter().find(|row| row.contains('▐')).unwrap();
@@ -144,19 +145,21 @@ fn compact_chooser_keeps_omitted_targets_actionable() {
         let click = Event::Mouse(MouseEvent {
             kind: MouseEventKind::Down(MouseButton::Left),
             column: 2,
-            row: 3,
+            row: 2,
             modifiers: KeyModifiers::NONE,
         });
         assert_eq!(chooser.event(click, Instant::now()), Outcome::Handled);
         let rows = draw(&mut chooser, full);
-        assert!(rows[3].starts_with('▐') && rows[3].contains("note"));
+        assert!(rows[2].starts_with('▐') && rows[2].contains("note"));
         assert_eq!(chooser.action(Action::Accept), ChoiceResult::Accept(NOTE));
 
         chooser.action(Action::First);
         chooser.begin_filter();
         chooser.paste("note");
         let rows = draw(&mut chooser, full);
-        assert!(rows[2].starts_with('▐') && rows[2].contains("note"));
+        assert!(rows[1].starts_with('▐') && rows[1].contains("note"));
+        assert!(rows.last().unwrap().starts_with("└ / note "));
+        assert_eq!(rows.iter().filter(|row| row.contains('/')).count(), 1);
         assert_eq!(chooser.action(Action::Accept), ChoiceResult::None);
         assert_eq!(chooser.action(Action::Accept), ChoiceResult::Accept(NOTE));
         assert_eq!(chooser.action(Action::Escape), ChoiceResult::Close);

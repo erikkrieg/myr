@@ -101,11 +101,14 @@ app {
 | `startScreen` | Exact screen name, or `null` to use the host's startup choice |
 | `theme` | Built-in or custom theme name (default `terminal`) |
 | `themes` | [Named palettes](recipes/themes.md) defined inline or by reference to reusable JSON5 files |
+| `style` | [Interface style](ui-styling.md#interface-styles) for panes, headers and footers. Choose `classic` (default), `ribbon`, `folio`, `commander`, `desktop` or `tiles`. |
+| `background` | [Behind the panes](ui-styling.md#choose-a-background), use the style's `default`, a theme-based `gradient` or a configured `image`. |
 | `floatingOverlay` | [Effect behind floating panes](#tint-the-screen-behind-a-pane) and the table sort picker. Use `false` (default), `true` or a hex tint. |
 | `graphics` | Prefer `text` or `kitty` with [automatic text fallback](ui-styling.md#optional-kitty-graphics) |
+| `backgroundImage` | Local PNG path for the [screen background](ui-styling.md#choose-a-background), or `null` to clear an inherited image |
 | `navigationKeys` | [Navigation controls](reference/interaction.md#choose-navigation-keys) set to `shiftHjkl` (default), `hl` or `escapeEnter` |
 
-If neither the app nor the user sets `graphics`, Myr renders text and omits
+With both `graphics` and `backgroundImage` omitted, Myr renders text and omits
 `:graphics`. Set `graphics: 'text'` to start in text mode and let users
 switch to images on a compatible terminal.
 
@@ -124,8 +127,10 @@ user-defined screens. Unknown names reject the configuration.
 | --- | --- |
 | `startScreen` | Used when the host creates its first visit; reload never navigates |
 | `theme` or selected theme file | The host applies the new palette and refreshes cached styling |
+| `style` or `background` | Updates the frame or background. Unrelated reloads preserve session choices made with `:style` and `:background`. |
 | `floatingOverlay` | Applies at the host's safe reload boundary |
 | `graphics` | A new preference applies across panes at publication. `:graphics` switches views for this session only. |
+| `backgroundImage` | Reloads the background when the path or the image changes |
 | `navigationKeys` | Switches at an idle interaction boundary, retaining widget state |
 | Custom app setting | The host decides whether to apply it live or on the next launch |
 | Invalid app or widget setting | Reject the whole candidate; retain the last good configuration |
@@ -136,16 +141,20 @@ these values to Rust types without giving configuration ownership of app data.
 
 ### Shared preferences
 
-To choose a theme and navigation keys for several apps, save this as
+To share settings across apps, save your preferences in
 `$XDG_CONFIG_HOME/myr/preferences.myr` or `~/.config/myr/preferences.myr`
 when `XDG_CONFIG_HOME` is unset.
 
 ```text
-app { theme: 'paper', navigationKeys: 'shiftHjkl' }
+app { theme: 'paper', style: 'tiles', navigationKeys: 'shiftHjkl' }
 ```
 
-Only built-in themes and `navigationKeys` are accepted here. Apps using
-the standard `<config-root>/<app>/ui.myr` path watch both files. The app's
+The shared file accepts a built-in `theme`, `style`, `background`, `backgroundImage`
+and `navigationKeys`. Setting `backgroundImage: 'sky.png'` selects the image beside
+the file unless the same block specifies a different `background`. Set
+`backgroundImage: null` in one app to clear an inherited image.
+
+Apps using the standard `<config-root>/<app>/ui.myr` path watch both files. The app's
 file wins for any setting it specifies. Commands such as `:theme` write
 only that app's file. A missing preferences file contributes no settings.
 

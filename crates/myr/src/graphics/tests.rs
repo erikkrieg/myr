@@ -151,6 +151,60 @@ mod backend {
     }
 
     #[test]
+    fn background_uses_a_separate_layer_and_survives_changes_above_it() {
+        let mut renderer = Renderer::default();
+        let foreground = |buf: &mut Buffer| tile().render(Rect::new(1, 2, 3, 2), buf);
+        let draw = |buf: &mut Buffer| {
+            FrameImages::set_background(&Wallpaper::sample());
+            foreground(buf);
+        };
+        let shown = present(&mut renderer, draw);
+        assert!(shown.contains("a=t,t=d,f=100,"));
+        assert!(shown.contains("c=12,r=6,C=1,z=-1073741825,"));
+        assert!(shown.contains("c=3,r=2,C=1,z=1,"));
+        assert!(present(&mut renderer, draw).is_empty());
+        let changed = present(&mut renderer, |buf| {
+            draw(buf);
+            buf[(0, 0)].set_symbol("!");
+            FrameImages::cover(Rect::new(0, 0, 5, 4));
+        });
+        assert_eq!(changed.matches("a=d,d=I,").count(), 1);
+        assert!(!changed.contains("a=t,"));
+        let restored = present(&mut renderer, draw);
+        assert!(restored.contains("z=1,"));
+        assert!(!restored.contains("z=-"));
+        let removed = present(&mut renderer, foreground);
+        assert_eq!(removed.matches("a=d,d=I,").count(), 1);
+        assert!(!removed.contains("a=t,"));
+        assert!(present(&mut renderer, foreground).is_empty());
+    }
+
+    #[test]
+    fn background_follows_frame_size_and_graphics_availability() {
+        let mut renderer = Renderer::default();
+        let mut paint = |area, enabled| {
+            let frame = FrameImages::begin(enabled);
+            FrameImages::set_background(&Wallpaper::sample());
+            assert_eq!(FrameImages::has_background(), enabled);
+            let mut out = Vec::new();
+            renderer
+                .present(&mut out, frame, &Buffer::empty(area))
+                .unwrap();
+            String::from_utf8(out).unwrap()
+        };
+        let small = Rect::new(0, 0, 12, 6);
+        let large = Rect::new(0, 0, 80, 24);
+        assert!(paint(small, true).contains("c=12,r=6,"));
+        let resized = paint(large, true);
+        assert!(resized.contains("a=d,d=I,"));
+        assert!(resized.contains("a=t,"));
+        assert!(resized.contains("c=80,r=24,"));
+        assert!(paint(large, true).is_empty());
+        assert!(paint(large, false).contains("a=d,d=I,"));
+        assert!(paint(large, false).is_empty());
+    }
+
+    #[test]
     fn disabled_and_clipped_targets_never_generate_images() {
         let mut renderer = Renderer::default();
         let draw = |area: Rect, buffer: &mut Buffer| {

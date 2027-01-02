@@ -318,6 +318,40 @@ fn command_only_widget_completes_invokes_and_updates_without_routes() {
 }
 
 #[test]
+fn commands_share_the_inset_edge_with_filters_and_keep_feedback_above_it() {
+    use myr::{
+        Widget,
+        input_area::InputPresentation,
+        interaction::{CommandDialog, CommandSettings},
+        render::Surface,
+        theme::InterfaceStyle,
+        widget::Event,
+    };
+    for style in [InterfaceStyle::Tiles, InterfaceStyle::Desktop] {
+        let theme = Theme::new(true).with_interface_style(style);
+        let mut dialog = CommandDialog::from_commands(
+            Commands::new(vec![Command::new("help", "Help", Action::Help)]).unwrap(),
+            theme,
+        );
+        dialog.configure(&CommandSettings {
+            input: InputPresentation::BottomBorder,
+        });
+        dialog.event(Event::Paste("xyz".into()), Instant::now());
+        dialog.set_error("Unknown command");
+        let mut surface = Surface::new(42, 8);
+        surface.draw(|frame| dialog.render(frame, frame.area(), theme));
+        let text = surface.text();
+        let rows = text.lines().collect::<Vec<_>>();
+        assert!(
+            rows[..6].iter().any(|row| row.contains("Unknown command")),
+            "{text}"
+        );
+        assert!(rows[6].contains(": xyz"), "{text}");
+        assert!(!rows.get(7).is_some_and(|row| row.contains(':')), "{text}");
+    }
+}
+
+#[test]
 fn command_reset_keeps_configuration_and_updated_catalog() {
     use myr::{
         Widget,

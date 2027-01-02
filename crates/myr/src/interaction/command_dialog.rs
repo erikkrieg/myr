@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    input_area::{InputLine, InputPresentation},
+    input_area::{InputArea, InputPlacement, InputPresentation, InputScope},
     pane::Pane,
     selection::Motion,
 };
@@ -255,15 +255,19 @@ impl<R: Clone + PartialEq> CommandDialog<R> {
         self.theme = view.theme;
         self.area = view.outer;
         let theme = view.theme;
-        let border_input = input == InputPresentation::BottomBorder && view.bordered;
-        let reserve_input = input == InputPresentation::Reserved
-            || (input == InputPresentation::BottomBorder && !view.bordered);
+        let prompt = InputArea::for_view(
+            InputPlacement {
+                scope: InputScope::Pane,
+                presentation: input,
+            },
+            view,
+            frame.area(),
+        );
         let areas = Layout::vertical([
             Constraint::Min(0),
             Constraint::Length(if self.error.is_some() { 2 } else { 0 }),
-            Constraint::Length(u16::from(reserve_input)),
         ])
-        .split(view.area);
+        .split(prompt.body);
         let row = self
             .table
             .render(frame, areas[0], &mut self.picker.rows, view.focused, theme);
@@ -276,26 +280,7 @@ impl<R: Clone + PartialEq> CommandDialog<R> {
                 areas[1],
             );
         }
-        let line = InputLine {
-            title: "Command",
-            prefix: ": ",
-            presentation: if border_input {
-                InputPresentation::BottomBorder
-            } else {
-                input
-            },
-            active: view.focused,
-        };
-        self.prompt_area = if border_input {
-            line.render_on_border(frame, view.outer, &self.input, theme)
-        } else {
-            line.render(
-                frame,
-                if reserve_input { areas[2] } else { view.area },
-                &self.input,
-                theme,
-            )
-        };
+        self.prompt_area = prompt.render_command(frame, &self.input, view.focused, theme);
     }
 }
 

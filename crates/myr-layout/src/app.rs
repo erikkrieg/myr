@@ -1,4 +1,6 @@
-use crate::{Error, FloatingOverlay, Layer, Options, Overrides, Setting, Value};
+use crate::{
+    Background, Error, FloatingOverlay, InterfaceStyle, Layer, Options, Overrides, Setting, Value,
+};
 
 /// Keyboard profile for moving between panes and interacting with the focused widget.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -72,12 +74,28 @@ impl GraphicsPreference {
     }
 }
 
+/// Validate a user-supplied image path without touching the filesystem.
+pub fn background_image(node: &Options) -> Result<Setting<Option<String>>, Error> {
+    let value = match &node.value {
+        Value::Null => None,
+        Value::String(s) if !s.trim().is_empty() && !s.contains(char::is_control) => {
+            Some(s.clone())
+        }
+        _ => return Err(node.error("Expected backgroundImage to be a local PNG path or null")),
+    };
+    Ok(Setting {
+        value,
+        source: node.source.clone(),
+        layer: node.layer,
+    })
+}
+
 /// Portable user preferences, applied after application defaults and before local overrides.
 #[derive(Clone, Debug, Default)]
 pub struct Preferences(Options);
 
 impl Preferences {
-    /// Accept an optional `app` block containing only a built-in theme and navigation profile.
+    /// Accept appearance settings and a navigation profile in an `app` block.
     pub fn from_overrides(declarations: &Overrides) -> Result<Self, Error> {
         if let Some(pane) = declarations.panes.values().next() {
             return Err(Error::new(
@@ -101,6 +119,15 @@ impl Preferences {
                         return Err(value.error("Shared preferences require a built-in theme"));
                     }
                 }
+                "style" => {
+                    InterfaceStyle::from_options(value)?;
+                }
+                "background" => {
+                    Background::from_options(value)?;
+                }
+                "backgroundImage" => {
+                    background_image(value)?;
+                }
                 "navigationKeys" => {
                     NavigationKeys::from_options(value)?;
                 }
@@ -122,6 +149,12 @@ pub struct AppSettings {
     pub floating_tint: Option<[u8; 4]>,
     /// Preferred graphics backend, defaulting to text.
     pub graphics: Setting<GraphicsPreference>,
+    /// How to frame panes, independently of the active color palette.
+    pub style: Setting<InterfaceStyle>,
+    /// Fill for the space around panes.
+    pub background: Setting<Background>,
+    /// PNG path relative to its declaring file. An explicit `null` clears an inherited image.
+    pub background_image: Setting<Option<String>>,
     /// Navigation profile for all screens. Defaults to [`NavigationKeys::ShiftHjkl`].
     pub navigation_keys: Setting<NavigationKeys>,
     /// Merged object of application-defined settings with the framework keys removed.
@@ -136,13 +169,34 @@ impl AppSettings {
         preferences: &Preferences,
         user: &Overrides,
     ) -> Result<Self, Error> {
-        defaults.fields()?;
         let mut custom = Options::default();
-        custom.overlay(defaults, Layer::Application);
-        custom.overlay(&preferences.0, Layer::Preferences);
-        if let Some(app) = &user.app {
-            app.value.fields()?;
-            custom.overlay(&app.value, Layer::User);
+        let mut background = Setting::default(Background::Default);
+        for (layer, options) in [
+            (Layer::Application, Some(defaults)),
+            (Layer::Preferences, Some(&preferences.0)),
+            (Layer::User, user.app.as_ref().map(|app| &app.value)),
+        ] {
+            let Some(options) = options else { continue };
+            options.fields()?;
+            custom.overlay(options, layer);
+            // A path selects its image unless the same layer requests another fill.
+            if let Some(node) = options.optional("background") {
+                background = Background::from_options(node)?;
+                background.layer = layer;
+            } else if let Some(image) = options.optional("backgroundImage") {
+                let clear = matches!(image.value, Value::Null);
+                if !clear || background.value == Background::Image {
+                    background = Setting {
+                        value: if clear {
+                            Background::Default
+                        } else {
+                            Background::Image
+                        },
+                        source: image.source.clone(),
+                        layer,
+                    };
+                }
+            }
         }
         let theme = crate::theme::ThemeSettings::from_options(&custom)?;
         let Value::Object(fields) = &mut custom.value else {
@@ -150,6 +204,13 @@ impl AppSettings {
         };
         fields.remove("theme");
         fields.remove("themes");
+        fields.remove("background");
+        let style = fields
+            .remove("style")
+            .as_ref()
+            .map(InterfaceStyle::from_options)
+            .transpose()?
+            .unwrap_or_else(|| Setting::default(InterfaceStyle::default()));
         let start_screen = if let Some(node) = fields.remove("startScreen") {
             let value = match &node.value {
                 Value::Null => None,
@@ -185,6 +246,18 @@ impl AppSettings {
             .map(GraphicsPreference::from_options)
             .transpose()?
             .unwrap_or_else(|| Setting::default(GraphicsPreference::default()));
+        let background_image = fields
+            .remove("backgroundImage")
+            .as_ref()
+            .map(background_image)
+            .transpose()?
+            .unwrap_or_else(|| Setting::default(None));
+        if background.value == Background::Image && background_image.value.is_none() {
+            return Err(Error::new(
+                &background.source,
+                "Set backgroundImage to a local PNG path to use the image background",
+            ));
+        }
         let navigation_keys = fields
             .remove("navigationKeys")
             .map(|node| {
@@ -199,6 +272,9 @@ impl AppSettings {
         Ok(Self {
             navigation_keys,
             graphics,
+            style,
+            background,
+            background_image,
             start_screen,
             floating_overlay,
             floating_tint,
@@ -216,7 +292,7 @@ impl AppSettings {
     }
 
     /// Returns an owned `app` object with custom values and all resolved framework settings.
-    /// An unset `startScreen` appears as `null`.
+    /// Unset `startScreen` and `backgroundImage` settings appear as `null`.
     /// The root retains the source and layer of the last nonempty settings object.
     /// With no supplied settings, the root keeps its framework origin.
     ///
@@ -229,18 +305,19 @@ impl AppSettings {
             .fields()
             .expect("Resolved application settings")
             .clone();
-        fields.insert(
-            "startScreen".into(),
-            Options {
-                value: self
-                    .start_screen
-                    .value
-                    .clone()
-                    .map_or(Value::Null, Value::String),
-                source: self.start_screen.source.clone(),
-                layer: self.start_screen.layer,
-            },
-        );
+        for (key, setting) in [
+            ("startScreen", &self.start_screen),
+            ("backgroundImage", &self.background_image),
+        ] {
+            fields.insert(
+                key.into(),
+                Options {
+                    value: setting.value.clone().map_or(Value::Null, Value::String),
+                    source: setting.source.clone(),
+                    layer: setting.layer,
+                },
+            );
+        }
         let overlay = self.overlay();
         fields.insert(
             "floatingOverlay".into(),
@@ -250,22 +327,41 @@ impl AppSettings {
                 layer: overlay.layer,
             },
         );
-        fields.insert(
-            "graphics".into(),
-            Options {
-                value: Value::String(self.graphics.value.name().into()),
-                source: self.graphics.source.clone(),
-                layer: self.graphics.layer,
-            },
-        );
-        fields.insert(
-            "navigationKeys".into(),
-            Options {
-                value: Value::String(self.navigation_keys.value.name().into()),
-                source: self.navigation_keys.source.clone(),
-                layer: self.navigation_keys.layer,
-            },
-        );
+        for (key, value, source, layer) in [
+            (
+                "graphics",
+                self.graphics.value.name(),
+                &self.graphics.source,
+                self.graphics.layer,
+            ),
+            (
+                "style",
+                self.style.value.name(),
+                &self.style.source,
+                self.style.layer,
+            ),
+            (
+                "background",
+                self.background.value.name(),
+                &self.background.source,
+                self.background.layer,
+            ),
+            (
+                "navigationKeys",
+                self.navigation_keys.value.name(),
+                &self.navigation_keys.source,
+                self.navigation_keys.layer,
+            ),
+        ] {
+            fields.insert(
+                key.into(),
+                Options {
+                    value: Value::String(value.into()),
+                    source: source.clone(),
+                    layer,
+                },
+            );
+        }
         fields.insert(
             "theme".into(),
             Options {
@@ -292,6 +388,99 @@ mod tests {
         Overrides {
             app: Some(Options::object(entries).into()),
             ..Overrides::default()
+        }
+    }
+
+    #[test]
+    fn appearance_is_shared_and_each_layer_can_choose_its_own_background() {
+        let shared = Preferences::from_overrides(&app([
+            ("style", "tiles".into()),
+            ("background", "gradient".into()),
+        ]))
+        .unwrap();
+        let resolve = |user| AppSettings::resolve(&Options::default(), &shared, &user);
+        let default = resolve(Overrides::default()).unwrap();
+        assert_eq!(default.style.value, InterfaceStyle::Tiles);
+        assert_eq!(default.background.value, Background::Gradient);
+        assert_eq!(default.style.layer, Layer::Preferences);
+        assert_eq!(default.background.layer, Layer::Preferences);
+        assert!(default.custom.fields().unwrap().is_empty());
+        let local = resolve(app([("backgroundImage", "sky.png".into())])).unwrap();
+        assert_eq!(local.background.value, Background::Image);
+        assert_eq!(local.background.layer, Layer::User);
+        let inactive = resolve(app([
+            ("style", "folio".into()),
+            ("backgroundImage", "sky.png".into()),
+            ("background", "default".into()),
+        ]))
+        .unwrap();
+        assert_eq!(inactive.background.value, Background::Default);
+        assert_eq!(inactive.background_image.value.as_deref(), Some("sky.png"));
+        assert_eq!(
+            inactive
+                .options()
+                .get("style")
+                .unwrap()
+                .string()
+                .unwrap()
+                .value,
+            "folio"
+        );
+        assert_eq!(
+            inactive.options().get("background").unwrap().layer,
+            Layer::User
+        );
+        for (key, value) in [
+            ("style", "tyles"),
+            ("background", "sky.png"),
+            ("background", "image"),
+        ] {
+            assert!(resolve(app([(key, value.into())])).is_err());
+        }
+    }
+
+    #[test]
+    fn images_are_optional_and_local_overrides_can_clear_a_shared_path() {
+        let source = Source::rust("shared/preferences.myr");
+        let shared = Preferences::from_overrides(&app([(
+            "backgroundImage",
+            Options::from("sky.png").at(source.clone()),
+        )]))
+        .unwrap();
+        let resolve = |prefs: &Preferences, user| {
+            AppSettings::resolve(&Options::default(), prefs, &user).unwrap()
+        };
+        let plain = resolve(&Preferences::default(), Overrides::default());
+        assert_eq!(plain.background_image, Setting::default(None));
+        assert_eq!(plain.style.value, InterfaceStyle::Classic);
+        assert_eq!(plain.background.value, Background::Default);
+        let global = resolve(&shared, Overrides::default());
+        assert_eq!(global.background.value, Background::Image);
+        assert_eq!(global.background_image.value.as_deref(), Some("sky.png"));
+        assert_eq!(global.background_image.source, source);
+        assert_eq!(global.background_image.layer, Layer::Preferences);
+        assert!(global.custom.optional("backgroundImage").is_none());
+        let local = resolve(&shared, app([("backgroundImage", "forest.png".into())]));
+        assert_eq!(local.background_image.value.as_deref(), Some("forest.png"));
+        assert_eq!(local.background_image.layer, Layer::User);
+        let none = resolve(
+            &shared,
+            app([(
+                "backgroundImage",
+                Options {
+                    value: Value::Null,
+                    ..Options::default()
+                },
+            )]),
+        );
+        assert_eq!(none.background_image.value, None);
+        assert_eq!(none.background.value, Background::Default);
+        assert_eq!(
+            none.options().get("backgroundImage").unwrap().value,
+            Value::Null
+        );
+        for invalid in [true.into(), "".into(), " \t".into(), "bad\nname".into()] {
+            assert!(Preferences::from_overrides(&app([("backgroundImage", invalid)])).is_err());
         }
     }
 

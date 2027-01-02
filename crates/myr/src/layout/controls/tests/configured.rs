@@ -4,6 +4,7 @@ use crate::{
     layout::{Options, ScreenSession, ScreenSetup, WidgetSettings},
     render::Line,
     terminal::{AppSession, ConfiguredApplication},
+    theme::InterfaceStyle,
 };
 
 struct Demo {
@@ -803,7 +804,7 @@ fn standard_screen_resolves_focus_before_building_the_footer() {
     assert!(text.ends_with("preview 100 open=false"));
     assert_eq!(
         demo.widgets.preview.view.take().unwrap().outer,
-        Rect::new(50, 2, 50, 7)
+        Rect::new(50, 2, 50, 6)
     );
 
     surface.resize(59, 10);
@@ -811,7 +812,7 @@ fn standard_screen_resolves_focus_before_building_the_footer() {
     assert!(demo.widgets.preview.view.is_none());
     assert_eq!(
         demo.widgets.list.view.unwrap().outer,
-        Rect::new(0, 2, 59, 7)
+        Rect::new(0, 2, 59, 6)
     );
 }
 
@@ -865,20 +866,197 @@ fn grid_failure_keeps_pane_budgets_distinct_from_terminal_size_and_help_above_th
 }
 
 #[test]
+fn configured_apps_inherit_styles_without_registering_actions_or_drawing_bars() {
+    let mut demo = Demo::new();
+    let mut standard = Surface::new(100, 30);
+    let mut custom = Surface::new(100, 30);
+    let header = Line::from("Library").left_aligned();
+    let footer = Line::from("Ready");
+    for style in InterfaceStyle::ALL {
+        demo.input(Event::Key(KeyCode::Char(':').into()));
+        demo.input(Event::Paste(format!("style {}", style.name())));
+        demo.input(Event::Key(KeyCode::Enter.into()));
+        assert!(demo.invocation.is_none());
+        assert!(demo.ui.error().is_none());
+        assert_eq!(demo.controls().active(), LIST);
+        assert_eq!(demo.theme().interface_style(), style);
+
+        let expected = standard.draw(|frame| {
+            let theme = demo.theme();
+            let area = frame.area();
+            theme.background(frame, area);
+            theme.draw_header(frame, area, &header);
+            theme.draw_footer(frame, area, &footer);
+        });
+        let actual = custom.draw(|frame| {
+            let screen = demo.prepare_screen(frame, 1, None);
+            frame.render_widget(&header, screen.header);
+            demo.current_actions();
+            demo.draw_widgets(frame, screen.panes);
+            frame.render_widget(&footer, screen.footer);
+        });
+        for y in [0, 29] {
+            for x in 0..100 {
+                assert_eq!(actual[(x, y)], expected[(x, y)], "{style:?} ({x}, {y})");
+            }
+        }
+        assert_eq!(
+            demo.widgets.list.view.unwrap().theme.interface_style(),
+            style
+        );
+    }
+}
+
+#[test]
+fn every_style_separates_the_footer_and_only_desktop_adds_top_texture() {
+    let mut demo = Demo::new();
+    for style in InterfaceStyle::ALL {
+        demo.ui
+            .runtime
+            .session_mut()
+            .invoke(Action::Custom("style"), style.name())
+            .unwrap();
+        let (body, texture_rows) = match style {
+            InterfaceStyle::Desktop => (Rect::new(0, 3, 100, 25), 2),
+            _ => (Rect::new(0, 2, 100, 26), 0),
+        };
+        let mut surface = Surface::new(100, 30);
+        surface.draw(|frame| {
+            let screen = demo.prepare_screen(frame, 2, None);
+            assert_eq!(screen.body, body, "{style:?}");
+            assert_eq!(screen.body.bottom() + 1, screen.footer.y, "{style:?}");
+            demo.current_actions();
+            demo.draw_widgets(frame, screen.panes);
+            frame.render_widget(Line::from("Status"), screen.footer);
+        });
+        let text = surface.text();
+        let mut rows = text.lines().rev();
+        assert_eq!(rows.next(), Some("Status"));
+        let gap = rows.next().unwrap();
+        if style == InterfaceStyle::Desktop {
+            assert_eq!(gap, "⢕".repeat(100));
+        } else {
+            assert!(gap.trim().is_empty(), "{style:?}: {gap}");
+        }
+        assert_eq!(
+            text.lines().filter(|row| row.contains('⢕')).count(),
+            texture_rows
+        );
+    }
+}
+
+#[test]
+fn margins_give_way_to_pane_minimums_even_without_a_header() {
+    let mut demo = with_list_minimum(Size::new(20, 20));
+    for style in InterfaceStyle::ALL {
+        demo.ui
+            .runtime
+            .session_mut()
+            .invoke(Action::Custom("style"), style.name())
+            .unwrap();
+        for header_rows in [0, 2] {
+            for spare in [2, 1, 0, 1] {
+                let height = header_rows + 20 + spare + 1;
+                demo.resized(Size::new(40, height));
+                Surface::new(40, height).draw(|frame| {
+                    let screen = demo.prepare_screen(frame, header_rows, None);
+                    assert!(screen.panes.error().is_none(), "{style:?}");
+                    assert!(screen.body.height >= 20);
+                    assert_eq!(screen.footer.y, height - 1);
+                    assert_eq!(screen.footer.y - screen.body.bottom(), u16::from(spare > 0));
+                    let top = style == InterfaceStyle::Desktop && header_rows > 0 && spare == 2;
+                    assert_eq!(screen.body.y, header_rows + u16::from(top));
+                });
+            }
+        }
+    }
+}
+
+#[test]
+fn tiles_leave_exactly_one_gutter_row_above_the_footer() {
+    use crate::input::TextInput;
+    use crate::input_area::{InputArea, InputPlacement};
+
+    let mut demo = Demo::new();
+    demo.ui
+        .runtime
+        .session_mut()
+        .invoke(Action::Custom("style"), "tiles")
+        .unwrap();
+    let mut surface = Surface::new(100, 30);
+    let buffer = surface.draw(|frame| {
+        let screen = demo.prepare_screen(frame, 2, None);
+        demo.current_actions();
+        demo.draw_widgets(frame, screen.panes);
+        let view = demo.widgets.list.view.unwrap();
+        let prompt = InputArea::for_view(InputPlacement::bottom_border(), view, frame.area());
+        prompt.render(frame, &TextInput::new("archive"), "/ ", true, view.theme);
+    });
+    assert_eq!(buffer[(2, 27)].symbol(), "/");
+    let gutter = &buffer[(0, 3)];
+    for pos in [(0, 0), (99, 1), (99, 29)]
+        .into_iter()
+        .chain((0..100).map(|x| (x, 28)))
+    {
+        let cell = &buffer[pos];
+        assert_eq!(cell.bg, gutter.bg);
+        assert_eq!(cell.modifier, gutter.modifier);
+    }
+    for x in [2, 52] {
+        let inside = &buffer[(x, 27)];
+        assert_ne!((inside.bg, inside.modifier), (gutter.bg, gutter.modifier));
+    }
+}
+
+#[test]
+fn tiles_keep_the_internal_gutter_and_align_with_unframed_panes_after_resize() {
+    let mut demo = Demo::new();
+    let changes = parse(
+        "custom.myr",
+        "app { style: 'tiles' }
+         pane preview { border: false }
+         screen home [list preview] cols < 60 [
+             list
+             preview
+         ]",
+    )
+    .unwrap();
+    demo.apply_config(App::definition().resolve(&changes.overrides).unwrap())
+        .unwrap();
+    for width in [80, 50, 80] {
+        demo.resized(Size::new(width, 30));
+        let mut surface = Surface::new(width, 30);
+        let buffer = surface.draw(|frame| {
+            let screen = demo.prepare_screen(frame, 1, None);
+            demo.draw_widgets(frame, screen.panes);
+        });
+        let list = demo.widgets.list.view.unwrap().outer;
+        let preview = demo.widgets.preview.view.unwrap().outer;
+        let background = |x, y| (buffer[(x, y)].bg, buffer[(x, y)].modifier);
+        let gutter = background(0, 28);
+        assert_eq!(preview.bottom(), 28);
+        assert_ne!(background(2, list.bottom() - 2), gutter);
+        assert_eq!(background(2, list.bottom() - 1) == gutter, width < 60);
+        assert_ne!(background(preview.x + 2, 27), gutter);
+        assert_eq!(background(preview.x + 2, 28), gutter);
+    }
+}
+
+#[test]
 fn custom_screen_keeps_the_float_in_its_pane_and_out_of_the_status_rows() {
     let mut demo = Demo::new();
     assert!(demo.controls().open(DRAFT).unwrap());
     Surface::new(100, 30).draw(|frame| {
         let screen = demo.prepare_screen(frame, 1, Some(PREVIEW));
         assert_eq!(screen.header, Rect::new(0, 0, 100, 1));
-        assert_eq!(screen.body, Rect::new(0, 1, 100, 28));
+        assert_eq!(screen.body, Rect::new(0, 1, 100, 27));
         assert_eq!(screen.footer, Rect::new(0, 29, 100, 1));
         demo.current_actions();
         demo.draw_widgets(frame, screen.panes);
     });
     assert_eq!(
         demo.widgets.draft.view.unwrap().outer,
-        Rect::new(51, 3, 48, 24)
+        Rect::new(51, 2, 48, 24)
     );
 }
 

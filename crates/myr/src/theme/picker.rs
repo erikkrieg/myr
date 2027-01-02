@@ -113,7 +113,7 @@ pub struct ThemePicker {
     choices: Vec<ThemeChoice>,
     original: ThemeSelection,
     error: Option<PickerError>,
-    palette: PalettePreview,
+    palette: Option<PalettePreview>,
 }
 /// Pane ID used by the theme picker for layout and focus.
 pub const THEMES: PaneId = PaneId("themes");
@@ -147,11 +147,18 @@ impl ThemePicker {
         settings: &crate::layout::PaneSettings,
         presentation: crate::pane::Presentation,
     ) {
-        presentation.pane(settings).with_widget(self).draw(
-            frame,
-            presentation.area,
-            presentation.theme,
-        );
+        let mut pane = presentation.pane(settings);
+        let theme = presentation
+            .theme
+            .with_interface_style(super::InterfaceStyle::Classic);
+        let title = self.dialog.title.clone();
+        if self.is_session_picker() {
+            pane = pane.with_title(&title);
+            if presentation.area.width >= 36 {
+                pane = pane.title_right(theme.line("j/k preview", Role::Muted));
+            }
+        }
+        pane.with_widget(self).draw(frame, presentation.area, theme);
     }
     #[cfg(feature = "layout-config")]
     pub(crate) fn original(&self) -> ThemeSelection {
@@ -161,22 +168,102 @@ impl ThemePicker {
     /// Focus `current.name` and keep `current` for cancellation. Return an error
     /// if choice names repeat or the current name is absent.
     pub fn new(choices: Vec<ThemeChoice>, current: ThemeSelection) -> Result<Self, &'static str> {
+        Self::build(choices, current, "Themes", None)
+    }
+
+    #[cfg(feature = "layout-config")]
+    pub(crate) fn styles(current: ThemeSelection) -> Self {
+        let choices = super::InterfaceStyle::ALL
+            .into_iter()
+            .map(|style| ThemeChoice {
+                name: style.name().to_owned(),
+                description: style.description().to_owned(),
+                theme: Ok(current.theme.with_interface_style(style)),
+            })
+            .collect();
+        let selected = current.theme.interface_style().name();
+        Self::build(choices, current, "Interface style", Some(selected))
+            .expect("Every interface style has a unique choice")
+    }
+
+    #[cfg(feature = "layout-config")]
+    pub(crate) fn backgrounds(
+        current: ThemeSelection,
+        image: Option<crate::graphics::Mode>,
+    ) -> Self {
+        use super::Background::*;
+        use crate::graphics::Mode;
+        let hint = match image {
+            Some(Mode::Text) => "Enable the image with :graphics kitty",
+            Some(Mode::Unavailable) => "Requires a Kitty-compatible terminal",
+            _ => "Show your PNG with Kitty graphics",
+        };
+        let choices = [
+            (Default, "Use the style's own background"),
+            (Gradient, "Shade the space between panes"),
+            (Image, hint),
+        ]
+        .into_iter()
+        .filter(|(kind, _)| *kind != Image || image.is_some())
+        .map(|(kind, description)| ThemeChoice {
+            name: kind.name().into(),
+            description: description.into(),
+            theme: Ok(current.theme.with_background(kind)),
+        })
+        .collect();
+        let selected = current.theme.background_style().name();
+        Self::build(choices, current, "Background", Some(selected))
+            .expect("The current backdrop is available")
+    }
+
+    pub(crate) fn is_session_picker(&self) -> bool {
+        self.palette.is_none()
+    }
+
+    #[cfg(feature = "layout-config")]
+    pub(crate) fn session_size(&self) -> crate::render::Size {
+        let names = self
+            .choices
+            .iter()
+            .map(|choice| choice.name.width())
+            .max()
+            .unwrap_or(0);
+        let descriptions = self
+            .choices
+            .iter()
+            .map(|choice| choice.description.width())
+            .max()
+            .unwrap_or(0);
+        // Include the frame, horizontal insets and gap between columns.
+        crate::render::Size::new(
+            (names + descriptions + 6) as u16,
+            self.choices.len() as u16 + 2,
+        )
+    }
+
+    fn build(
+        choices: Vec<ThemeChoice>,
+        current: ThemeSelection,
+        title: &'static str,
+        preview: Option<&str>,
+    ) -> Result<Self, &'static str> {
         let mut picker = Picker::new(
             choices
                 .iter()
                 .map(|c| Item::new(c.name.clone(), &c.name, &c.description))
                 .collect(),
         )?;
-        if !picker.rows.select(&current.name) {
+        let selected = preview.unwrap_or(&current.name).to_owned();
+        if !picker.rows.select(&selected) {
             return Err("Current theme must be present in the theme choices");
         }
         let table = choices_table(&choices);
         Ok(Self {
-            dialog: ChoiceDialog::new(PaneId("themes"), "Themes", picker, table),
+            dialog: ChoiceDialog::new(THEMES, title, picker, table),
             choices,
             original: current,
             error: None,
-            palette: PalettePreview::default(),
+            palette: preview.is_none().then(PalettePreview::default),
         })
     }
     /// Borrow the focused name, even for an unavailable theme, or `None` if no rows match.
@@ -189,6 +276,7 @@ impl ThemePicker {
     }
     /// The lowest measurable accent contrast in the selected theme; never blocks acceptance.
     pub fn warning(&self) -> Option<String> {
+        self.palette.as_ref()?;
         let choice = self
             .choices
             .iter()
@@ -234,9 +322,15 @@ impl ThemePicker {
         let name = self.dialog.picker.rows.current()?;
         let choice = self.choices.iter().find(|choice| &choice.name == name)?;
         match &choice.theme {
+            Ok(theme) if self.is_session_picker() => Some(ThemeSelection {
+                name: self.original.name.clone(),
+                theme: *theme,
+            }),
             Ok(theme) => Some(ThemeSelection {
                 name: name.clone(),
-                theme: *theme,
+                theme: theme
+                    .with_interface_style(self.original.theme.interface_style())
+                    .with_background(self.original.theme.background_style()),
             }),
             Err(error) => {
                 let source = &error.source;
@@ -267,10 +361,15 @@ impl Widget for ThemePicker {
     }
     fn bindings(&self, pane: PaneId) -> Vec<Binding> {
         let mut bindings = self.dialog.bindings(pane);
+        let (next, previous) = if self.is_session_picker() {
+            ("Preview next choice", "Preview previous choice")
+        } else {
+            ("Preview next theme", "Preview previous theme")
+        };
         bindings.extend(
             [
-                Binding::new(vec![Key::ctrl('j')], Action::Down, "Preview next theme"),
-                Binding::new(vec![Key::ctrl('k')], Action::Up, "Preview previous theme"),
+                Binding::new(vec![Key::ctrl('j')], Action::Down, next),
+                Binding::new(vec![Key::ctrl('k')], Action::Up, previous),
             ]
             .map(|b| {
                 b.pane(pane)
@@ -278,6 +377,9 @@ impl Widget for ThemePicker {
                     .modes(&[crate::focus::Mode::Normal, crate::focus::Mode::Filter])
             }),
         );
+        if self.is_session_picker() {
+            return bindings;
+        }
         bindings.extend(
             [
                 Binding::new(
@@ -321,6 +423,9 @@ impl Widget for ThemePicker {
                 area,
             );
         }
+        let Some(palette) = &mut self.palette else {
+            return Widget::render(&mut self.dialog, frame, view);
+        };
         let area = if view.area.width >= 96 {
             let width = view.area.width / 3;
             let area = Rect::new(
@@ -332,8 +437,7 @@ impl Widget for ThemePicker {
             view.area.width = view.area.width.saturating_sub(width + 1);
             area
         } else {
-            let height = self
-                .palette
+            let height = palette
                 .preferred_height(view.area.width)
                 .min(view.area.height.saturating_sub(5));
             let area = Rect::new(
@@ -348,12 +452,16 @@ impl Widget for ThemePicker {
         let selected = self
             .choices
             .iter()
-            .find(|c| Some(c.name.as_str()) == self.selected());
-        self.palette.render(frame, area, selected, view.theme);
+            .find(|c| Some(&c.name) == self.dialog.picker.rows.current());
+        palette.render(frame, area, selected, view.theme);
         Widget::render(&mut self.dialog, frame, view);
     }
     fn event(&mut self, event: Event, now: Instant) -> Outcome<Self::Message> {
-        if self.palette.event(&event) {
+        if self
+            .palette
+            .as_mut()
+            .is_some_and(|palette| palette.event(&event))
+        {
             return Outcome::Handled;
         }
         let before = self.selected().map(str::to_owned);
@@ -408,4 +516,30 @@ fn choices_table(choices: &[ThemeChoice]) -> Table<String> {
     )
     .expect("Theme picker validates unique names")
     .without_header()
+}
+
+#[cfg(all(test, feature = "layout-config"))]
+#[test]
+fn style_picker_fits_every_builtin_name_and_description() {
+    let theme = Theme::new(true);
+    let mut picker = ThemePicker::styles(ThemeSelection {
+        name: "terminal".into(),
+        theme,
+    });
+    let size = picker.session_size();
+    let mut surface = crate::render::Surface::new(size.width, size.height);
+    surface.draw(|frame| {
+        Pane::new("Interface style")
+            .focused(true)
+            .with_widget(&mut picker)
+            .draw(frame, frame.area(), theme);
+    });
+    let text = surface.text();
+    for style in super::InterfaceStyle::ALL {
+        assert!(
+            text.lines()
+                .any(|row| row.contains(style.name()) && row.contains(style.description())),
+            "{text}"
+        );
+    }
 }

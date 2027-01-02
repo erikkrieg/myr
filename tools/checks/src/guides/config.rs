@@ -173,10 +173,13 @@ pub(super) fn catalog(bin: &Path) -> Result<()> {
     keys.sort();
     ensure!(
         keys == [
+            "background",
+            "backgroundImage",
             "floatingOverlay",
             "graphics",
             "navigationKeys",
             "startScreen",
+            "style",
             "theme",
             "themes"
         ]
@@ -190,14 +193,18 @@ pub(super) fn catalog(bin: &Path) -> Result<()> {
             .as_str()
             .context("missing description")?;
         ensure!(!description.is_empty());
-        if key == "graphics" {
-            ensure!(info["value"] == "\"text\"" && description.contains("kitty"));
-        }
-        if key == "navigationKeys" {
-            ensure!(
-                info["value"] == "\"shiftHjkl\"" && description.contains("shiftHjkl (default)")
-            );
-        }
+        let expected = match key {
+            "background" => ("\"default\"", "gradient"),
+            "backgroundImage" => ("null", "PNG"),
+            "graphics" => ("\"text\"", "kitty"),
+            "navigationKeys" => ("\"shiftHjkl\"", "shiftHjkl (default)"),
+            "style" => ("\"classic\"", "tiles"),
+            _ => continue,
+        };
+        ensure!(
+            info["value"] == expected.0 && description.contains(expected.1),
+            "{key}: {info}"
+        );
     }
     fs::write(ui, "")?;
     fs::write(

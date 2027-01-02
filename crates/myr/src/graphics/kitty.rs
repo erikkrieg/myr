@@ -1,4 +1,4 @@
-use super::Image;
+use super::{Image, Wallpaper};
 use crate::pane::overlays::{row_ranges, snapshot};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use crossterm::{
@@ -74,8 +74,14 @@ impl Request {
     }
 }
 
+#[derive(Default)]
+struct Pending {
+    background: Option<Wallpaper>,
+    requests: Vec<Request>,
+}
+
 thread_local! {
-    static PENDING: RefCell<Option<Vec<Request>>> = const { RefCell::new(None) };
+    static PENDING: RefCell<Option<Pending>> = const { RefCell::new(None) };
 }
 
 pub(super) fn queue(area: Rect, buffer: &Buffer, build: impl FnOnce() -> Option<Image>) {
@@ -86,8 +92,8 @@ pub(super) fn queue(area: Rect, buffer: &Buffer, build: impl FnOnce() -> Option<
         && let Some(image) = build()
     {
         PENDING.with_borrow_mut(|pending| {
-            if let Some(requests) = pending {
-                requests.push(Request {
+            if let Some(pending) = pending {
+                pending.requests.push(Request {
                     image,
                     fallback: snapshot(buffer, area),
                 });
@@ -96,7 +102,7 @@ pub(super) fn queue(area: Rect, buffer: &Buffer, build: impl FnOnce() -> Option<
     }
 }
 
-pub(crate) struct FrameImages(Option<Vec<Request>>);
+pub(crate) struct FrameImages(Option<Pending>);
 
 pub(crate) struct OverlayImages(Vec<Request>);
 
@@ -104,14 +110,14 @@ impl OverlayImages {
     pub(crate) fn capture(render: impl FnOnce()) -> Self {
         let _scope = FrameImages::begin(PENDING.with_borrow(Option::is_some));
         render();
-        Self(PENDING.take().unwrap_or_default())
+        Self(PENDING.take().unwrap_or_default().requests)
     }
 
     pub(crate) fn paint(self, area: Rect) {
         FrameImages::cover(area);
         PENDING.with_borrow_mut(|pending| {
-            if let Some(requests) = pending {
-                requests.extend(self.0);
+            if let Some(pending) = pending {
+                pending.requests.extend(self.0);
             }
         });
     }
@@ -119,17 +125,31 @@ impl OverlayImages {
 
 pub(crate) struct Placements {
     area: Rect,
+    background: Option<Wallpaper>,
     images: HashMap<Image, HashSet<Rect>>,
 }
 
 impl FrameImages {
     pub(crate) fn begin(enabled: bool) -> Self {
-        Self(PENDING.with(|slot| slot.replace(enabled.then(Vec::new))))
+        Self(PENDING.with(|slot| slot.replace(enabled.then(Pending::default))))
+    }
+
+    #[cfg(any(feature = "layout-config", test))]
+    pub(crate) fn set_background(image: &Wallpaper) {
+        PENDING.with_borrow_mut(|pending| {
+            if let Some(pending) = pending {
+                pending.background = Some(image.clone());
+            }
+        });
+    }
+
+    pub(crate) fn has_background() -> bool {
+        PENDING.with_borrow(|p| p.as_ref().is_some_and(|p| p.background.is_some()))
     }
 
     pub(crate) fn cover(area: Rect) {
         PENDING.with_borrow_mut(|pending| {
-            if let Some(requests) = pending
+            if let Some(Pending { requests, .. }) = pending
                 && requests.iter().any(|r| r.fallback.area.intersects(area))
             {
                 for request in std::mem::take(requests) {
@@ -146,7 +166,9 @@ impl FrameImages {
         style_pixel: impl Fn(super::Rgb) -> super::Rgb,
     ) {
         PENDING.with_borrow_mut(|pending| {
-            let Some(requests) = pending else { return };
+            let Some(Pending { requests, .. }) = pending else {
+                return;
+            };
             let mut styled = HashMap::new();
             requests.retain_mut(|request| {
                 if foreground.intersects(request.fallback.area) {
@@ -177,15 +199,11 @@ impl FrameImages {
     }
 
     pub(crate) fn resolve(self, final_buffer: &Buffer) -> Placements {
-        Placements {
-            area: final_buffer.area,
-            images: self.visible(final_buffer),
-        }
-    }
-
-    fn visible(self, final_buffer: &Buffer) -> HashMap<Image, HashSet<Rect>> {
+        let Pending {
+            background,
+            requests,
+        } = PENDING.take().unwrap_or_default();
         let mut visible = HashMap::new();
-        let requests = PENDING.take().unwrap_or_default();
         let mut covered = (requests.len() > 1).then(|| vec![false; final_buffer.content.len()]);
         for Request { image, fallback } in requests.into_iter().rev() {
             let area = fallback.area;
@@ -212,7 +230,16 @@ impl FrameImages {
                 .or_insert_with(HashSet::new)
                 .insert(area);
         }
-        visible
+        Placements {
+            area: final_buffer.area,
+            background,
+            images: visible,
+        }
+    }
+
+    #[cfg(test)]
+    fn visible(self, final_buffer: &Buffer) -> HashMap<Image, HashSet<Rect>> {
+        self.resolve(final_buffer).images
     }
 }
 
@@ -228,18 +255,21 @@ struct Uploaded {
 }
 impl Uploaded {
     fn new() -> Self {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let id = loop {
-            let candidate = NEXT
-                .fetch_add(1, Ordering::Relaxed)
-                .wrapping_add(std::process::id().rotate_left(16));
-            if candidate != 0 {
-                break candidate;
-            }
-        };
         Self {
-            id,
+            id: next_image_id(),
             areas: HashSet::new(),
+        }
+    }
+}
+
+fn next_image_id() -> u32 {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    loop {
+        let candidate = NEXT
+            .fetch_add(1, Ordering::Relaxed)
+            .wrapping_add(std::process::id().rotate_left(16));
+        if candidate != 0 {
+            return candidate;
         }
     }
 }
@@ -263,6 +293,7 @@ impl<W: Write> Write for Output<'_, W> {
 
 #[derive(Default)]
 pub(crate) struct Renderer {
+    background: Option<(Wallpaper, u32)>,
     live: HashMap<Image, Uploaded>,
     screen: Rect,
 }
@@ -282,19 +313,16 @@ impl Renderer {
             bytes: 0,
         };
         if self.screen != frame.area {
+            // Terminals can discard uploaded pixels on resize, including the wallpaper.
             self.clear(out)?;
             self.screen = frame.area;
         }
+        self.update_background(out, frame.background)?;
         let visible = frame.images;
         for (image, live) in &self.live {
             if let Some(areas) = visible.get(image) {
                 for &area in live.areas.difference(areas) {
-                    write!(
-                        out,
-                        "\x1b_Ga=d,d=i,i={},p={},q=2;\x1b\\",
-                        live.id,
-                        placement(area)
-                    )?;
+                    unplace(out, live.id, area)?;
                 }
             } else {
                 delete(out, live.id)?;
@@ -307,23 +335,37 @@ impl Renderer {
                 upload(out, live.id, &image)?;
             }
             for &area in areas.difference(&live.areas) {
-                queue!(out, SavePosition, MoveTo(area.x, area.y))?;
-                write!(
-                    out,
-                    "\x1b_Ga=p,i={},p={},c={},r={},C=1,z=1,q=2;\x1b\\",
-                    live.id,
-                    placement(area),
-                    area.width,
-                    area.height
-                )?;
-                queue!(out, RestorePosition)?;
+                place(out, live.id, area, None)?;
             }
             live.areas = areas;
         }
         Ok(out.bytes)
     }
 
+    fn update_background(
+        &mut self,
+        out: &mut impl Write,
+        next: Option<Wallpaper>,
+    ) -> io::Result<()> {
+        if self.background.as_ref().map(|(image, _)| image) == next.as_ref() {
+            return Ok(());
+        }
+        if let Some((_, id)) = &self.background {
+            delete(out, *id)?;
+        }
+        self.background = next.map(|image| (image, next_image_id()));
+        if let Some((image, id)) = &self.background {
+            upload_bytes(out, format_args!("f=100,i={id},"), &image.bytes)?;
+            let cell = crate::terminal::cell_size().map_or(0.5, |s| s.width / s.height);
+            let aspect = cell * f64::from(self.screen.width) / f64::from(self.screen.height.max(1));
+            // Kitty puts z < -2^30 behind both glyphs and explicit cell backgrounds.
+            place(out, *id, self.screen, Some(image.crop(aspect)))?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn clear(&mut self, out: &mut impl Write) -> io::Result<()> {
+        self.update_background(out, None)?;
         for live in self.live.values() {
             delete(out, live.id)?;
         }
@@ -332,9 +374,34 @@ impl Renderer {
     }
 }
 
+fn place(
+    out: &mut impl Write,
+    id: u32,
+    area: Rect,
+    background: Option<[u32; 4]>,
+) -> io::Result<()> {
+    queue!(out, SavePosition, MoveTo(area.x, area.y))?;
+    write!(out, "\x1b_Ga=p,i={id},p={},", placement(area))?;
+    let z = if let Some([x, y, width, height]) = background {
+        write!(out, "x={x},y={y},w={width},h={height},")?;
+        -(1 << 30) - 1
+    } else {
+        1
+    };
+    write!(
+        out,
+        "c={},r={},C=1,z={z},q=2;\x1b\\",
+        area.width, area.height
+    )?;
+    queue!(out, RestorePosition)
+}
+
 fn placement(area: Rect) -> u32 {
     // Zero means an anonymous placement. A nonempty rectangle starts before u16::MAX.
     (u32::from(area.y) << 16 | u32::from(area.x)) + 1
+}
+fn unplace(out: &mut impl Write, id: u32, area: Rect) -> io::Result<()> {
+    write!(out, "\x1b_Ga=d,d=i,i={id},p={},q=2;\x1b\\", placement(area))
 }
 fn delete(out: &mut impl Write, id: u32) -> io::Result<()> {
     write!(out, "\x1b_Ga=d,d=I,i={id},q=2;\x1b\\")
@@ -382,6 +449,22 @@ fn upload(out: &mut impl Write, id: u32, image: &Image) -> io::Result<()> {
     #[cfg(not(feature = "kitty-zlib"))]
     let compressed: Option<Vec<u8>> = None;
     let payload = compressed.as_deref().unwrap_or(&image.pixels);
+    let encoding = if compressed.is_some() { "o=z," } else { "" };
+    upload_bytes(
+        out,
+        format_args!(
+            "f=24,i={id},s={},v={},{encoding}",
+            image.width, image.height
+        ),
+        payload,
+    )
+}
+
+fn upload_bytes(
+    out: &mut impl Write,
+    format: std::fmt::Arguments<'_>,
+    payload: &[u8],
+) -> io::Result<()> {
     // Kitty limits each base64 payload to 4096 bytes. Only the last chunk may be padded.
     let chunks = payload.chunks(3072);
     let count = chunks.len();
@@ -389,14 +472,7 @@ fn upload(out: &mut impl Write, id: u32, image: &Image) -> io::Result<()> {
     for (index, chunk) in chunks.enumerate() {
         write!(out, "\x1b_G")?;
         if index == 0 {
-            write!(
-                out,
-                "a=t,t=d,f=24,i={id},s={},v={},",
-                image.width, image.height
-            )?;
-            if compressed.is_some() {
-                write!(out, "o=z,")?;
-            }
+            write!(out, "a=t,t=d,{format}")?;
         }
         let more = u8::from(index + 1 < count);
         let len = STANDARD

@@ -1,7 +1,7 @@
 use crate::{
     commands::{Command, Commands},
     input::TextInput,
-    input_area::{InputLine, InputPresentation},
+    input_area::{InputArea, InputPlacement},
     keys::Action,
     picker::Picker,
     selection::Motion,
@@ -115,11 +115,8 @@ impl FormCommands {
     }
     pub fn render(&mut self, frame: &mut Frame, view: View) {
         let theme = view.theme;
-        let bottom = if view.bordered {
-            view.outer.bottom().saturating_sub(1)
-        } else {
-            view.area.bottom().saturating_sub(1)
-        };
+        let prompt = InputArea::for_view(InputPlacement::bottom_border(), view, frame.area());
+        let bottom = prompt.body.bottom();
         let error_height = u16::from(self.error.is_some());
         let height = (1 + self.picker.rows.ids().len().min(3) as u16 + error_height)
             .min(bottom.saturating_sub(view.area.y));
@@ -152,17 +149,7 @@ impl FormCommands {
         if let Some(error) = self.error {
             frame.render_widget(Paragraph::new(theme.line(error, Role::Negative)), areas[2]);
         }
-        let input = InputLine {
-            title: "Command",
-            prefix: ": ",
-            presentation: InputPresentation::Reserved,
-            active: view.focused,
-        };
-        if view.bordered {
-            input.render_on_border(frame, view.outer, &self.input, theme);
-        } else {
-            input.render(frame, view.area, &self.input, theme);
-        }
+        prompt.render_command(frame, &self.input, view.focused, theme);
     }
 }
 

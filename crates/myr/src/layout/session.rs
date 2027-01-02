@@ -8,7 +8,10 @@ use crate::{
     clipboard::frame::CopyRequest,
     event::{Event, WidgetEvent},
     keys::Action,
-    theme::{Theme, ThemePicker, ThemePickerResult, ThemeSelection, theme_action},
+    theme::{
+        Background, InterfaceStyle, Theme, ThemePicker, ThemePickerResult, ThemeSelection,
+        theme_action,
+    },
 };
 use crate::{
     focus::{Focus, PaneId},
@@ -72,6 +75,9 @@ impl ConfigView<'_> {
             }
         } else if !focused && self.session.active() {
             self.session.selection = self.session.picker.as_ref().unwrap().original();
+            if self.session.session_picker_active() {
+                self.session.picker = None;
+            }
             self.session.previewing = false;
         }
         if !focused && self.session.picker.is_none() {
@@ -412,7 +418,7 @@ impl ConfigSession {
     ) -> Self {
         Self {
             graphics: if color {
-                crate::graphics::Mode::detect().with_preference(configuration.app().graphics.value)
+                crate::graphics::Mode::detect().with_preference(Self::preference(&configuration))
             } else {
                 crate::graphics::Mode::Unavailable
             },
@@ -440,11 +446,33 @@ impl ConfigSession {
     pub fn theme(&self) -> Theme {
         self.selection.theme
     }
+    fn preference(config: &Configuration) -> super::GraphicsPreference {
+        let app = config.app();
+        if app.graphics.layer == super::Layer::Framework && app.background_image.value.is_some() {
+            super::GraphicsPreference::Kitty
+        } else {
+            app.graphics.value
+        }
+    }
+
+    fn has_image(&self) -> bool {
+        self.configuration.app().background_image.value.is_some()
+    }
+
+    #[cfg(feature = "kitty")]
+    pub(crate) fn wallpaper(&self) -> Option<&crate::graphics::Wallpaper> {
+        if self.theme().background_style() == Background::Image && self.graphics().is_enabled() {
+            self.configuration.wallpaper.as_ref()
+        } else {
+            None
+        }
+    }
+
     /// Current display mode across all panes, including temporary `:graphics` changes.
-    /// Declaring `app.graphics` opts a configured app in. When absent, monochrome,
+    /// Declaring `app.graphics` or supplying an image opts in. When absent, monochrome,
     /// or unsupported, the runner keeps text and omits the command.
     pub fn graphics(&self) -> crate::graphics::Mode {
-        if self.configuration.app().graphics.layer == super::Layer::Framework {
+        if self.configuration.app().graphics.layer == super::Layer::Framework && !self.has_image() {
             crate::graphics::Mode::Unavailable
         } else {
             self.graphics
@@ -453,7 +481,7 @@ impl ConfigSession {
 
     /// Choose the session's display without editing settings or dispatching a command.
     /// Returns `true` if the active view changed. A session that omitted
-    /// `app.graphics` or lacks image support stays in text.
+    /// both `app.graphics` and background images or lacks image support stays in text.
     pub fn set_graphics(&mut self, preference: super::GraphicsPreference) -> bool {
         let current = self.graphics();
         let next = current.with_preference(preference);
@@ -611,22 +639,57 @@ impl ConfigSession {
             );
         }
         actions.define(theme_action());
+        for (name, help) in [
+            ("style", "Preview interface styles for this session"),
+            (
+                "background",
+                if self.has_image() {
+                    "Preview backgrounds and your configured image"
+                } else {
+                    "Preview backgrounds · set backgroundImage in .myr for a PNG"
+                },
+            ),
+        ] {
+            actions.define(
+                crate::actions::ActionDefinition::from(
+                    crate::commands::Command::new(name, help, Action::Custom(name))
+                        .with_arguments(),
+                )
+                .group(crate::keys::BindingGroup::Display),
+            );
+        }
         actions.define(crate::pane::panes_action());
         actions
     }
     /// Publish an already validated configuration at the host's safe reload boundary.
     pub fn publish(&mut self, configuration: Configuration) {
+        let previous = self.configuration.app();
+        let next = configuration.app();
+        let changed_image = previous.background_image.value != next.background_image.value
+            || previous.background_image.source.name != next.background_image.source.name
+            || previous.background_image.layer != next.background_image.layer;
+        // Keep session choices across unrelated reloads, even when a source span moves.
+        if previous.graphics.value != next.graphics.value
+            || previous.graphics.layer != next.graphics.layer
+            || (changed_image && next.graphics.layer == super::Layer::Framework)
         {
-            let previous = &self.configuration.app().graphics;
-            let next = &configuration.app().graphics;
-            // Keep a session toggle across unrelated reloads, even if the source span moved.
-            if previous.value != next.value || previous.layer != next.layer {
-                self.graphics = self.graphics.with_preference(next.value);
-            }
+            self.graphics = self
+                .graphics
+                .with_preference(Self::preference(&configuration));
+        }
+        let mut theme = configuration.theme(self.selection.theme.color);
+        if previous.style.value == next.style.value && previous.style.layer == next.style.layer {
+            theme = theme.with_interface_style(self.selection.theme.interface_style());
+        }
+        if !changed_image
+            && previous.background.value == next.background.value
+            && previous.background.layer == next.background.layer
+        {
+            theme = theme.with_background(self.selection.theme.background_style());
         }
         self.selection = ThemeSelection {
-            name: configuration.app().theme_name.value.clone(),
-            theme: configuration.theme(self.selection.theme.color),
+            name: next.theme_name.value.clone(),
+            theme,
         };
         self.configuration = configuration;
         if !self.previewing {
@@ -649,6 +712,38 @@ impl ConfigSession {
     /// Invoke argument-bearing framework commands before forwarding app commands.
     /// A returned candidate still needs host validation and publication.
     pub fn invoke(&mut self, action: Action, argument: &str) -> Result<bool, super::Error> {
+        if matches!(action, Action::Custom("style" | "background")) {
+            if self.active() {
+                return Ok(true);
+            }
+            let name = argument.trim();
+            if name.is_empty() {
+                self.picker = Some(if action == Action::Custom("background") {
+                    ThemePicker::backgrounds(
+                        self.selection.clone(),
+                        self.has_image().then_some(self.graphics),
+                    )
+                } else {
+                    ThemePicker::styles(self.selection.clone())
+                });
+                self.previewing = true;
+                self.transition = Some(PickerTransition::OpenThemes);
+            } else if action == Action::Custom("background") {
+                let kind = self.choose_background(name)?;
+                self.selection.theme = self.selection.theme.with_background(kind);
+                self.picker = None;
+            } else {
+                let style = InterfaceStyle::named(&name.to_ascii_lowercase()).ok_or_else(|| {
+                    super::Error::new(
+                        &super::Source::rust("style"),
+                        "Unknown interface style. Use :style to choose one.",
+                    )
+                })?;
+                self.selection.theme = self.selection.theme.with_interface_style(style);
+                self.picker = None;
+            }
+            return Ok(true);
+        }
         if action == Action::Custom("graphics") && self.graphics().is_available() {
             let name = argument.trim();
             if name.is_empty() {
@@ -724,6 +819,43 @@ impl ConfigSession {
         }
         true
     }
+    fn choose_background(&self, name: &str) -> Result<Background, super::Error> {
+        let source = super::Source::rust("background");
+        match Background::named(name) {
+            Some(Background::Image) if !self.has_image() => Err(super::Error::new(
+                &source,
+                "Set backgroundImage in your .myr config to use a PNG.",
+            )),
+            Some(Background::Image) if !self.graphics().is_enabled() => Err(super::Error::new(
+                &source,
+                if self.graphics().is_available() {
+                    "Use :graphics kitty before choosing an image."
+                } else {
+                    "A background image requires Kitty graphics."
+                },
+            )),
+            Some(kind) => Ok(kind),
+            None if name == "none" => Ok(Background::Default),
+            None => Err(super::Error::new(
+                &source,
+                "Choose a background with :background. Set image paths in .myr with backgroundImage.",
+            )),
+        }
+    }
+
+    fn session_picker_active(&self) -> bool {
+        self.picker
+            .as_ref()
+            .is_some_and(ThemePicker::is_session_picker)
+    }
+
+    pub(super) fn session_picker_size(&self) -> Option<Size> {
+        self.picker
+            .as_ref()
+            .filter(|p| p.is_session_picker())
+            .map(ThemePicker::session_size)
+    }
+
     fn refresh_picker(&mut self) {
         self.picker = Some(
             ThemePicker::new(
@@ -753,6 +885,7 @@ impl ConfigSession {
     fn result(&mut self, result: ThemePickerResult) {
         let finished = result.finished();
         self.selection = match (result, &self.files) {
+            (ThemePickerResult::Accept(selection), _) if self.session_picker_active() => selection,
             (ThemePickerResult::Accept(selection), Some(files)) => {
                 let picker = self.picker.as_mut().unwrap();
                 match self.definition.save_theme(files, &selection.name) {
@@ -1035,6 +1168,185 @@ mod tests {
             Some("dracula")
         );
     }
+    #[test]
+    fn configured_style_and_background_reload_independently_of_session_previews() {
+        let mut state = session(None);
+        let apply = |state: &mut ConfigSession, settings| {
+            let user = parse("ui.myr", settings).unwrap();
+            state.publish(state.definition.resolve(&user.overrides).unwrap());
+        };
+        apply(&mut state, "app {style:'tiles', background:'gradient'}");
+        assert_eq!(state.theme().interface_style(), InterfaceStyle::Tiles);
+        assert_eq!(state.theme().background_style(), Background::Gradient);
+        state.invoke(Action::Custom("style"), "ribbon").unwrap();
+        state
+            .invoke(Action::Custom("background"), "default")
+            .unwrap();
+        apply(
+            &mut state,
+            "app {theme:'paper', style:'tiles', background:'gradient'}",
+        );
+        assert_eq!(state.theme().interface_style(), InterfaceStyle::Ribbon);
+        assert_eq!(state.theme().background_style(), Background::Default);
+        apply(
+            &mut state,
+            "app {theme:'paper', style:'tiles', background:'default'}",
+        );
+        apply(
+            &mut state,
+            "app {theme:'paper', style:'tiles', background:'gradient'}",
+        );
+        assert_eq!(state.theme().interface_style(), InterfaceStyle::Ribbon);
+        assert_eq!(state.theme().background_style(), Background::Gradient);
+        apply(&mut state, "app {style:'desktop'}");
+        assert_eq!(state.theme().interface_style(), InterfaceStyle::Desktop);
+        assert_eq!(state.theme().background_style(), Background::Default);
+    }
+
+    #[test]
+    fn backdrop_picker_restores_the_original_without_mutating_colors_or_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ui.myr");
+        let mut state = session(Some(path.clone()));
+        let original = state.theme();
+        let background = Action::Custom("background");
+        assert!(state.invoke(background, "image").is_err());
+        assert!(state.action(background));
+        state.picker_event(&key(KeyCode::Char('G')));
+        assert_eq!(
+            state.theme(),
+            original.with_background(Background::Gradient)
+        );
+        state.picker_event(&key(KeyCode::Esc));
+        assert_eq!(state.theme(), original);
+        assert!(state.action(background));
+        state.picker_event(&key(KeyCode::Char('j')));
+        state.picker_event(&key(KeyCode::Enter));
+        assert_eq!(
+            state.theme(),
+            original.with_background(Background::Gradient)
+        );
+        assert!(state.invoke(Action::Custom("style"), "desktop").unwrap());
+        assert_eq!(state.theme().background_style(), Background::Gradient);
+        assert!(state.invoke(background, "default").unwrap());
+        assert_eq!(
+            state.theme(),
+            original.with_interface_style(InterfaceStyle::Desktop)
+        );
+        assert!(state.take_update().is_none());
+        assert!(!path.exists());
+    }
+
+    #[cfg(feature = "kitty")]
+    #[test]
+    fn only_configured_images_are_offered_and_survive_session_previews() {
+        use crate::graphics::{Mode, Wallpaper};
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("my picture.png");
+        let sample = Wallpaper::sample();
+        std::fs::write(&file, &sample.bytes).unwrap();
+        let mut state = session(None);
+        state.graphics = Mode::Text;
+        let background = Action::Custom("background");
+        let error = state
+            .invoke(background, file.to_str().unwrap())
+            .unwrap_err();
+        assert!(error.message.contains("backgroundImage"));
+        assert!(!state.has_image());
+        let path = dir.path().join("ui.myr");
+        let user = parse(
+            &path.display().to_string(),
+            "app { backgroundImage: 'my picture.png' }",
+        )
+        .unwrap();
+        state.publish(state.definition.resolve(&user.overrides).unwrap());
+        assert_eq!(state.wallpaper(), Some(&sample));
+        assert!(state.invoke(background, file.to_str().unwrap()).is_err());
+        for style in InterfaceStyle::ALL {
+            state.invoke(Action::Custom("style"), style.name()).unwrap();
+            assert_eq!(state.wallpaper(), Some(&sample));
+            assert_eq!(state.theme().interface_style(), style);
+        }
+        assert!(state.action(Action::Custom("theme")));
+        state.picker_event(&key(KeyCode::Char('j')));
+        state.picker_event(&key(KeyCode::Enter));
+        assert_eq!(state.wallpaper(), Some(&sample));
+        assert_eq!(state.theme().interface_style(), InterfaceStyle::Tiles);
+        state.invoke(Action::Custom("graphics"), "text").unwrap();
+        assert_eq!(state.wallpaper(), None);
+        let error = state.invoke(background, "image").unwrap_err();
+        assert!(error.message.contains(":graphics kitty"));
+        assert!(state.invoke(background, file.to_str().unwrap()).is_err());
+        assert!(state.action(background));
+        assert_eq!(state.picker.as_ref().unwrap().selected(), Some("image"));
+        state.picker_event(&key(KeyCode::Enter));
+        assert_eq!(state.graphics(), Mode::Text);
+        assert_eq!(state.wallpaper(), None);
+        state.invoke(Action::Custom("graphics"), "kitty").unwrap();
+        assert_eq!(state.wallpaper(), Some(&sample));
+        let invalid = parse(
+            &path.display().to_string(),
+            "app { backgroundImage: 'missing.png' }",
+        )
+        .unwrap();
+        assert!(state.definition.resolve(&invalid.overrides).is_err());
+        assert_eq!(state.wallpaper(), Some(&sample));
+        state.invoke(background, "none").unwrap();
+        assert_eq!(state.wallpaper(), None);
+        assert!(state.action(background));
+        state.picker_event(&key(KeyCode::Char('G')));
+        assert_eq!(state.wallpaper(), Some(&sample));
+        state.picker_event(&key(KeyCode::Enter));
+        let user = parse("ui.myr", "app { backgroundImage: null }").unwrap();
+        state.publish(state.definition.resolve(&user.overrides).unwrap());
+        assert_eq!(state.theme().background_style(), Background::Default);
+        assert!(!state.has_image());
+    }
+
+    #[test]
+    fn styles_preview_and_cancel_independently_of_the_saved_palette() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ui.myr");
+        let mut state = session(Some(path.clone()));
+        let original = state.theme();
+        let style = Action::Custom("style");
+        assert!(state.action(style));
+        state.picker_event(&key(KeyCode::Char('j')));
+        assert_eq!(state.theme().interface_style(), InterfaceStyle::Ribbon);
+        assert_eq!(state.theme().palette(), original.palette());
+        state.picker_event(&key(KeyCode::Esc));
+        assert_eq!(state.theme(), original);
+
+        assert!(state.action(style));
+        state.picker_event(&key(KeyCode::Char('G')));
+        state.picker_event(&key(KeyCode::Enter));
+        assert_eq!(state.theme().interface_style().name(), "tiles");
+        assert_eq!(state.selection.name, "terminal");
+        assert!(!path.exists());
+        assert!(state.take_update().is_none());
+        assert!(state.invoke(style, "  Folio  ").unwrap());
+        assert!(state.invoke(style, "unknown").is_err());
+        assert_eq!(state.theme().interface_style(), InterfaceStyle::Folio);
+
+        assert!(state.action(Action::Custom("theme")));
+        state.picker_event(&key(KeyCode::Char('G')));
+        assert_eq!(state.theme().interface_style(), InterfaceStyle::Folio);
+        assert_ne!(state.theme().palette(), original.palette());
+        state.picker_event(&key(KeyCode::Enter));
+        let update = state.take_update().unwrap();
+        state.publish(update);
+        assert_eq!(state.selection.name, "dracula");
+        assert_eq!(state.theme().interface_style(), InterfaceStyle::Folio);
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(state.action(style));
+        assert_eq!(state.picker.as_ref().unwrap().selected(), Some("folio"));
+        state.picker_event(&key(KeyCode::Char('k')));
+        state.picker_event(&key(KeyCode::Enter));
+        assert_eq!(state.theme().interface_style(), InterfaceStyle::Ribbon);
+        assert_eq!(state.selection.name, "dracula");
+        assert_eq!(std::fs::read_to_string(path).unwrap(), saved);
+    }
+
     #[test]
     fn theme_save_stages_concurrent_settings_until_publication() {
         let dir = tempfile::tempdir().unwrap();

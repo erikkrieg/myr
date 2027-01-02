@@ -440,11 +440,13 @@ mod picker {
         let narrow = palette_buffer(&mut picker, theme, 68, 24);
         assert_eq!(narrow[(2, 11)].symbol(), "┌");
         assert_eq!(narrow[(65, 11)].symbol(), "┐");
-        assert!(buffer_text(&narrow).contains("Filter: slate"));
+        assert!(buffer_text(&narrow).contains("└ / slate "));
+        assert!(!buffer_text(&narrow).contains("Filter: slate"));
         assert_eq!(picker.selected(), Some("slate"));
         let wide = palette_buffer(&mut picker, theme, 104, 24);
         assert_eq!(wide[(69, 1)].symbol(), "┌");
-        assert!(buffer_text(&wide).contains("Filter: slate"));
+        assert!(buffer_text(&wide).contains("└ / slate "));
+        assert!(!buffer_text(&wide).contains("Filter: slate"));
     }
     #[test]
     fn palette_preview_follows_filter_and_handles_missing_and_monochrome_choices() {

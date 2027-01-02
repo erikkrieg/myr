@@ -82,8 +82,11 @@ and roll back. The changes below apply to the development line.
   `App` registers `PaneWidget` defaults, generates a home screen and shows
   contextual hints. The [directory](crates/myr/docs/tutorials/directory.md)
   adds a second pane and a draft per record.
+- Configured apps inherit six [interface styles](crates/myr/docs/ui-styling.md#interface-styles).
+  Preview them with `:style` and choose a background with `:background`.
+  Classic remains the default.
 - Set [shared preferences](crates/myr/docs/layout.md#shared-preferences)
-  for theme and navigation. App overrides still win. Tools opt in with
+  for theme, style, background and navigation. App overrides still win. Tools opt in with
   `--preferences PATH` and a catalog.
 - Use the [live inspector](crates/myr/docs/reference/interaction.md#inspect-a-running-screen)
   to check layout, focus and shortcut routing with `MYR_INSPECT=1`.
@@ -207,6 +210,10 @@ and roll back. The changes below apply to the development line.
 
 ### Migration notes
 
+- **Screen spacing.** Myr leaves one row between the panes and the footer
+  when the layout fits. Desktop can also add a row below the header. Use
+  `ScreenFrame::body` for custom drawing and check compact layouts at their
+  minimum height.
 - **Settings and tools.** When matching configuration sources or catalog
   kinds exhaustively, handle `Layer::Preferences` and
   `catalog::Kind::Integer { min, max }`. Standard `ui.myr` paths now pick up

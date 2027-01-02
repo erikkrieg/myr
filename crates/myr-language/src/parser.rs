@@ -163,6 +163,15 @@ fn parse_document(name: &str, text: &str, recover: bool) -> Recovered {
                 if let Some(graphics) = options.optional("graphics") {
                     GraphicsPreference::from_options(graphics)?;
                 }
+                if let Some(style) = options.optional("style") {
+                    InterfaceStyle::from_options(style)?;
+                }
+                if let Some(background) = options.optional("background") {
+                    Background::from_options(background)?;
+                }
+                if let Some(image) = options.optional("backgroundImage") {
+                    background_image(image)?;
+                }
                 if let Some(keys) = options.optional("navigationKeys") {
                     NavigationKeys::from_options(keys)?;
                 }

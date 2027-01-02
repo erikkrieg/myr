@@ -131,30 +131,25 @@ impl LogPane {
         presentation: Presentation,
     ) -> Result<(), Error> {
         settings.widget.configure(self)?;
-        let mut pane = presentation.pane(settings);
-        pane.controls = self.controls(presentation.theme);
-        pane.with_widget(Draw(|frame: &mut Frame, mut view: View| {
-            view.focused = presentation.active;
-            self.render_content(frame, view, presentation.screen);
-        }))
-        .draw(frame, presentation.area, presentation.theme);
+        presentation
+            .pane(settings)
+            .with_widget(Draw(|frame: &mut Frame, mut view: View| {
+                view.focused = presentation.active;
+                self.render_content(frame, view, presentation.screen);
+            }))
+            .draw(frame, presentation.area, presentation.theme);
         Ok(())
     }
-    fn render_content(&mut self, frame: &mut Frame, view: View, screen: Rect) {
-        let input = (view.focused && self.filter_input().is_some()).then(|| {
-            InputArea::new(
-                self.settings.input,
-                view.outer,
-                view.area,
-                view.bordered,
-                screen,
-            )
-        });
-        self.view.render(
+    fn render_content(&mut self, frame: &mut Frame, mut view: View, screen: Rect) {
+        let (input, _) = InputArea::filter(
             frame,
-            input.as_ref().map_or(view.area, |a| a.body),
-            view.theme,
+            &mut view,
+            screen,
+            self.settings.input,
+            self.filter_input().is_some(),
+            |theme| self.controls(theme),
         );
+        self.view.render(frame, view.area, view.theme);
         if let (Some(area), Some(filter)) = (input, self.filter_input()) {
             area.render(frame, filter, "/ ", view.focused, view.theme);
         }

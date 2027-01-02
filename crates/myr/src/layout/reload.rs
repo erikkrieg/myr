@@ -141,6 +141,8 @@ impl ConfigWatcher {
 struct Snapshot {
     text: ConfigText,
     theme: Option<PaletteSnapshot>,
+    #[cfg(feature = "kitty")]
+    image: Option<(u64, Option<std::time::SystemTime>)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -184,23 +186,38 @@ impl PaletteSnapshot {
     }
 }
 
-fn theme_path(
+#[derive(Default)]
+struct Resources {
+    palette: Option<(PathBuf, Source)>,
+    #[cfg(feature = "kitty")]
+    image: Option<PathBuf>,
+}
+
+fn resources(
     application: &ApplicationDefinition,
     files: &ConfigFiles,
     text: &ConfigText,
-) -> Result<Option<(PathBuf, Source)>, Error> {
+) -> Result<Resources, Error> {
     let (document, preferences) = text.parse(files)?;
     let settings = myr_layout::AppSettings::resolve(
         &application.settings.defaults,
         &preferences,
         &document.overrides,
     )?;
-    match settings.theme.source {
-        myr_layout::theme::ThemeSource::Palette(_) => Ok(None),
+    let palette = match settings.theme.source {
+        myr_layout::theme::ThemeSource::Palette(_) => None,
         myr_layout::theme::ThemeSource::File(file) => {
-            Ok(Some((myr_language::themes::path(&file)?, file.source)))
+            Some((myr_language::themes::path(&file)?, file.source))
         }
-    }
+    };
+    Ok(Resources {
+        palette,
+        #[cfg(feature = "kitty")]
+        image: crate::graphics::Wallpaper::setting(&settings.background_image)
+            .as_ref()
+            .map(myr_language::themes::path)
+            .transpose()?,
+    })
 }
 
 fn watch(
@@ -212,7 +229,7 @@ fn watch(
 ) {
     let mut edits = Edits::default();
     let mut config_text = None;
-    let mut selected_file = Ok(None);
+    let mut selected = Ok(Resources::default());
     let mut force = true;
     let mut seen_file = false;
     let mut read_snapshot = || -> Result<Snapshot, Error> {
@@ -230,10 +247,11 @@ fn watch(
             preferences: files.preferences_text()?,
         };
         if config_text.as_ref() != Some(&text) {
-            selected_file = theme_path(application, files, &text);
+            selected = resources(application, files, &text);
             config_text = Some(text.clone());
         }
-        let theme = match selected_file.as_ref().map_err(Clone::clone)? {
+        let selected = selected.as_ref().map_err(Clone::clone)?;
+        let theme = match &selected.palette {
             Some((path, declaration)) => Some(PaletteSnapshot {
                 text: read_text(path)?,
                 path: path.clone(),
@@ -241,7 +259,17 @@ fn watch(
             }),
             None => None,
         };
-        Ok(Snapshot { text, theme })
+        Ok(Snapshot {
+            text,
+            theme,
+            // Poll only metadata. The resolver reads the PNG once after debounce.
+            #[cfg(feature = "kitty")]
+            image: selected
+                .image
+                .as_ref()
+                .and_then(|path| path.metadata().ok())
+                .map(|meta| (meta.len(), meta.modified().ok())),
+        })
     };
     loop {
         let snapshot = read_snapshot();
@@ -373,6 +401,39 @@ mod tests {
         assert!(first_check(&files, &app).is_none());
         let reload = first_check(&files, &app).unwrap().unwrap();
         assert_eq!(reload.configuration.app().theme_name.value, "slate");
+    }
+
+    #[test]
+    #[cfg(feature = "kitty")]
+    fn wallpaper_is_relative_to_the_winning_file_and_can_be_disabled_locally() {
+        let root = tempfile::tempdir().unwrap();
+        let shared = root.path().join("myr/preferences.myr");
+        let local = root.path().join("example/ui.myr");
+        let files = ConfigFiles {
+            app: local.clone(),
+            preferences: Some(shared.clone()),
+        };
+        for file in [&shared, &local] {
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+        }
+        let image = crate::graphics::Wallpaper::sample();
+        fs::write(shared.with_file_name("sky.png"), &image.bytes).unwrap();
+        fs::write(&shared, "app {backgroundImage:'sky.png'}").unwrap();
+        fs::write(&local, "").unwrap();
+        let app = application(SettingsContract::default());
+        let load = || {
+            first_check(&files, &app)
+                .unwrap()
+                .map(|reload| reload.configuration.wallpaper)
+        };
+        assert_eq!(load().unwrap(), Some(image.clone()));
+        fs::write(&local, "app {backgroundImage:'sky.png'}").unwrap();
+        let error = load().unwrap_err();
+        assert_eq!(error.source.name, local.display().to_string());
+        fs::write(local.with_file_name("sky.png"), &image.bytes).unwrap();
+        assert_eq!(load().unwrap(), Some(image));
+        fs::write(&local, "app {backgroundImage:null}").unwrap();
+        assert_eq!(load().unwrap(), None);
     }
 
     #[test]

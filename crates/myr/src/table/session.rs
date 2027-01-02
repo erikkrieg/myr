@@ -469,7 +469,11 @@ impl<Id: Ord + Clone> Widget for TableSession<Id> {
     type Settings = ();
     type Message = Id;
     fn render(&mut self, frame: &mut Frame, view: View) {
-        self.table.view(&mut self.picker.rows).render(frame, view);
+        self.table.view(&mut self.picker.rows).render_sorted(
+            frame,
+            view,
+            self.sort.or(self.table.default_sort()),
+        );
     }
     fn event(&mut self, event: Event, now: Instant) -> Outcome<Id> {
         if self.filter.is_some() {

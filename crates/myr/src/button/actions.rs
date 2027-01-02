@@ -309,6 +309,10 @@ impl<W: Widget> Widget for ActionPanel<W> {
             },
         );
         let available = reserved.saturating_sub(1);
+        // Leave the spacer below the buttons when it carries the pane's input.
+        let bottom_gap = view.bordered
+            && view.theme.inset_pane_edge()
+            && view.area.bottom() == view.outer.bottom().saturating_sub(1);
         let top = positions
             .get(self.selected)
             .map_or(0, |p| p.y.saturating_add(1).saturating_sub(available));
@@ -318,7 +322,7 @@ impl<W: Widget> Widget for ActionPanel<W> {
             }
             let area = Rect::new(
                 view.area.x + position.x,
-                body.bottom() + 1 + position.y - top,
+                body.bottom() + u16::from(!bottom_gap) + position.y - top,
                 position.width,
                 position.height,
             );

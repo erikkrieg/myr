@@ -615,12 +615,18 @@ pub fn draw(app: &mut impl Application, frame: &mut Frame) {
     let (theme, copy) = app.configuration().map_or((theme, None), |mut view| {
         view.terminal = frame.area().as_size();
         view.sync();
+        #[cfg(feature = "kitty")]
+        if !frame.area().is_empty()
+            && let Some(image) = view.session.wallpaper()
+        {
+            crate::graphics::FrameImages::set_background(image);
+        }
         (view.session.theme(), view.copy_request())
     });
     #[cfg(feature = "layout-config")]
     let copying = crate::clipboard::frame::FrameCopy::begin(copy);
     let overlays = crate::pane::overlays::FrameOverlays::begin();
-    theme.background(frame, frame.area());
+    theme.draw_backdrop(frame);
     app.draw(frame);
     let _foreground = overlays.finish(frame);
     #[cfg(feature = "layout-config")]

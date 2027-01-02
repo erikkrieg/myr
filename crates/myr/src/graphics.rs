@@ -21,7 +21,11 @@ pub use scene::{Camera, Scene};
 #[cfg(feature = "kitty")]
 mod kitty;
 #[cfg(feature = "kitty")]
+mod wallpaper;
+#[cfg(feature = "kitty")]
 pub(crate) use kitty::{FrameImages, OverlayImages, Placements, Renderer};
+#[cfg(feature = "kitty")]
+pub(crate) use wallpaper::Wallpaper;
 mod mode;
 pub use mode::Mode;
 

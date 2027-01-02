@@ -5,10 +5,11 @@ use crate::{
     focus::{Kind, Mode, PaneId},
     help::Help,
     keys::{Action, Binding, BindingGroup, CommandScope, Key},
-    render::Line,
+    render::{Line, Span},
     theme::{Role, Theme},
 };
 use std::borrow::Cow;
+use unicode_width::UnicodeWidthStr;
 
 pub mod hints;
 
@@ -311,8 +312,8 @@ impl ActionCatalog {
     fn shortcut_label(&self, action: Action) -> Option<String> {
         let preferred = match action {
             Action::Accept | Action::NormalMode => Key::code(KeyCode::Enter),
-            Action::NextField => Key::char('j'),
-            Action::PreviousField => Key::char('k'),
+            Action::Down | Action::NextField => Key::char('j'),
+            Action::Up | Action::PreviousField => Key::char('k'),
             _ => Key::char(' '),
         };
         self.entries
@@ -325,7 +326,7 @@ impl ActionCatalog {
     }
 
     /// Resolve an action in the effective catalog for the current input context.
-    /// Prefer Enter for acceptance and entering a pane, j/k for form navigation,
+    /// Prefer Enter for acceptance and entering a pane, j/k for vertical navigation,
     /// and Space for other actions. Otherwise use the first shortcut, then the command name
     /// prefixed by the active shortcut for opening Commands.
     pub fn hint_key(&self, action: Action) -> Option<String> {
@@ -424,6 +425,29 @@ impl ActionCatalog {
         self.hint_groups(theme, width, prefix, &[hints])
     }
 
+    /// Show a mode, a styled application status and the available shortcuts.
+    /// Status takes priority over hints when space is tight.
+    pub fn status_line(
+        &self,
+        theme: Theme,
+        width: u16,
+        mode: &str,
+        status: Line<'static>,
+        hints: &[Hint<'_>],
+    ) -> Line<'static> {
+        let mut line = theme.status_prefix(mode, width);
+        if status.width() > 0 {
+            if line.width() > 0 {
+                line.spans.push(Span::raw("  "));
+            }
+            line.spans.extend(status.spans.into_iter().map(|mut span| {
+                span.style = status.style.patch(span.style);
+                span
+            }));
+        }
+        self.render_hints(theme, width, line, &[hints], None)
+    }
+
     /// Combine ordered sets of hints under one prefix and width budget.
     /// Each set groups its own adjacent labels as in [`Self::hint_line`].
     /// Sets can borrow application labels without allocating a combined list.
@@ -445,8 +469,51 @@ impl ActionCatalog {
         prefix: &str,
         groups: &[&[Hint<'_>]],
     ) -> Line<'static> {
-        let mut line = theme.line(prefix, Role::Muted);
+        self.render_hints(
+            theme,
+            width,
+            theme.status_prefix(prefix, width),
+            groups,
+            None,
+        )
+    }
+
+    /// Show the current pane in a footer that includes pane shortcuts.
+    pub fn pane_hint_line(
+        &self,
+        theme: Theme,
+        width: u16,
+        prefix: &str,
+        pane: PaneId,
+        hints: &[Hint<'_>],
+    ) -> Line<'static> {
+        self.render_hints(
+            theme,
+            width,
+            theme.status_prefix(prefix, width),
+            &[hints],
+            Some(pane),
+        )
+    }
+
+    fn render_hints(
+        &self,
+        theme: Theme,
+        width: u16,
+        mut line: Line<'static>,
+        groups: &[&[Hint<'_>]],
+        pane: Option<PaneId>,
+    ) -> Line<'static> {
+        use crate::theme::InterfaceStyle;
+        let style = theme.interface_style();
+        let divider = match style {
+            InterfaceStyle::Classic => " · ",
+            InterfaceStyle::Folio => "   ",
+            _ => "  ",
+        };
+        let separator_width = divider.width();
         let mut used = line.width();
+        let mut fitted = Vec::new();
         for group in groups
             .iter()
             .flat_map(|hints| hints.chunk_by(|a, b| !a.1.is_empty() && a.1 == b.1))
@@ -460,15 +527,47 @@ impl ActionCatalog {
                 key.push('/');
                 key.push_str(&other);
             }
-            let hint = theme.hint_line(&[(&key, label)]);
-            let separator = if used == 0 { 0 } else { 3 };
+            let active =
+                pane.is_some_and(|id| group.iter().any(|(a, _)| *a == Action::FocusPane(id)));
+            let hint = theme.status_hint(&key, label, active);
+            let separator = if used == 0 { 0 } else { separator_width };
             let next = used + separator + hint.width();
             if next <= usize::from(width) {
-                if used > 0 {
-                    line.spans.push(theme.span(" · ", Role::Muted));
+                if style == InterfaceStyle::Classic {
+                    if separator > 0 {
+                        line.spans.push(theme.span(divider, Role::Muted));
+                    }
+                    line.spans.extend(hint.spans);
+                } else {
+                    fitted.push((separator, hint, active));
                 }
-                line.spans.extend(hint.spans);
                 used = next;
+            }
+        }
+        let mut spare = usize::from(width).saturating_sub(used);
+        let mut remaining = fitted.len();
+        for (separator, hint, active) in fitted {
+            let mut spans = hint.spans.into_iter();
+            let share = spare / remaining;
+            spare -= share;
+            remaining -= 1;
+            if style == InterfaceStyle::Commander {
+                line.spans.push(Span::raw(" ".repeat(separator)));
+                line.spans.extend(spans.next());
+                let fill = if active {
+                    theme.highlight()
+                } else {
+                    theme.band()
+                };
+                line.spans.push(Span::styled(" ".repeat(share / 2), fill));
+                line.spans.extend(spans);
+                line.spans
+                    .push(Span::styled(" ".repeat(share.div_ceil(2)), fill));
+            } else {
+                line.spans
+                    .push(Span::raw(" ".repeat(separator + share / 2)));
+                line.spans.extend(spans);
+                line.spans.push(Span::raw(" ".repeat(share.div_ceil(2))));
             }
         }
         line
@@ -755,8 +854,10 @@ mod tests {
     }
 
     #[test]
-    fn form_hints_prefer_j_and_k_when_bound() {
+    fn navigation_hints_prefer_j_and_k_when_bound() {
         for (action, arrow, letter) in [
+            (Action::Down, KeyCode::Down, 'j'),
+            (Action::Up, KeyCode::Up, 'k'),
             (Action::NextField, KeyCode::Down, 'j'),
             (Action::PreviousField, KeyCode::Up, 'k'),
         ] {
@@ -768,6 +869,42 @@ mod tests {
             assert_eq!(actions.hint_key(action), Some(letter.to_string()));
             actions.entries[0].shortcuts.pop();
             assert_eq!(actions.hint_key(action), Some(Key::code(arrow).label()));
+        }
+    }
+
+    #[test]
+    fn pane_hints_follow_focus_and_use_the_available_width() {
+        use crate::theme::InterfaceStyle;
+        let files = PaneId("files");
+        let preview = PaneId("preview");
+        let actions = ActionCatalog::new(
+            [(files, 'f'), (preview, 'v')]
+                .map(|(id, key)| {
+                    ActionDefinition::new(Action::FocusPane(id), "Focus")
+                        .shortcut(Shortcut::new(vec![Key::char(key)]))
+                })
+                .to_vec(),
+        );
+        let hints = [
+            (Action::FocusPane(files), "files"),
+            (Action::FocusPane(preview), "preview"),
+        ];
+        for style in InterfaceStyle::ALL {
+            let theme = Theme::new(true).with_interface_style(style);
+            let row =
+                |width, pane| actions.pane_hint_line(theme, width, "PANE · NORMAL", pane, &hints);
+            let line = row(80, files);
+            assert!(line.to_string().contains("preview"));
+            assert_ne!(line, row(80, preview));
+            if style != InterfaceStyle::Classic {
+                assert_eq!(line.width(), 80);
+            }
+            for width in 16..=80 {
+                assert!(
+                    row(width, files).width() <= width.into(),
+                    "{style:?}: {width}"
+                );
+            }
         }
     }
 

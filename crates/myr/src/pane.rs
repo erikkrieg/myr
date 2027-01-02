@@ -1,7 +1,9 @@
 mod access;
 mod chooser;
+mod chrome;
 pub use access::{pane_chooser, panes_action};
 pub use chooser::{PANE_CHOOSER, PaneChooser};
+pub(crate) use chrome::prepare_bottom_edge;
 mod host;
 pub(crate) mod overlays;
 mod render;
@@ -14,14 +16,14 @@ use crate::{
     input::TextInput,
     keys::{Action, Binding, Keymap},
     pane_hotkeys::PaneDefinition,
-    theme::{Role, Theme},
+    theme::{InterfaceStyle, Role, Theme},
 };
 use ratatui::{
     Frame,
     layout::{Margin, Rect},
     style::Color,
     text::{Line, Span, Text},
-    widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph, Wrap},
+    widgets::{Block, Borders, Clear, Padding, Paragraph, Wrap},
 };
 
 /// Positions a pane or overlay within a parent rectangle in terminal cells.
@@ -153,7 +155,9 @@ pub struct Pane<'a, W = ()> {
     pub widget: W,
     title: &'a str,
     shortcut_index: Option<usize>,
+    pub(crate) section: Option<usize>,
     title_right: Option<Line<'a>>,
+    summary: Option<Line<'a>>,
     /// Optional single line above the widget body.
     pub controls: Option<Line<'a>>,
     /// Optional wrapped text anchored below the widget body.
@@ -173,7 +177,9 @@ impl<'a> Pane<'a> {
             widget: (),
             title,
             shortcut_index: None,
+            section: None,
             title_right: None,
+            summary: None,
             controls: None,
             footer: None,
             bordered: true,
@@ -223,6 +229,12 @@ impl<'a> Pane<'a> {
     /// to half the available title width.
     pub fn title_right(mut self, content: impl Into<Line<'a>>) -> Self {
         self.title_right = Some(content.into());
+        self
+    }
+    /// Adds secondary, non-interactive context such as a filename or row count.
+    /// Its position follows the interface style. An explicit right title wins.
+    pub fn summary(mut self, content: impl Into<Line<'a>>) -> Self {
+        self.summary = Some(content.into());
         self
     }
     /// Reserves the first available interior row for `controls`.
@@ -296,55 +308,12 @@ impl<'a> Pane<'a> {
     }
     /// Draws the pane's frame, titles, controls, and footer within `area`.
     /// Returns the remaining rectangle in terminal cells for the caller to draw into.
-    pub fn render(self, frame: &mut Frame, area: Rect, theme: Theme) -> Rect {
-        let screen_focus = self.screen_focused();
-        let mut surface = theme.base_style();
+    pub fn render(mut self, frame: &mut Frame, area: Rect, theme: Theme) -> Rect {
+        let mut surface = self.surface(theme);
         if let Some(bg) = self.screen_tint(theme) {
             surface = surface.bg(bg);
         }
-        let style = if screen_focus {
-            theme
-                .style(Role::Accent)
-                .add_modifier(ratatui::style::Modifier::BOLD)
-        } else if self.focused {
-            theme.style(Role::Accent)
-        } else {
-            theme.style(Role::Muted)
-        };
-        let block = self
-            .frame_block()
-            .style(surface)
-            .border_type(if screen_focus {
-                BorderType::Double
-            } else {
-                BorderType::Plain
-            })
-            .border_style(style);
-        let title_width = usize::from(area.width.saturating_sub(if self.bordered { 2 } else { 0 }));
-        let right = self.right_title(area);
-        let left_width =
-            title_width.saturating_sub(right.as_ref().map_or(0, |line| line.width() + 1));
-        let block = if self.title.is_empty() {
-            block
-        } else {
-            let title = if let Some(index) = self.shortcut_index {
-                Line::from(vec![
-                    Span::styled(format!(" {}", &self.title[..index]), style),
-                    Span::styled(&self.title[index..index + 1], theme.style(Role::Keybind)),
-                    Span::styled(format!("{} ", &self.title[index + 1..]), style),
-                ])
-            } else {
-                Line::styled(format!(" {} ", self.title), style)
-            };
-            block.title(crate::table::clip(&title, left_width))
-        };
-        let block = if let Some(right) = right {
-            block.title(right)
-        } else {
-            block
-        };
-        let mut inner = block.inner(area);
-        frame.render_widget(block, area);
+        let mut inner = self.draw_frame(frame, area, theme, surface);
         if let Some(controls) = self.controls
             && inner.height > 0
         {
@@ -353,6 +322,9 @@ impl<'a> Pane<'a> {
             inner.height -= 1;
         }
         if let Some(footer) = self.footer {
+            if self.bordered && theme.inset_pane_edge() && inner.height > 1 {
+                inner.height -= 1;
+            }
             footer.render_styled(frame, inner, surface)
         } else {
             inner
@@ -382,7 +354,9 @@ impl<'a> Pane<'a> {
             widget,
             title: self.title,
             shortcut_index: self.shortcut_index,
+            section: self.section,
             title_right: self.title_right,
+            summary: self.summary,
             controls: self.controls,
             footer: self.footer,
             bordered: self.bordered,
@@ -399,7 +373,9 @@ impl<W: crate::Widget> Pane<'_, W> {
             widget: (),
             title: self.title,
             shortcut_index: self.shortcut_index,
+            section: self.section,
             title_right: self.title_right.clone(),
+            summary: self.summary.clone(),
             controls: self.controls.clone(),
             footer: self.footer.clone(),
             bordered: self.bordered,
@@ -420,10 +396,11 @@ impl<W: crate::Widget> Pane<'_, W> {
         if let Some(tint) = self.screen_tint(theme) {
             let buffer = frame.buffer_mut();
             let base = theme.base_style().bg.unwrap_or(Color::Reset);
+            let paper = theme.pane_style().bg.unwrap_or(base);
             // Widgets can repaint their base surface or supply a meaningful background of their own.
             for pos in inside.intersection(buffer.area).positions() {
                 let cell = &mut buffer[pos];
-                if cell.bg == base {
+                if cell.bg == base || cell.bg == paper {
                     cell.set_bg(tint);
                 }
             }
@@ -448,6 +425,16 @@ impl<W: crate::Widget> Pane<'_, W> {
 
 /// Join the inward half of the border to the row highlight without shifting table cells.
 pub fn row_marker(frame: &mut Frame, pane: Rect, row: Option<Rect>, theme: Theme) {
+    table_row_marker(frame, pane, row, theme, true);
+}
+
+pub(crate) fn table_row_marker(
+    frame: &mut Frame,
+    pane: Rect,
+    row: Option<Rect>,
+    theme: Theme,
+    focused: bool,
+) {
     let Some(row) = row else { return };
     let padding_x = pane.x.saturating_add(1);
     if pane.width < 3
@@ -460,8 +447,27 @@ pub fn row_marker(frame: &mut Frame, pane: Rect, row: Option<Rect>, theme: Theme
     {
         return;
     }
+    let role = if focused { Role::Accent2 } else { Role::Muted };
+    let marker = match theme.interface_style() {
+        InterfaceStyle::Classic => "▐",
+        InterfaceStyle::Ribbon => {
+            let bar = if focused {
+                theme.highlight()
+            } else {
+                theme.band()
+            }
+            .patch(theme.style(role));
+            frame.render_widget(Span::styled("▌", bar), Rect::new(row.x - 1, row.y, 1, 1));
+            return;
+        }
+        InterfaceStyle::Commander => return,
+        InterfaceStyle::Folio | InterfaceStyle::Desktop | InterfaceStyle::Tiles => {
+            frame.render_widget(theme.line("›", role), Rect::new(row.x - 1, row.y, 1, 1));
+            return;
+        }
+    };
     frame.render_widget(
-        Paragraph::new(theme.line("▐", Role::Accent)),
+        Paragraph::new(theme.line(marker, Role::Accent)),
         Rect::new(pane.x, row.y, 1, 1),
     );
     frame.render_widget(

@@ -4,7 +4,6 @@ use crate::{
     choice::{ChoiceDialog, ChoiceResult},
     focus::{Context, Mode, PaneId},
     input::TextInput,
-    input_area::{InputLine, InputPresentation},
     keys::Action,
     picker::{Item, Picker},
     table::{Column, Table},
@@ -294,41 +293,22 @@ impl FileBrowser {
             .map(|input| ("> ", input))
             .or_else(|| self.dialog.filter_input().map(|input| ("/ ", input)))
     }
-    /// Draws the complete browser or help pane in `area`. An active path prompt
-    /// appears on the bottom border.
+    /// Draws the browser or help pane. Path entry uses the filter's input placement.
     pub fn render(&mut self, frame: &mut Frame, area: Rect, theme: Theme) {
-        self.dialog.title = format!(
-            "{} · {} · {} selected",
-            self.title,
-            self.directory.display(),
-            self.marked.len()
-        );
-        if self.help {
-            let body = crate::pane::Pane::new(&self.help_title)
-                .focused(true)
-                .render(frame, area, theme);
-            self.render_content(
-                frame,
-                crate::widget::View {
-                    area: body,
-                    outer: area,
-                    focused: true,
-                    bordered: true,
-                    theme,
-                },
-            );
-            return;
-        }
-        self.dialog.render(frame, area, theme);
-        if let Some(input) = &self.path {
-            InputLine {
-                title: "Path",
-                prefix: "> ",
-                presentation: InputPresentation::BottomBorder,
-                active: true,
-            }
-            .render_on_border(frame, area, input, theme);
-        }
+        let title = if self.help {
+            self.help_title.clone()
+        } else {
+            format!(
+                "{} · {} · {} selected",
+                self.title,
+                self.directory.display(),
+                self.marked.len()
+            )
+        };
+        crate::pane::Pane::new(&title)
+            .focused(true)
+            .with_widget(self)
+            .draw(frame, area, theme);
     }
 }
 

@@ -8,13 +8,14 @@ use crate::{
     pane::{self, Placement},
     picker::{Item, Picker},
     selection::Rows,
-    theme::Role,
+    theme::{InterfaceStyle, Role},
     widget::{Event, Outcome, View},
 };
 use crossterm::event::{KeyCode, KeyEventKind, MouseButton, MouseEventKind};
 use ratatui::{
     Frame,
-    layout::{Margin, Position, Rect},
+    layout::{Position, Rect},
+    text::{Line, Span},
     widgets::Paragraph,
 };
 use std::time::Instant;
@@ -330,8 +331,8 @@ impl<Id: Ord + Clone> TableWidget<Id> {
         self.empty = text.into();
         self
     }
-    /// Put the filter and sort controls on the pane's bottom border instead of
-    /// above the columns. A borderless pane uses its last content row.
+    /// Put the filter and sort controls on the bottom border even in Classic.
+    /// Other interface styles do this automatically. A borderless pane uses its last row.
     /// While filtering, the query editor takes the place of the controls.
     pub fn with_controls_on_bottom_border(mut self) -> Self {
         self.controls_on_bottom_border = true;
@@ -412,33 +413,85 @@ impl<Id: Ord + Clone> TableWidget<Id> {
         self.sort_control = Rect::default();
         self.sort_area = Rect::default();
     }
+    fn border_controls(&mut self, frame: &mut Frame, view: &View, row: Rect) {
+        let theme = view.theme;
+        let sort = self
+            .sorting_enabled()
+            .then(|| self.session.table.sort_label(self.session.sort))
+            .flatten();
+        let mut room = usize::from(row.width);
+        if let Some(label) = sort {
+            let minimum = if self.options.filtering { 5 } else { 0 };
+            if room > minimum {
+                let status = if room >= minimum + label.width() + 2 {
+                    format!("s {label}")
+                } else if room >= minimum + 6 {
+                    "s Sort".into()
+                } else {
+                    "s".into()
+                };
+                let width = status.width() as u16;
+                self.sort_control = Rect::new(row.right() - width, row.y, width, 1);
+                let label = theme.line(format!(" {status} "), Role::Muted);
+                frame.render_widget(
+                    label,
+                    Rect::new(row.right() - width - 1, row.y, width + 2, 1),
+                );
+                room = room.saturating_sub(width as usize + 3);
+            }
+        }
+        if self.options.filtering && room > 0 {
+            let query = self.session.picker.query.value();
+            let text = if query.is_empty() { "Filter" } else { query };
+            let mut line = Line::from(theme.span("/", Role::Keybind));
+            if room >= 3 {
+                line.spans.push(Span::raw(" "));
+                line.spans
+                    .extend(super::clip(&theme.line(text, Role::Strong), room - 2).spans);
+            }
+            self.filter_control = Rect::new(row.x, row.y, line.width() as u16, 1);
+            line.spans.insert(0, Span::raw(" "));
+            line.spans.push(Span::raw(" "));
+            frame.render_widget(
+                line,
+                Rect::new(row.x - 1, row.y, self.filter_control.width + 2, 1),
+            );
+        }
+    }
+
     fn render_controls(&mut self, frame: &mut Frame, view: &mut View) {
         self.filter_control = Rect::default();
         self.sort_control = Rect::default();
-        if self.controls_on_bottom_border && self.session.filter.is_some() {
+        let bottom = self.controls_on_bottom_border
+            || view.theme.interface_style() != InterfaceStyle::Classic;
+        if bottom && self.session.filter.is_some()
+            || !self.options.filtering && !self.sorting_enabled()
+        {
             return;
         }
-
-        let on_border = self.controls_on_bottom_border && view.bordered;
-        let mut row = if on_border {
-            if view.outer.height < 2 {
-                return;
-            }
-            view.outer.inner(Margin::new(2, 0))
+        let on_border = bottom && view.bordered;
+        let mut row = if bottom {
+            let controls =
+                InputArea::for_view(InputPlacement::bottom_border(), *view, frame.area());
+            view.area = controls.body;
+            controls.controls_row(frame, view.theme)
         } else {
-            view.area
+            Rect {
+                height: view.area.height.min(1),
+                ..view.area
+            }
         };
         if row.is_empty() {
             return;
         }
-        if self.controls_on_bottom_border {
-            row.y = row.bottom() - 1;
+        if on_border && view.theme.interface_style() != InterfaceStyle::Classic {
+            self.border_controls(frame, view, row);
+            return;
         }
-        row.height = 1;
         let query = self.session.picker.query.value();
         let mut hints = self.options.hints(&self.session);
         let mut controls = Vec::new();
-        let reserve_sort = self.controls_on_bottom_border && hints.len() == 2;
+        let reserve_sort = bottom && hints.len() == 2;
         let mut x = row.x;
         for (key, label) in &mut hints {
             if !controls.is_empty() {
@@ -494,10 +547,8 @@ impl<Id: Ord + Clone> TableWidget<Id> {
                 row.width += 2;
                 line.spans.insert(0, view.theme.span(" ", Role::Muted));
                 line.spans.push(view.theme.span(" ", Role::Muted));
-            } else {
-                if !self.controls_on_bottom_border {
-                    view.area.y += 1;
-                }
+            } else if !bottom {
+                view.area.y += 1;
                 view.area.height -= 1;
             }
             frame.render_widget(Paragraph::new(line), row);
@@ -594,14 +645,12 @@ impl<Id: Ord + Clone> Widget for TableWidget<Id> {
     fn render(&mut self, frame: &mut Frame, mut view: View) {
         self.cancel_stale_sort();
         let input = self.session.filter.as_ref().map(|_| {
-            InputArea::new(
+            InputArea::for_view(
                 InputPlacement {
                     scope: InputScope::Pane,
                     presentation: self.options.filter_input,
                 },
-                view.outer,
-                view.area,
-                view.bordered,
+                view,
                 frame.area(),
             )
         });

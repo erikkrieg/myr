@@ -190,8 +190,15 @@ impl<'a, W> PaneControls<'a, W> {
 
     /// As [`Self::prepare`], with an optional fixed pane as the float's bounds.
     pub fn prepare_anchored(&mut self, area: Rect, anchor: Option<PaneId>) -> PaneFrame {
-        self.host
-            .prepare_anchored(self.screen, self.terminal, area, self.focus, anchor)
+        let mut panes =
+            self.host
+                .prepare_anchored(self.screen, self.terminal, area, self.focus, anchor);
+        if self.host.floating() == Some(crate::theme::THEMES)
+            && let Some(size) = self.runtime.session().session_picker_size()
+        {
+            panes.fit_float(self.host.focus_mut(self.focus), size);
+        }
+        panes
     }
 
     pub(crate) fn draw_builtin(
@@ -288,9 +295,16 @@ impl<W: PaneWidgets> PaneControls<'_, W> {
         let Some(settings) = self.screen.pane(id) else {
             return Ok(());
         };
-        let pane = presentation
+        let mut pane = presentation
             .pane(settings)
             .with_shortcut(self.actions.pane_shortcut(id));
+        if presentation.theme.interface_style() == crate::theme::InterfaceStyle::Folio {
+            pane.section = self
+                .focus
+                .areas()
+                .position(|(pane, _)| pane == id)
+                .map(|i| i + 1);
+        }
         let pane = self.widgets.decorate(render, pane);
         let widget = self.screen.select_widget(id, &mut self.widgets)?;
         pane.with_widget(widget)

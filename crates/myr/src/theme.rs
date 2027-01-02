@@ -4,7 +4,10 @@
 //! [`Theme::style`] for text roles and [`Theme::gradient`] for visualizations;
 //! both respect the theme's color setting.
 
+mod background;
 mod gradient;
+mod interface;
+pub use myr_layout::{Background, InterfaceStyle};
 #[cfg(feature = "layout-config")]
 mod overlay;
 pub use gradient::Gradient;
@@ -72,6 +75,9 @@ pub struct Theme {
     /// selected pane uses this background until the user enters the pane.
     pub focus_highlight: Style,
     palette: Palette,
+    interface: InterfaceStyle,
+    backdrop: Background,
+    pub(crate) gutter_below: bool,
 }
 impl Theme {
     /// Use `BuiltinTheme::Terminal`. Set `color` to `false` for monochrome output.
@@ -93,6 +99,9 @@ impl Theme {
         Self {
             color,
             palette,
+            interface: InterfaceStyle::Classic,
+            backdrop: Background::Default,
+            gutter_below: false,
             focus_highlight: Style::default().bg(terminal_color(palette.focus)),
         }
     }
@@ -103,9 +112,21 @@ impl Theme {
     /// Return the surface text and background colors, or terminal defaults in monochrome.
     pub fn base_style(self) -> Style {
         if self.color {
-            Style::default()
-                .fg(terminal_color(self.palette.text))
-                .bg(terminal_color(self.palette.background))
+            let mut background = terminal_color(self.palette.background);
+            let text = terminal_color(self.palette.text);
+            // Kitty sees a reset background as transparent. Use the theme's focus
+            // surface for opaque panes when the terminal owns the base color.
+            if background == Color::Reset
+                && self.backdrop == Background::Image
+                && self.custom_background()
+            {
+                let focus = terminal_color(self.palette.focus);
+                background = match focus {
+                    Color::Reset => Color::Indexed(0),
+                    _ => background::darker_surface(focus).unwrap_or(focus),
+                };
+            }
+            Style::default().fg(text).bg(background)
         } else {
             Style::default().fg(Color::Reset).bg(Color::Reset)
         }
@@ -135,7 +156,11 @@ impl Theme {
                 .bold()
                 .remove_modifier(Modifier::DIM),
             Role::Muted if self.color && palette.muted != ThemeColor::Reset => {
-                style.fg(terminal_color(palette.muted)).dim()
+                if self.interface == InterfaceStyle::Classic {
+                    style.fg(terminal_color(palette.muted)).dim()
+                } else {
+                    style.fg(self.gradient(palette.background, palette.muted).at(0.9))
+                }
             }
             Role::Muted => style.dim(),
             Role::Accent if self.color => style.fg(terminal_color(palette.accent)),

@@ -237,6 +237,15 @@ pub const THEMES_HELP: &str = "Named custom themes: {base, colors} or {file}. Re
 /// Help for the app default and per-pane overlay.
 pub const FLOATING_OVERLAY_HELP: &str = "Dim content behind a floating pane with true, leave it unchanged with false (default), or tint it with '#RRGGBB' (60% opacity) or '#RRGGBBAA' (00 transparent to ff opaque). Pane backgrounds keep their colors. A pane's floating.overlay overrides the app's floatingOverlay.";
 
+/// Help for the app's interface style.
+pub const STYLE_HELP: &str = "Frame panes with classic, ribbon, folio, commander, desktop or tiles. Changing style keeps the layout and color theme.";
+
+/// Help for the background outside panes.
+pub const BACKGROUND_HELP: &str = "Use the style's default, a theme gradient or a configured image. Setting backgroundImage selects image unless this file also sets background.";
+
+/// Help for the optional shared or application-specific PNG.
+pub const BACKGROUND_IMAGE_HELP: &str = "Local PNG behind panes in Kitty graphics mode. Relative paths start at the declaring file. Use null to clear a shared image.";
+
 /// Help for the `graphics` application preference.
 pub const GRAPHICS_HELP: &str = "Prefer 'text' (default) or 'kitty' for graphical widgets. Kitty falls back to text if the application build or terminal lacks support.";
 
@@ -347,6 +356,9 @@ impl Catalog {
                         | "themes"
                         | "floatingOverlay"
                         | "graphics"
+                        | "style"
+                        | "background"
+                        | "backgroundImage"
                         | "navigationKeys"
                 )
             {
@@ -453,6 +465,12 @@ impl Catalog {
         let node = options.path(&keys)?;
         let description = if keys == ["startScreen"] {
             Some(START_SCREEN_HELP.into())
+        } else if keys == ["style"] {
+            Some(STYLE_HELP.into())
+        } else if keys == ["background"] {
+            Some(BACKGROUND_HELP.into())
+        } else if keys == ["backgroundImage"] {
+            Some(BACKGROUND_IMAGE_HELP.into())
         } else if keys == ["graphics"] {
             Some(GRAPHICS_HELP.into())
         } else if keys == ["navigationKeys"] {

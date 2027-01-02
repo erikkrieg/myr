@@ -1,6 +1,6 @@
 use super::{Hit, Position, Search};
 use crate::{
-    input_area::{InputLine, InputPresentation},
+    input_area::{InputArea, InputPlacement},
     render::{Frame, Line, Modifier, Paragraph, Rect, Span, Wrap},
     scroll::ScrollState,
     text::TextLine,
@@ -46,7 +46,7 @@ impl Search {
         (line, bytes.get(first).copied().unwrap_or(text.len()))
     }
 
-    fn prompt(&self, frame: &mut Frame, area: Rect, view: View) {
+    fn prompt(&self, frame: &mut Frame, area: &InputArea, view: View) {
         let query = &self.query;
         let (count, role) = if query.input.value().is_empty() {
             (String::new(), Role::Muted)
@@ -58,51 +58,14 @@ impl Search {
                 Role::Accent,
             )
         };
-        let width = usize::from(area.width);
-        if self.editing() {
-            let count_width = count.width();
-            let space = if count_width + 3 <= width {
-                count_width + 1
-            } else {
-                0
-            };
-            let prompt = InputLine {
-                title: "Find",
-                prefix: query.prefix(),
-                presentation: InputPresentation::Reserved,
-                active: view.focused,
-            };
-            prompt.render(
-                frame,
-                Rect {
-                    width: (width - space) as u16,
-                    ..area
-                },
-                &query.input,
-                view.theme,
-            );
-            if space > 0 {
-                let status = Rect::new(
-                    area.right() - count_width as u16,
-                    area.y,
-                    count_width as u16,
-                    1,
-                );
-                frame.render_widget(view.theme.line(count, role), status);
-            }
-        } else {
-            let mut line = Line::default();
-            let room = width.saturating_sub(count.width() + 2);
-            if room > 0 {
-                line.push_span(view.theme.span(query.prefix(), Role::Accent));
-                line.push_span(
-                    crate::table::clip(&Line::raw(query.input.value()), room).to_string(),
-                );
-                line.push_span(" ");
-            }
-            line.push_span(view.theme.span(count, role));
-            frame.render_widget(line, area);
-        }
+        area.render_with_status(
+            frame,
+            &query.input,
+            query.prefix(),
+            self.editing() && view.focused,
+            view.theme,
+            view.theme.span(count, role),
+        );
     }
 
     pub(in crate::text) fn center_match(
@@ -135,15 +98,12 @@ impl Search {
         lines: &[impl TextLine],
     ) -> Rect {
         self.refresh(lines, view.theme);
-        let mut area = view.area;
-        if area.is_empty() {
-            return area;
+        let input = InputArea::for_view(InputPlacement::bottom_border(), view, frame.area());
+        if !self.editing() && input.body.is_empty() {
+            return view.area;
         }
-        if self.editing() || area.height > 1 {
-            area.height -= 1;
-            self.prompt(frame, Rect::new(area.x, area.bottom(), area.width, 1), view);
-        }
-        area
+        self.prompt(frame, &input, view);
+        input.body
     }
 
     pub(in crate::text) fn highlight_visible(

@@ -6,6 +6,7 @@
 <summary>Table of contents</summary>
 
 - [See the reference UI](#see-the-reference-ui)
+- [Interface styles](#interface-styles)
 - [Semantic roles](#semantic-roles)
 - [Focus and selection](#focus-and-selection)
 - [Keybind hints](#keybind-hints)
@@ -20,6 +21,7 @@
   - [Use a Ratatui widget directly](#use-a-ratatui-widget-directly)
 - [JSON5 syntax highlighting](#json5-syntax-highlighting)
 - [Optional Kitty graphics](#optional-kitty-graphics)
+  - [Choose a background](#choose-a-background)
   - [Switch a running app](#switch-a-running-app)
   - [Draw a widget in either mode](#draw-a-widget-in-either-mode)
   - [Draw or animate an image](#draw-or-animate-an-image)
@@ -37,6 +39,32 @@ Use `Theme` roles for colors that follow the user's palette. See
 Panes and floating content share the active theme's background. Borders, titles,
 and spacing separate them. The default `terminal` theme uses ANSI colors with a
 `#2b273f` focus background; other themes supply their own colors.
+
+## Interface styles
+
+In a configured app, run `:style` and move with `j` and `k` to preview how the
+same layout looks with different pane frames, headers, footers and controls.
+Press `Enter` to keep the preview for this session or `Esc` to go back.
+Use `:theme` to change the colors independently.
+
+| Style | What changes |
+| --- | --- |
+| `classic` (default) | Thin borders and inline labels |
+| `ribbon` | Solid title tabs, tinted panes and a segmented status bar |
+| `folio` | Numbered headings and rounded frames |
+| `commander` | Double frames, column dividers and reversed key labels |
+| `desktop` | Striped window titles, shadows and textured gutters |
+| `tiles` | Borderless panes separated by darker gutters |
+
+Try `:style tiles` directly. To start every app this way, put
+`app { style: 'tiles' }` in [shared preferences](layout.md#shared-preferences).
+An app's `ui.myr` can override the choice or
+[set a background](#choose-a-background).
+
+Myr provides the picker and styling automatically. Both `draw_screen` and
+`prepare_screen` paint the header and footer backgrounds. For custom content,
+use `Theme::app_heading` to arrange a title and status or `Theme::pane_style`
+to match a chart's background to its pane.
 
 ## Semantic roles
 
@@ -181,8 +209,12 @@ Scrollbars hide when fewer than two columns would remain for content.
 pane's content bounds first, then render the body inside the rectangle the footer
 returns. Wrapped footer lines retain styling.
 
-Bottom-border input preserves both corners and unused border. Reserved rows remain
-empty when inactive. Overlays clear only their own surface. See [input placement](reference/interaction.md#place-input-where-it-belongs).
+Help, history, logs and choice lists render their own `/` hint. The editor replaces
+it on the bottom edge by default. [Tables](reference/tables.md) put filter and
+sort hints there too, except in Classic. In Classic, use
+`.with_controls_on_bottom_border()` to move them below the rows.
+You can [override input placement](reference/interaction.md#place-input-where-it-belongs)
+for an individual pane.
 
 ### Theme picker
 
@@ -205,8 +237,10 @@ status, omitting empty context and hiding it at narrow widths.
 
 During [text search](reference/interaction.md#search-a-text-view), `TextView`
 uses reverse video and bold for the current match and underlines other
-matches. Both cues work in monochrome. The prompt and match count use
-the last row of the widget body, leaving the pane title and footer intact.
+matches. Both cues work in monochrome. The `/` and `?` prompts share the
+bottom edge with pane filters. The match count stays beside the query
+after Enter. Borderless panes reserve the last content row. Desktop keeps
+the prompt above the window shadow.
 
 Logs use bold timestamp/operation, negative-colored errors, normal trace/details, and dim source
 context. They use the same filter controls and scroll marker as other views.
@@ -326,7 +360,7 @@ app { graphics: 'kitty' }
 
 | Preference | When Kitty is available | Otherwise |
 | --- | --- | --- |
-| Omitted | Text | Text |
+| Omitted | Text unless a background image is set | Text |
 | `'text'` | Text with a session switch | Text |
 | `'kitty'` | Images with a session switch | Text |
 
@@ -337,9 +371,38 @@ reading keyboard input. Set `MYR_KITTY=1` to declare another terminal compatible
 with the [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/).
 `MYR_KITTY=0`, `NO_COLOR`, dumb terminals, tmux and GNU Screen keep the text view.
 
+### Choose a background
+
+Set the frame style and background in [shared preferences](layout.md#shared-preferences)
+or one app's `ui.myr`. For borderless panes with darker gutters, use
+`app { style: 'tiles' }`. Tiles shades the current palette's background.
+If the terminal supplies that color, Myr uses the palette's focus color for the gutters.
+
+For a gradient that follows the theme, add `background: 'gradient'`.
+
+```text
+app { style: 'tiles', background: 'gradient' }
+```
+
+To use a picture with any style, set `backgroundImage`. Relative paths start
+at the file containing the setting.
+
+```text
+app { style: 'tiles', backgroundImage: '~/Pictures/sky.png' }
+```
+
+Myr includes no background image. Kitty displays a centered crop behind the
+panes in any style. Supply a local PNG up to 16 MiB, 24 megapixels and 16,384
+pixels per side. Text mode uses the style's usual background. If the app starts
+in text mode on a compatible terminal, run `:graphics kitty` to show the image.
+
+Use `:style` or `:background` to preview alternatives for the session.
+Press `Enter` to accept or `Esc` to cancel. Switching palettes with `:theme`
+keeps both choices.
+
 ### Switch a running app
 
-On a compatible terminal, an explicit preference adds `:graphics` to
+On a compatible terminal, a graphics preference or background image adds `:graphics` to
 `ConfigSession::actions`. Use it to switch all panes together, or run
 `:graphics text` or `:graphics kitty` to choose a view. These commands leave
 the settings file alone. An unrelated reload preserves the current view.

@@ -1,9 +1,11 @@
 //! Declarative layout definitions, provenance and validation shared by hosts and tools.
 mod app;
+mod appearance;
 #[cfg(feature = "serde")]
 mod de;
 pub mod theme;
 pub use app::*;
+pub use appearance::*;
 mod grid;
 mod options;
 mod resolve;

@@ -394,6 +394,12 @@ pub struct AppSettings {
     pub floating_tint: Option<[u8; 4]>,
     /// Requested rendering backend. The terminal may require a text fallback.
     pub graphics: Setting<myr_layout::GraphicsPreference>,
+    /// How panes and the surrounding screen are framed.
+    pub style: Setting<crate::theme::InterfaceStyle>,
+    /// Fill for the space around panes.
+    pub background: Setting<crate::theme::Background>,
+    /// The optional background path and the file that declared it.
+    pub background_image: Setting<Option<String>>,
     /// Keyboard navigation profile, defaulting to `shiftHjkl`.
     pub navigation_keys: Setting<myr_layout::NavigationKeys>,
     /// Application-defined options and their decoded value, with Myr's reserved keys removed.
@@ -403,6 +409,8 @@ pub struct AppSettings {
 #[derive(Clone, Debug)]
 pub struct Configuration {
     pub(super) theme_definitions: Options,
+    #[cfg(all(feature = "kitty", feature = "layout-config"))]
+    pub(super) wallpaper: Option<crate::graphics::Wallpaper>,
     app: AppSettings,
     screens: BTreeMap<String, ResolvedScreen>,
 }
@@ -423,6 +431,8 @@ impl Configuration {
     /// Build a theme from the selected palette. Pass `false` for monochrome rendering.
     pub fn theme(&self, color: bool) -> crate::theme::Theme {
         crate::theme::Theme::from_palette(self.app.theme.value, color)
+            .with_interface_style(self.app.style.value)
+            .with_background(self.app.background.value)
     }
     /// Load choices when opening the picker. An invalid custom file stays visible as an error entry.
     pub fn theme_choices(&self, color: bool) -> Vec<crate::theme::ThemeChoice> {
@@ -534,6 +544,9 @@ fn resolve_with_settings(
         floating_tint: model.app().floating_tint,
         navigation_keys: model.app().navigation_keys.clone(),
         graphics: model.app().graphics.clone(),
+        style: model.app().style.clone(),
+        background: model.app().background.clone(),
+        background_image: model.app().background_image.clone(),
         custom: contract.resolve(model.app().custom.clone())?,
     };
     let mut screens = BTreeMap::new();
@@ -568,6 +581,11 @@ fn resolve_with_settings(
         screens.insert(screen.name().to_owned(), resolved);
     }
     Ok(Configuration {
+        #[cfg(all(feature = "kitty", feature = "layout-config"))]
+        wallpaper: crate::graphics::Wallpaper::setting(&app.background_image)
+            .as_ref()
+            .map(crate::graphics::Wallpaper::load)
+            .transpose()?,
         screens,
         app,
         theme_definitions: model.app().theme.definitions.clone(),

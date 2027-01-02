@@ -22,18 +22,24 @@ pub use sort::{Direction, Sort, SortChoice, sort_binding};
 use crate::{
     scroll::ScrollMetrics,
     selection::Rows,
-    theme::{Role, Theme},
+    theme::{InterfaceStyle, Role, Theme},
 };
 use ratatui::{
     Frame,
     layout::Rect,
-    style::Modifier,
     text::{Line, Span},
     widgets::Paragraph,
 };
 use std::{borrow::Cow, collections::BTreeMap, fmt::Write, sync::Arc};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TableCursor {
+    Active,
+    Inactive,
+    Hidden,
+}
 
 /// How a column uses horizontal space. A visible header always reserves room for its title.
 #[derive(Clone, Debug)]
@@ -449,6 +455,23 @@ impl<Id: Ord + Clone> Table<Id> {
         focused: bool,
         theme: Theme,
     ) -> Option<Rect> {
+        let cursor = if focused {
+            TableCursor::Active
+        } else {
+            TableCursor::Hidden
+        };
+        self.render_sorted(frame, area, state, cursor, theme, None)
+    }
+
+    fn render_sorted(
+        &self,
+        frame: &mut Frame,
+        area: Rect,
+        state: &mut Rows<Id>,
+        cursor: TableCursor,
+        theme: Theme,
+        sort: Option<Sort>,
+    ) -> Option<Rect> {
         state.clear_row_areas();
         if area.is_empty() {
             return None;
@@ -545,26 +568,27 @@ impl<Id: Ord + Clone> Table<Id> {
             widths[*i] += grow;
             extra -= grow;
         }
+        let style = theme.interface_style();
+        if self.show_header && style == InterfaceStyle::Desktop {
+            frame
+                .buffer_mut()
+                .set_style(Rect { height: 1, ..area }, theme.band());
+        }
         let render_row =
-            |frame: &mut Frame, y: u16, values: &[Cell], cursor: bool, marked: bool| {
+            |frame: &mut Frame, y: u16, values: &[Cell], cursor: TableCursor, marked: bool| {
                 if y >= area.bottom() {
                     return;
                 }
                 let row_area = Rect::new(area.x, y, area.width, 1);
-                if cursor || marked {
-                    let style = if marked {
-                        theme.marked_row()
-                    } else {
-                        theme.cursor().remove_modifier(Modifier::BOLD)
-                    };
-                    frame.render_widget(Paragraph::new("").style(style), row_area);
+                if let Some(background) = theme.table_row(cursor, marked) {
+                    frame.render_widget(Paragraph::new("").style(background), row_area);
                 }
                 let mut x = area.x;
-                for i in &active {
+                for (position, i) in active.iter().enumerate() {
                     let width = widths[*i] as u16;
                     let mut line = clip_line(Cow::Owned(values[*i].resolve(theme)), width as usize);
-                    if cursor {
-                        theme.on_cursor(&mut line);
+                    if cursor != TableCursor::Hidden {
+                        theme.table_cursor(&mut line, position == 0, cursor);
                     }
                     if marked {
                         theme.on_marked(&mut line);
@@ -577,22 +601,54 @@ impl<Id: Ord + Clone> Table<Id> {
                 }
             };
         if self.show_header {
+            let header_role = match style {
+                InterfaceStyle::Commander => Role::Accent3,
+                InterfaceStyle::Desktop | InterfaceStyle::Tiles => Role::Strong,
+                _ => Role::Muted,
+            };
             let header: Vec<_> = self
                 .columns
                 .iter()
-                .map(|c| Cell::new(c.title.clone(), Role::Muted))
+                .enumerate()
+                .map(|(index, column)| {
+                    let mut title = column.title.clone();
+                    if let Some(sort) = sort
+                        && self.sorting_enabled
+                        && style != InterfaceStyle::Classic
+                        && sort.column == index
+                        && title.width() + 2 <= widths[index]
+                    {
+                        title.push_str(&format!(" {}", sort.direction.symbol()));
+                    }
+                    Cell::new(title, header_role)
+                })
                 .collect();
-            render_row(frame, area.y, &header, false, false);
-            rule(
-                frame,
-                Rect::new(
-                    area.x,
-                    area.y + 1,
-                    area.width,
-                    area.height.saturating_sub(1).min(1),
-                ),
-                theme,
-            );
+            render_row(frame, area.y, &header, TableCursor::Hidden, false);
+            if !matches!(style, InterfaceStyle::Desktop | InterfaceStyle::Tiles) {
+                rule(
+                    frame,
+                    Rect::new(
+                        area.x,
+                        area.y + 1,
+                        area.width,
+                        area.height.saturating_sub(1).min(1),
+                    ),
+                    theme,
+                );
+            }
+            if style == InterfaceStyle::Commander {
+                let mut x = area.x;
+                let divider = theme.rule();
+                for index in active.iter().take(active.len().saturating_sub(1)) {
+                    x += widths[*index] as u16 + 2;
+                    for y in area.y..track.bottom() {
+                        let glyph = if y == area.y + 1 { "┼" } else { "│" };
+                        if let Some(cell) = frame.buffer_mut().cell_mut((x - 1, y)) {
+                            cell.set_symbol(glyph).set_style(divider);
+                        }
+                    }
+                }
+            }
         }
         if state.ids().is_empty() && body_height > 0 {
             frame.render_widget(
@@ -604,8 +660,11 @@ impl<Id: Ord + Clone> Table<Id> {
         for (offset, index) in range.enumerate() {
             let id = state.ids()[index].clone();
             if let Some(values) = self.rows.get(&id) {
-                let current = index == state.cursor();
-                let cursor = focused && current;
+                let cursor = if index == state.cursor() {
+                    cursor
+                } else {
+                    TableCursor::Hidden
+                };
                 let marked = state.is_marked(&id);
                 let y = area.y + header_height + offset as u16;
                 render_row(frame, y, values, cursor, marked);
@@ -619,7 +678,7 @@ impl<Id: Ord + Clone> Table<Id> {
                     })
                     .collect();
                 state.set_row_area(Rect::new(area.x, y, area.width, 1), id, cells);
-                if cursor {
+                if cursor != TableCursor::Hidden {
                     cursor_area = Some(Rect::new(area.x, y, area.width, 1));
                 }
             }
@@ -629,7 +688,13 @@ impl<Id: Ord + Clone> Table<Id> {
             let top = area.bottom() - footer_height as u16;
             rule(frame, Rect::new(area.x, top, area.width, 1), theme);
             for (offset, row) in self.footer.iter().enumerate() {
-                render_row(frame, top + 1 + offset as u16, row, false, false);
+                render_row(
+                    frame,
+                    top + 1 + offset as u16,
+                    row,
+                    TableCursor::Hidden,
+                    false,
+                );
             }
         }
         state.scroll_metrics().render(frame, track, theme);
@@ -639,7 +704,13 @@ impl<Id: Ord + Clone> Table<Id> {
 fn rule(frame: &mut Frame, area: Rect, theme: Theme) {
     if !area.is_empty() {
         frame.render_widget(
-            Paragraph::new(theme.line("─".repeat(area.width as usize), Role::Muted)),
+            Paragraph::new("─".repeat(area.width as usize)).style(
+                if theme.interface_style() == InterfaceStyle::Classic {
+                    theme.style(Role::Muted)
+                } else {
+                    theme.rule()
+                },
+            ),
             area,
         );
     }

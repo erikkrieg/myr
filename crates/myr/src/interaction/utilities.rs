@@ -174,7 +174,7 @@ impl UtilityPanes {
     pub(crate) fn destination(&self, action: Action) -> Option<PaneId> {
         match action {
             Action::FocusPane(id) => Some(id),
-            Action::Custom("theme") => Some(crate::theme::THEMES),
+            Action::Custom("theme" | "style" | "background") => Some(crate::theme::THEMES),
             Action::Custom("panes") => Some(crate::pane::PANE_CHOOSER),
             Action::Help => Some(self.help_id),
             Action::Commands => Some(self.commands_id),

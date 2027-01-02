@@ -590,6 +590,70 @@ fn bottom_border_controls_keep_header_space_and_follow_their_labels() {
 }
 
 #[test]
+fn tiles_keep_the_controls_and_editor_inside_the_pane() {
+    use myr::{
+        render::Surface,
+        theme::{Background, BuiltinTheme, InterfaceStyle},
+    };
+
+    let area = Rect::new(2, 1, 42, 10);
+    let gutter = area.bottom() - 1;
+    let controls = gutter - 1;
+    let click = |column, row| {
+        Event::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+    for background in [Background::Default, Background::Gradient] {
+        let mut table = widget();
+        let theme = Theme::builtin(BuiltinTheme::Lavender, true)
+            .with_interface_style(InterfaceStyle::Tiles)
+            .with_background(background);
+        let mut surface = Surface::new(48, 12);
+        let mut draw = |table: &mut TableWidget<u8>| {
+            let cells = surface.draw(|frame| {
+                Pane::new("Disks")
+                    .focused(true)
+                    .with_widget(table)
+                    .draw(frame, area, theme);
+            });
+            let pane = cells[(area.x + 1, controls - 1)].bg;
+            for x in area.x + 1..area.right() - 1 {
+                assert_eq!(cells[(x, controls)].bg, pane);
+                assert_ne!(cells[(x, gutter)].bg, pane);
+                assert_eq!(cells[(x, gutter)].symbol(), " ");
+            }
+            (area.x..area.right())
+                .map(|x| cells[(x, controls)].symbol())
+                .collect::<String>()
+        };
+        let idle = draw(&mut table);
+        assert!(
+            idle.contains("/ Filter") && idle.contains("s Amount ↑"),
+            "{idle}"
+        );
+        let x = area.x + 2;
+        let now = Instant::now();
+        assert_eq!(table.event(click(x, gutter), now), Outcome::Ignored);
+        assert_eq!(table.event(click(x, controls), now), Outcome::Handled);
+        table.event(Event::Paste("Al".into()), now);
+        let editor = draw(&mut table);
+        assert!(
+            editor.contains("/ Al") && !editor.contains("Amount"),
+            "{editor}"
+        );
+        key(&mut table, KeyCode::Enter);
+        let applied = draw(&mut table);
+        let sort = area.x + applied.find("s Amount").unwrap() as u16;
+        table.event(click(sort, controls), now);
+        assert!(table.sort_is_open());
+    }
+}
+
+#[test]
 fn bottom_controls_fit_narrow_panes_and_reserve_a_row_without_borders() {
     let mut w = widget().with_controls_on_bottom_border();
     for size in 0..=6 {

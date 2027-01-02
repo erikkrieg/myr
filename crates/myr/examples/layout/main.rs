@@ -515,7 +515,6 @@ impl Application for App {
                 Overlay::Help(help) => {
                     Pane::new("Contextual help")
                         .focused(true)
-                        .controls(help.controls(self.theme).unwrap_or_default())
                         .with_widget(help)
                         .draw(frame, bounds, self.theme);
                 }

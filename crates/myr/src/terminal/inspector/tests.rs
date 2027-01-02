@@ -265,8 +265,8 @@ fn live_geometry_actions_and_modes_exclude_application_text_and_preserve_copies(
     for expected in [
         "main · Display",
         "120×60",
-        "main  grid 40×58",
-        "info  grid 40×58 @ 80,1 · passive",
+        "main  grid 40×57",
+        "info  grid 40×57 @ 80,1 · passive",
         "border ApplicationPane",
         "local  x",
         "Footer",
@@ -367,7 +367,7 @@ fn direct_refresh_and_cached_utilities_keep_the_inspector_command() {
     for path in [Draw::DirectRefresh, Draw::Cached] {
         app.draw = path;
         let text = app.draw_at(100, 50);
-        assert!(text.contains("main  grid 33×48"));
+        assert!(text.contains("main  grid 33×47"));
         assert!(text.contains("local  x"));
         app.command("inspect");
         assert!(!app.draw_at(100, 50).contains("Inspector"));

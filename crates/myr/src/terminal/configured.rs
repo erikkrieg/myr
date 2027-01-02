@@ -335,8 +335,13 @@ pub trait ConfiguredApplication: Sized {
     ) {
         let rows = u16::try_from(header.len()).unwrap_or(u16::MAX);
         let screen = self.prepare_screen(frame, rows, None);
-        for (line, row) in header.iter().zip(screen.header.rows()) {
-            frame.render_widget(line, row);
+        let theme = self.theme();
+        for (i, (line, row)) in header.iter().zip(screen.header.rows()).enumerate() {
+            if i == 0 {
+                theme.header_content(frame, row, line);
+            } else {
+                frame.render_widget(line, row);
+            }
         }
         let actions = self.current_actions();
         let context = self.draw_widgets(frame, screen.panes);
@@ -346,7 +351,7 @@ pub trait ConfiguredApplication: Sized {
         }
     }
 
-    /// Reserve the header and footer, arrange the body and draw any resize
+    /// Paint the header and footer surfaces, arrange the body and draw any resize
     /// guidance. Set `anchor` to keep a float inside a visible fixed pane.
     /// Call [`Self::current_actions`] or refresh your cached actions, then
     /// pass the returned panes to [`Self::draw_widgets`] even on layout failure.

@@ -2,10 +2,12 @@ use crate::{
     focus::PaneId,
     layout::{ArrangeError, PaneControls, TooSmall},
     pane::PaneFrame,
-    render::{Frame, Paragraph, Rect, Wrap},
+    render::{Frame, Line, Paragraph, Rect, Wrap},
+    theme::InterfaceStyle,
 };
 
 /// Prepared by [`super::ConfiguredApplication::prepare_screen`] for one draw.
+/// A row separates the panes from the footer whenever the grid fits.
 /// The body keeps at least one row when possible. On very short screens the
 /// header shrinks first, then the footer. The frame borrows no app state.
 #[must_use]
@@ -27,8 +29,54 @@ impl ScreenFrame {
         header_rows: u16,
         anchor: Option<PaneId>,
     ) -> Self {
-        let [header, body, footer] = regions(frame.area(), header_rows);
-        let panes = controls.prepare_anchored(body, anchor);
+        let [header, full, footer] = regions(frame.area(), header_rows);
+        let theme = controls.runtime.session().theme();
+        let desktop = theme.interface_style() == InterfaceStyle::Desktop;
+        let mut body = full;
+        if !footer.is_empty() && full.height > 1 {
+            body.height -= 1;
+        }
+        if desktop && full.height >= 20 && !header.is_empty() {
+            body.y += 1;
+            body.height -= 1;
+        }
+        let mut panes = controls.prepare_anchored(body, anchor);
+        // Reclaim Desktop's top margin before giving up the footer gap.
+        while body != full && panes.error().is_some() {
+            body.y = full.y;
+            body.height += 1;
+            panes = controls.prepare_anchored(body, anchor);
+        }
+        let tiles = theme.interface_style() == InterfaceStyle::Tiles;
+        if tiles && body.bottom() < footer.y {
+            panes.footer_gap = Some(body.bottom());
+        }
+        // Custom screen renderers also inherit the bars when they supply their own text.
+        theme.header_surface(frame, header);
+        theme.footer_surface(frame, footer);
+        if tiles || theme.custom_background() {
+            for row in header.rows().skip(1) {
+                theme.paint_gutter(frame, row);
+            }
+            if body.bottom() < footer.y {
+                theme.paint_gutter(
+                    frame,
+                    Rect {
+                        y: body.bottom(),
+                        ..footer
+                    },
+                );
+            }
+        }
+        if desktop && body != full {
+            let palette = theme.palette();
+            let ink = theme.gradient(palette.background, palette.muted).at(0.25);
+            let dots = Line::styled("⢕".repeat(full.width.into()), theme.rule().fg(ink));
+            if body.y > full.y {
+                frame.render_widget(&dots, Rect::new(full.x, full.y, full.width, 1));
+            }
+            frame.render_widget(&dots, Rect::new(full.x, body.bottom(), full.width, 1));
+        }
         if let Some(ArrangeError::Pane(problem)) = panes.error()
             && !body.is_empty()
         {

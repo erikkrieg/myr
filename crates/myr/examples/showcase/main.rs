@@ -521,15 +521,9 @@ impl Application for App {
                         .with_widget(&mut self.form)
                         .draw(frame, target.area, theme);
                 }
-                DIAGNOSTICS => {
-                    if let Some(controls) = self.logs.controls(theme) {
-                        pane.controls(controls).with_widget(&mut self.logs).draw(
-                            frame,
-                            target.area,
-                            theme,
-                        );
-                    }
-                }
+                DIAGNOSTICS => pane
+                    .with_widget(&mut self.logs)
+                    .draw(frame, target.area, theme),
                 LATENCY => {
                     pane.with_widget(Draw(|frame: &mut Frame, view: myr::widget::View| {
                         draw_latency(frame, view.area, theme)

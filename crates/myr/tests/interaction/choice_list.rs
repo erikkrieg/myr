@@ -236,7 +236,18 @@ fn choice_widget_owns_filter_keys_paste_mouse_and_outcomes() {
         Outcome::Handled
     );
     assert_eq!(
-        choice.event(mouse(MouseEventKind::Down(MouseButton::Left), 6, 3), now),
+        terminal.backend().buffer()[(area.x + 2, area.bottom() - 1)].symbol(),
+        "/"
+    );
+    assert_eq!(
+        choice.event(
+            mouse(
+                MouseEventKind::Down(MouseButton::Left),
+                area.x + 2,
+                area.bottom() - 1
+            ),
+            now
+        ),
         Outcome::Handled
     );
     assert_eq!(choice.context().mode, Mode::Filter);

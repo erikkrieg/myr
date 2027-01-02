@@ -11,7 +11,6 @@ use crossterm::event::{KeyCode, KeyEventKind, MouseButton, MouseEventKind};
 use ratatui::{
     Frame,
     layout::{Position, Rect},
-    widgets::Paragraph,
 };
 use std::time::Instant;
 
@@ -133,35 +132,15 @@ impl<Id: Ord + Clone> ChoiceDialog<Id> {
     }
     /// Render choices and their filter within a host-provided screen content area.
     pub fn render_in(&mut self, frame: &mut Frame, mut view: View, screen: Rect) {
-        self.area = view.outer;
-        let input = (view.focused && self.filter.is_some()).then(|| {
-            InputArea::new(
-                self.settings.input,
-                view.outer,
-                view.area,
-                view.bordered,
-                screen,
-            )
-        });
-        if let Some(input) = &input {
-            view.area = input.body;
-        }
-        self.filter_control = Rect::new(
-            view.area.x,
-            view.area.y,
-            view.area.width,
-            if self.settings.filter_enabled {
-                view.area.height.min(1)
-            } else {
-                0
-            },
+        let (input, target) = InputArea::filter(
+            frame,
+            &mut view,
+            screen,
+            self.settings.input,
+            self.filter.is_some(),
+            |theme| self.settings.filter_enabled.then(|| self.controls(theme)),
         );
-        frame.render_widget(
-            Paragraph::new(self.controls(view.theme)),
-            self.filter_control,
-        );
-        view.area.y = view.area.y.saturating_add(self.filter_control.height);
-        view.area.height = view.area.height.saturating_sub(self.filter_control.height);
+        self.filter_control = target;
         self.render_content(frame, view);
         if let (Some(input), Some(filter)) = (input, &self.filter) {
             input.render(frame, &filter.input, "/ ", view.focused, view.theme);

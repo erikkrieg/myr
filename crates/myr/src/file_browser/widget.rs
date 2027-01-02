@@ -21,21 +21,14 @@ impl FileBrowser {
             self.render_content(frame, view);
             return;
         }
-        let input = (view.focused && self.path.is_some()).then(|| {
-            InputArea::new(
-                self.settings.input,
-                view.outer,
-                view.area,
-                view.bordered,
-                screen,
-            )
-        });
-        if let Some(input) = &input {
-            view.area = input.body;
-        }
-        self.dialog.render_in(frame, view, screen);
+        let input = (view.focused && self.path.is_some())
+            .then(|| InputArea::for_view(self.settings.input, view, screen));
         if let (Some(input), Some(path)) = (input, &self.path) {
+            view.area = input.body;
+            self.dialog.render_content(frame, view);
             input.render(frame, path, "> ", view.focused, view.theme);
+        } else {
+            self.dialog.render_in(frame, view, screen);
         }
     }
 }

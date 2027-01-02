@@ -2,11 +2,13 @@ use crate::{
     focus::PaneId,
     input::TextInput,
     pane::{self, Pane, Placement},
-    theme::{Role, Theme},
+    theme::{InterfaceStyle, Role, Theme},
+    widget::View,
 };
 use ratatui::{
     Frame,
     layout::{Margin, Rect},
+    text::{Line, Span},
     widgets::{Clear, Paragraph},
 };
 use std::collections::BTreeMap;
@@ -290,18 +292,28 @@ impl InputLine<'_> {
         input: &TextInput,
         theme: Theme,
     ) -> Rect {
-        Self {
-            presentation: InputPresentation::BottomBorder,
-            ..*self
-        }
-        .render(frame, pane.inner(Margin::new(1, 0)), input, theme)
+        let area = InputArea::for_border(pane, Rect::default(), theme);
+        area.prepare_line(frame, theme, self.title, self.prefix, self.active)
+            .render(frame, area.bounds, input, theme)
     }
 
     /// Render within input-safe bounds, such as those returned by `InputRegions`.
     /// For a whole bordered pane, use `render_on_border` to exclude the corners.
     /// Border inputs grow with their text, leaving the rest of the border untouched.
     pub fn render(&self, frame: &mut Frame, bounds: Rect, input: &TextInput, theme: Theme) -> Rect {
+        self.render_with_status(frame, bounds, input, theme, Span::default())
+    }
+
+    fn render_with_status(
+        &self,
+        frame: &mut Frame,
+        bounds: Rect,
+        input: &TextInput,
+        theme: Theme,
+        status: Span<'_>,
+    ) -> Rect {
         let floating = self.presentation == InputPresentation::Overlay(OverlayStyle::Floating);
+        let border = self.presentation == InputPresentation::BottomBorder;
         let surface = if floating {
             Placement::Center {
                 width: 80,
@@ -310,24 +322,40 @@ impl InputLine<'_> {
             .area(bounds)
         } else {
             let mut line = bottom_line(bounds);
-            if self.presentation == InputPresentation::BottomBorder {
-                // Include padding on both sides and one cell for the caret.
-                line.width = (self.prefix.width() + input.value().width() + 3)
-                    .min(usize::from(line.width)) as u16;
+            if border {
+                // Allow one cell for the caret and one for padding on either side.
+                let width = self.prefix.width() + input.value().width() + 3 + status.width();
+                line.width = width.min(usize::from(line.width)) as u16;
             }
             line
         };
         frame.render_widget(Clear, surface);
-        theme.background(frame, surface);
-        let line = if floating {
+        match theme.interface_style() {
+            InterfaceStyle::Ribbon | InterfaceStyle::Desktop if border => {
+                frame.buffer_mut().set_style(surface, theme.band())
+            }
+            _ => theme.background(frame, surface),
+        }
+        let mut line = if floating {
             Pane::new(self.title)
                 .focused(self.active)
                 .render(frame, surface, theme)
-        } else if self.presentation == InputPresentation::BottomBorder {
+        } else if border {
             surface.inner(Margin::new(1, 0))
         } else {
             surface
         };
+        let count = status.width();
+        if count > 0 && !line.is_empty() {
+            let value = input.value().width();
+            let fixed = self.prefix.width() + 1;
+            // Preserve the caret and up to one wide glyph before including the count.
+            if fixed + value.min(2) + count <= usize::from(line.width) {
+                line.width = (fixed + value).min(usize::from(line.width) - count) as u16;
+                frame.render_widget(status, Rect::new(line.right(), line.y, count as u16, 1));
+                line.width -= u16::from(!self.active);
+            }
+        }
         let width = self.prefix.width().min(usize::from(line.width)) as u16;
         frame.render_widget(
             Paragraph::new(theme.line(self.prefix, Role::Accent)),
@@ -355,8 +383,41 @@ pub struct InputArea {
     pub body: Rect,
     bounds: Rect,
     presentation: InputPresentation,
+    edge: Option<Rect>,
 }
 impl InputArea {
+    /// Places a widget prompt using the surrounding pane's style and footer bounds.
+    pub fn for_view(placement: InputPlacement, view: View, screen: Rect) -> Self {
+        if placement == InputPlacement::bottom_border() && view.bordered {
+            return Self::for_border(view.outer, view.area, view.theme);
+        }
+        Self::new(placement, view.outer, view.area, view.bordered, screen)
+    }
+
+    pub(crate) fn for_border(mut outer: Rect, mut body: Rect, theme: Theme) -> Self {
+        if theme.inset_pane_edge() {
+            outer.height = outer.height.saturating_sub(1);
+            body.height = body
+                .height
+                .min(outer.bottom().saturating_sub(1).saturating_sub(body.y));
+        }
+        Self::on_edge(outer, body.intersection(outer))
+    }
+
+    fn on_edge(outer: Rect, body: Rect) -> Self {
+        let edge = if outer.height > 1 {
+            bottom_line(outer)
+        } else {
+            Rect::default()
+        };
+        Self {
+            body,
+            bounds: edge.inner(Margin::new(1, 0)),
+            presentation: InputPresentation::BottomBorder,
+            edge: Some(edge),
+        }
+    }
+
     /// Computes prompt bounds and the usable `body` inside the pane's `outer` rectangle.
     /// Set `bordered` if the pane has a border. For input placed on `screen`, reserve
     /// any required row when laying out the screen.
@@ -367,25 +428,82 @@ impl InputArea {
         bordered: bool,
         screen: Rect,
     ) -> Self {
-        let id = PaneId("input");
-        let mut regions = InputRegions::new(placement, screen);
         let body = if bordered {
-            regions.bordered_pane_content(&[id], outer, body)
+            body.intersection(outer)
         } else {
-            regions.pane_content(&[id], body)
+            body
         };
-        let bounds = if bordered
-            && placement.scope == InputScope::Pane
-            && placement.presentation == InputPresentation::BottomBorder
-        {
-            outer.inner(Margin::new(1, 0))
-        } else {
-            regions.bounds(placement.scope, id)
+        let presentation = placement.presentation;
+        if placement.scope == InputScope::Screen {
+            return Self {
+                body,
+                bounds: screen,
+                presentation,
+                edge: None,
+            };
+        }
+        if bordered && presentation == InputPresentation::BottomBorder {
+            return Self::on_edge(outer, body);
+        }
+        let presentation = match presentation {
+            InputPresentation::BottomBorder => InputPresentation::Reserved,
+            other => other,
         };
         Self {
-            body,
-            bounds,
-            presentation: placement.presentation,
+            body: presentation.content(body),
+            bounds: body,
+            presentation,
+            edge: None,
+        }
+    }
+
+    pub(crate) fn filter(
+        frame: &mut Frame,
+        view: &mut View,
+        screen: Rect,
+        placement: InputPlacement,
+        editing: bool,
+        hint: impl FnOnce(Theme) -> Option<Line<'static>>,
+    ) -> (Option<Self>, Rect) {
+        if view.focused && editing {
+            let editor = Self::for_view(placement, *view, screen);
+            view.area = editor.body;
+            return (Some(editor), Rect::default());
+        }
+        let Some(hint) = hint(view.theme) else {
+            return (None, Rect::default());
+        };
+        // An idle hint stays in its pane even when the editor opens over the screen.
+        let anchor = if placement == InputPlacement::reserved(InputScope::Pane) {
+            placement
+        } else {
+            InputPlacement::bottom_border()
+        };
+        let area = Self::for_view(anchor, *view, screen);
+        view.area = area.body;
+        let mut row = area.controls_row(frame, view.theme);
+        if row.is_empty() {
+            return (None, Rect::default());
+        }
+        let mut line = crate::table::clip(&hint, usize::from(row.width));
+        row.width = line.width().min(usize::from(row.width)) as u16;
+        let target = row;
+        if area.edge.is_some() {
+            row.x -= 1;
+            row.width += 2;
+            line.spans.insert(0, Span::raw(" "));
+            line.spans.push(Span::raw(" "));
+        }
+        frame.render_widget(Paragraph::new(line), row);
+        (None, target)
+    }
+
+    pub(crate) fn controls_row(&self, frame: &mut Frame, theme: Theme) -> Rect {
+        if let Some(edge) = self.edge {
+            pane::prepare_bottom_edge(frame, edge, theme);
+            self.bounds.inner(Margin::new(1, 0))
+        } else {
+            bottom_line(self.bounds)
         }
     }
     /// Draws the prompt and value, showing the cursor when `active` and space permits.
@@ -398,13 +516,50 @@ impl InputArea {
         active: bool,
         theme: Theme,
     ) {
+        self.render_with_status(frame, input, prefix, active, theme, Span::default());
+    }
+
+    pub(crate) fn render_with_status(
+        &self,
+        frame: &mut Frame,
+        input: &TextInput,
+        prefix: &str,
+        active: bool,
+        theme: Theme,
+        status: Span<'_>,
+    ) {
+        self.prepare_line(frame, theme, "filter", prefix, active)
+            .render_with_status(frame, self.bounds, input, theme, status);
+    }
+
+    pub(crate) fn render_command(
+        &self,
+        frame: &mut Frame,
+        input: &TextInput,
+        active: bool,
+        theme: Theme,
+    ) -> Rect {
+        self.prepare_line(frame, theme, "Command", ": ", active)
+            .render(frame, self.bounds, input, theme)
+    }
+
+    fn prepare_line<'a>(
+        &self,
+        frame: &mut Frame,
+        theme: Theme,
+        title: &'a str,
+        prefix: &'a str,
+        active: bool,
+    ) -> InputLine<'a> {
+        if let Some(edge) = self.edge {
+            pane::prepare_bottom_edge(frame, edge, theme);
+        }
         InputLine {
-            title: "filter",
+            title,
             prefix,
             presentation: self.presentation,
             active,
         }
-        .render(frame, self.bounds, input, theme);
     }
 }
 

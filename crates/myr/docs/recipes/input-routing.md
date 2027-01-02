@@ -175,8 +175,10 @@ Put the [most useful actions](../reference/interaction.md#shortcut-hints)
 first so they fit on a narrow screen.
 
 `draw_screen` reserves one row per header line and one for the footer.
-Pass `&[]` for no header. If a pane no longer fits, Myr shows resize guidance
-and keeps the active float visible. See [custom screen layouts](../concepts/widgets-and-panes.md#share-the-rendering-loop)
+Pass `&[]` for no header. Myr leaves a row above the footer and gives it
+back to the panes when they need the space. If a pane still cannot fit, Myr
+shows resize guidance and keeps the active float visible.
+See [custom screen layouts](../concepts/widgets-and-panes.md#share-the-rendering-loop)
 for other arrangements.
 
 To add a status or footer, implement `decorate` on your `PaneWidgets` type.

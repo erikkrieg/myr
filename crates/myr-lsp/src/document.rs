@@ -211,6 +211,12 @@ impl OpenDocument {
             }
             items.extend(names.into_iter().map(|name| string_item(name)));
             items.push(json!({"label":"null","kind":12,"documentation":"Use the host's default initial screen"}));
+        } else if value && path == ["style"] {
+            items.extend(myr_layout::InterfaceStyle::ALL.map(|style| string_item(style.name())));
+        } else if value && path == ["background"] {
+            items.extend(myr_layout::Background::ALL.map(|kind| string_item(kind.name())));
+        } else if value && path == ["backgroundImage"] {
+            items.push(json!({"label":"null","kind":12,"documentation":"Clear the shared background image"}));
         } else if value && path == ["graphics"] {
             use myr_layout::GraphicsPreference::{Kitty, Text};
             items.extend([Text, Kitty].map(|value| string_item(value.name())));
@@ -243,6 +249,11 @@ impl OpenDocument {
         } else if !value {
             if path.is_empty() {
                 items.push(json!({"label":"graphics","kind":10,"documentation":layout::catalog::GRAPHICS_HELP}));
+                items.push(
+                    json!({"label":"style","kind":10,"documentation":layout::catalog::STYLE_HELP}),
+                );
+                items.push(json!({"label":"background","kind":10,"documentation":layout::catalog::BACKGROUND_HELP}));
+                items.push(json!({"label":"backgroundImage","kind":10,"documentation":layout::catalog::BACKGROUND_IMAGE_HELP}));
                 items.push(json!({"label":"navigationKeys","kind":10,"documentation":layout::catalog::NAVIGATION_KEYS_HELP}));
                 items.push(json!({"label":"floatingOverlay","kind":10,"documentation":layout::catalog::FLOATING_OVERLAY_HELP}));
                 items.push(json!({"label":"startScreen","kind":10,"documentation":layout::catalog::START_SCREEN_HELP}));
@@ -1359,6 +1370,14 @@ mod tests {
             ("app {", "startScreen"),
             ("app {", "floatingOverlay"),
             ("app {", "graphics"),
+            ("app {", "backgroundImage"),
+            ("app {", "style"),
+            ("app {style: ", "tiles"),
+            ("app {", "background"),
+            ("app {background: ", "default"),
+            ("app {background: ", "gradient"),
+            ("app {background: ", "image"),
+            ("app {backgroundImage: ", "null"),
             ("app {graphics: ", "text"),
             ("app {graphics: ", "kitty"),
             ("app {", "navigationKeys"),

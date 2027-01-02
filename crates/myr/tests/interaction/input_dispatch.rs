@@ -590,7 +590,7 @@ fn sort_overlay_routes_mouse_outside_owner_and_bypasses_parent_buttons() {
                     &mut host,
                     &mut focus,
                     &mut adapted,
-                    click(40, popup.y + 3),
+                    click(40, popup.y + 2),
                     now
                 )
                 .unwrap(),

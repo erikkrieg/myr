@@ -127,6 +127,125 @@ fn ordinary_views_share_search_with_input_help_and_counts_across_rebuilds() {
 }
 
 #[test]
+fn searches_and_table_filters_share_the_pane_edge_in_every_style() {
+    use crate::{
+        button::{ActionButton, ActionPanel},
+        picker::Item,
+        table::{Column, TableModel},
+        theme::InterfaceStyle,
+    };
+    let records = TableModel::new(
+        vec![Column::text("Name", |s: &&str| (*s).into()).unsortable()],
+        [(Item::new(1, "note", ""), "note")],
+    )
+    .unwrap();
+    let lines = [Line::raw("note and note")];
+    for style in InterfaceStyle::ALL {
+        let theme = Theme::new(true).with_interface_style(style);
+        let mut scroll = ScrollState::default();
+        let mut text = TextView::new(&lines, &mut scroll);
+        let mut table = ActionPanel::new(
+            records.widget().with_controls_on_bottom_border(),
+            vec![ActionButton::new("Add", Action::Custom("add"))],
+        );
+        let mut surface = Surface::new(68, 9);
+        let mut render = |table: &mut _, text: &mut TextView<'_>| {
+            surface.draw(|frame| {
+                Pane::new("List").focused(true).with_widget(table).draw(
+                    frame,
+                    Rect::new(1, 1, 32, 7),
+                    theme,
+                );
+                Pane::new("Preview")
+                    .focused(true)
+                    .summary("long-name-of-document.txt")
+                    .with_widget(text)
+                    .draw(frame, Rect::new(35, 1, 32, 7), theme);
+            });
+            surface.text()
+        };
+        let row = if matches!(style, InterfaceStyle::Desktop | InterfaceStyle::Tiles) {
+            6
+        } else {
+            7
+        };
+        let idle = render(&mut table, &mut text);
+        assert!(
+            idle.lines().nth(row).unwrap().contains("/ Filter"),
+            "{style:?}\n{idle}"
+        );
+        send(&mut table, Event::Action(Action::Filter, 1));
+        send(&mut table, Event::Paste("note".into()));
+        send(&mut text, Event::Action(FORWARD, 1));
+        send(&mut text, Event::Paste("note".into()));
+        let editing = render(&mut table, &mut text);
+        let edge = editing.lines().nth(row).unwrap();
+        assert!(
+            edge.contains("/ note") && edge.contains("/note [1/2]"),
+            "{style:?}\n{editing}"
+        );
+        assert!(!edge.contains("document"), "{style:?}\n{editing}");
+        assert!(
+            editing.lines().nth(row - 1).unwrap().contains("Add"),
+            "{style:?}\n{editing}"
+        );
+        assert_eq!(text.scroll.text_area().unwrap().bottom(), row as u16);
+        send(&mut text, Event::Action(Action::Accept, 1));
+        send(&mut text, Event::Action(NEXT, 1));
+        let accepted = render(&mut table, &mut text);
+        assert!(
+            accepted.lines().nth(row).unwrap().contains("/note [2/2]"),
+            "{style:?}\n{accepted}"
+        );
+        send(&mut text, Event::Action(Action::Escape, 1));
+        send(&mut table, Event::Action(Action::Escape, 1));
+        assert_eq!(render(&mut table, &mut text), idle, "{style:?}");
+    }
+}
+
+#[test]
+fn search_preserves_footers_and_fits_wide_graphemes_on_small_panes() {
+    use crate::theme::InterfaceStyle;
+    let lines = [Line::raw("東京 and 東京")];
+    let mut scroll = ScrollState::default();
+    let mut view = TextView::new(&lines, &mut scroll);
+    send(&mut view, Event::Action(BACKWARD, 1));
+    send(&mut view, Event::Paste("東京".into()));
+    for style in InterfaceStyle::ALL {
+        let theme = Theme::new(true).with_interface_style(style);
+        for width in 5..=25 {
+            let mut surface = Surface::new(width, 6);
+            surface.draw(|frame| {
+                Pane::new("Text")
+                    .focused(true)
+                    .footer(Footer::new("End"))
+                    .with_widget(&mut view)
+                    .draw(frame, frame.area(), theme);
+            });
+            let text = surface.text();
+            let edge = if matches!(style, InterfaceStyle::Desktop | InterfaceStyle::Tiles) {
+                4
+            } else {
+                5
+            };
+            assert!(
+                text.lines().nth(edge).unwrap().contains('?'),
+                "{style:?}\n{text}"
+            );
+            if width >= 7 {
+                assert!(
+                    text.lines().nth(edge - 1).unwrap().contains("End"),
+                    "{style:?}\n{text}"
+                );
+            }
+            if width >= 15 {
+                assert!(text.contains("?東京 [2/2]"), "{style:?}\n{text}");
+            }
+        }
+    }
+}
+
+#[test]
 fn semantic_search_marks_spans_without_restyling_the_source_or_matching_notices() {
     let lines = [
         SemanticLine::spans([

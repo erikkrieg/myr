@@ -20,6 +20,7 @@ use ratatui::{
 pub struct PaneFrame {
     fixed: Vec<Target>,
     floating: Option<(PaneId, Rect)>,
+    pub(crate) footer_gap: Option<u16>,
     focused: PaneId,
     error: Option<ArrangeError>,
 }
@@ -50,6 +51,19 @@ impl PaneRender {
     }
 }
 impl PaneFrame {
+    #[cfg(feature = "layout-config")]
+    pub(crate) fn fit_float(&mut self, focus: &mut Focus, limit: Size) {
+        if let Some((id, area)) = &mut self.floating {
+            let width = area.width.min(limit.width);
+            let height = area.height.min(limit.height);
+            area.x += (area.width - width) / 2;
+            area.y += (area.height - height) / 2;
+            area.width = width;
+            area.height = height;
+            focus.set_area(*id, *area);
+        }
+    }
+
     /// Fixed panes in draw order, including non-focusable panes. Excludes the
     /// active float and unavailable panes. Empty when the fixed layout cannot fit.
     /// Composite app content can inspect these rectangles without arranging the layout again.
@@ -72,6 +86,8 @@ impl PaneFrame {
         mut draw: impl FnMut(&mut Frame, PaneRender),
     ) {
         for target in &self.fixed {
+            let mut theme = theme;
+            theme.gutter_below = self.footer_gap == Some(target.area.bottom());
             draw(
                 frame,
                 self.pane(target.id, target.area, frame.area(), theme, entered),
@@ -146,6 +162,7 @@ impl<W> PaneHost<W> {
         PaneFrame {
             fixed,
             floating,
+            footer_gap: None,
             focused: self.focus(focus).context().pane,
             error,
         }

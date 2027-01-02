@@ -313,15 +313,12 @@ impl PeriodPicker {
                 .focused(true)
                 .controls(theme.hint_line(&[("/", &format!("Filter: {}", help.query()))]))
                 .render(frame, area, theme);
-            help.render(frame, content, theme);
             if let Some(filter) = &self.help_filter {
-                crate::input_area::InputLine {
-                    title: "filter",
-                    prefix: "/ ",
-                    presentation: crate::input_area::InputPresentation::BottomBorder,
-                    active: true,
-                }
-                .render_on_border(frame, area, &filter.input, theme);
+                let prompt = crate::input_area::InputArea::for_border(area, content, theme);
+                help.render(frame, prompt.body, theme);
+                prompt.render(frame, &filter.input, "/ ", true, theme);
+            } else {
+                help.render(frame, content, theme);
             }
         }
     }
