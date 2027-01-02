@@ -4,7 +4,7 @@ default:
     @just --list
 
 check-commits:
-    bash tools/check-title.sh audit HEAD
+    bash tools/check-title.sh audit
 
 build:
     cargo build --locked --workspace --all-features --examples --bins
